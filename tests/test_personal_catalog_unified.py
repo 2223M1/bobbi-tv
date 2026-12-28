@@ -145,6 +145,17 @@ def test_public_metadata_enriches_card_without_searching_or_changing_route(catal
     assert [a for a, _ in catalog.query_calls] == ['pan_status', 'catalog_query', 'pan_status']
 
 
+@pytest.mark.parametrize('kind,expected', [('work', ''), ('file', 'true')])
+def test_title_size_follows_the_final_work_or_file_name(real_metadata, kind, expected):
+    catalog = real_metadata.catalog
+    row = dict(card(kind, metadata_key='tmdb:tv:123'), display_title='海'*29)
+    catalog.page['items'] = [row]
+    catalog.catalog.execute(catalog.params, 17, catalog.rpc)
+    _, item, _ = catalog.rows[0]
+    assert item.getProperty('Bobbi.Title.zh') == ('作品中文' if kind == 'work' else row['display_title'])
+    assert item.getProperty('Bobbi.Title.Wide') == expected
+
+
 def test_real_apply_keeps_file_name_and_source_detail_in_actual_skin_fields(real_metadata):
     catalog = real_metadata.catalog
     row = card('file', metadata_key='tmdb:tv:123', year=2026)

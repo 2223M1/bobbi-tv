@@ -209,7 +209,6 @@ def decorate(item, card, projections=None):
                 item.setProperty(prefix + '.Title.zh', title)
                 item.setProperty(prefix + '.Title.en', '')
             item.setProperty('AM6B.Title.original', '')
-            item.setProperty('Bobbi.Title.Wide', 'true' if wide_title(title) else '')
 
 
 def origin_is_current(params, expected, origin, rpc):
@@ -513,8 +512,6 @@ def _append_cards(entry, account, query, page, mode, source_name):
             'Bobbi.Review.State': card.get('review_state', ''),
             'Bobbi.Catalog.MediaKind': card.get('media_kind', 'unknown'),
             'Bobbi.Title.zh': title}
-        if wide_title(title):
-            properties['Bobbi.Title.Wide'] = 'true'
         if card['entity_kind'] == 'file' and specs:
             properties['Bobbi.Catalog.FilenameSpecs'] = specs
         variants = variants_target(card, account, query, wall_stamp=wall_stamp)
@@ -559,6 +556,10 @@ def _append_cards(entry, account, query, page, mode, source_name):
             decorate(item, card, projections)
         except (ImportError, AttributeError, ValueError, TypeError, KeyError, RuntimeError):
             pass  # Missing public metadata cannot hide a real local file.
+        # A translated work can replace its provisional title. File cards
+        # instead restore their exact name after metadata decoration.
+        headline = item.getProperty('Bobbi.Title.zh') or title
+        item.setProperty('Bobbi.Title.Wide', 'true' if wide_title(headline) else '')
         if card['entity_kind'] == 'file' and hasattr(item, 'addContextMenuItems'):
             item.addContextMenuItems([(_tr(91626, '整理这个原文件'), 'RunPlugin(' + route(
                 action='personal_catalog_manage', object_id=card['entity_id'],
