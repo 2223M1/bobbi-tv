@@ -734,6 +734,44 @@ def test_home_can_finish_its_interrupted_probe_after_a_long_source_selection(qua
     assert s.properties[gs.PROP_LIVE_SURFACE] == str((10000, 9999))
 
 
+@pytest.mark.parametrize('outcome', ['new_draw', 'timeout', 'other_base', 'other_modal', 'disabled', 'old_counter'])
+def test_expired_selector_can_only_reprobe_the_live_base_it_displaced(qualified_renderer, outcome):
+    s = qualified_renderer
+    s.surface[:] = 10000, 9999
+    s.live()
+    props = _dialog(s, _PLUGIN_SKIN + 'source_select.xml', 13001)
+    s.publish(10 if outcome == 'old_counter' else 19, glass_quads_last_frame=0, glass_slots_last_frame=0)
+    assert s.tick() == 'classic' and DRAW_MODE not in props
+    old = s.stats.stat().st_mtime - 22
+    os.utime(s.stats, (old, old))
+    s.now += 22
+    assert s.tick() == 'classic'
+    s.surface[:] = 10000, 9999
+    if outcome == 'other_base':
+        s.surface[0] = 10025
+    elif outcome == 'other_modal':
+        _dialog(s, _ADD_SOURCE, 13001)
+    elif outcome == 'disabled':
+        (s.runtime / 'mode').write_bytes(b'0\n')
+    if outcome not in ('new_draw', 'timeout'):
+        assert s.tick() == 'classic'
+        assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+        return
+    assert s.tick() == 'probe'
+    assert not s.properties.get(gs.PROP_LIVE_SURFACE)
+    if outcome == 'timeout':
+        s.now += 4
+        assert s.tick() == 'classic'
+        s.publish(20, glass_slots_last_frame=5)
+        assert s.tick() == 'classic'
+        return
+    # Expired overlay stats cannot supply even the first fresh swap count.
+    s.publish(20, glass_slots_last_frame=5)
+    assert s.tick() == s.tick() == 'probe'
+    s.publish(21, glass_slots_last_frame=5)
+    assert s.tick() == 'live'
+
+
 def test_repeated_covers_consume_one_base_probe_budget_and_never_lend_a_frame(qualified_renderer, monkeypatch):
     s = qualified_renderer
     s.surface[:] = 10025, 0

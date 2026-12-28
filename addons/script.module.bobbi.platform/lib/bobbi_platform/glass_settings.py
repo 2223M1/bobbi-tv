@@ -674,12 +674,11 @@ class RendererWatch:
         self.modal = None
         return False
 
-    def _holding_background(self, state, sample):
+    def _has_live_background(self, state):
         # A closed or covered dialog can be recycled between observer ticks.
-        # Only an unchanged, witnessed base frame can be held under an overlay.
         return (self.frame is not None and self.frame[2] == 'live' and self.modal is None
-                and self.frame[0][1] in (-1, 0, 9999)
-                and sample.get('sample') == self.frame[1] and state.is_live_for(self.frame[0]))
+                and self.frame[0] == self.probe_window and self.frame[0][1] in (-1, 0, 9999)
+                and state.is_live_for(self.frame[0]))
 
     def tick(self):
         import xbmc
@@ -734,11 +733,18 @@ class RendererWatch:
                 # brief glimpse of Home between a prompt and the selector
                 # must not spend its entire probe budget hidden from view.
                 covered = bool(self.probe_window and self.probe_window[0] == surface[0])
-                if covered and self._holding_background(state, sample):
+                live_base = covered and self._has_live_background(state)
+                if live_base and sample.get('sample') == self.frame[1]:
                     self.last_swaps = None
                     mode, surface = 'live', self.frame[0]
                 else:
-                    if (covered and self.probe_since is not None and not self.probe_blocked
+                    if (live_base and sample['detail'] == 'AWAITING_GLASS_DRAW'
+                            and sample['sample'][:2] == self.frame[1][:2]
+                            and sample['total_swaps'] > self.frame[3]['total_swaps']):
+                        # The overlay displaced a verified base. If its empty
+                        # sample expires, permit one bounded probe on reveal.
+                        self._covered_base_elapsed = 0.0
+                    elif (covered and self.probe_since is not None and not self.probe_blocked
                             and self.probe_window[1] in (-1, 0, 9999)
                             and _modal_window(self.probe_window) is None and _qualified(self.probe_window)):
                         elapsed = time.monotonic() - self.probe_since
