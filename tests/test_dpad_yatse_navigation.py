@@ -123,7 +123,8 @@ def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_actio
     inline = root.find(".//control[@id='9880']")
     assert inline.findtext('content') == '$VAR[DetailInlineFeed]'
     assert inline.findtext('enable') == '$EXP[DetailInlineReady]'
-    for direction in ('onup', 'onleft', 'onback'):
+    assert actions.findtext("defaultcontrol[@always='true']") == '985'
+    for direction in ('onup', 'onleft'):
         assert inline.findtext(direction) == 'SetFocus($VAR[DetailInlineOrigin])'
     for direction in ('ondown', 'onright'):
         assert inline.findtext(direction) == 'noop'
@@ -132,6 +133,10 @@ def test_dialog_video_info_removes_scrollbar_trap_and_preserves_horizontal_actio
     views = ET.parse(SKIN / 'Includes_Views.xml')
     origin = views.find("variable[@name='DetailInlineOrigin']")
     assert [value.text for value in origin] == ['985', '984', '988', '981']
+    # A script alone allows the same physical Back action to reach the dialog.
+    assert [(b.get('condition'), b.text) for b in inline.findall('onback')] == [
+        (v.get('condition'), v.text) for v in origin
+    ]
     assert all(f'Control.IsVisible({v.text})' in v.get('condition') for v in origin[:-1])
     feed = views.find("variable[@name='DetailInlineFeed']")
     assert all(v.get('condition') and '$EXP[DetailHas' in v.get('condition') for v in feed)

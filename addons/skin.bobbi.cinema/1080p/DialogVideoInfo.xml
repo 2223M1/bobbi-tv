@@ -210,6 +210,8 @@
     </control>
 
     <control type="grouplist" id="9000">
+      <!-- Enter at the first available action even when a prior dialog ended on another tab. -->
+      <defaultcontrol always="true">985</defaultcontrol>
       <animation effect="slide" end="0,-88" time="0" condition="$EXP[DetailCompact]">Conditional</animation>
       <animation effect="slide" end="0,-64" time="0" condition="$EXP[DetailNoCredits]">Conditional</animation>
       <left>328</left><top>607</top><width>1512</width><height>72</height>
@@ -331,7 +333,11 @@
       <enable>$EXP[DetailInlineReady]</enable>
       <onup>SetFocus($VAR[DetailInlineOrigin])</onup>
       <onleft>SetFocus($VAR[DetailInlineOrigin])</onleft>
-      <onback>SetFocus($VAR[DetailInlineOrigin])</onback>
+      <!-- Kodi executes SetFocus but only a numeric target consumes Back. -->
+      <onback condition="$EXP[DetailVersions] + Control.IsVisible(985)">985</onback>
+      <onback condition="$EXP[DetailCast] + Control.IsVisible(984)">984</onback>
+      <onback condition="$EXP[DetailRelated] + Control.IsVisible(988)">988</onback>
+      <onback>981</onback>
       <ondown>noop</ondown><onright>noop</onright>
       <include content="DetailFolderNavigation">
         <param name="condition">$EXP[DetailInlineTarget] + Container(9880).ListItem.IsFolder</param>
