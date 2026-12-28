@@ -71,11 +71,18 @@ def test_an_unproven_original_or_non_default_selection_cannot_override_audio(tra
     assert p.changes() == [SUBTITLE]
 
 
-def test_two_explicit_language_preferences_override_the_defaults(tracks):
+@pytest.mark.parametrize('audio,code,subtitle,subcode', [
+    ('Korean', 'kor', 'Japanese', 'jpn'),
+    ('Hindi', 'hin', 'Indonesia', 'ind'),
+    ('Indonesia', 'ind', 'Hindi', 'hin'),
+    ('German', 'ger', 'French', 'fre'),
+    ('Greek', 'gre', 'Dutch', 'dut'),
+])
+def test_two_explicit_language_preferences_override_the_defaults(tracks, audio, code, subtitle, subcode):
     p = tracks
-    p.settings.update(auto_audio_language='Korean', subtitle_language='Japanese')
-    p.audio_rows[8]['language'] = 'kor'
-    p.sub_rows[7]['language'] = 'jpn'
+    p.settings.update(auto_audio_language=audio, subtitle_language=subtitle)
+    p.audio_rows[8]['language'] = code
+    p.sub_rows[7]['language'] = subcode
     p.start()
     assert p.changes() == [('Player.SetAudioStream', dict(playerid=1, stream=8)),
                            ('Player.SetSubtitle', dict(playerid=1, subtitle=7, enable=True))]
@@ -227,3 +234,14 @@ def test_only_a_real_submitted_resume_preserves_kodis_remembered_tracks_and_off(
     assert p.changes() == ([] if continuing else [AUDIO, SUBTITLE])
     if continuing:
         assert not p.reads and not p.visible
+
+
+def test_every_saved_track_option_maps_to_an_actual_stream_language(tracks):
+    from bobbi_platform.track_preferences import _LANGUAGES
+    from lib.clients.subtitle.utils import get_language_code, language_code_to_name
+
+    for option in _LANGUAGES:
+        code = get_language_code(option)
+        assert code and len(code) == 3, option
+        assert get_language_code(language_code_to_name(code)) == code
+    assert get_language_code('Indonesian') == get_language_code('Indonesia')
