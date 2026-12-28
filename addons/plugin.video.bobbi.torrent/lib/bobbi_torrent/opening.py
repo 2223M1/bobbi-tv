@@ -18,7 +18,7 @@ SMALL_RESERVE_BYTES = 16 * MIB
 
 def current_span(detail):
     spans = detail.get('ranges', {})
-    return spans.get('extra') or spans.get('tail') or spans.get('head') or {}
+    return spans.get('reserve') or spans.get('extra') or spans.get('tail') or spans.get('head') or {}
 
 
 def ranges(length, chunk):
@@ -110,6 +110,32 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     desired = min(64 * MIB, (bitrate - rate) * 90 + bitrate * 4, tail_start)
     affordable = rate * (remaining - 15) * .75
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
+
+
+def reserve_end(length, duration, reads, tail_start):
+    """End (exclusive) of a continuous reserve for repeatedly slow reads.
+
+    A single long handshake or a fast cached burst cannot trigger this.
+    Limit the reserve to a short horizon and the same 64 MiB ceiling as
+    large files. The resolver still owns the deadline and any extension.
+    """
+    if not duration or not all(k in reads for k in ('head', 'tail', 'extra')):
+        return 0
+    rate = length / duration
+    probes = [reads[k] for k in ('head', 'tail', 'extra')]
+    if any(not 0 < r.delivery_rate() < rate for r in probes):
+        return 0
+    # The mandatory reads alone must have taken at least our usual
+    # slow-source threshold. Do not punish a single slow optional read.
+    if sum(r.finished - r.start for r in probes[:2]) < STALL_MS / 1000:
+        return 0
+    elapsed = sum(r.finished - r.start for r in probes)
+    supply = sum(r.received for r in probes) / elapsed
+    if supply >= .8 * rate:
+        return 0
+    deficit = (rate - supply) * min(180, duration)
+    # A short high-bitrate opening can consume more than the file mean.
+    return min(64 * MIB, tail_start, math.ceil((deficit + rate * 24) / MIB) * MIB)
 
 
 class RangeRead:
@@ -293,7 +319,7 @@ class SelectedOpening:
         try:
             return read_range(session, self.url, self.length, start, end, (3.05, idle_limit),
                               self._check_read, record, capture=name == 'head',
-                              recheck=None if name == 'extra' else lambda: self._request_recheck(stats))
+                              recheck=(lambda: self._request_recheck(stats)) if name in ('head', 'tail') else None)
         finally:
             with self.lock:
                 stats.finished = self.clock()
@@ -321,9 +347,10 @@ class SelectedOpening:
                     with self.lock:
                         deadline = self.deadline
                     extra = 0
+                    duration = duration_hint(head)
                     if len(self.spans) == 2:
                         now = self.clock()
-                        extra = extra_prefix(self.length, duration_hint(head), rate,
+                        extra = extra_prefix(self.length, duration, rate,
                                              deadline - now, self.spans[1][0], size)
                     with self.lock:
                         self.base_ready = True
@@ -339,6 +366,18 @@ class SelectedOpening:
                             self.extra_exit = 'unavailable'
                             # Both required ranges were already received in full.
                             # Identity and range-contract errors remain terminal.
+                    if self.extra_exit == 'complete':
+                        end = reserve_end(self.length, duration, self.reads, self.spans[1][0])
+                        start = size + extra
+                        if end > start:
+                            # Keep the same progress loop, selection checks, and
+                            # single explicit wait decision as the required spans.
+                            with self.lock:
+                                self.target += end - start
+                                self.base_ready = False
+                            self._read(session, 'reserve', start, end - 1)
+                            with self.lock:
+                                self.base_ready = True
             finally:
                 session.close()
         except BackendError as error:

@@ -331,11 +331,18 @@ def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit(
     clock = Clock()
     opened, reader = make_opening(clock, length, rate)
     with opened:
+        assert reader.started.wait(2)
+        assert not opened.done.wait(.12)
+        # The original 90 seconds are exhausted. More download time
+        # requires an explicit decision, without another head/EOF request.
+        assert not opened.snapshot()[3] and 90 <= clock.now < 91
+        opened.continued(360)
         assert opened.done.wait(2)
         assert opened.snapshot()[0]
-    assert reader.calls[-1] == (MIB, MIB + extra - 1)
-    assert opened.extra_exit == 'complete'
-    assert clock.now < 90
+    assert reader.calls[2] == (MIB, MIB + extra - 1)
+    assert reader.calls[3][0] == reader.calls[2][1] + 1
+    assert reader.calls[3][1] < min(64*MIB, length - MIB)
+    assert opened.extra_exit == 'complete' and 90 < clock.now < 360
 
 
 @pytest.mark.parametrize('case', ['head_cancel', 'tail_cancel', 'extra_cancel', 'extra_headers',
