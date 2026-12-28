@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "99ade45d9d0e7f77dc98a168e04de6936e2d56b83fa6adb7ca7935c36465b71d",
+      "addon.xml": "7c73805c805eb6ae69b18b4114991464e63e1dc114bd1b0b2b968b86937d5300",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "68ed87f9bd00f2422987e62ab436f780879d8f2e6a78c7cb9d0dc7ceceb106ce",
+      "CHANGELOG.md": "0edcf897f41ce9500c446749bba6894493ed6c04a22b553155fdf9ad09e18083",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -403,21 +403,22 @@
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
     },
     "plugin.video.bobbi.torrent": {
-      "addon.xml": "f3f1179df516833a1246e1784be5f5e7304968c52f4b1c60f51635e8cafb0569",
+      "addon.xml": "87d63be7e0130f26330e9aceb0b0b08b1047b2306164391e3f2aa9aaf5f60b24",
       "default.py": "afa389cc519498ac473b679811380971304dc90de9a87d82d10f49b6f850e571",
       "lib/bobbi_torrent/__init__.py": "10979390e1dd6391dc9eafad434efe8a0abf15554b8bf8510c5f1f366d8c9739",
       "lib/bobbi_torrent/backend.py": "892c84129c2d45f6a826a9ac74ec8de6a677a66979a78fec25753ae41951a7ec",
       "lib/bobbi_torrent/entry.py": "6f53e1164584e713dfc9dae28ee85d5a51176a0727933c33e3c40b264ddf7768",
       "lib/bobbi_torrent/http_io.py": "7ad706bd840cfe01b761f060401a599b9d5815aae2063dc2da4fe6db12effae2",
-      "lib/bobbi_torrent/opening.py": "238cf32fc3cef7fb3e1896b02b690fbe1751532a88cc5cbc5f68dfcc20a1853c",
-      "lib/bobbi_torrent/owner.py": "dcd9bc9bba08a318a3d7fd6fc5dc02f1c4682870a0d8bb7530895851562f051f",
-      "lib/bobbi_torrent/resolver.py": "a195a472e355df9ffbbfecafcad4e5b0f363c3743cf84b3941504e87c4ba3818",
+      "lib/bobbi_torrent/mp4.py": "8025f395ffd6608bf35846a5ff63ac2788a483df28b3175bd8401169196fa74d",
+      "lib/bobbi_torrent/opening.py": "feeba746c91b4875e7a9513d7dec20a357d0931a25a53a8f74f1c4d1f80250e1",
+      "lib/bobbi_torrent/owner.py": "557ccc90b812f20a5dc3f99b7a73f2246fac9a04d88bc82d6264c1016dd85cbf",
+      "lib/bobbi_torrent/resolver.py": "190071c2bd0d3c126b351357bb3fc2ac493e4d2d964ad7dae169ff547e775806",
       "lib/bobbi_torrent/stock.py": "d8e684d765adf9da78139596c886cb0dcd34335d0eec57e05574ceb032ce3c44",
       "lib/bobbi_torrent/torrent_identity.py": "e111b781086b9f6bd5bddc3b580d97e6accf66b81837e3d5bd4cbf53496b3497",
       "README.md": "0283b5cc864387aedddbd89a1139428dc1b00910dd7915d4f74943a274224d75",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
-      "resources/language/resource.language.en_gb/strings.po": "1edf3387fd3c0eacf0715f64cbb8f50d94c59e0e18b7922b26b9cf995da622cf",
-      "resources/language/resource.language.zh_cn/strings.po": "852c579e9086c745df07b248ffa0c58d0dfaaaf6ce61f0d12250a7a63c052a10"
+      "resources/language/resource.language.en_gb/strings.po": "f8be708aad6cf677f2e1b8ba1b0c259db2cace4fbc48affe0ba4b93ae25d4cab",
+      "resources/language/resource.language.zh_cn/strings.po": "bbb0f9e2a2c6f5e468092a43f13b5fc9abc131b991ee152774968d568d09b6ba"
     },
     "repository.bobbi": {
       "addon.xml": "faa6bb87da173f8014e5b29f7df1d7af468ec7c632206bf128d6d125ff3cfd3f",
@@ -461,7 +462,7 @@
       "resources/tmdb-logo.svg": "9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648"
     },
     "script.bobbi.start": {
-      "addon.xml": "50a4bce36a774b1770d9930ea73adbae30b2f2c2ec69513f3eec9c8c73d29e1d",
+      "addon.xml": "fb9121d386cb0f36a7379702efbc1dabd569cfee9538174469ddbcaf018668a9",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
