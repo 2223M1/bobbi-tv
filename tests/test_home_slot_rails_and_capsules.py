@@ -60,6 +60,15 @@ def _eval_kodi_bool(expr: str, expressions: dict[str, str], state: dict) -> bool
         return True
     if s == 'false':
         return False
+    if s == 'String.IsEmpty(Window(Home).Property(BobbiRail))':
+        return not state.get('remembered')
+    m = re.fullmatch(r'String\.Is(Equal|Empty)\(Container\((\d+)\)\.ListItem\.(?:Property|Art)\(([\w.]+)\)(?:,(\w+))?\)', s)
+    if m:
+        field = state.get('cards', {}).get(int(m[2]), {}).get(m[3], '')
+        return field == m[4] if m[1] == 'Equal' else not field
+    m = re.fullmatch(r'Integer\.IsEqual\(Container\((\d+)\)\.NumItems,1\)', s)
+    if m:
+        return state.get('counts', {}).get(int(m[1]), 0) == 1
     if s == 'String.IsEmpty(Window(Home).Property(Bobbi.Home.Ready))':
         return state.get('starting', False)
     if s == 'String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)':
@@ -225,6 +234,45 @@ def test_slot_reordering_hiding_corrupt_fallback_and_all_hidden_recovery():
     assert reset_btn is not None
     assert reset_btn.findtext('label') == '$LOCALIZE[31564]'
     assert reset_btn.findtext('onclick') == 'RunScript(script.bobbi.setup,home_rails_reset)'
+
+
+def test_first_home_previews_real_cards_without_reordering_or_remembering_an_empty_library():
+    spec = generator.load_spec(ROOT / generator.SPEC)
+    tree = ET.fromstring(generator.render(spec, ET.parse(ROOT / generator.SKIN / 'Includes_Titles.xml').getroot()))
+    expressions = {e.get('name'): e.text for e in tree.findall('expression')}
+    welcome = {'Bobbi.Resume.Action': 'library'}
+    tv = {'Bobbi.Rail.State': 'ready', 'Bobbi.CardKey': 'tmdb:tv:1'}
+    movie = {'Bobbi.Rail.State': 'ready', 'Bobbi.CardKey': 'tmdb:movie:2'}
+    recent = {'Bobbi.Emby.SourceId': 'server'}
+    cards = {9810: welcome, 9825: recent, 9830: tv, 9840: movie}
+
+    def initial(items, **state):
+        state.setdefault('counts', {cid: 1 for cid in items})
+        return _eval_var(tree, 'HomeContentFocus', expressions, dict(state, cards=items))
+
+    assert initial(cards) == '9830'
+    assert initial({**cards, 9825: dict(recent, poster='art.jpg')}) == '9825'
+    assert initial(cards, bools={'BobbiHideRail_popular_tv': True}) == '9840'
+    assert initial(cards, updating={9830: True}) == '9840'
+    assert initial({9810: welcome, 9825: recent}) == '9810'
+    assert initial({9810: welcome, 9830: {'Bobbi.Rail.State': 'ready'}}) == '9810'
+    for state in ('empty', 'loading', 'auth_required', 'stale', 'error'):
+        assert initial({9810: welcome, 9830: {**tv, 'Bobbi.Rail.State': state}}) == '9810'
+    assert initial(cards, remembered=9810) == '9810'
+    assert initial(cards, remembered=9840) == '9840'
+    assert initial(cards, remembered=9860) == '9810'
+    assert initial(cards, strings={'BobbiRailSlot2': 'popular_movies'}) == '9840'
+    assert initial(cards, strings={'BobbiRailSlot1': 'continue_watching', 'BobbiRailSlot2': 'popular_movies'}) == '9810'
+    assert initial(cards, strings={'BobbiRailSlot1': 'popular_movies'}) == '9840'
+    assert initial(cards, counts={9810: 2, 9830: 20}) == '9810'
+    assert initial(cards, updating={9810: True}) == '9810'
+    for action in ('add', 'retry', ''):
+        assert initial({**cards, 9810: {'Bobbi.Resume.Action': action}}) == '9810'
+    # The preview is not a new rank. Up still reaches both earlier rows.
+    for name, focused, expected in [('HomeRailUp', 9830, '9825'), ('HomeRailUp', 9825, '9810'),
+                                    ('HomeRailDown', 9810, '9825'), ('HomeRailDown', 9830, '9840')]:
+        state = dict(counts={cid: 1 for cid in cards}, focused=focused, cards=cards)
+        assert _eval_var(tree, name, expressions, state) == expected
 
 
 def test_glass_settings_home_rail_manager_persists_only_skin_settings():

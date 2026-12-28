@@ -33,6 +33,14 @@ def matches(expression, populated=(), focus=0, remembered=0, updating=(), hidden
         return True
     exprs = _expressions()
     slots = slots or {}
+    if '.ListItem.' in expression:
+        # This matrix supplies one ordinary item per populated row. Reuse
+        # the card-aware interpreter for the initial preview conditions.
+        from test_home_slot_rails_and_capsules import _eval_kodi_bool
+        return _eval_kodi_bool(expression, exprs, dict(
+            rank={k: str(v) for k, v in ranks.items()}, bools=dict.fromkeys(hidden, True),
+            remembered=remembered, strings=slots, counts=dict.fromkeys(populated, 1),
+            updating=dict.fromkeys(updating, True)))
     expression = expression.replace("String.IsEqual(Window(Home).Property(Bobbi.Home.Ready),true)", str(ready))
     while '$EXP[' in expression:
         expression = re.sub(

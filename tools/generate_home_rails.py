@@ -372,6 +372,33 @@ def _rail_neighbor(doc, rails, name, position_label, *, upwards=False):
     return variable
 
 
+def _library_preview(focus, rails):
+    """Prefer real cards over the initial library hint, without changing any rail's rank."""
+    if rails[0]['route'] != 'continue_watching':
+        return
+    resume = rails[0]['control_id']
+    first = _rank_at(rails[0], 1)
+    # Evaluate the full default-order check once, only for a settled library
+    # hint. Real history, Add Source, Retry and explicit choices stay first.
+    hint = (f'String.IsEqual(Container({resume}).ListItem.Property(Bobbi.Resume.Action),library) + '
+            f'Integer.IsEqual(Container({resume}).NumItems,1) + !Container({resume}).IsUpdating + '
+            'String.IsEmpty(Window(Home).Property(BobbiRail)) + $EXP[BobbiDefaultRailOrder]')
+    _value(focus, resume, f'{first} + ![{hint}]')
+    for slot, rail in enumerate(rails[1:], 2):
+        cid = rail['control_id']
+        item = f'Container({cid}).ListItem'
+        if rail['route'] == 'emby_rail':
+            # Recent server cards have no rail state. A generic folder icon
+            # offers no artwork for the first preview.
+            card = f'!String.IsEmpty({item}.Property(Bobbi.Emby.SourceId)) + !String.IsEmpty({item}.Art(poster))'
+        elif rail['route'] in ('catalog', 'anime_catalog', 'personal_catalog'):
+            card = (f'String.IsEqual({item}.Property(Bobbi.Rail.State),ready) + '
+                    f'!String.IsEmpty({item}.Property(Bobbi.CardKey))')
+        else:
+            continue
+        _value(focus, cid, f'{first} + {_rank_at(rail, slot)} + !Container({cid}).IsUpdating + {card}')
+
+
 def render(spec, title_source, *, root=ROOT):
     """Pure deterministic compiler; title fallback rules have one handwritten owner."""
     validated = validate(spec, root=root)
@@ -469,6 +496,7 @@ def render(spec, title_source, *, root=ROOT):
             ET.SubElement(doc, 'expression', name=f'BobbiRailAvailable_{cid}').text = enabled
             _value(focus, cid, f'{_remembered(cid)} + $EXP[BobbiRailAvailable_{cid}]')
         _rank_labels(doc, rows, rails)
+        _library_preview(focus, rails)
         for slot, rail in _rail_positions(rails):
             _value(focus, rail['control_id'], _rank_at(rail, slot))
         _value(focus, 9701, '$EXP[BobbiHomeUpdating]')
