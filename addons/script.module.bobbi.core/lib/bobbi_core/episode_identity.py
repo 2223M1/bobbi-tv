@@ -411,7 +411,8 @@ def check_transport_episode_file(raw, path, releases=(), require_work=True):
         releases = [title for title in releases if not regular_pack(title)]
         path = '/'.join([part for part in parts[:-1] if not regular_pack(part)] + parts[-1:])
     check_episode_scope(path, releases, value['catalog_aliases'], value['season'],
-                        year, require_work=require_work)
+                        year, require_work=require_work,
+                        range_episode=value['episode'] if 'candidate_scope' in value else None)
     if 'candidate_scope' in value:
         if value['candidate_scope'] not in ('unscoped-range-v1', 'catalog-s1-explicit-v1'):
             raise ValueError('Unknown episode candidate scope')

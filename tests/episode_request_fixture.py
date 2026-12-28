@@ -39,7 +39,7 @@ def _detail_cache():
 
 
 def produced_request(request_id, info_hash, season, episode, release_title,
-                     locator=None, action='play_magnet', details=None):
+                     locator=None, action='play_magnet', details=None, restricted_range=False):
     from bobbi_core import episode_identity
     from bobbi_torrent.entry import parse_request
     details = details or dict(id=1, name='Series', original_name='Series', first_air_date='2020-01-01',
@@ -73,6 +73,8 @@ def produced_request(request_id, info_hash, season, episode, release_title,
     data = dict(selection_policy='exact', request_id=request_id, mode='tv', title=details['name'],
         ids={'tmdb_id': identifier}, tv_data=dict(season=season, episode=episode),
         info_hash=info_hash if action == 'play_magnet' else '', source_title=release_title)
+    if restricted_range:
+        data['require_catalog_episode_binding'] = True
     def fixture_import(name, globals=None, locals=None, fromlist=(), level=0):
         return modules[name] if name in modules else builtins.__import__(name, globals, locals, fromlist, level)
     # Limit injection to these compiled functions; concurrent lifecycle tests
@@ -83,5 +85,9 @@ def produced_request(request_id, info_hash, season, episode, release_title,
                                         locator if action != 'play_magnet' else '', data)
     assert len(cache_reads) == 2
     request = parse_request([url.split('?', 1)[0], '1', '?' + url.split('?', 1)[1]])
-    assert json.loads(request['episode_binding'])['version'] == 2
+    proof = json.loads(request['episode_binding'])
+    if restricted_range:
+        assert proof['candidate_scope'] in ('unscoped-range-v1', 'catalog-s1-explicit-v1')
+    else:
+        assert proof['version'] == 2
     return request

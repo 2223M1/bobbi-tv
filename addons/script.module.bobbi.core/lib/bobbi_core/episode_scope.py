@@ -19,7 +19,7 @@ from .torrent_episode_matching import _release_season_contexts
 _BONUS = re.compile(r'(?i)(?<![a-z0-9])(?:ova|oav|oad|ona|sp|specials?|extras?|bonus|'
     r'movie|film|ncop|nced|pv|cm)(?![a-z0-9])|剧场版|劇場版|特别篇|特別篇|番外|特典')
 _RANGE = re.compile(r'(?i)(?<![a-z0-9])s0*([1-9]\d?)[ ._]*[-~–～][ ._]*s0*([1-9]\d?)(?![a-z0-9])')
-_EP_RANGE = re.compile(r'(?<!\d)(?:全\s*)?\d{1,3}\s*[-~–～]\s*\d{1,3}(?:\s*[话話集])?(?!\d)')
+_EP_RANGE = re.compile(r'(?i)(?<![a-z0-9])(?:全\s*)?(\d{1,3})\s*[-~–～]\s*(\d{1,3})(?:\s*[话話集])?(?!\d)')
 _PACK = re.compile(r'(?i)\b(?:complete(?:\s+(?:tv\s+)?series|\s+collection)?|batch|collection|'
     r'full\s+series|all\s+seasons)\b|合集|全集|全')
 _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms|evo|f4v|'
@@ -97,6 +97,8 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
             text = text[group.end():]
     text = re.sub(r'^[★☆*\s]*(?:[1-9]|1[0-2]|[一二三四五六七八九十]{1,3})\s*月新番[★☆*\s]*', '', text, count=1)
     text, named = _consume_aliases(text, aliases)
+    # The width of a complete 1920×1080 token is not an asserted year.
+    text = re.sub(r'(?i)(?<![a-z0-9])(\d{3,4})×(\d{3,4})(?![a-z0-9])', r'\1x\2', text)
     dated = re.compile(r'(?i)(?<![a-z0-9])((?:19|20)\d{2})(?![a-z0-9])')
     if years and any(int(match[1]) not in years for match in dated.finditer(text)):
         return 'conflict'
@@ -151,7 +153,8 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     if tokens is None:
         return 'unknown'
     for _, token, _ in tokens:
-        token = re.sub(r'^[\W_]+|[\W_]+$', '', token)
+        # Retain the balanced closer in e.g. [FLAC(Jap,Eng) Sub(Jap,Eng)].
+        token = re.sub(r'^[\W_]+|(?:[^\w)]|_)+$', '', token)
         if not token:
             continue
         if re.fullmatch(r'(?:19|20)\d{2}', token):
@@ -211,7 +214,7 @@ def release_scope(title, aliases, season, year=None, allow_pack=True, filename=F
     return _release_scope(title, names, season, year, allow_pack, filename)
 
 
-def check_episode_scope(path, releases, aliases, season, year=None, require_work=True):
+def check_episode_scope(path, releases, aliases, season, year=None, require_work=True, range_episode=None):
     """Check the selected file and every semantically relevant ancestor.
 
     Pure episode basenames may inherit a complete work alias from their
@@ -239,7 +242,14 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         if not isinstance(text, str) or not text:
             continue
         context = release_scope(text, aliases, season, year)
-        _, named = _consume_aliases(unicodedata.normalize('NFKC', text), aliases)
+        residual, named = _consume_aliases(unicodedata.normalize('NFKC', text), aliases)
+        # A directory like "Series 01-16 Fin" declares a pack, even without
+        # bracketed range tags. It must cover this episode and cannot name
+        # another work, including on the sole-file fallback route.
+        if range_episode is not None and any(
+                context not in ('matched', 'context') or not 1 <= int(m[1]) <= range_episode <= int(m[2])
+                for m in _EP_RANGE.finditer(residual)):
+            raise ValueError('Pack does not cover the selected catalogue episode')
         scoped = bool(named or release_season_markers(text) or _BONUS.search(text)
                       or re.search(r'(?i)\bseason\b|[季期]', text))
         related = index < len(releases) or inside_work_branch or scoped
