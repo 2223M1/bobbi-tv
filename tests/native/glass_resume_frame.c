@@ -430,6 +430,58 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
     free(actual);
 }
 
+static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLContext context,
+                                   EGLSurface surface, GLuint program, GLuint nav) {
+    const EGLint size[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
+    EGLSurface other = eglCreatePbufferSurface(display, config, size);
+    assert(other != EGL_NO_SURFACE);
+    GLuint vbo;
+    glGenBuffers(1, &vbo);
+    assert(vbo);
+    const float verts[][2] = {{20,20}, {320,20}, {20,180}, {320,180}};
+    const unsigned short indices[] = {0,1,2,2,1,3};
+    enum { ARRAYS, ELEMENTS, FBO, VIEWPORT, FAILED, SURFACE, PLAYER, N_CASES };
+    for (int kind = 0; kind < N_CASES; ++kind) {
+        BobbiTag barrier = {.kind = TAG_BARRIER, .slot = 4, .shapeOrRoi = kind == PLAYER ? 0 : 2};
+        register_tag(test_barrier, &barrier);
+        uint64_t shared = g_gpu.slots[1].shared;
+        home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        assert(!!tls_afterHero == (kind != PLAYER));
+        if (kind == ARRAYS || kind == ELEMENTS) {
+            glBindTexture(GL_TEXTURE_2D, test_base);
+            glUseProgram(program);
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STATIC_DRAW);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+            glEnableVertexAttribArray(0);
+            if (kind == ARRAYS) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            else glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+            glDisableVertexAttribArray(0);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glUseProgram(0);
+        } else if (kind == FBO) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        } else if (kind == VIEWPORT) {
+            glViewport(0, 0, 1920, 1080);
+        } else if (kind == FAILED) {
+            PFN_eglSwapBuffers swap = real_eglSwapBuffers;
+            real_eglSwapBuffers = fail_swap;
+            assert(!eglSwapBuffers(display, surface));
+            real_eglSwapBuffers = swap;
+        } else if (kind == SURFACE) {
+            assert(eglMakeCurrent(display, other, other, context));
+        }
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        assert(!tls_navFromHero && g_gpu.slots[1].shared == shared);
+        assert(glGetError() == GL_NO_ERROR);
+        if (kind == SURFACE) assert(eglMakeCurrent(display, surface, surface, context));
+        test_now += 16666667;
+        assert(eglSwapBuffers(display, surface));
+    }
+    glDeleteBuffers(1, &vbo);
+    assert(eglDestroySurface(display, other));
+}
+
 static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext context) {
     EGLint size[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
@@ -526,6 +578,8 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
     }
     snapshot_stats("shared");
     test_hero_extent(display, surface, program, art, nav, pill, image);
+    glViewport(0, 0, 1920, 1080);
+    test_marker_boundaries(display, config, context, surface, program, nav);
     free(actual);
     free(reference);
     free(image);
