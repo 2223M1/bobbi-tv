@@ -276,3 +276,38 @@ def test_wrapped_torznab_error_does_not_restore_station_or_cache_empty_success(c
     result = search(value, query_cache=cache)
     assert not result and result.completion.failed == 1
     assert cache.get('jackett-query', url) is None
+
+
+@pytest.mark.parametrize('withdraw', [False, True])
+def test_first_live_batch_precedes_cache_writes_without_caching_picker_changes(chain, withdraw):
+    from test_provider_streaming import client, rss, search
+    from threading import Event
+    calls, cancelled = [], Event()
+
+    def request(url, **unused):
+        if 't=indexers' in url:
+            response = Response(b'<indexers><indexer id="a" configured="true"/></indexers>')
+            response.raise_for_status = lambda: None
+            return response
+        return Response(rss('Original'))
+
+    def save(kind, key, rows):
+        calls.append(kind)
+        if kind == 'jackett-query':
+            assert rows[0].title == 'Original'
+
+    def publish(rows):
+        calls.append('publish')
+        rows[0].title = 'Picker display'
+        if withdraw:
+            cancelled.set()
+
+    value = client(chain, ['http://fixture.invalid/item'], request)
+    value._configured_indexers = None
+    cache = SimpleNamespace(get=lambda *a: None, put=save)
+    result = search(value, publish=publish, query_cache=cache, cancelled=cancelled.is_set)
+    if withdraw:
+        assert not result and calls == ['publish']
+    else:
+        assert [row.title for row in result] == ['Original']
+        assert calls == ['publish', 'jackett-inventory', 'jackett-query']

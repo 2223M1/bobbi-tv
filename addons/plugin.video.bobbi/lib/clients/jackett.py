@@ -254,6 +254,15 @@ class Jackett(BaseClient):
         budget = min(25, self._timeout()) if publish is not None else min(8, self._timeout())
         deadline = min(deadline if deadline is not None else float('inf'), time.monotonic() + budget)
         inventory_key = self.base_url + '&t=indexers&configured=true'
+        pending_cache = []
+
+        def save_pending():
+            for entry in pending_cache:
+                if cancelled() or time.monotonic() >= deadline:
+                    break
+                query_cache.put(*entry)
+            pending_cache.clear()
+
         if self._configured_indexers is None and query_cache is not None:
             cached_inventory = query_cache.get('jackett-inventory', inventory_key)
             if cached_inventory and self._valid_inventory(cached_inventory[0]):
@@ -279,8 +288,8 @@ class Jackett(BaseClient):
             self._indexer_anime_caps = {node.get('id'): self._anime_caps(node)
                                        for node in root.findall('indexer') if node.get('id') in ids}
             if query_cache is not None and not cancelled() and time.monotonic() < deadline:
-                query_cache.put('jackett-inventory', inventory_key, [dict(ids=ids,
-                    movie=self._indexer_caps, anime=self._indexer_anime_caps)])
+                pending_cache.append(('jackett-inventory', inventory_key, [dict(ids=ids,
+                    movie=self._indexer_caps, anime=self._indexer_anime_caps)]))
         # Inventory is shared across titles, but scheduling belongs to this
         # search. A preceding movie must not change an anime's first work slots.
         self._configured_indexers = sorted(self._configured_indexers,
@@ -290,6 +299,7 @@ class Jackett(BaseClient):
         if disabled_indexers:
             active_indexers = [idx for idx in self._configured_indexers if idx not in disabled_indexers]
             if not active_indexers:
+                save_pending()
                 return SearchResults([], SearchCompletion())
             self._configured_indexers = active_indexers
         titles = list(dict.fromkeys([query] + [q for q in title_queries if isinstance(q, str) and q.strip()]))[:3]
@@ -376,15 +386,21 @@ class Jackett(BaseClient):
             if parsed is None or cancelled() or time.monotonic() >= deadline:
                 parse_failures += 1
                 return None
-            results.extend(parsed)
             if query_cache is not None:
                 key = getattr(response, '_bobbi_query_url', None)
                 if key is not None:
-                    query_cache.put('jackett-query', key, parsed)
-            if parsed and publish is not None and not cancelled() and time.monotonic() < deadline:
-                # The caller applies the same media/episode identity filter
-                # to streamed and final rows before the stable list session.
-                publish(SearchResults(parsed, SearchCompletion(1, succeeded=1)))
+                    pending_cache.append(('jackett-query', key, parsed))
+            # Only the first live batch can get ahead of its SQLite writes.
+            # The picker may annotate rows, so give it an isolated copy then.
+            if results or not parsed or publish is None:
+                save_pending()
+            results.extend(parsed)
+            if parsed and publish is not None:
+                from copy import deepcopy
+                batch = deepcopy(parsed) if pending_cache else parsed
+                if not cancelled() and time.monotonic() < deadline:
+                    publish(SearchResults(batch, SearchCompletion(1, succeeded=1)))
+                save_pending()
             return parsed
         # Leave a bounded settle margin inside the provider's original budget.
         # Successful responses are parsed on arrival, never discarded merely
@@ -393,6 +409,7 @@ class Jackett(BaseClient):
                                       deadline=deadline - .25, cancelled=cancelled,
                                       request_timeout=request_timeout, on_response=parse_ready,
                                       **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+        save_pending()  # No live query, or all transports failed.
         parse_failures += len(responses) - processed
         receipt = getattr(responses, 'fanout_receipt', None)
         receipt = receipt if isinstance(receipt, FanoutReceipt) else None
