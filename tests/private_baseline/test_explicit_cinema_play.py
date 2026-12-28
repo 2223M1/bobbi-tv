@@ -91,6 +91,39 @@ def owned(file_id):
     return owned_sources.candidates((None, None, call), 'emby', target)[0]
 
 
+def test_ok_owns_picker_before_the_click_and_only_the_click_can_select(window, monkeypatch):
+    from bobbi_core import share_failure
+    monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
+    context = window.item_information = dict(mode='movies', query='Fixture', ids=dict(tmdb_id=42))
+    session = window.source_session = SourceListSession(context, lambda rows: rank_sources(rows, context))
+    session.auto_quality, session.auto_prepared = 1080, None
+    session.indexed_transport = (SimpleNamespace(is_current=lambda: True), None, None)
+    window.source_pump = SimpleNamespace(scope_current=lambda: True)
+    window._auto_select_pending, window._auto_select_deadline = True, float('inf')
+    window._selection_locked = window._source_interacted = False
+    window._empty_dialog, window._source_closed = 13042, Event()
+    window.action_exitkeys_id, window.list_sources = {10, 92}, []
+    window.getFocusId = lambda: 1300
+    actions = []
+    window._handle_quality_select_action = lambda: actions.append('quality')
+    window._resolve_item = lambda row, **kw: actions.append(row.guid)
+    session.publish(session.epoch, 'owned', state='RUNNING')
+    ok = SimpleNamespace(getId=lambda: 7)
+    window.onAction(ok)
+    first = owned('a')
+    window.list_sources = [first]
+    session.publish(session.epoch, 'owned', [first], state='COMPLETE')
+    window._maybe_auto_select()
+    assert not actions and not session.confirmed
+    assert window._source_interacted and not window._auto_select_pending and not window._empty_dialog
+    window.onClick(1300)
+    window._source_cursor = lambda: (session.key(first), 0)
+    window.onAction(ok)
+    assert actions == ['quality']
+    window.onClick(1000)
+    assert actions == ['quality', first.guid]
+
+
 @pytest.mark.parametrize('case', ['eligible', 'multiple', 'partial', 'pending', 'timeout', 'hand',
                                    'back', 'missing_transport', 'quality', 'wrong', 'risk', 'generic',
                                    'stale', 'filtered', 'failed', 'profile', 'post_hand', 'post_back',

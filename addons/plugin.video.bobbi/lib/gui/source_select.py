@@ -351,9 +351,19 @@ class SourceSelect(BaseWindow):
                 self.setFocus(self.display_list)
 
     def onAction(self, action):
-        # SELECT arrives separately from onClick. Never retarget a pending OK.
-        self._empty_dialog = None
+        # Selection may finish between SELECT and the native control click.
+        # Take manual ownership now, but act only on the later onClick.
+        if action.getId() == 7:
+            self._take_manual_control()
+            return
         super().onAction(action)
+
+    def _take_manual_control(self):
+        self._empty_dialog = None
+        self._source_interacted = True
+        if getattr(self, '_auto_select_pending', False):
+            self._source_revision = -1
+        self._auto_select_pending = False
 
     def _eligible_for_auto_play(self, source, context):
         """Only independently bound personal files can skip manual selection."""
@@ -523,10 +533,7 @@ class SourceSelect(BaseWindow):
         # An explicit move, page, or pointer action takes ownership of the cursor.
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
             self._cursor_after_bind = None
-        self._source_interacted = True
-        if getattr(self, '_auto_select_pending', False):
-            self._source_revision = -1
-        self._auto_select_pending = False
+        self._take_manual_control()
         # Native dialog callbacks may yield while a popup is open. Retain its
         # cards/focus; producers may publish, but the window loop must not redraw.
         self._source_modal = True
