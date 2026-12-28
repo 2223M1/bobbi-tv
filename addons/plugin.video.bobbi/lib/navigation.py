@@ -25,7 +25,12 @@ def _resume_search_params(data, params):
     }
     if tv_data:
         search_params["tv_data"] = json.dumps(tv_data)
-    if params.get("start_over") == "true" or data.get("_bobbi_start_over") is True:
+    # A new source search carries work/episode details only. The exact-file
+    # resume check belongs to ordinary replay, after the picker has resolved.
+    file_bound = (data.get("resolved_backend") == "local_torrserver"
+                  or "_bt_history_key" in data or "_torrent" in data
+                  or ("info_hash" in data and "torrent_path" in data))
+    if file_bound or params.get("start_over") == "true" or data.get("_bobbi_start_over") is True:
         search_params["_bobbi_start_over"] = True
     else:
         from lib.cinema.frontend_contract import progress
@@ -95,8 +100,7 @@ def _reselect_cached_torrent(data, params):
     if not valid:
         notification("这条 BT 历史缺少完整作品资料，请重新进入作品选源；观看记录未修改。")
         return True
-    # Preserve the existing progress/start-over forwarding. No old proof is
-    # rewritten, no request is reserved for the child URL, and no source opens.
+    # No old proof is rewritten or reserved for the child URL.
     _open_resume_picker(data, params)
     return True
 

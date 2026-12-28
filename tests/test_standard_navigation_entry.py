@@ -24,6 +24,26 @@ ACCOUNT = dict(account_id='', authenticated=False, epoch=0)
 DATA = dict(selection_policy='exact', type='Direct', url='https://media.example/selected.mkv')
 
 
+@pytest.mark.parametrize('binding', [dict(resolved_backend='local_torrserver'),
+    dict(_bt_history_key='a'*64), dict(_torrent={}), dict(info_hash='a'*40, torrent_path='old.mkv'), {}])
+def test_explicit_source_search_never_transfers_a_bound_bt_offset(binding, monkeypatch):
+    monkeypatch.syspath_prepend(str(PLUGIN))
+    source = PLUGIN / 'lib/navigation.py'
+    function = next(n for n in ast.parse(source.read_text(encoding='utf-8')).body
+                    if isinstance(n, ast.FunctionDef) and n.name == '_resume_search_params')
+    namespace = dict(json=json)
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
+    history = dict(title='Show', mode='tv', ids={'tmdb_id': 12}, tv_data={'season': 1, 'episode': 2},
+                   progress=62.5, _resume_offset_seconds=125, subtitles_path=['old.srt'], **binding)
+    params = namespace['_resume_search_params'](history, {})
+    assert params['force_select'] and json.loads(params['tv_data']) == history['tv_data']
+    assert not {'_resume_offset_seconds', 'subtitles_path', '_torrent', '_bt_history_key'} & params.keys()
+    if binding:
+        assert params['_bobbi_start_over'] is True and '_bobbi_resume_percent' not in params
+    else:
+        assert params['_bobbi_resume_percent'] == 62.5 and '_bobbi_start_over' not in params
+
+
 @pytest.fixture(params=['play_media', 'play_from_pack'])
 def entry(request, tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(PLUGIN))
