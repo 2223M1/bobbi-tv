@@ -1,24 +1,26 @@
 from abc import ABC, abstractmethod
 from typing import Any, Callable, List, Optional
 
-from requests import Session
-from requests.adapters import HTTPAdapter
-
-try:
-    from urllib3.util.retry import Retry
-except ImportError:
-    from requests.packages.urllib3.util.retry import Retry
-
 from lib.domain.torrent import TorrentStream
 from lib.utils.kodi.utils import notification
 
 
 class BaseClient(ABC):
-    def __init__(self, host: Optional[str], notification: Optional[Callable]) -> None:
+    def __init__(self, host: Optional[str], notification: Optional[Callable], *, default_session=True) -> None:
         self.host = host.rstrip("/") if host else ""
         self.notification = notification
-        self.session = Session()
         self.timeout = (5, 15)
+        if not default_session:
+            return
+        from requests import Session
+        from requests.adapters import HTTPAdapter
+
+        try:
+            from urllib3.util.retry import Retry
+        except ImportError:
+            from requests.packages.urllib3.util.retry import Retry
+
+        self.session = Session()
         retry = Retry(
             total=2,
             backoff_factor=0.5,

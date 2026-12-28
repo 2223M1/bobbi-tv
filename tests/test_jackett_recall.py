@@ -311,3 +311,135 @@ def test_first_live_batch_precedes_cache_writes_without_caching_picker_changes(c
     else:
         assert [row.title for row in result] == ['Original']
         assert calls == ['publish', 'jackett-inventory', 'jackett-query']
+
+
+@pytest.fixture
+def primed_jackett(chain, monkeypatch):
+    from bobbi_core import provider_cache
+    from test_provider_streaming import rss
+    clock, calls = [1000], []
+    monkeypatch.setattr(provider_cache, 'time', lambda: clock[0])
+    cache = provider_cache.ProviderResultCache(backend(), 'scope', hours=.5, retain_titles=True)
+
+    def request(url, **options):
+        fields = parse_qs(urlsplit(url).query)
+        if fields['t'] == ['indexers']:
+            calls.append('inventory')
+            result = Response(b'<indexers><indexer id="a" configured="true"/></indexers>')
+            result.raise_for_status = lambda: None
+            return result
+        if fields['q'][0].startswith('Other'):
+            calls.append('alias')
+            return Response()
+        dated = fields['q'] == ['Fixture 2020']
+        calls.append('dated' if dated else 'broad')
+        return Response(rss(fields['apikey'][0])) if dated else Response()
+
+    def client(*, key='first', disabled=(), module=chain.jackett, injected=True):
+        session = SimpleNamespace(headers={}, get=request) if injected else None
+        return module.Jackett('http://fixture.invalid', key, '9117', None, session=session,
+                              disabled_indexers=disabled)
+
+    def search(value, **options):
+        return value.search('Fixture', 'movies', year=2020, query_cache=cache, **options)
+
+    assert search(client()).completion.complete and sorted(calls) == ['broad', 'dated', 'inventory']
+    calls.clear()
+    return SimpleNamespace(client=client, search=search, calls=calls, clock=clock, cache=cache)
+
+
+def test_warm_plan_still_checks_inventory_and_queries_without_http_imports(chain, primed_jackett, monkeypatch):
+    import builtins
+    from test_provider_streaming import LIB
+    case = primed_jackett
+    case.clock[0] += 7
+    loaded, seen = builtins.__import__, []
+
+    def guard(name, globals=None, locals=None, fromlist=(), level=0):
+        if (name.split('.')[0] in ('requests', 'urllib3', 'chardet') or name == 'lib.clients.jackett_fanout'
+                or (name == 'lib.clients' and 'jackett_fanout' in (fromlist or ()))):
+            pytest.fail('unexpected transport import during warm lookup: ' + name)
+        return loaded(name, globals, locals, fromlist, level)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, '__import__', guard)
+        chain.load('lib.clients.base', LIB / 'clients/base.py')
+        module = chain.load('lib.clients.jackett', LIB / 'clients/jackett.py')
+        result = case.search(case.client(module=module, injected=False), publish=seen.extend)
+        disabled = case.search(case.client(module=module, injected=False, disabled=('a',)))
+        stop = []
+        case.clock[0] += 31
+        revoked = case.search(case.client(module=module, injected=False),
+                              publish=stop.extend, cancelled=lambda: bool(stop))
+    assert not case.calls and not disabled and disabled.completion.planned == 0
+    assert stop and not revoked and revoked.completion.skipped == 2
+    assert [row.title for row in seen] == [row.title for row in result] == ['first']
+    assert result.completion.succeeded == result.completion.planned == 2
+    assert result.completion.snapshot_age >= 7 and result.fanout_diagnostic_ref
+
+
+@pytest.mark.parametrize('change,expected', [
+    ('expired-empty', ['broad']), ('inventory', ['inventory']),
+    ('alias', ['alias', 'alias']),
+    ('account', ['broad', 'dated', 'inventory']), ('refresh', ['broad', 'dated', 'inventory']),
+])
+def test_cached_rows_never_substitute_for_a_required_request(primed_jackett, change, expected):
+    case = primed_jackett
+    key = 'second' if change == 'account' else 'first'
+    value = case.client(key=key)
+    if change == 'expired-empty':
+        case.clock[0] += 31
+    elif change == 'inventory':
+        case.cache.put('jackett-inventory', value.base_url + '&t=indexers&configured=true', [{}])
+    elif change == 'refresh':
+        case.cache.refresh = True
+    result = case.search(value, title_queries=('Other',) if change == 'alias' else ())
+    assert sorted(case.calls) == expected
+    assert result.completion.complete and [row.title for row in result] == [key]
+
+
+@pytest.mark.parametrize('caller,expected', [(None, 10.5), (5, 5)])
+def test_first_adapter_load_keeps_the_original_provider_and_caller_budgets(chain, monkeypatch, caller, expected):
+    from bobbi_core.search_completion import SearchCompletion, SearchResults
+    clock, opened, budgets = [1.0], [], []
+
+    def session():
+        clock[0] += 1.5
+        opened.append(SimpleNamespace(headers={}))
+        return opened[-1]
+
+    def inventory(http, url, deadline, cancelled):
+        budgets.append(deadline)
+        return SearchResults([], SearchCompletion(1, timed_out=1))
+
+    monkeypatch.setattr(requests, 'Session', session)
+    monkeypatch.setattr(chain.jackett, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(chain.fanout, 'fetch_inventory', inventory)
+    client = chain.jackett.Jackett('http://fixture.invalid', '', '9117', None)
+    assert not opened
+    result = client.search('Fixture', 'movies', deadline=caller)
+    assert result.completion.timed_out == 1 and budgets == [expected]
+    assert len(opened) == 1 and client.session is opened[0]
+
+
+def test_lazy_jackett_session_keeps_existing_adapter_and_injection_contracts(chain, monkeypatch):
+    class OtherClient(chain.jackett.BaseClient):
+        def search(self):
+            pass
+
+        def parse_response(self):
+            pass
+
+    monkeypatch.setattr(chain.jackett, 'USER_AGENT_HEADER', {'User-Agent': 'Fixture'})
+    default = chain.jackett.Jackett('http://fixture.invalid', '', '9117', None)
+    with OtherClient('http://fixture.invalid', None).session as other, default.session as direct:
+        assert direct is default.session and direct is not other
+        assert direct.headers['User-Agent'] == 'Fixture'
+        assert direct.verify is other.verify is True
+        assert other.adapters['https://'].max_retries.total == 2
+        assert direct.adapters['https://'].max_retries.total == 0
+    with requests.Session() as supplied:
+        supplied.headers['X-Existing'] = 'retained'
+        borrowed = chain.jackett.Jackett('http://fixture.invalid', '', '9117', None, session=supplied)
+        assert borrowed.session is supplied and supplied.headers['X-Existing'] == 'retained'
+        assert supplied.headers['User-Agent'] == 'Fixture'

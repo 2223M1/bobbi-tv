@@ -1,12 +1,13 @@
+from __future__ import annotations
 import concurrent.futures
 import re
+from functools import cached_property
 from math import ceil
 import time
 import xml.etree.ElementTree as ET
-from typing import Any, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 from urllib.parse import quote, urlencode, urlsplit
 
-import requests
 import xbmc
 
 from lib.clients.base import BaseClient
@@ -16,7 +17,9 @@ from lib.utils.general.utils import USER_AGENT_HEADER
 from bobbi_core.jackett_protocol import normalize_btih
 from lib.utils.kodi.settings import get_jackett_timeout
 from lib.utils.kodi.utils import get_setting, notification, translation
-from lib.utils.parsers import xmltodict
+
+if TYPE_CHECKING:
+    import requests
 
 
 def _normalize_jackett_host(host: str) -> str:
@@ -48,6 +51,7 @@ def discover_jackett_indexers(
     session: Optional[requests.Session] = None,
 ) -> List[dict]:
     """Return configured Jackett sub-indexers as ``[{'id': ..., 'title': ...}, ...]``."""
+    import requests
     norm_host = _normalize_jackett_host(host)
     if not norm_host:
         return []
@@ -90,13 +94,14 @@ class Jackett(BaseClient):
         session: Optional[requests.Session] = None,
         *, settings_getter=None, disabled_indexers=None, profile_root=None,
     ) -> None:
-        super().__init__(host, notification)
+        super().__init__(host, notification, default_session=False)
         self.apikey = apikey
         self.port = port
         self.host = host
         self.base_url = self._make_base_url("all")
-        self.session = session or requests.Session()
-        self.session.headers.update(USER_AGENT_HEADER.copy())
+        if session is not None:
+            self.session = session
+            self.session.headers.update(USER_AGENT_HEADER.copy())
         self._configured_indexers = None
         self._indexer_caps = {}
         self._indexer_anime_caps = {}
@@ -105,6 +110,14 @@ class Jackett(BaseClient):
         self._setting = settings_getter or (lambda key: get_setting(key))
         self._timeout = ((lambda: int(settings_getter('jackett_timeout', 20)))
                          if settings_getter is not None else lambda: get_jackett_timeout())
+
+    @cached_property
+    def session(self):
+        """Use the dedicated Jackett session only when the plan needs live IO."""
+        import requests
+        session = requests.Session()
+        session.headers.update(USER_AGENT_HEADER.copy())
+        return session
 
     def _get_disabled_indexers(self) -> frozenset:
         if self._disabled_indexers is not None:
@@ -187,6 +200,7 @@ class Jackett(BaseClient):
             return SearchResults([], SearchCompletion(len(req_urls), timed_out=len(req_urls)))
         req_timeout = max(0.01, min(8.0, float(timeout), remaining))
 
+        import requests
         own_session = session is None
         sess = session or requests.Session()
         if own_session:
@@ -243,7 +257,6 @@ class Jackett(BaseClient):
         admission but cannot publish after return. Identity filtering remains
         downstream and is applied equally to streamed and final candidates.
         """
-        from lib.clients.jackett_fanout import fetch_independent, fetch_inventory
         from bobbi_core.search_completion import SearchCompletion, SearchResults
         if cancelled is None:
             monitor = xbmc.Monitor()
@@ -252,9 +265,21 @@ class Jackett(BaseClient):
         # to use the existing user budget instead of abandoning most aliases at
         # eight seconds. Background callers still own their shorter deadline.
         budget = min(25, self._timeout()) if publish is not None else min(8, self._timeout())
-        deadline = min(deadline if deadline is not None else float('inf'), time.monotonic() + budget)
+        caller_deadline = deadline if deadline is not None else float('inf')
+        deadline = min(caller_deadline, time.monotonic() + budget)
         inventory_key = self.base_url + '&t=indexers&configured=true'
         pending_cache = []
+        fanout = session = None
+
+        def transport():
+            nonlocal deadline
+            # Adapter initialization used to precede the provider budget.
+            # Moving it behind cache reads must never move the caller's cutoff.
+            start = time.monotonic()
+            from lib.clients import jackett_fanout
+            session = self.session
+            deadline = min(caller_deadline, deadline + (time.monotonic() - start))
+            return jackett_fanout, session
 
         def save_pending():
             for entry in pending_cache:
@@ -271,8 +296,11 @@ class Jackett(BaseClient):
                 self._indexer_caps = value['movie']
                 self._indexer_anime_caps = value['anime']
         if self._configured_indexers is None:
-            inventory = fetch_inventory(self.session, self.base_url + '&t=indexers&configured=true',
-                                        deadline, cancelled, **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+            if cancelled():
+                return SearchResults([], SearchCompletion(1, skipped=1))
+            fanout, session = transport()
+            inventory = fanout.fetch_inventory(session, inventory_key, deadline, cancelled,
+                **({'slot_factory': slot_factory} if slot_factory is not None else {}))
             if not inventory:
                 return SearchResults([], inventory.completion)
             discovery = inventory[0]
@@ -335,7 +363,7 @@ class Jackett(BaseClient):
             # One bounded native search also gives all groups equal discovery;
             # downstream full-alias and exact season/episode gates still apply.
             urls.insert(0, self._build_url(self._make_base_url('nyaasi'), query, 'anime'))
-        from lib.clients.fanout_diagnostics import FanoutReceipt, make_plan, observe
+        from lib.clients.fanout_diagnostics import FanoutReceipt, make_plan, new_receipt, observe
         cached_rows, missing, cached_count, cached_age = [], [], 0, 0
         first_rows, first_count = 0, 0
         cache_observed_at = time.monotonic()
@@ -372,9 +400,6 @@ class Jackett(BaseClient):
         plan = make_plan(missing, query, mode, season, episode, year,
             title_queries, anime_title_queries, anime_absolute_query, anime_release_query,
             movie_tmdb_id, movie_imdb_id)
-        request_timeout = 2.0
-        if mode == 'movies' or (mode == 'tv' and (anime_title_queries or anime_absolute_query or anime_release_query)):
-            request_timeout = self._first_wave_timeout(missing, deadline)
         results, parse_failures, processed = list(cached_rows), 0, 0
         def parse_ready(response):
             nonlocal parse_failures, processed
@@ -405,13 +430,28 @@ class Jackett(BaseClient):
         # Leave a bounded settle margin inside the provider's original budget.
         # Successful responses are parsed on arrival, never discarded merely
         # because a different request runs to this network deadline.
-        responses = fetch_independent(self.session, plan, budget=budget,
-                                      deadline=deadline - .25, cancelled=cancelled,
-                                      request_timeout=request_timeout, on_response=parse_ready,
-                                      **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+        if missing:
+            if cancelled():
+                return SearchResults([], SearchCompletion(len(planned_urls), skipped=len(planned_urls)))
+            if fanout is None:
+                fanout, session = transport()
+            request_timeout = 2.0
+            if mode == 'movies' or (mode == 'tv' and (anime_title_queries or anime_absolute_query or anime_release_query)):
+                request_timeout = self._first_wave_timeout(missing, deadline)
+            responses = fanout.fetch_independent(session, plan, budget=budget,
+                deadline=deadline - .25, cancelled=cancelled,
+                request_timeout=request_timeout, on_response=parse_ready,
+                **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+            receipt = getattr(responses, 'fanout_receipt', None)
+        else:
+            # An aggregate provider hit is only a seed. This branch requires
+            # the current inventory and every distinct planned query to hit.
+            responses = SearchResults([], SearchCompletion())
+            receipt = new_receipt(plan)
+            if receipt is not None:
+                receipt.user_cancel_observability = 'caller_callback'
         save_pending()  # No live query, or all transports failed.
         parse_failures += len(responses) - processed
-        receipt = getattr(responses, 'fanout_receipt', None)
         receipt = receipt if isinstance(receipt, FanoutReceipt) else None
         if receipt is not None:
             observe(receipt, 'emit', 'parse_complete')
@@ -723,6 +763,7 @@ class Jackett(BaseClient):
         year: Optional[int] = None,
         anime_absolute_query: str = '',
     ) -> Optional[List[TorrentStream]]:
+        import requests
         try:
             results = []
             futures = []
@@ -833,7 +874,10 @@ class Jackett(BaseClient):
                 try:
                     return self._search_cinema(query, mode, season, episode, categories,
                                                additional_params, year, anime_absolute_query, anime_release_query, title_queries, movie_years, movie_tmdb_id, movie_imdb_id, anime_title_queries, cancelled, deadline, publish, query_cache, slot_factory)
-                except requests.Timeout:
+                except OSError as error:
+                    import requests
+                    if not isinstance(error, requests.Timeout):
+                        raise
                     # A timed-out inventory request precedes the bounded fanout.
                     from bobbi_core.search_completion import SearchCompletion, SearchResults
                     return SearchResults([], SearchCompletion(1, timed_out=1))
@@ -876,6 +920,7 @@ class Jackett(BaseClient):
             if (root.tag.rsplit('}', 1)[-1] != 'rss' or len(channels) != 1
                     or any(node.tag.rsplit('}', 1)[-1] == 'error' for node in root.iter())):
                 raise ValueError('Invalid RSS search response')
+            from lib.utils.parsers import xmltodict
             res_dict = xmltodict.parse(res.content)
             if res_dict:
                 rss = res_dict.get('rss')
