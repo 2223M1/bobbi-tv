@@ -11,8 +11,17 @@ from .paths import installation_root
 from .updates import Busy, _Lock
 
 
-def after_switch(profile, dialog, *, sounds=None, optics=None, live=False):
-    """Observe the single native keep-skin decision before either optional change."""
+def first_install():
+    """Repairs, upgrades and reinstalls keep the previous profile choices."""
+    state = read_installation(installation_root())
+    if (installed_sequence(state) and state['phase'] == 'complete' and not state.get('previous_tx')
+            and {glass.SKIN, 'plugin.video.bobbi'} <= {row['id'] for row in state['items']}
+            and not any(row['had_old'] for row in state['items'])):
+        return state
+
+
+def after_switch(profile, dialog, *, first=None, optics=None, live=False):
+    """Observe the single native keep-skin decision before optional changes."""
     from .ce_install_ui import KodiHost
     kodi = KodiHost()
     xbmc, monitor = kodi.xbmc, kodi.monitor
@@ -30,9 +39,15 @@ def after_switch(profile, dialog, *, sounds=None, optics=None, live=False):
         # Kodi can close a declined confirmation just before rolling back.
         if monitor.waitForAbort(.35) or not kept() or kodi.skin() != glass.SKIN:
             return
-        if sounds is not None:
-            from .ui_sounds import show_theme
-            show_theme(dialog, host=kodi, binding=profile, first=sounds)
+        if first is not None:
+            try:
+                from .ui_sounds import show_theme
+                show_theme(dialog, host=kodi, binding=profile, first=first)
+            except Exception:
+                # A missing optional resource cannot cancel the user's
+                # independent choice of appearance. Recheck the visit below.
+                if hasattr(xbmc, 'log'):
+                    xbmc.log('[bobbi] SOUND_THEME_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
         if optics is not None and kept() and kodi.skin() == glass.SKIN:
             optics.activate(dialog, kodi, kept, live=live)
     except (OSError, RuntimeError, ValueError, ImportError, AttributeError) as error:

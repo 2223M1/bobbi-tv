@@ -26,15 +26,6 @@ GAIN = 'audiooutput.guisoundvolume'
 RECEIPT = 'ui-sound-theme.json'
 
 
-def first_install():
-    """Do not turn repair, upgrade or a new visit into a first-use prompt."""
-    state = read_installation(installation_root())
-    if (installed_sequence(state) and state['phase'] == 'complete' and not state.get('previous_tx')
-            and {CINEMA, BOBBI, 'plugin.video.bobbi'} <= {
-                row['id'] for row in state['items'] if not row['had_old']}):
-        return state
-
-
 def _read(key):
     result = kodi.rpc('Settings.GetSettingValue', {'setting': key})
     if not isinstance(result, dict) or 'value' not in result:
@@ -214,7 +205,7 @@ class SoundTheme:
 
 
 def visit(root, current, *, entered):
-    """Bounded, nonblocking native-skin observation. No new user prompts here."""
+    """Observe a native skin change without blocking playback or opening dialogs."""
     if not (root / RECEIPT).is_file() or not current():
         return None
     from .ce_kodi_host import KodiHost
@@ -233,14 +224,16 @@ def visit(root, current, *, entered):
         now = time.monotonic()
         if now < due:
             return True
-        if now - started > 45 or not theme.valid() or host.xbmc.getSkinDir() != skin:
+        if not theme.valid() or host.xbmc.getSkinDir() != skin:
             return False
-        due = now + .2
+        # A user can leave another modal open as long as they like. Reduce
+        # the probing rate, but keep the pending release until a settled visit.
+        due = now + (.2 if now - started <= 45 else 1.)
         if host._is_keep_skin_dialog(skin):
-            ready = now + .55  # Closing the dialog can precede Kodi's rollback.
+            ready = due + .35  # Closing the dialog can precede Kodi's rollback.
             return True
         if host.xbmc.getCondVisibility('System.HasVisibleModalDialog'):
-            ready = max(ready, now + .55)
+            ready = max(ready, due + .35)
             return True
         if now < ready:
             return True

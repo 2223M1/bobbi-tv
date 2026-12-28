@@ -357,14 +357,13 @@ def main():
     system = 'android' if xbmc.getCondVisibility('System.Platform.Android') else 'kodi'
     capabilities = probe(rpc, system)
     first_run = sys.argv[1:] == ['first_run'] and capabilities.get('standard_playback') is True
-    glass_start = sounds = None
+    glass_start = first_state = None
     if first_run:
-        from bobbi_platform.cinema_start import FirstCinema
+        from bobbi_platform.cinema_start import FirstCinema, first_install
         glass_start = FirstCinema.offer(menu_profile)
-        from bobbi_platform.sound_theme import first_install
         try:
             if xbmc.getSkinDir() != 'skin.bobbi.cinema':
-                sounds = first_install()
+                first_state = first_install()
         except (OSError, RuntimeError, ValueError):
             pass
     helper = None
@@ -511,9 +510,9 @@ def main():
                 if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
                     return
                 changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
-                if changed is True and first_run and (sounds is not None or glass_start is not None):
+                if changed is True and first_run and (first_state is not None or glass_start is not None):
                     from bobbi_platform.cinema_start import after_switch
-                    after_switch(menu_profile, dialog, sounds=sounds, optics=glass_start,
+                    after_switch(menu_profile, dialog, first=first_state, optics=glass_start,
                                  live=action == 'live_cinema')
                 return
         elif action == 'updates':

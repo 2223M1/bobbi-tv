@@ -1,6 +1,7 @@
 """Exercise the real setup, profile receipt and stock dialog lifecycle off-device."""
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace as NS
 from xml.etree import ElementTree as ET
 
@@ -278,6 +279,42 @@ def test_transient_upgrade_handoff_and_external_ownership_revocation(sounds):
     p.skin = STOCK
     SoundTheme(p.host).remove()
     assert p.writes == [BOBBI] and not p.receipt_path.exists()
+
+
+@pytest.mark.parametrize('result', ['keep', 'revert', 'profile'])
+def test_a_long_native_modal_defers_release_until_the_actual_outcome(sounds, result):
+    p = sounds
+    p.enter()
+    p.skin, p.modal = STOCK, True
+    tick = p.watch()
+    for delay in (1, 45, 120):
+        p.clock += delay
+        assert tick() and p.writes == [BOBBI]
+    p.modal = False
+    if result == 'revert':
+        p.skin = CINEMA
+    elif result == 'profile':
+        p.switched = True
+    p.clock += 2
+    assert not tick() and p.writes == ([BOBBI, KODI] if result == 'keep' else [BOBBI])
+    assert len(p.asks) == 1 and not p.dialogs
+
+
+@pytest.mark.parametrize('failure', ['missing', 'translation', 'dialog', 'profile', 'playback', 'abort'])
+def test_sound_failure_cannot_take_away_separate_optics_consent(sounds, monkeypatch, failure):
+    p = sounds
+    if failure == 'missing':
+        monkeypatch.setitem(sys.modules, 'bobbi_platform.ui_sounds', None)
+    else:
+        def broken(*args, **kwargs):
+            if failure in ('profile', 'playback', 'abort'):
+                setattr(p, {'profile': 'switched', 'playback': 'playing'}.get(failure, failure), True)
+            raise LookupError('missing optional sound resource')
+        monkeypatch.setattr(ui_sounds, '_text' if failure == 'translation' else 'show_theme', broken)
+    p.enter()
+    retained = failure in ('missing', 'translation', 'dialog')
+    assert p.changes == (['enabled'] if retained else [])
+    assert ('RestartApp' in p.builtins) == retained and not p.writes
 
 
 @pytest.mark.parametrize('case', ['switched', 'changed_owner', 'foreign', 'bad_readback', 'non_boolean', 'invalid'])
