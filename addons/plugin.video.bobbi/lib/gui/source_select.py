@@ -889,17 +889,19 @@ class SourceSelect(BaseWindow):
         movie_years = getattr(session, 'movie_years', None)
         menu_items = []
         rendered_recommended = None
-        for position, source in enumerate(self.list_sources):
-            key = key_for(source)
+        snapshot_rows = getattr(self, '_display_rows', None) or {}
+        for position, key in enumerate(keys):
+            source = desired[key]
             recommended = (key == recommended_key if session else position == 0)
             recommended = recommended and not getattr(source, 'shareFailure', '')
             if recommended:
                 rendered_recommended = key
-            # Reuse plain Stremio direct rows from the same published snapshot.
-            # Account, catalogue and other adapters may depend on live state.
+            # The session reuses a display copy only after comparing every
+            # field. Recheck BT recommendations and explicit filter changes.
             if (reuse and key in cards and previous_rows.get(key) is source
-                    and _plain_addon_card(source)
-                    and recommended == (key == previous_recommended)):
+                    and recommended == (key == previous_recommended)
+                    and _plain_addon_card(source, unchanged_torrent=(
+                        not recommended and not filter_change and snapshot_rows.get(key) is source))):
                 continue
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
@@ -913,7 +915,7 @@ class SourceSelect(BaseWindow):
                 recommended=recommended,
                 aliases=aliases,
                 fields=card_fields,
-                source_key=session.key(source) if session else None,
+                source_key=key if session else None,
                 movie_years=movie_years,
                 is_catalog_provider=bool(provider_for(source)),
                 translate=_tr,

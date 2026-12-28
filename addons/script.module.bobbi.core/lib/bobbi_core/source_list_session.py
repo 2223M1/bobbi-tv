@@ -66,11 +66,13 @@ class SourceListSession:
             changed = False
             append_only = True
             for choice, key, source in copies:
-                # Share epochs and stricter proof can also revise older siblings.
-                if key in self.entries or getattr(source, 'shareState', None):
-                    append_only = False
-                if key != self.confirmed:
-                    changed |= self._merge_row(key, source)
+                # Repeated identical releases do not invalidate other scores.
+                # Share epochs and stricter proof can still revise older siblings.
+                existed = key in self.entries
+                if key != self.confirmed and self._merge_row(key, source):
+                    changed = True
+                    if existed or getattr(source, 'shareState', None):
+                        append_only = False
                 if self._propagate_episode_proof(choice, key, source):
                     append_only = False
                     changed = True

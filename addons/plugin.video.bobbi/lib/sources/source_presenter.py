@@ -181,18 +181,23 @@ def get_source_indexer_label(source: TorrentStream, aliases: Optional[Dict], *, 
     return source.indexer
 
 
-def plain_addon_card(source: TorrentStream) -> bool:
+def plain_addon_card(source: TorrentStream, *, unchanged_torrent=False) -> bool:
     # An HTTP stream from an add-on is tagged "Stremio"; its indexer is the
     # manifest's short name. Never infer that type from a particular site name.
     if (
         source.debridType
         or source.addedToDebrid
-        or source.infoHash
         or source.sourceLibraries
         or source.shareState
         or source.shareFailure
         or source.preparedResourceId
     ):
+        return False
+    if source.type == IndexerType.TORRENT and source.indexer == 'Jackett':
+        return (unchanged_torrent and type(source) is TorrentStream and not source.isCached
+                and source.preparedMediaProfile is None and not source.catalogIdentity
+                and not source.stremioMetadata)
+    if source.infoHash:
         return False
     if source.type == IndexerType.STREMIO_DEBRID:
         return bool(source.addonKey and source.url and source.isCached)

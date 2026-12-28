@@ -368,7 +368,8 @@ def test_withdrawn_then_returning_card_gets_all_properties(window):
     assert returned.props == previous.props and returned.props['source_key'] == 'b'
 
 
-def test_append_only_ranks_one_new_row_but_rechecks_changed_context_and_share(monkeypatch):
+@pytest.mark.parametrize('repeat', [False, True])
+def test_append_only_ranks_one_new_row_but_rechecks_changed_context_and_share(monkeypatch, repeat):
     from bobbi_core.source_list_session import SourceListSession
     from lib.utils.general import cinema_source_rank as rank
     context = dict(mode='movies', query='Example')
@@ -386,7 +387,7 @@ def test_append_only_ranks_one_new_row_but_rechecks_changed_context_and_share(mo
     a, b = direct('A'), direct('B')
     session.publish(session.epoch, 'one', [a])
     first = dict(session.snapshot(full=True)['entries'])
-    session.publish(session.epoch, 'two', [b])
+    session.publish(session.epoch, 'two', [a, b] if repeat else [b])
     second = dict(session.snapshot(full=True, previous=first)['entries'])
     assert calls == ['A', 'B']
     key = session.key(a)
@@ -412,6 +413,70 @@ def test_append_only_ranks_one_new_row_but_rechecks_changed_context_and_share(mo
     assert result['recommended_key'] == session.key(b)
     assert dict(result['entries'])[key].shareFailure == 'share_revoked'
     assert not third[key].shareFailure
+
+
+def test_jackett_unchanged_card_reuse_preserves_selection_and_refreshes_live_changes(window, monkeypatch):
+    from bobbi_core.source_list_session import SourceListSession
+    calls = []
+    original = ui.source_presenter.format_source_card
+
+    def render(row, **options):
+        calls.append(row.guid)
+        return original(row, **options)
+
+    def release(i):
+        return TorrentStream(type='Torrent', indexer='Jackett', guid=str(i), seeders=i, size=2**30,
+            title='Example.2024.1080p.WEB-DL.mkv', infoHash=f'{i:040x}',
+            sourceStations={'a': 'First'})
+
+    monkeypatch.setattr(ui.source_presenter, 'format_source_card', render)
+    context = dict(mode='movies', title='Example')
+    window.item_information = context
+    window._card_fields = ui._source_card_fields('source_select.xml', 'skin.bobbi.cinema')
+    session = window.source_session = SourceListSession(context,
+        lambda rows: sorted(rows, key=lambda row: -row.seeders))
+
+    def update(rows):
+        calls.clear()
+        assert session.publish(session.epoch, 'live', rows, state='RUNNING')
+        previous = getattr(window, '_display_rows', None)
+        view = session.snapshot(full=True, pin_focus=False, previous=previous)
+        window._display_rows = dict(view['entries'])
+        window.sources = list(window._display_rows.values())
+        window._recommended_key = view['recommended_key']
+        window.populate_sources_list(incremental=bool(previous))
+
+    a, b, c = map(release, (1, 2, 3))
+    update([a, b])
+    former, selected = window.display_list.items
+    assert former.getProperty('recommendation_status') == '推荐'
+    window.display_list.selected = 1
+    update([b, c])
+    assert calls == ['3', '2']
+    assert window.display_list.getSelectedItem() is selected
+    assert not former.getProperty('recommendation_status')
+    assert window.display_list.items[0].getProperty('recommendation_status') == '推荐'
+    # Same swarm and title, new station membership. Keep its native card and
+    # selection, but replace the previously formatted site list.
+    a.sourceStations = {'b': 'Second'}
+    update([a])
+    assert calls == ['3', '1']
+    assert selected.getProperty('source_site') == 'First、Second'
+    window.filter_applied, window.filtered_sources = True, [window.sources[-1]]
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.items == [selected]
+    assert selected.getProperty('recommendation_status') == '推荐'
+    window.filter_applied, window.filtered_sources = False, None
+    window.populate_sources_list(incremental=True, filter_change=True)
+    assert window.display_list.getSelectedItem() is selected
+    assert not selected.getProperty('recommendation_status')
+    a.shareFailure = 'identity_changed'
+    update([a])
+    assert selected.getProperty('status_plain') == '文件已变化'
+    window.display_list.selectItem(1)
+    key, position = window._source_cursor()
+    assert position == 1 and session.capture(session.epoch, key).guid == '2'
+    assert not session.publish(session.epoch, 'late', [release(4)])
 
 
 def test_quality_counts_reuse_unbound_labels_only_until_title_context_changes(window, monkeypatch):
