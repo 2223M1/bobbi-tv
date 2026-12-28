@@ -498,9 +498,25 @@ def test_supplement_poster_and_review_tracks_use_consistent_tvos_pitches():
 def test_details_keep_named_remote_actions_and_a_single_bright_focus_over_fanart():
     page = ET.parse(PICKERS/'extras.xml')
     detail = ET.parse(SKIN/'DialogVideoInfo.xml')
-    for tree in (page,detail):
-        image = tree.find(".//texture[@background='true']")
-        assert 0 < int(image.get('colordiffuse')[:2],16) <= 160
+    image = page.find(".//texture[@background='true']")
+    assert 0 < int(image.get('colordiffuse')[:2],16) <= 160
+    # Only the detail text column gets a local scrim. Preserve the art and
+    # render both barriers after it so navigation surfaces sample that scene.
+    layers = list(detail.find('controls'))
+    art = detail.find("controls/control[texture='$VAR[FanartImage]']")
+    scrim = detail.find("controls/control[texture='bobbi/glass/scrim-left.png']")
+    assert art.find('texture').get('colordiffuse') is None
+    for barrier in ('LGBarrierHero', 'LGBarrierNav'):
+        assert layers.index(art) < layers.index(scrim) < layers.index(detail.find(f"controls/include[.='{barrier}']"))
+    # The existing 1280 px gradient has alpha >= 164 through texel 84
+    # and falls to at most 1 at 680. Keep its dark end behind all plot text.
+    texture = scrim.find('texture')
+    right = int(texture.get('border').split(',')[2])
+    assert 0 < 1280 - right < 84
+    assert int(texture.get('colordiffuse')[:2], 16) >= 230
+    shift = int(scrim.findtext('width')) - 1280
+    assert shift + 84 >= bounds(control(detail, 4), (80, 140))[2]
+    assert shift + 680 < 1640
     ids = [10,11,15,16,17]
     for index,number in enumerate(ids):
         key = control(page,number)
