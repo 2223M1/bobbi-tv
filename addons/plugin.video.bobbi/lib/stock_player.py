@@ -10,6 +10,33 @@ _CAPTURE_PREPARED = object()
 _CAPTURE_HOST = object()
 
 
+def _restore_bt_position(history, data):
+    """Restore a position only after this request resolved the same exact file."""
+    from bobbi_core.playback_request import torrent_file_identity
+    from bobbi_core.torrent_subtitles import checked_context
+    from lib.cinema.frontend_contract import history_digest
+    if (history.get('_bobbi_start_over') or history.get('completed') is True
+            or history.get('_account') != data['_account']):
+        return
+    try:
+        current = data['_torrent']
+        file = current['file']
+        identity = torrent_file_identity(current['info_hash'], file['id'], file['path'], file['length'])
+        checked_context(history['_torrent'], identity)
+        if (history['info_hash'] != current['info_hash'] or type(history['file_id']) is not int
+                or history['file_id'] != file['id'] or history['torrent_path'] != file['path']
+                or history.get('torrent_file_bytes', file['length']) != file['length']
+                or ('_bt_history_key' in history and history['_bt_history_key'] != history_digest(identity))):
+            return
+    except (TypeError, KeyError, ValueError):
+        return
+    for key in ('_bobbi_resume_percent', '_resume_offset_seconds', 'trakt_resume_progress',
+                'simkl_resume_progress', 'nuvio_resume_percent'):
+        if key in history:
+            data.pop('_bobbi_start_over', None)
+            data[key] = history[key]
+
+
 def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False):
     """Consume the adapter URL once. Kodi only receives a resolved playable file."""
     from bobbi_torrent.entry import resolve_for_stock, failure_log
@@ -70,7 +97,7 @@ class JacktookPLayer:
         self._cinema_prepare_intent = None
         self.on_error = on_error
 
-    def run(self, data):
+    def run(self, data, *, bt_history=None):
         from lib.utils.kodi.utils import get_addon_handle
         if self._cinema_cancel.is_set():
             return
@@ -93,6 +120,8 @@ class JacktookPLayer:
             call('standard_playback', dict(operation='select', request_id=request, account=account))
         if str(data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
             resolve_bt_selection(data, call, self._cinema_cancel.is_set, self.prepared_session)
+            if bt_history is not None:
+                _restore_bt_position(bt_history, data)
         if not manual:
             call('standard_playback', dict(operation='subtitle_start', request_id=request,
                                            data=compact_subtitle_data(data)))

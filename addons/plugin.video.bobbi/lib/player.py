@@ -24,6 +24,18 @@ def play_selection(data, resolve, *, client):
     account = call('account_status', {})
     if data.get('_account') is not None and data['_account'] != account:
         raise ValueError('STANDARD_SELECTION_CHANGED')
+    history = None
+    if (data.get('resolved_backend') == 'local_torrserver' or '_bt_history_key' in data
+            or (data.get('type') == 'Torrent' and '_torrent' in data and not data.get('prepared_resource_id'))):
+        # Rebuild a source request. A historical file or next-episode proof
+        # must not constrain the picker or supply tracks to the new selection.
+        history = data
+        keys = ('url', 'magnet', 'info_hash', 'type', 'indexer', 'source_title',
+                'title', 'query', 'ids', 'mode', 'media_type', 'tv_data', 'anime',
+                'year', 'showtitle', 'poster', 'description', 'fanart', 'thumb',
+                'require_catalog_episode_binding', 'direct_playback_handoff')
+        data = {key: data[key] for key in keys if key in data}
+        data['_bobbi_start_over'] = True
     request = uuid4().hex
     selected = dict(data, request_id=request, _ui_reserved_request=request, selection_policy='exact',
                     _account=deepcopy(account))
@@ -42,7 +54,7 @@ def play_selection(data, resolve, *, client):
                 or resolved.get('_ui_reserved_request') != request or resolved.get('_account') != account):
             raise ValueError('STANDARD_SELECTION_CHANGED')
         player = JacktookPLayer(host_call=call, prepared_session=_prepared_session(client, resolved, account))
-        player.run(data=resolved)
+        player.run(data=resolved, bt_history=history)
         submitted = player._resolution_answered
         return submitted
     finally:

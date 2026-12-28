@@ -132,7 +132,8 @@ def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
         file = metadata['file']
         assert writer.save(dict(base, resolved_backend='local_torrserver', _torrent=metadata,
                                 info_hash=metadata['info_hash'], file_id=file['id'], torrent_path=file['path'],
-                                progress=position, request_id=str(position).zfill(32)))
+                                progress=position, request_id=str(position).zfill(32),
+                                _bobbi_start_over=True, _resume_offset_seconds=45, _bobbi_resume_percent=90))
     writer.close()
     rows = case.rows('A')
     assert not writer.failed and sorted(row['progress'] for row in rows.values()) == [5, 15, 40]
@@ -141,6 +142,7 @@ def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
     # The rail still shows a single work, with all data from its last played edition.
     (latest,) = history_rows(rows.items(), parse_time)
     assert latest[1]['progress'] == 15 and latest[1]['_torrent'] == first
+    assert not {'_bobbi_start_over', '_resume_offset_seconds', '_bobbi_resume_percent'} & latest[1].keys()
 
 
 def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case):

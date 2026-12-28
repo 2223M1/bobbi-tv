@@ -185,6 +185,72 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
     assert sorted(surface.closed) == ['backend', 'download']
 
 
+@pytest.mark.parametrize('case', ['same', 'legacy', 'hash', 'id', 'path', 'length', 'missing',
+                                  'alias', 'digest', 'completed', 'start_over'])
+def test_history_position_follows_only_the_reselected_torrent_file(surface, monkeypatch, case):
+    from bobbi_core.playback_request import torrent_file_identity
+    from lib.cinema.frontend_contract import history_digest
+    from lib import player
+
+    monkeypatch.setattr(player, 'uuid4', lambda: SimpleNamespace(hex=RID))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 7))
+    old = dict(FILE)
+    if case in ('id', 'path', 'length'):
+        old[case] = dict(id=3, path='Other.mkv', length=1234)[case]
+    prior_hash = '2'*40 if case == 'hash' else HASH
+    digest = history_digest(torrent_file_identity(prior_hash, old['id'], old['path'], old['length']))
+    stale = dict(_bt_next_selected={'id': 9}, video_context={'selected': 'stale'}, _owned_next={},
+                 prepared_resource_id='old-entry', prepared_version_key='old-key', _manual_subtitles=True,
+                 _manual_subtitle_file=('missing.srt', 'phone_upload'), subtitles_path=['old.srt'],
+                 stream_subtitles=['old.srt'], manual_audio=True, file_identity='old-file',
+                 _bt_current_selected={'id': 9}, _next_transport='bt', _file_resume_position=88,
+                 progress=62.5, current_time=100, total_time=160, resume=100)
+    record = dict(surface.data, request_id='d'*32, resolved_backend='local_torrserver',
+                  info_hash=HASH, file_id=old['id'], torrent_path=old['path'],
+                  _torrent=dict(info_hash=prior_hash, file=old), _bt_history_key=digest,
+                  _bobbi_resume_percent=62.5, completed=case=='completed', **stale)
+    if case == 'legacy':
+        record.pop('_bt_history_key')
+    elif case == 'missing':
+        record.pop('_torrent')
+    elif case == 'alias':
+        record['file_id'] = 9
+    elif case == 'digest':
+        record['_bt_history_key'] = 'f'*64
+    elif case == 'start_over':
+        record['_bobbi_start_over'] = True
+    matching = case in ('same', 'legacy')
+    if not matching:
+        record.update(_resume_offset_seconds=100, simkl_resume_progress=30,
+                      trakt_resume_progress=40, nuvio_resume_percent=50)
+
+    def resolve(data, *, playback_client):
+        assert not stale.keys() & data.keys()  # No stale expected_file in a newly generated URL.
+        root, _, query = argv()
+        return dict(data, url=root+query)
+
+    def call(action, body, **kw):
+        if action == 'status':
+            return dict(playback_adapter='standard')
+        if action == 'account_status':
+            return surface.data['_account']
+        return surface.call(action, body)
+
+    assert player.play_selection(record, resolve, client=SimpleNamespace(host_call=call))
+    (_, ok, item), = surface.opened
+    assert ok and not item.subs and item.getProperty('bobbi.standard.request') == RID
+    assert item.getProperty('StartPercent') == ('62.5' if matching else '')
+    assert item.getProperty('StartOffset') == ('' if matching else '0')
+    current = surface.product.actor.session.current['data']
+    assert not stale.keys() & current.keys()
+    assert current['_torrent'] == dict(info_hash=HASH, file=FILE)
+    if not matching:
+        assert current['_bobbi_start_over'] is True
+        assert not {'_bobbi_resume_percent', '_resume_offset_seconds', 'trakt_resume_progress',
+                    'nuvio_resume_percent', 'simkl_resume_progress'} & current.keys()
+    assert surface.operations.count('register') == 1 and record['request_id'] == 'd'*32
+
+
 @pytest.mark.parametrize('interrupt', [False, True, 'sources', 'cancel'])
 def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surface, monkeypatch, interrupt):
     """Exercise the real manual window, inline stock resolver and resident reservation."""

@@ -354,6 +354,11 @@ def set_watched_file(data, database=None, *, result_sink=None):
                     or data.get("torrent_path") != file["path"]):
                 return False
             data["_bt_history_key"] = history_digest(identity)
+            # The next resume is derived from the observed position, even
+            # when this playback explicitly started the newly chosen cut at zero.
+            for key in ("_bobbi_start_over", "_bobbi_resume_percent", "_resume_offset_seconds",
+                        "trakt_resume_progress", "simkl_resume_progress", "nuvio_resume_percent"):
+                data.pop(key, None)
         title = history_owner_prefix(data) + title
     return database.set_item(key="jt:lfh", subkey=title, value=data)
 
