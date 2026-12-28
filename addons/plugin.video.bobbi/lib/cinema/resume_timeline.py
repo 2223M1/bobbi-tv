@@ -1,5 +1,5 @@
 """One Continue Watching listing and an explicit, single-use server cache fill."""
-from contextlib import closing
+from contextlib import closing, suppress
 from hashlib import sha256
 from heapq import merge
 from itertools import islice
@@ -269,6 +269,13 @@ class ResumeListing:
         self.destination = (None if params.get('rail') or params.get('resume_preview') == 'true'
                             else _directory_tag(params))
         self.owner = None
+        # A replacement may arrive while local history is being read, even on
+        # profiles without a server registry. Keep Kodi's one-way parent handoff.
+        if self.destination and hasattr(xbmcgui, 'getCurrentWindowId'):
+            origin = _surface(xbmc, xbmcgui)
+            if origin[0] == 10025:
+                self.owner = origin + [self.destination]
+        self.invalid = ''
         self.server = None
         self.scopes = {}
         self.link_budget = .15
@@ -287,23 +294,44 @@ class ResumeListing:
             self.stopped, self.current, probe=lambda: xbmcplugin.addDirectoryItems(handle, [], 0))
 
     def stopped(self):
-        # The foreground only reads snapshots. These inexpensive cancellation
-        # signals run inside the local merge and at every cache source.
-        return (self.monitor.abortRequested() is True or self.window.getProperty(_REVISION) != self.revision
-                or (self.owner is not None and not _same_surface(self.owner, _surface(self.xbmc, self.gui))))
+        if self.invalid:
+            return True
+        if self.monitor.abortRequested() is True:
+            self.invalid = 'ABORT'
+        elif self.window.getProperty(_REVISION) != self.revision:
+            self.invalid = 'REVISION'
+        elif self.server is not None and not self._on_surface():
+            self.invalid = 'NAVIGATION'
+        return bool(self.invalid)
+
+    def _on_surface(self):
+        return self.owner is None or _same_surface(self.owner, _surface(self.xbmc, self.gui))
 
     def current(self):
         # A skin condition can wait a full display frame. Read it at admission,
         # on the directory probe, on both sides of delivery and before scheduling.
         # The network worker has its own stricter, per-request visibility guard.
-        return (self.binding.is_current()
-                and not (self.revocation and self.xbmc.getCondVisibility(self.revocation) is True)
-                and all(self.window.getProperty(k) == value for k, value in self.scopes.items())
-                and (self.server is None or self.server.current()))
+        if self.invalid:
+            return False
+        if not self.binding.is_current():
+            self.invalid = 'PROFILE'
+        elif self.revocation and self.xbmc.getCondVisibility(self.revocation) is True:
+            self.invalid = 'HIDDEN'
+        elif any(self.window.getProperty(k) != value for k, value in self.scopes.items()):
+            self.invalid = 'ACCOUNT'
+        elif self.server is not None:
+            if not self.server.current():
+                self.invalid = self.invalid or 'SERVER'
+        elif not self._on_surface():
+            self.invalid = 'NAVIGATION'
+        return not self.invalid
 
     def close(self):
         try:
             self.delivery.finish()
+            if not self.delivery.accepted:
+                with suppress(RuntimeError, AttributeError):
+                    self.xbmc.log('[bobbi] RESUME_DIRECTORY_' + (self.invalid or 'REJECTED'), self.xbmc.LOGDEBUG)
         finally:
             if self.server is not None:
                 self.server.close()
@@ -315,9 +343,10 @@ class ResumeListing:
         remote = ()
         if self.servers and (self.binding.root() / 'libraries.sqlite3').is_file():
             from bobbi_platform.emby_dynamic import ResumePage
-            self.owner = _surface(self.xbmc, self.gui)
-            if self.destination:
-                self.owner.append(self.destination)
+            if self.owner is None:
+                self.owner = _surface(self.xbmc, self.gui)
+                if self.destination:
+                    self.owner.append(self.destination)
             self.server = ResumePage(self.binding, self.window, self.stopped)
             self.server.read()
             if self.server.succeeded:

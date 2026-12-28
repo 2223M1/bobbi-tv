@@ -303,11 +303,14 @@ def test_real_pagination_merges_before_slicing_and_retains_only_explicit_filters
 
 
 @pytest.mark.parametrize('change', ['back', 'account', 'profile', 'row_revision', 'rejected'])
-def test_last_boundary_rechecks_during_local_render_and_never_replays(scene, change):
+def test_last_boundary_rechecks_during_local_render_and_never_replays(scene, change, monkeypatch):
+    import xbmc
     st = scene
     st.add()
     st.show()
     st.fill()
+    reasons = []
+    monkeypatch.setattr(xbmc, 'log', lambda line, level: reasons.append(line) if 'RESUME_DIRECTORY_' in line else None)
     def revoke():
         if change == 'back':
             st.next_probe = False
@@ -324,6 +327,8 @@ def test_last_boundary_rechecks_during_local_render_and_never_replays(scene, cha
     st.show()
     assert st.submitted == (1 if change == 'rejected' else 0)
     assert st.done == [dict(succeeded=False, cacheToDisc=False)] and len(st.commands) == 1
+    expected = dict(back='REJECTED', account='SERVER', profile='PROFILE', row_revision='REVISION', rejected='REJECTED')
+    assert reasons == ['[bobbi] RESUME_DIRECTORY_' + expected[change]]
 
 
 def file_record(st, account, item, *, at=BASE + 30, title='Private.mkv', server=''):
@@ -529,6 +534,68 @@ def test_no_server_or_no_host_performs_no_foreground_network_and_old_revision_is
     (st.root/'runtime.json').unlink()
     assert st.show() == ['Local'] and not st.commands and st.props[Rail.RESUME_BOOT]
     assert not st.requests and ui.has_continue_watching_items()
+
+
+@pytest.mark.parametrize('arrival', ['same_page', 'new_page', 'exit', 'back_after_arrival'])
+def test_local_history_directory_still_belongs_to_its_original_visit(scene, arrival):
+    st = scene
+    st.window = 10025
+    parent = 'plugin://plugin.video.bobbi/?action=personal_catalog'
+    st.folder = parent
+    target = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&page=1'
+    def navigate():
+        st.folder = target
+        if arrival == 'new_page':
+            st.folder = target.replace('page=1', 'page=2')
+        elif arrival == 'exit':
+            st.window = 10000
+        elif arrival == 'back_after_arrival':
+            st.submitted_hook = lambda: setattr(st, 'folder', parent)
+    st.before_item = navigate
+    st.show('directory')
+    if arrival == 'same_page':
+        assert st.done == [dict(cache=False)] and st.views == [10025]
+    else:
+        assert st.submitted == (1 if arrival == 'back_after_arrival' else 0)
+        assert st.done == [dict(succeeded=False, cacheToDisc=False)]
+        assert not st.commands and not st.views and not st.requests
+
+
+@pytest.mark.parametrize('server', [False, True])
+def test_replacement_during_history_read_cannot_become_the_new_owner(scene, monkeypatch, server):
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=personal_catalog'
+    if server:
+        st.add()
+    read = ui._history_snapshot
+    def switch(*args):
+        st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&page=3'
+        return read(*args)
+    monkeypatch.setattr(ui, '_history_snapshot', switch)
+    st.show('directory')
+    assert not st.submitted and not st.commands and not st.views
+    assert st.done == [dict(succeeded=False, cacheToDisc=False)]
+
+
+def test_observed_replacement_stays_invalid_if_the_original_window_returns(scene, monkeypatch):
+    import xbmc
+    from lib.cinema.resume_timeline import ResumeListing
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
+    def forbidden(*args, **kwargs):
+        pytest.fail('the old visit must never publish')
+    def broken_log(*args):
+        raise RuntimeError('logging unavailable during shutdown')
+    monkeypatch.setattr(xbmc, 'log', broken_log)
+    with closing(ResumeListing({}, 17, forbidden, forbidden)) as listing:
+        assert listing.current()
+        st.window = 10000
+        assert not listing.current()
+        st.window = 10025
+        assert not listing.current() and not listing.publish([])
+    assert st.done == [dict(succeeded=False, cacheToDisc=False)]
 
 
 def test_first_page_refresh_preserves_directory_owner_and_never_sets_focus(scene):
