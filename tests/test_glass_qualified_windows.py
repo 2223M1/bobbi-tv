@@ -614,6 +614,16 @@ def test_only_manifest_listed_dialog_receives_its_own_modal_frame(qualified_rend
     assert s.tick() == 'classic' and not props[DRAW_MODE]
 
 
+def test_native_progress_cannot_borrow_the_previous_modal_capture():
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
+    condition = ET.parse(folder / 'Variables.xml').findtext("expression[@name='BobbiModalGlass']")
+    assert '!Window.IsVisible(progressdialog)' in condition.split(' + ')
+    barrier = ET.parse(folder / 'Includes.xml').find("include[@name='LGBarrierModal']/control")
+    assert barrier.findtext('visible') == '$EXP[BobbiModalGlass]'
+
+
 @pytest.mark.parametrize('dialog,source', [
     (10100, 'DialogConfirm.xml'), (12002, 'DialogConfirm.xml'),
     (10116, 'DialogPlayerProcessInfo.xml'), (10126, 'FileBrowser.xml'),
