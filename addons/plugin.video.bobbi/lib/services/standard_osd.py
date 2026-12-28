@@ -514,11 +514,15 @@ class StockOSD:
             self.video.require(self.owner, self.generation)
             self.kodi.executebuiltin((_DELAY if action == 'delay' else _SETTINGS)[tracks.kind])
         else:
-            if tracks.kind == 'subtitle':
+            def manual_choice():
+                require()
                 row = self.owner.session.current
-                if row and row.get('tracks'):
-                    row['tracks'].finish()
-            tracks.choose(action, require)
+                if row and self.video.request == row['request_id']:
+                    # A verified manual pick can precede the first AV sample.
+                    row['manual_' + tracks.kind] = True
+                    if tracks.kind == 'subtitle' and row.get('tracks'):
+                        row['tracks'].finish()
+            tracks.choose(action, manual_choice)
             self.owner.stream_revision += 1
             self._clear(Keys.STREAM_VIEW)
             self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)

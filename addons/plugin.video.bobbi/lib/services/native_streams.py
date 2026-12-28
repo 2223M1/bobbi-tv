@@ -22,10 +22,12 @@ def current_video(rpc):
     return player, _file_key(rpc, player)
 
 
-def snapshot(rpc, kind, mode, *, observed=None):
+def snapshot(rpc, kind, mode, *, observed=None, path_matches=None):
     """Bracket the table with the same file, including a preceding OSD read."""
     listing, selected = PROPERTIES[kind]
     player, before = current_video(rpc) if observed is None else observed
+    if path_matches is not None and not path_matches(before[-1]):
+        raise ValueError('VIDEO_FILE_CHANGED')
     fields = [listing, selected] + (['subtitleenabled'] if kind == 'subtitle' else [])
     props = rpc('Player.GetProperties', dict(playerid=player, properties=fields))
     rows = props.get(listing)

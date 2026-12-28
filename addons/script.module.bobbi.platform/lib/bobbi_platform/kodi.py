@@ -30,6 +30,20 @@ def _resume_percent(data):
     return percent if 0 < percent < limit else None
 
 
+def resume_position(data):
+    """The exact offset submitted to stock Kodi, in seconds or percent."""
+    if data.get('_mounted_path') or data.get('_bobbi_start_over') is True:
+        return None, None
+    seconds = data.get('_resume_offset_seconds')
+    if seconds is None and data.get('_pan_file'):
+        seconds = data.get('_file_resume_position', 0)
+    if seconds is None:
+        return None, _resume_percent(data)
+    if type(seconds) in (int, float) and 0 < seconds <= 864000:
+        return seconds, None
+    return None, None
+
+
 def make_item(url, data):
     import xbmcgui
     item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url)
@@ -64,9 +78,7 @@ def make_item(url, data):
         item.setProperty('bobbi.standard.request', request)
         if hasattr(tag, 'setUniqueID'):
             tag.setUniqueID(request, 'bobbi_request')
-    resume_pos = data.get('_resume_offset_seconds')
-    if data.get('_pan_file') and resume_pos is None:
-        resume_pos = data.get('_file_resume_position', 0)
+    resume_pos, percent = resume_position(data)
     if data.get('_mounted_path') or data.get('_bobbi_start_over') is True:
         # Mounted stat is not a strong resume identity. Do not inherit Kodi's
         # old same-path offset after remount/replacement.
@@ -76,7 +88,7 @@ def make_item(url, data):
                 tag.setResumePoint(0.0, 0.0)
             except TypeError:
                 tag.setResumePoint(0.0)
-    elif type(resume_pos) in (int, float) and 0 < resume_pos <= 864000:
+    elif resume_pos is not None:
         item.setProperty('StartOffset', str(resume_pos))
         if hasattr(tag, 'setResumePoint'):
             raw_dur = video_info.get('duration')
@@ -89,12 +101,10 @@ def make_item(url, data):
                 tag.setResumePoint(float(resume_pos), total_dur)
             except TypeError:
                 tag.setResumePoint(float(resume_pos))
-    elif resume_pos is None:
-        percent = _resume_percent(data)
-        if percent is not None:
-            item.setProperty('StartPercent', str(percent))
-    # Do not override global audio/HDR/codec/refresh-rate/OSD settings. Original
-    # language and Chinese preference are a first-run user-confirmed setting.
+    elif percent is not None:
+        item.setProperty('StartPercent', str(percent))
+    # The resident checks this request and its actual streams before using
+    # plugin language preferences. No system settings change here.
     return item
 
 
