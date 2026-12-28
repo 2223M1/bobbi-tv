@@ -52,9 +52,13 @@ class ProviderResultCache:
     def _lanes(self, key):
         # Independent keys avoid a read/modify/write bucket replacing another
         # producer. Lane zero also reads pre-upgrade snapshots unchanged.
-        for index in range(self.LANES):
-            lane = key if index == 0 else key + ':lane:' + str(index)
-            yield lane, self.backend.get(lane)
+        lanes = [key] + [key + ':lane:' + str(i) for i in range(1, self.LANES)]
+        read = getattr(self.backend, 'snapshot_lanes', None)
+        if read is None:
+            for lane in lanes:
+                yield lane, self.backend.get(lane)
+        else:
+            yield from read(lanes)
 
     def _write(self, key, token, value, ttl):
         lanes = list(self._lanes(key))

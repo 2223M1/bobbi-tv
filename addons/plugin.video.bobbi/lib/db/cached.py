@@ -338,6 +338,17 @@ class HybridCache(_BaseCache):
         self.db = SQLiteCache(current=current_owner, **({} if database is None else {'database': database}))
         self._close_database = weakref.finalize(self, self.db.close)
 
+    def snapshot_lanes(self, keys):
+        """Read a discovery bucket without treating uncommitted values as shared hits."""
+        if not self._strict_reads:
+            for key in keys:
+                yield key, self.get(key)
+            return
+        try:
+            yield from self.db._snapshot_lanes(keys, self.get)
+        except sqlite3.Error as error:
+            raise RuntimeError('CACHE_READ_UNAVAILABLE') from error
+
     def get(self, key):
         if not self._live():
             return None
@@ -500,6 +511,44 @@ class SQLiteCache(_BaseCache):
     def get(self, key):
         entry = self._get_with_expiry(key)
         return entry[0] if entry is not None else None
+
+    def _snapshot_lanes(self, keys, read_large):
+        # Observe the current revision and the four colliding entries in
+        # one statement. Never hold the connection lock across a yield.
+        with self._lock:
+            self._require_current()
+            self.check_clean_up()
+            marks = ','.join('?' for _ in keys)
+            # Bound the batch at 4 x 256 KiB. Larger records follow the
+            # ordinary single-key path, including its revision and L1 checks.
+            rows = self._conn.execute(
+                'SELECT identity, revision, key, CASE WHEN length(data) <= 262144 THEN data END, '
+                'CAST(expires AS TEXT) FROM cache_revision '
+                f'LEFT JOIN cached ON key IN ({marks}) WHERE singleton=1', tuple(keys)).fetchall()
+            if not rows:
+                raise RuntimeError('CACHE_AUTHORITY_UNAVAILABLE')
+            local = self._object_store.keys() & keys
+            self._require_current()
+        # Keep the same lane order and stop decoding after the first match.
+        # A failed overwrite, even an expired one, masks the old disk row.
+        records = {key: (data, expiry) for _, _, key, data, expiry in rows}
+        for key in keys:
+            if key in local:
+                raise RuntimeError('CACHE_AUTHORITY_UNAVAILABLE')
+            value = None
+            if key in records:
+                self._require_current()
+                data, raw = records[key]
+                if data is None:
+                    yield key, read_large(key)
+                    continue
+                try:
+                    if datetime.fromisoformat(raw) > utc_now():
+                        value = self._process(data)
+                except Exception as error:
+                    raise RuntimeError('CACHE_VALUE_UNAVAILABLE') from error
+                self._require_current()
+            yield key, value
 
     def display_values(self, keys):
         """Read a short-lived page of optional presentation records in one snapshot.
