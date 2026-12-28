@@ -89,7 +89,7 @@
     <param name="zoom">105</param>
     <definition>
       <!-- Background hardware video can pace the GUI at 24 Hz. -->
-      <animation effect="zoom" start="100" end="$PARAM[zoom]" time="75" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + Player.HasVideo">Focus</animation>
+      <animation effect="zoom" start="100" end="$PARAM[zoom]" time="48" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + Player.HasVideo">Focus</animation>
       <animation effect="zoom" start="100" end="$PARAM[zoom]" time="150" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + !Player.HasVideo">Focus</animation>
     </definition>
   </include>

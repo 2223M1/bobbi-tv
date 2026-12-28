@@ -112,6 +112,6 @@ def test_background_video_focus_settles_early_and_respects_reduced_motion():
     focus = ET.parse(SKIN / 'Includes.xml').findall("include[@name='Lift']/definition/animation")
     assert sorted((a.get('condition'), int(a.get('time'))) for a in focus) == [
         ('!Skin.HasSetting(BobbiReduceMotion) + !Player.HasVideo', 150),
-        ('!Skin.HasSetting(BobbiReduceMotion) + Player.HasVideo', 75),
+        ('!Skin.HasSetting(BobbiReduceMotion) + Player.HasVideo', 48),
     ]
     assert all(a.text == 'Focus' and a.get('reversible') == 'true' for a in focus)
