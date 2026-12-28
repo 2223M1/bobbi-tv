@@ -75,11 +75,13 @@ def test_setup_on_other_skins_preserves_exact_initial_value(kodi, target):
     kodi.dialog.yesno.assert_not_called()
 
 
-@pytest.mark.parametrize('flag', ['abort', 'switched', 'stale'])
+@pytest.mark.parametrize('flag', ['abort', 'switched', 'skin', 'stale'])
 def test_external_changes_or_quit_cancel_the_write(monkeypatch, kodi, flag):
     def choose(dialog, initial):
         if flag == 'stale':
             kodi.settings[GAIN] = 80
+        elif flag == 'skin':
+            monkeypatch.setattr(sys.modules['xbmc'], 'getSkinDir', lambda: 'skin.bobbi.cinema')
         else:
             setattr(kodi, flag, True)
         return 0
@@ -150,3 +152,44 @@ def test_settings_row_and_modal_are_localized_and_reachable_with_arrows():
         po = (setup / f'language/resource.language.{lang}/strings.po').read_text(encoding='utf8')
         for msg in range(32099, 32105):
             assert po.count(f'msgctxt "#{msg}"') == 1
+
+
+@pytest.mark.parametrize('level,span', [(0, 0), (43, 347.44), (100, 808)])
+def test_cinema_progress_reveals_the_full_track_without_a_minimum_width(kodi, monkeypatch, level, span):
+    setup = ADDONS / 'script.bobbi.setup'
+    panel = ET.parse(setup / 'resources/skins/Default/1080i/ui-sound-volume.xml')
+    progress = panel.find(".//control[@id='6103']")
+    assert progress.findtext('reveal') == 'true'
+    assert not progress.findtext('lefttexture') and not progress.findtext('righttexture')
+    assert progress.findtext('texturebg') == progress.findtext('midtexture')
+    draw = {}
+
+    class Panel:
+        def __init__(self, *args):
+            assert args == ('ui-sound-volume.xml', str(setup), 'Default', '1080i')
+
+        def getControl(self, control):
+            if control == 6101:
+                return SimpleNamespace(setLabel=lambda label: draw.update(label=label))
+            assert control == 6103
+            # Kodi 21 CGUIProgressControl::UpdateLayout clips this width in reveal mode.
+            return SimpleNamespace(setPercent=lambda pct: draw.update(span=float(progress.findtext('width')) * pct / 100))
+
+        def setFocusId(self, control):
+            assert control == 6101
+
+        def doModal(self):
+            self.onInit()
+            self.onAction(SimpleNamespace(getId=lambda: 92))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sys.modules['xbmc'], 'getSkinDir', lambda: 'skin.bobbi.cinema')
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'WindowXMLDialog', Panel, raising=False)
+    monkeypatch.setattr(sys.modules['xbmcaddon'], 'Addon',
+                        lambda _: SimpleNamespace(getAddonInfo=lambda _: str(setup)), raising=False)
+    kodi.settings[GAIN] = level
+    sounds.show_volume(kodi.dialog)
+    assert draw == dict(label=f'{level}%', span=pytest.approx(span))
+    assert kodi.writes == []

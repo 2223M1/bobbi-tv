@@ -97,11 +97,12 @@ def show_volume(dialog):
     monitor = xbmc.Monitor()
     try:
         binding = ProfileBinding()
+        skin = xbmc.getSkinDir()
     except (OSError, RuntimeError, ValueError):
         return
 
     def current():
-        return not monitor.abortRequested() and binding.is_current()
+        return not monitor.abortRequested() and binding.is_current() and xbmc.getSkinDir() == skin
 
     try:
         if not current():

@@ -35,6 +35,8 @@
       </control>
       <control type="progress" id="6103">
         <left>76</left><top>242</top><width>808</width><height>10</height>
+        <!-- Clip the full track. Scaling a bordered texture leaves an 8 px fill at mute. -->
+        <reveal>true</reveal>
         <texturebg colordiffuse="48FFFFFF" border="4">special://skin/media/bobbi/glass/progress-track.png</texturebg>
         <midtexture colordiffuse="FFFFFFFF" border="4">special://skin/media/bobbi/glass/progress-track.png</midtexture>
       </control>
