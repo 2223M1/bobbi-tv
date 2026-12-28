@@ -11,7 +11,7 @@ import requests
 from test_bobbi_torrent_adapter import (Clock, FakeOwner, Session, Response, HASH, FILE,
                                        RID, config, status, request, _mkv_duration_header)
 from bobbi_torrent.backend import Backend, BackendError
-from bobbi_torrent.opening import MIB, GIB, EXTRA_SECONDS, extra_prefix, ranges
+from bobbi_torrent.opening import MIB, GIB, SMALL_RESERVE_SECONDS, SMALL_RESERVE_BYTES, extra_prefix, ranges
 from bobbi_torrent.owner import Owner
 from bobbi_torrent.resolver import Resolver
 from bobbi_torrent.stock import Selection
@@ -300,7 +300,7 @@ def test_prefix_never_overlaps_verified_seek_bytes_or_guesses_metadata(length):
         extra = extra_prefix(length, 1602.7, rate, 90, tail, prefix)
         assert 0 <= extra <= tail-prefix
         if length <= GIB:
-            assert extra <= min(2*MIB, rate*EXTRA_SECONDS)
+            assert extra <= min(SMALL_RESERVE_BYTES, rate*SMALL_RESERVE_SECONDS, rate*(90-15))
         if fraction >= 1:
             assert extra == 0
 
@@ -316,7 +316,26 @@ def test_small_known_shortfall_is_bridged_only_when_affordable():
     assert extra[0] == head[1]+1 and extra[1] < tail[0]
     assert 0 < extra[1]-extra[0]+1 <= min(2*MIB, rate*6)
     assert extra[1]+1 + rate*60 >= length/1602.7*60
-    assert extra_prefix(length, 1602.7, rate/2, 90, tail[0], head[1]+1) == 0
+    partial = extra_prefix(length, 1602.7, rate/2, 90, tail[0], head[1]+1)
+    assert 2*MIB < partial <= rate/2*SMALL_RESERVE_SECONDS
+
+
+def test_cold_episode_keeps_a_bounded_reserve_even_if_full_deficit_does_not_fit():
+    length, rate = 324083158, 99255
+    # Observed at the box: 11.996 s for the first MiB, 7.284 s for EOF.
+    remaining = 90 - 11.996 - 7.284
+    extra = extra_prefix(length, 1444.986, rate, remaining, length - MIB, MIB)
+    assert 2*MIB < extra <= rate * SMALL_RESERVE_SECONDS
+    assert extra_prefix(length, 1444.986, rate, 21, length - MIB, MIB) <= rate * 6
+    assert extra_prefix(length, 1444.986, 300000, remaining, length - MIB, MIB) == 0
+    clock = Clock()
+    opened, reader = make_opening(clock, length, rate)
+    with opened:
+        assert opened.done.wait(2)
+        assert opened.snapshot()[0]
+    assert reader.calls[-1] == (MIB, MIB + extra - 1)
+    assert opened.extra_exit == 'complete'
+    assert clock.now < 90
 
 
 @pytest.mark.parametrize('case', ['head_cancel', 'tail_cancel', 'extra_cancel', 'extra_headers',

@@ -11,7 +11,9 @@ GIB = 1024 * MIB
 SMALL_FILE = 2 * MIB
 PREFIX = 12 * MIB
 STALL_MS = 15000
-EXTRA_SECONDS = 6
+EXTRA_SECONDS = 6  # maximum idle time, not the budget for a moving read
+SMALL_RESERVE_SECONDS = 30
+SMALL_RESERVE_BYTES = 16 * MIB
 
 
 def current_span(detail):
@@ -97,12 +99,14 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     if rate >= bitrate:
         return 0
     if length <= GIB:
-        # Only bridge an affordable first-minute shortfall, with one second
-        # for variable frame sizes. A partial bridge can just delay a stall.
-        desired = (bitrate - rate) * min(duration, 60) + bitrate
-        extra = math.ceil((desired - prefix) / 65536) * 65536
-        limit = min(2 * MIB, rate * EXTRA_SECONDS, tail_start - prefix)
-        return extra if 0 < extra <= limit else 0
+        # A cold swarm often accelerates after the first few pieces. When
+        # the whole first-minute deficit won't fit, keep the affordable
+        # contiguous portion. Never spend tail/identity time on this read.
+        deficit = (bitrate - rate) * min(duration, 60) + bitrate - prefix
+        block = 65536
+        budget = min(SMALL_RESERVE_SECONDS, remaining - 15)
+        limit = min(SMALL_RESERVE_BYTES, rate * budget, tail_start - prefix)
+        return max(0, min(math.ceil(deficit / block), int(limit // block))) * block
     desired = min(64 * MIB, (bitrate - rate) * 90 + bitrate * 4, tail_start)
     affordable = rate * (remaining - 15) * .75
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
@@ -247,8 +251,9 @@ class SelectedOpening:
         extra = self.reads.get('extra')
         if extra and extra.finished is None:
             now = self.clock()
-            since = extra.start if self.length <= GIB or extra.last is None else extra.last
-            if now >= self.deadline or now - since >= EXTRA_SECONDS:
+            since = extra.start if extra.last is None else extra.last
+            exhausted = self.length <= GIB and now - extra.start >= SMALL_RESERVE_SECONDS
+            if exhausted or now >= self.deadline or now - since >= EXTRA_SECONDS:
                 raise BackendError('TORRENT_EXTRA_TIMEOUT', 'preload_error')
 
     def _check_read(self):
