@@ -429,6 +429,14 @@ class EmbyInvalidationHub:
         with self._lock:
             return self._snapshot_locked(self._entry(source_id, generation))
 
+    def only_reconnected(self, source_id, generation, previous, revision):
+        """Only the resubscription changed this revision since the previous sample."""
+        with self._lock:
+            state = self._states.get((source_id, generation))
+            return bool(state and state['ws_connected'] and state['auth_state'] == 'OK'
+                        and state.get('reconnect_revision') == state['revision'] == revision == previous + 1
+                        and self.clock() - state['last_event_at'] < self.WS_REFRESH_BUDGET_SECONDS)
+
     def poll_server_digest(self, source_id: str, generation: str, *, client_loader=None, force: bool = False) -> dict:
         """Bounded fallback server UserData/recent digest poll when WebSocket is unavailable (<=30s)."""
         now = self.clock()
@@ -597,6 +605,8 @@ class EmbyInvalidationHub:
             # A reconnect, failed attempt or earlier read can have missed events.
             if state['ws_seen'] or state['ws_failures'] or state['last_confirmed_at'] is not None:
                 self._dirty(state, self.clock())
+                if state['ws_seen'] and not state['ws_failures']:
+                    state['reconnect_revision'] = state['revision']
             state.update(ws_seen=True, ws_connected=True, ws_failures=0, next_ws_at=0.0)
         return not initial or self._frames(key, stop, holder, initial)
 

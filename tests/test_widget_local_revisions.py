@@ -126,6 +126,71 @@ def test_busy_home_never_holds_a_server_or_profile_change_or_waits_forever(widge
             assert widgets.props['Bobbi.Rail.Revision.emby_resume'] == '1'
 
 
+@pytest.fixture
+def reconnected_home(widgets, monkeypatch, tmp_path):
+    """A successful WS handshake after deliberately retiring the previous skin's listener."""
+    from threading import Event
+    from bobbi_platform import emby_ws_client as ws
+    now = [100.]
+    hub = ws.EmbyInvalidationHub(tmp_path, clock=lambda: now[0])
+    key = 'a' * 32, 'b' * 64
+    monkeypatch.setattr(widgets.module, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(widgets.module, '_on_home', lambda: True)
+    monkeypatch.setattr(ws, '_load_client', lambda *_: (None, dict(
+        provider='emby', location='http://127.0.0.1:8096', token='fixture', user_id='one')))
+    def connect(*args):
+        reply = SimpleNamespace(status=101, headers={'Upgrade': 'websocket', 'Connection': 'Upgrade'})
+        def send(method, target, headers):
+            reply.headers['Sec-WebSocket-Accept'] = ws.ws_accept_digest(headers['Sec-WebSocket-Key'])
+        sock = SimpleNamespace(setblocking=lambda _: None, shutdown=lambda _: None)
+        return SimpleNamespace(request=send, getresponse=lambda: reply, sock=sock), '/'
+    widgets.host.emby_invalidation = hub
+    widgets.host.emby_widget_sources = lambda: (key,)
+    widgets.host.emby_widget_revision = lambda *k: hub.snapshot(*k)['revision']
+    service = widgets.service
+    service.seed_initial = True
+    first = hub.snapshot(*key)['revision']
+    holder = dict(connect=connect)
+    assert hub._open_ws(key, Event(), holder)
+    stopped = Event()
+    stopped.set()
+    hub._retire_ws(key, stopped, holder)
+    service.refresh_emby_realtime()
+    assert hub.snapshot(*key)['revision'] == first and service.mailbox.empty()
+    assert hub._open_ws(key, Event(), dict(connect=connect))
+    assert hub.snapshot(*key)['revision'] == first + 1
+    widgets.pins.add('Window.IsActive(home) + [Container(9810).IsUpdating | Container(9825).IsUpdating]')
+    widgets.hub, widgets.source, widgets.now = hub, key, now
+    yield widgets
+    hub.close()
+
+
+@pytest.mark.parametrize('event', ['settled', 'notification', 'auth', 'deadline', 'changed_source'])
+def test_reconnect_only_waits_for_loading_home_and_never_hides_a_real_change(reconnected_home, event):
+    state = reconnected_home
+    service = state.service
+    service.refresh_emby_realtime()
+    service.tick()
+    assert not state.props
+    if event == 'settled':
+        state.pins.clear()
+    elif event == 'notification':
+        state.hub.notify_event(*state.source, kind='UserDataChanged')
+    elif event == 'auth':
+        state.hub.mark_auth_state(*state.source, 'AUTH_REQUIRED')
+    elif event == 'changed_source':
+        state.host.emby_widget_sources = lambda: ((state.source[0], 'c' * 64),)
+        service._active_emby_sources = None
+    else:
+        state.now[0] += state.hub.WS_REFRESH_BUDGET_SECONDS
+    service.refresh_emby_realtime()
+    service.tick()
+    service.refresh_emby_realtime()
+    service.tick()
+    assert state.props == {'Bobbi.Rail.Revision.' + name: '1'
+                           for name in ('emby_server', 'emby_recent', 'emby_resume', 'continue_watching')}
+
+
 def test_history_content_revision_changes_only_continue_row(widgets):
     widgets.sample()
     widgets.path.write_bytes(b'new unrelated data')

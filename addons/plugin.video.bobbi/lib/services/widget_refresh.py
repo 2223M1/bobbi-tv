@@ -15,6 +15,16 @@ def _on_home():
         return bool(getattr(xbmc, 'getCondVisibility', lambda _: False)('Window.IsActive(home)'))
 
 
+def _loading_server_rails():
+    from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS as ids
+    resume, recent = ids['continue_watching'], ids['emby_recent']
+    try:
+        return xbmc.getCondVisibility(
+            f'Window.IsActive(home) + [Container({resume}).IsUpdating | Container({recent}).IsUpdating]') is True
+    except (AttributeError, RuntimeError):
+        return False
+
+
 class WidgetRefreshService:
     def __init__(self, monitor=None, host=None, window=None, interval=10, seed_initial=False, player=None):
         self.monitor, self.host, self.window = monitor, host, window
@@ -333,15 +343,25 @@ class WidgetRefreshService:
         in_lib, folder_sid, folder_gen = self._parse_library_folder(folder)
         if not on_home and not in_lib:
             return
+        hub = getattr(self.host, 'emby_invalidation', None) if on_home and not in_lib else None
+        loading = None
         revs = []
         for sid, gen in emby_sources:
             if self.stop.is_set():
                 return
             revision = self.host.emby_widget_revision(sid, gen)
+            prev_rev = self._emby_seen_revisions.get((sid, gen))
+            if (prev_rev is not None and revision != prev_rev and hub is not None
+                    and hub.only_reconnected(sid, gen, prev_rev, revision)):
+                # Keep the catch-up pending for the next regular sample. The
+                # hub remains dirty and any real change invalidates immediately.
+                if loading is None:
+                    loading = _loading_server_rails()
+                if loading:
+                    revision = prev_rev
             # A browse switch rotates the local generation even when the
             # new server's status snapshot has the same remote revision.
             revs.append(f"{sid}:{gen}:{revision}")
-            prev_rev = self._emby_seen_revisions.get((sid, gen))
             self._emby_seen_revisions[(sid, gen)] = revision
             if prev_rev is not None and revision != prev_rev:
                 source_matches = folder_sid == sid if folder_sid else sid in folder
