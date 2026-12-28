@@ -14,7 +14,7 @@ from .updates import UpdateError, _Lock, _safe_path, archive_rows
 from .upstream_addons import compare_versions, kodi_version
 
 # CE2255 copies these platform files by name and all files in the signed
-# launcher. Ship the additions there too so that writer can assemble CE2256.
+# launcher. Ship new dependencies there too so the old installer can assemble newer entries.
 _LEGACY_BOOTSTRAP = (
     '__init__.py', 'bootstrap_i18n.py', 'ce_installer.py', 'ce_install_ui.py', 'android_ui.py',
     'ce_storage.py', 'ce_recovery.py', 'offline_updates.py', 'catalog_compatibility.py',
