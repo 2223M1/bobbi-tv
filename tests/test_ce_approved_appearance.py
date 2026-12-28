@@ -112,6 +112,17 @@ def test_font_roles_follow_controls_and_numeric_sizes_even_when_font_names_disag
     assert any('Sidebar' in error for error in snapshot.validate_font_hierarchy())
 
 
+def test_detail_font_choices_cannot_overlap_or_share_the_smaller_face(xml_tree):
+    titles = xml_tree('DialogVideoInfo.xml').findall(".//control[label='$VAR[TitlePrimary]']")
+    normal, wide = titles
+    normal.find('font').text = wide.findtext('font')
+    assert any('Detail title' in issue for issue in snapshot.validate_font_hierarchy())
+    normal.find('font').text = 'Hero76'
+    assert not snapshot.validate_font_hierarchy()
+    wide.find('visible').text = normal.findtext('visible')
+    assert any('Detail title (wide)' in issue for issue in snapshot.validate_font_hierarchy())
+
+
 def test_ui_sound_actions_require_decodable_non_silent_resources(tmp_path):
     addon = Path('addons/resource.uisounds.bobbi-modern')
     folder = shutil.copytree(ROOT / addon, tmp_path / addon) / 'resources'

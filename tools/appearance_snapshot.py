@@ -676,7 +676,14 @@ def validate_font_hierarchy(root: Path = ROOT) -> list[str]:
         check(name + ' heading', labels(row, '$PARAM[title]') if row is not None else [], (28,))
     check('Settings page title', [node for node in labels(settings, '$LOCALIZE[31533]')
                                   if node.findtext('textcolor') == 'page_title'], (50,))
-    check('Detail title', labels(detail, '$VAR[TitlePrimary]'), (74,))
+    titles = labels(detail, '$VAR[TitlePrimary]')
+    if len(titles) != 2:
+        errors.append('Detail title: expected exactly one standard and one wide headline')
+    for wide, size in ((False, 74), (True, 50)):
+        condition = ('String.IsEmpty(ListItem.Art(clearlogo)) + ' + ('!' if wide else '')
+                     + 'String.IsEmpty(ListItem.Property(Bobbi.Title.Wide))')
+        check('Detail title' + (' (wide)' if wide else ''),
+              [title for title in titles if title.findtext('visible') == condition], (size,))
     check('Detail facts', labels(detail, '$VAR[DetailFacts]'), (23, 24))
     check('Detail synopsis', detail.findall(".//control[@type='textbox'][@id='4']"), (26, 29))
     return errors
