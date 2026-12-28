@@ -40,8 +40,11 @@ def test_leaving_cinema_revokes_search_even_if_skin_returns(shared, monkeypatch)
         pump.cancel()
 
 
-@pytest.mark.parametrize('switch', ['before', 'resolve', 'make_item', 'never'])
-def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, switch):
+@pytest.mark.parametrize('switch', [
+    'before', 'resolve', 'make_item', 'never', 'back', 'window_before', 'window_return',
+    'window_resolve', 'window_make_item', 'window_submitted',
+])
+def test_standard_picker_stays_with_original_profile_and_window(monkeypatch, tmp_path, switch):
     profile = ['A']
     props, opened, calls = {}, [], []
     binding = ProfileBinding(lambda addon: tmp_path / profile[0] / addon)
@@ -63,9 +66,22 @@ def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, swit
             return {}
         return actor.dispatch(body)
 
+    # A replacement picker publishes its token before it can take this
+    # search's admission. The old profile itself remains current.
+    if switch.startswith('window_'):
+        props['Bobbi.SourceSearch'] = 'original'
+        pump.window_current = lambda: props['Bobbi.SourceSearch'] == 'original' and pump.scope_current()
+
     def move(phase):
         if switch == phase:
             profile[0] = 'B'
+        if switch == 'window_' + phase:
+            props['Bobbi.SourceSearch'] = 'replaced'
+            assert pump.scope_current() and not pump.window_current()
+
+    def play(url, item):
+        opened.append((profile[0], url))
+        move('submitted')
 
     def resolve(row):
         move('resolve')
@@ -81,7 +97,7 @@ def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, swit
     monkeypatch.setattr(portable.xbmcgui, 'Window', lambda _: SimpleNamespace(
         setProperty=props.__setitem__, getProperty=lambda k: props.get(k, '')))
     monkeypatch.setattr(portable, 'standard_handoff', lambda identity, handle, ready:
-        Handoff(identity, -1, None, lambda url, item: opened.append((profile[0], url)), make_item, ready))
+        Handoff(identity, -1, None, play, make_item, ready))
     win = SimpleNamespace(_selection_locked=False, item_information={}, playback_client=object(),
         position=0, source_session=session, source_pump=pump, list_sources=[src], resolved=False,
         close=lambda: None, setProperty=lambda *a: None, set_cached_focus=lambda *a: None,
@@ -89,24 +105,67 @@ def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, swit
     win._resolve_item = lambda *a, **kw: SourceSelect._resolve_item(win, *a, **kw)
 
     def choose():
+        if switch == 'back':
+            return  # Closed without a pending choice.
         move('before')
         if switch == 'before':
             assert not pump.scope_current()
         SourceSelect._handle_select_action(win, 1000)
+        move('return')
 
     win._run_progressive_window = choose
     pump.start()
     pump.thread.join(2)
     assert not pump.thread.is_alive() and pump.cancelled.is_set()
     try:
-        assert portable.manual_modal(win, lambda: None) is (switch == 'never')
-        assert opened == ([('A', src.url)] if switch == 'never' else [])
+        accepted = switch in ('never', 'window_submitted')
+        assert portable.manual_modal(win, lambda: None) is accepted
+        assert opened == ([('A', src.url)] if accepted else [])
+        if switch == 'window_submitted':
+            assert actor.current['state'] == 'submitted' and not actor.current['cancel'].is_set()
+        if switch in ('window_before', 'back'):
+            assert not calls and session.cancelled
         assert all(owner == 'A' for owner, _ in calls)
         if switch == 'before':
             assert not calls and session.cancelled and session.capture(session.epoch, key) is None
     finally:
         pump.cancel()
         actor.close()
+
+
+@pytest.mark.parametrize('replaced', [False, True])
+def test_auto_picker_uses_the_same_window_check_after_capture(monkeypatch, replaced):
+    from bobbi_core import share_failure
+    from lib import pan_playback
+    from test_explicit_cinema_play import owned
+
+    monkeypatch.setattr(share_failure, 'account_scope', lambda **kwargs: None)
+    played = []
+    monkeypatch.setattr(pan_playback, 'indexed', lambda params, **kw: played.append(params['object_id']) or True)
+    monkeypatch.setattr(portable.xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False))
+    movie = dict(mode='movies', query='Fixture', ids=dict(tmdb_id=42), auto_select_sources=True)
+    session = SourceListSession(movie, list)
+    session.auto_quality = 1080
+    session.indexed_transport = (SimpleNamespace(is_current=lambda: True), None, None)
+    row = owned('one')
+    session.publish(session.epoch, 'fixture', [row])
+    win = SourceSelect.__new__(SourceSelect)
+    win.source_session, win.item_information = session, movie
+    win.source_pump = SimpleNamespace(scope_current=lambda: True, window_current=lambda: True, cancel=lambda: None)
+    win.list_sources = [row]
+    win.filter_applied = win._source_interacted = False
+    win._source_closed = Event()
+    win.setProperty = lambda *a: None
+
+    def choose():
+        win._maybe_auto_select()
+        assert session.confirmed == session.key(row)
+        if replaced:
+            win.source_pump.window_current = lambda: False
+
+    win._run_progressive_window = choose
+    assert portable.manual_modal(win, None) is (not replaced)
+    assert played == ([] if replaced else ['one'])
 
 
 def test_provider_cancellation_drains_original_lease_and_late_result_cannot_write(tmp_path, monkeypatch):

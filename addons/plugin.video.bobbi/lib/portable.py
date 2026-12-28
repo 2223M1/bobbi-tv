@@ -193,6 +193,11 @@ def selection_current(window):
     if transport is not None and (not transport[0] or not transport[0].is_current()):
         return False
     pump = getattr(window, 'source_pump', None)
+    # A replacement search claims the Home token before it takes the old
+    # admission slot. A completed query or a closed picker alone remains valid.
+    visit = getattr(pump, 'window_current', None)
+    if visit is not None and not visit():
+        return False
     check = getattr(pump, 'scope_current', None)
     return (check is None or check()) and not getattr(getattr(window, 'source_session', None), 'cancelled', False)
 
