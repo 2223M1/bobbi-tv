@@ -140,8 +140,13 @@ def open_resume_card(params):
     if len(matches) != 1:
         notification(_tr(91221, '记录已变化，请重新选择影片'))
         return
+    action = dict(data=json.dumps(matches[0]), continue_watching='true')
+    if params.get('choose_source') == 'true':
+        return continue_action(action)
+    if params.get('start_over') == 'true':
+        action['start_over'] = 'true'
     from lib.navigation import play_media
-    play_media(dict(data=json.dumps(matches[0]), continue_watching='true'))
+    play_media(action)
 
 
 def _series_browse_context(data):
@@ -339,9 +344,21 @@ def _render_listing(params, listing):
 
         # This action may open the picker before any media is resolved.
         list_item.setProperty("IsPlayable", "false")
+        card_key = ''
+        if (data.get('file_identity') or data.get('prepared_resource_id') or data.get('video_context')
+                or data.get('_bt_history_key')):
+            from lib.cinema.focus_anchor import resume_key
+            card_key = resume_key(data)
+        if card_key and data.get('_bt_history_key'):
+            # Keep the same account/profile fence on both BT context actions.
+            restart = build_url('bobbi_resume_card', card=card_key, start_over='true')
+            switch = build_url('bobbi_resume_card', card=card_key, choose_source='true')
+        else:
+            restart = build_url('play_media', data=json.dumps(data), start_over='true', continue_watching='true')
+            switch = build_url('bobbi_continue_action', data=json.dumps(data))
         context_menu = [
-            (_tr(91225, '从头播放'), 'RunPlugin({})'.format(build_url('play_media', data=json.dumps(data), start_over='true', continue_watching='true'))),
-            (_tr(91228, '选择其他片源'), 'RunPlugin({})'.format(build_url('bobbi_continue_action', data=json.dumps(data)))),
+            (_tr(91225, '从头播放'), 'RunPlugin({})'.format(restart)),
+            (_tr(91228, '选择其他片源'), 'RunPlugin({})'.format(switch)),
         ]
         context_menu.extend(_series_browse_context(data))
         context_menu.append(
@@ -358,18 +375,14 @@ def _render_listing(params, listing):
         )
         list_item.addContextMenuItems(context_menu)
 
-        # url to play
-        url = build_url("play_media", data=json.dumps(data), continue_watching='true')
-        card_key = ''
-        if data.get('file_identity') or data.get('prepared_resource_id') or data.get('video_context'):
-            from lib.cinema.focus_anchor import resume_key
-            card_key = resume_key(data)
         if card_key:
             list_item.setProperty('Bobbi.CardKey', card_key)
             # Keep public warming fields stable; this route uses only card to
             # re-read history and never trusts an external playback payload.
             url = build_url('bobbi_resume_card', card=card_key,
                             id=identifier, mode='tv' if tv_data else 'movies')
+        else:
+            url = build_url("play_media", data=json.dumps(data), continue_watching='true')
         if rail_gate:
             list_item.setProperty('node.visible', rail_gate)
 

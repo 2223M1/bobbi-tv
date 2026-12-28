@@ -21,6 +21,7 @@ _ACCOUNT_RAIL_ACTIONS = (
 )
 _EMBY_RAIL_ACTION = 'action=emby_rail'
 _PERSONAL_115_SCOPE_KEY = RailProperties.scope_key('115.personal')
+GUEST_BT_SCOPE = RailProperties.scope_key('bt.local')
 
 
 def _derive_account_rails():
@@ -44,6 +45,11 @@ def opaque(value):
                                     separators=(',', ':')).encode()).hexdigest()
 
 
+def guest_bt_scope(root, account):
+    """Display-only fence. A fresh guest epoch must not revive an older one."""
+    return opaque([str(root), account]) if root is not None and not account['authenticated'] else ''
+
+
 def resume_key(data):
     """Only a persisted exact binding may become a stable resume card.
 
@@ -51,7 +57,10 @@ def resume_key(data):
     temporary URL, current progress, or a guessed work identity into a key.
     """
     binding = data.get('file_identity')
-    if data.get('prepared_resource_id'):
+    if data.get('_bt_history_key') and data.get('resolved_backend') == 'local_torrserver':
+        from bobbi_platform.paths import profile_root
+        binding = ['bt', str(profile_root()), data['_bt_history_key']]
+    elif data.get('prepared_resource_id'):
         binding = ['prepared', data['prepared_resource_id']]
     elif data.get('video_context'):
         try:
@@ -138,6 +147,7 @@ class HomeRailLifecycle:
     def clear(self, *, closing=False):
         changed_providers = set(self._revoked_providers)
         self._revoked_providers.clear()
+        self._set_prop(GUEST_BT_SCOPE, '')
         if self._set_prop(_PERSONAL_115_SCOPE_KEY, ''):
             changed_providers.add('115')
         for provider in self.providers:
@@ -157,6 +167,7 @@ class HomeRailLifecycle:
         self._revoked_providers.add(provider)
         if provider == '115':
             self.window.setProperty(_PERSONAL_115_SCOPE_KEY, '')
+            self.window.setProperty(GUEST_BT_SCOPE, '')
         self.window.setProperty(RailProperties.scope_key(provider), '')
         self.window.setProperty(RailProperties.account_key(provider), '')
 
@@ -215,10 +226,13 @@ class HomeRailLifecycle:
                     # Same original account owner, two explicit scope
                     # shapes. Preserve legacy share-card tokens unchanged.
                     updated = self._set_prop(_PERSONAL_115_SCOPE_KEY, personal_115) or updated
+                    # Initial publication precedes Home delivery. Existing
+                    # login/logout callbacks already request a fresh listing.
+                    self._set_prop(GUEST_BT_SCOPE, guest_bt_scope(getattr(self.host, 'root', None), account))
                 if updated and not (opening and account['authenticated'] and provider != '115'):
                     changed_providers.add(provider)
 
-            if not account['authenticated']:
+            if not account['authenticated'] and provider != '115':
                 # Clearing grants no authority and needs no live source CAS.
                 # A concurrent login callback keeps dirty=True for the next
                 # tick; a late clear can only hide, never publish old cards.

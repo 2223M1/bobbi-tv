@@ -20,8 +20,20 @@ def owner_visible(owner, scopes):
     return scopes[prop] == token
 
 
+def _guest_bt(key, data):
+    from lib.cinema.frontend_contract import history_digest, history_owner_prefix, history_torrent_identity
+    if (data.get('resolved_backend') != 'local_torrserver'
+            or any(data.get(k) for k in ('_pan_file', '_owned_source', '_share', 'direct_cloud_key',
+                                         'direct_cloud_required', 'prepared_resource_id'))):
+        return False
+    identity = history_torrent_identity(data)
+    return (identity and data.get('_bt_history_key') == history_digest(identity)
+            and isinstance(key, str) and key.startswith(history_owner_prefix(data)))
+
+
 def visible_history(rows, *, scopes=None):
     deps = None
+    root = None
     if scopes is None:
         scopes = {}
     for row in rows:
@@ -37,21 +49,29 @@ def visible_history(rows, *, scopes=None):
         if not isinstance(account, dict):
             continue
         if deps is None:
-            from bobbi_core.account_scope import AccountError, validate_snapshot
+            from bobbi_core.account_scope import validate_snapshot
             from bobbi_platform.catalog_routes import scope_key
-            from lib.cinema.focus_anchor import opaque
-            deps = (AccountError, validate_snapshot, scope_key, opaque)
-        AccountError, validate_snapshot, scope_key, opaque = deps
+            from lib.cinema.focus_anchor import GUEST_BT_SCOPE, guest_bt_scope, opaque
+            deps = (validate_snapshot, scope_key, opaque, GUEST_BT_SCOPE, guest_bt_scope)
+        validate_snapshot, scope_key, opaque, guest_prop, guest_scope = deps
         try:
             provider = account.get('provider', '115')
-            if 'provider' not in account:
+            if 'provider' not in account and account.get('authenticated') is False:
+                from bobbi_platform.paths import profile_root
+                if not _guest_bt(row[0], data):
+                    continue
+                root = root or profile_root()
+                token = guest_scope(root, validate_snapshot(account))
+                prop = guest_prop
+            elif 'provider' not in account:
                 token = opaque(validate_snapshot(account, authenticated=True))
+                prop = 'Bobbi.Rail.Scope.115'
             else:
                 token = scope_key(account)
                 if provider == '115':
                     provider = '115.personal'
-        except (AccountError, KeyError, ValueError, TypeError):
+                prop = 'Bobbi.Rail.Scope.' + provider
+        except (KeyError, ValueError, TypeError, OSError, RuntimeError):
             continue  # Never show a card with an unknown owner.
-        prop = 'Bobbi.Rail.Scope.' + provider
         if owner_visible((prop, token), scopes):
             yield row, 'String.IsEqual(Window(Home).Property(%s),%s)' % (prop, token)
