@@ -230,3 +230,38 @@ def test_first_cached_query_reaches_picker_before_later_cache_reads(chain):
     assert sum(receipt.planned for _, _, receipt in seen) == result.completion.planned == 4
     assert [row.number for row in result] == [1, 2, 3]
     assert result.completion.snapshot_age >= 3 and result.completion.complete
+
+
+def test_cancelled_cinema_request_cannot_fall_through_to_legacy_search(chain, monkeypatch):
+    from test_provider_streaming import client
+    value = client(chain, [])
+    monkeypatch.setattr(chain.jackett.xbmc, 'getSkinDir', lambda: 'skin.estuary')
+    value.search_indexer = lambda *args, **kw: pytest.fail('legacy network after withdrawal')
+    result = value.search('Fixture', 'movies', cancelled=lambda: True)
+    assert not result and result.completion.skipped == 1
+
+
+def test_account_change_cannot_reuse_credentials_from_a_query_or_io_slot(chain):
+    from bobbi_core.provider_cache import ProviderResultCache
+    from test_provider_streaming import rss
+    url = 'http://fixture.invalid/api'
+    cache = ProviderResultCache(backend(), 'fixture', hours=.5)
+    calls = []
+
+    def request(endpoint, **options):
+        account = parse_qs(urlsplit(endpoint).query)['apikey'][0]
+        calls.append(account)
+        return Response(rss(account))
+
+    for account in ('one', 'two'):
+        value = chain.jackett.Jackett('http://fixture.invalid', account, '9117', None,
+            session=SimpleNamespace(headers={}, get=request), disabled_indexers=())
+        value._configured_indexers = ['a']
+        result = value.search('Fixture', 'movies', query_cache=cache)
+        assert [row.title for row in result] == [account]
+    assert calls == ['one', 'two']
+    with requests.Session() as transport:
+        transport.auth = ('name', 'one')
+        first = chain.http._request_key(transport, url)
+        transport.auth = ('name', 'two')
+        assert first and first != chain.http._request_key(transport, url)

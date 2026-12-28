@@ -1012,8 +1012,15 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     from lib.clients.portable_http import _slot
     from functools import partial
 
+    cinema = xbmc.getSkinDir() == 'skin.bobbi.cinema'
+
     class SearchBinding(ProfileBinding):
         ADDONS = ProfileBinding.ADDONS + ('script.module.bobbi.core',)
+
+        def search_current(self):
+            # ProgressiveSearch latches a lost visit. Keep the original
+            # profile binding separate for playback already handed to Kodi.
+            return self.is_current() and (not cinema or xbmc.getSkinDir() == 'skin.bobbi.cinema')
 
     try:
         binding = SearchBinding()
@@ -1325,7 +1332,8 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                 )
 
     pump = ProgressiveSearch(session, setup, transform, workers=min(4, _search_worker_count(setting)), budget=budget,
-                             admission=admission, current=current, on_close=close_cache)
+                             admission=admission, current=binding.search_current if binding else current,
+                             on_close=close_cache)
     return session, pump
 
 
@@ -1344,7 +1352,7 @@ def _run_progressive_source_entry(params, query, ids, mode, media_type, tv_data,
     key = 'Bobbi.SourceSearch'
     monitor = xbmc.Monitor()
     def current():
-        return not monitor.abortRequested() and home.getProperty(key) == token
+        return not monitor.abortRequested() and home.getProperty(key) == token and pump.scope_current()
     try:
         if not pump.scope_current():
             return False

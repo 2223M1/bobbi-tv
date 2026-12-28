@@ -468,11 +468,12 @@ def test_jackett_internal_query_cache_rechecks_profile_after_parse(chain, profil
         profiles.revoke()
         return [row()]
     value.parse_response = parse
-    value._search_cinema('Fixture', 'movies', 1, 1, None, None, 2020, '',
+    result = value._search_cinema('Fixture', 'movies', 1, 1, None, None, 2020, '',
         deadline=time.monotonic() + 2, cancelled=lambda: not profiles.binding.is_current(),
         publish=published.append, query_cache=Cache(),
         slot_factory=partial(chain.http._slot.func, directory=profiles.root / 'http-admission',
                              current=profiles.binding.is_current))
+    assert not result and not result.completion.complete
     assert not writes and not published and not profiles.other.exists()
 
 

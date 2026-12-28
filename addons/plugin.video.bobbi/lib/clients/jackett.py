@@ -138,7 +138,9 @@ class Jackett(BaseClient):
         from lib.utils.user_sources import validate_torznab_url
 
         is_cancelled = cancelled or (lambda: False)
-        if is_cancelled() or (deadline is not None and time.monotonic() >= deadline):
+        if is_cancelled():
+            return SearchResults([], SearchCompletion(1, skipped=1))
+        if deadline is not None and time.monotonic() >= deadline:
             return SearchResults([], SearchCompletion(1, timed_out=1))
 
         try:
@@ -210,6 +212,10 @@ class Jackett(BaseClient):
             parse_failures = 0
             for response in batch:
                 parsed = parser.parse_response(response)
+                if is_cancelled():
+                    return SearchResults([], SearchCompletion(len(req_urls), skipped=len(req_urls)))
+                if deadline is not None and time.monotonic() >= deadline:
+                    return SearchResults([], SearchCompletion(len(req_urls), timed_out=len(req_urls)))
                 if parsed is None:
                     parse_failures += 1
                     continue
@@ -239,7 +245,9 @@ class Jackett(BaseClient):
         """
         from lib.clients.jackett_fanout import fetch_independent, fetch_inventory
         from bobbi_core.search_completion import SearchCompletion, SearchResults
-        cancelled = cancelled or (lambda: xbmc.Monitor().abortRequested() is True)
+        if cancelled is None:
+            monitor = xbmc.Monitor()
+            cancelled = lambda: monitor.abortRequested() is True
         # Interactive results stream immediately. Allow bounded supplementation
         # to use the existing user budget instead of abandoning most aliases at
         # eight seconds. Background callers still own their shorter deadline.
@@ -321,7 +329,10 @@ class Jackett(BaseClient):
         cached_rows, missing, cached_count, cached_age = [], [], 0, 0
         first_rows, first_count = 0, 0
         cache_observed_at = time.monotonic()
-        for url in dict.fromkeys(urls):
+        planned_urls = dict.fromkeys(urls)
+        for url in planned_urls:
+            if cancelled():
+                return SearchResults([], SearchCompletion(len(planned_urls), skipped=len(planned_urls)))
             cached = query_cache.get('jackett-query', url) if query_cache is not None else None
             if cached is None:
                 missing.append(url)
@@ -362,18 +373,18 @@ class Jackett(BaseClient):
                 parse_failures += 1
                 return None
             parsed = self.parse_response(response)
-            if parsed is None:
+            if parsed is None or cancelled() or time.monotonic() >= deadline:
                 parse_failures += 1
-            else:
-                results.extend(parsed)
-                if query_cache is not None and not cancelled() and time.monotonic() < deadline:
-                    key = getattr(response, '_bobbi_query_url', None)
-                    if key is not None:
-                        query_cache.put('jackett-query', key, parsed)
-                if parsed and publish is not None and not cancelled() and time.monotonic() < deadline:
-                    # The caller applies the same media/episode identity filter
-                    # to streamed and final rows before the stable list session.
-                    publish(SearchResults(parsed, SearchCompletion(1, succeeded=1)))
+                return None
+            results.extend(parsed)
+            if query_cache is not None:
+                key = getattr(response, '_bobbi_query_url', None)
+                if key is not None:
+                    query_cache.put('jackett-query', key, parsed)
+            if parsed and publish is not None and not cancelled() and time.monotonic() < deadline:
+                # The caller applies the same media/episode identity filter
+                # to streamed and final rows before the stable list session.
+                publish(SearchResults(parsed, SearchCompletion(1, succeeded=1)))
             return parsed
         # Leave a bounded settle margin inside the provider's original budget.
         # Successful responses are parsed on arrival, never discarded merely
@@ -387,6 +398,8 @@ class Jackett(BaseClient):
         receipt = receipt if isinstance(receipt, FanoutReceipt) else None
         if receipt is not None:
             observe(receipt, 'emit', 'parse_complete')
+        if cancelled():
+            return SearchResults([], SearchCompletion(len(planned_urls), skipped=len(planned_urls)))
         if cached_count:
             from dataclasses import replace
             cached_completion = replace(cached_completion,
@@ -795,7 +808,11 @@ class Jackett(BaseClient):
         slot_factory=None,
     ) -> Optional[List[TorrentStream]]:
         try:
-            if xbmc.getSkinDir() == 'skin.bobbi.cinema':
+            cinema = xbmc.getSkinDir() == 'skin.bobbi.cinema'
+            if cancelled is not None and cancelled():
+                from bobbi_core.search_completion import SearchCompletion, SearchResults
+                return SearchResults([], SearchCompletion(1, skipped=1))
+            if cinema:
                 try:
                     return self._search_cinema(query, mode, season, episode, categories,
                                                additional_params, year, anime_absolute_query, anime_release_query, title_queries, movie_years, movie_tmdb_id, movie_imdb_id, anime_title_queries, cancelled, deadline, publish, query_cache, slot_factory)

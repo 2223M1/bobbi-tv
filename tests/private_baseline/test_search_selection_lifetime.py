@@ -24,6 +24,22 @@ _fallback = search._build_title_fallback_queries
 _aliases = search._cinema_catalog_aliases
 
 
+def test_leaving_cinema_revokes_search_even_if_skin_returns(shared, monkeypatch):
+    skin = ['skin.bobbi.cinema']
+    monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: skin[0])
+    session, pump = build(shared)
+    try:
+        assert pump.scope_current()
+        skin[0] = 'skin.estuary'
+        assert pump.scope_cancelled() and session.cancelled
+        # Revoking a picker must not revoke an independent active player's profile.
+        assert pump.current.__self__.is_current()
+        skin[0] = 'skin.bobbi.cinema'
+        assert not pump.scope_current() and not pump.retry_failed()
+    finally:
+        pump.cancel()
+
+
 @pytest.mark.parametrize('switch', ['before', 'resolve', 'make_item', 'never'])
 def test_standard_picker_stays_with_original_profile(monkeypatch, tmp_path, switch):
     profile = ['A']
