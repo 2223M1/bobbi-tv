@@ -522,6 +522,29 @@ static void count_framebuffer_binds(GLenum target, GLuint fbo) {
     original_bind(target, fbo);
 }
 
+static void test_texture_epochs(void) {
+    /* Two IDs in one probe chain, then in-place upload and ID recycling. */
+    GLuint base = 37, diffuse = base + EPOCH_BUCKETS;
+    uint32_t a, b, priorA, priorB;
+    draw_tex_epochs(0, 0, &a, &b);
+    assert(!a && !b);
+    bump_tex_epoch(base);
+    bump_tex_epoch(diffuse);
+    draw_tex_epochs(base, diffuse, &priorA, &priorB);
+    assert(priorA && priorB && priorA != priorB);
+    bump_tex_epoch(base);
+    draw_tex_epochs(base, base, &a, &b);
+    assert(a > priorA && a == b);
+    drop_tex_epoch(base);
+    draw_tex_epochs(base, diffuse, &a, &b);
+    assert(!a && b == priorB);
+    bump_tex_epoch(base);
+    draw_tex_epochs(base, 0, &a, &b);
+    assert(a > priorB && !b);
+    drop_tex_epoch(base);
+    drop_tex_epoch(diffuse);
+}
+
 static void test_lens_state(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
                             GLuint nav, GLuint pill) {
     home_quad(program, art, 0, 0, 0, 1920, 1080);
@@ -752,6 +775,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    test_texture_epochs();
     test_runtime = argv[1];
     PFNEGLGETPLATFORMDISPLAYEXTPROC get_display =
         (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");

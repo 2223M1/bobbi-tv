@@ -315,22 +315,32 @@ static void drop_tex_epoch(GLuint texId)
     pthread_mutex_unlock(&g_epochMutex);
 }
 
-static uint32_t get_tex_epoch(GLuint texId)
+/* Caller holds g_epochMutex. */
+static uint32_t tex_epoch_locked(GLuint texId)
 {
     if (texId == 0)
         return 0;
-    uint32_t out = 0;
-    pthread_mutex_lock(&g_epochMutex);
     uint32_t h = (texId * 2654435761u) & (EPOCH_BUCKETS - 1);
     for (int probe = 0; probe < 8; ++probe) {
         uint32_t idx = (h + (uint32_t)probe) & (EPOCH_BUCKETS - 1);
-        if (g_texEpochs[idx].texId == texId) {
-            out = g_texEpochs[idx].epoch;
-            break;
-        }
+        if (g_texEpochs[idx].texId == texId)
+            return g_texEpochs[idx].epoch;
     }
+    return 0;
+}
+
+static void draw_tex_epochs(GLuint base, GLuint diffuse, uint32_t* ep0, uint32_t* ep1)
+{
+    /* Snapshot both units at one point in the upload/delete order. Never
+     * retain a value across draws or hold the registry lock across GL. */
+    if (!base && !diffuse) {
+        *ep0 = *ep1 = 0;
+        return;
+    }
+    pthread_mutex_lock(&g_epochMutex);
+    *ep0 = tex_epoch_locked(base);
+    *ep1 = diffuse == base ? *ep0 : tex_epoch_locked(diffuse);
     pthread_mutex_unlock(&g_epochMutex);
-    return out;
 }
 
 /* ---------------- Steganographic 16x4 "BOBILG" Tag Registry ---------------- */
@@ -2685,8 +2695,8 @@ static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType
     if (cX1 <= cX0 || cY1 <= cY0)
         return; /* Clipped completely offscreen */
 
-    uint32_t ep0 = tls_boundTex[0] ? get_tex_epoch(tls_boundTex[0]) : 0;
-    uint32_t ep1 = tls_boundTex[1] ? get_tex_epoch(tls_boundTex[1]) : 0;
+    uint32_t ep0, ep1;
+    draw_tex_epochs(tls_boundTex[0], tls_boundTex[1], &ep0, &ep1);
 
     uint32_t colR = quantize_color_f32(tls_unicol[0]);
     uint32_t colG = quantize_color_f32(tls_unicol[1]);
