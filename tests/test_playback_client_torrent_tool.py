@@ -186,7 +186,7 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
 
 
 @pytest.mark.parametrize('case', ['same', 'legacy', 'hash', 'id', 'path', 'length', 'missing',
-                                  'alias', 'digest', 'completed', 'start_over'])
+                                  'alias', 'size_alias', 'float_alias', 'digest', 'completed', 'start_over'])
 def test_history_position_follows_only_the_reselected_torrent_file(surface, monkeypatch, case):
     from bobbi_core.playback_request import torrent_file_identity
     from lib.cinema.frontend_contract import history_digest
@@ -215,6 +215,10 @@ def test_history_position_follows_only_the_reselected_torrent_file(surface, monk
         record.pop('_torrent')
     elif case == 'alias':
         record['file_id'] = 9
+    elif case == 'size_alias':
+        record['torrent_file_bytes'] = old['length'] + 1
+    elif case == 'float_alias':
+        record['torrent_file_bytes'] = float(old['length'])
     elif case == 'digest':
         record['_bt_history_key'] = 'f'*64
     elif case == 'start_over':

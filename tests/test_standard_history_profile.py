@@ -148,14 +148,17 @@ def test_bt_history_preserves_exact_editions_and_legacy_label(case, changed):
     assert tied[1]['progress'] == 15 and tied[1]['_torrent'] == first
 
 
-def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case):
+@pytest.mark.parametrize('alias', [dict(file_id=2), dict(file_id=True), dict(file_id=1.0),
+    dict(torrent_file_bytes=999), dict(torrent_file_bytes=456.0), dict(torrent_file_bytes=None),
+    dict(torrent_path='other.mkv'), dict(info_hash='b'*40)])
+def test_torrent_alias_mismatch_cannot_save_over_a_verified_file(case, alias):
     writer = case.writer()
     metadata = dict(info_hash='a' * 40, file=dict(id=1, path='Feature.mkv', length=456))
     data = dict(title='Same title', _account={'epoch': 2}, resolved_backend='local_torrserver',
                 _torrent=metadata, info_hash=metadata['info_hash'], file_id=1,
                 torrent_path='Feature.mkv', progress=12, _bt_history_key='f' * 64)
     writer.save(data)
-    writer.save(dict(data, progress=95, file_id=2))
+    writer.save(dict(data, progress=95, **alias))
     writer.close()
     (row,) = case.rows('A').values()
     assert row['progress'] == 12 and row['_bt_history_key'] != 'f' * 64

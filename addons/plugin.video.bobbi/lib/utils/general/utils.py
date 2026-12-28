@@ -342,16 +342,11 @@ def set_watched_file(data, database=None, *, result_sink=None):
         # the old label for Last Files and order quick reselections within a minute.
         data["_history_saved_at"] = now.timestamp()
         data.pop("_bt_history_key", None)
-        if data.get("resolved_backend") == "local_torrserver" and data.get("_torrent"):
-            from bobbi_core.playback_request import torrent_file_identity
-            from bobbi_core.torrent_subtitles import checked_context
+        if data.get("resolved_backend") == "local_torrserver" and "_torrent" in data:
+            from lib.cinema.frontend_contract import history_torrent_identity
 
-            metadata = data["_torrent"]
-            file = metadata["file"]
-            identity = torrent_file_identity(metadata["info_hash"], file["id"], file["path"], file["length"])
-            checked_context(metadata, identity)
-            if (data.get("info_hash") != metadata["info_hash"] or data.get("file_id") != file["id"]
-                    or data.get("torrent_path") != file["path"]):
+            identity = history_torrent_identity(data)
+            if not identity:
                 return False
             data["_bt_history_key"] = history_digest(identity)
             # The next resume is derived from the observed position, even

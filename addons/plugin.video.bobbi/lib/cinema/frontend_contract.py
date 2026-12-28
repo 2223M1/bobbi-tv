@@ -186,6 +186,22 @@ def history_digest(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 
 
+def history_torrent_identity(data):
+    """The public file fields and the selected torrent tuple must agree."""
+    from bobbi_core.playback_request import torrent_file_identity
+    from bobbi_core.torrent_subtitles import checked_context
+    try:
+        metadata = data['_torrent']
+        # Build from the aliases so the same strict integer, hash and path
+        # checks apply to both representations (True must not equal file 1).
+        identity = torrent_file_identity(data['info_hash'], data['file_id'], data['torrent_path'],
+                                         data.get('torrent_file_bytes', metadata['file']['length']))
+        checked_context(metadata, identity)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return identity
+
+
 RAIL_STATES = frozenset(('loading', 'ready', 'empty', 'stale', 'error', 'auth_required'))
 
 

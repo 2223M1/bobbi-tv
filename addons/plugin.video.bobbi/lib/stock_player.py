@@ -12,23 +12,21 @@ _CAPTURE_HOST = object()
 
 def _restore_bt_position(history, data):
     """Restore a position only after this request resolved the same exact file."""
-    from bobbi_core.playback_request import torrent_file_identity
     from bobbi_core.torrent_subtitles import checked_context
-    from lib.cinema.frontend_contract import history_digest
+    from lib.cinema.frontend_contract import history_digest, history_torrent_identity
     if (history.get('_bobbi_start_over') or history.get('completed') is True
             or history.get('_account') != data['_account']):
         return
-    try:
-        current = data['_torrent']
-        file = current['file']
-        identity = torrent_file_identity(current['info_hash'], file['id'], file['path'], file['length'])
-        checked_context(history['_torrent'], identity)
-        if (history['info_hash'] != current['info_hash'] or type(history['file_id']) is not int
-                or history['file_id'] != file['id'] or history['torrent_path'] != file['path']
-                or history.get('torrent_file_bytes', file['length']) != file['length']
-                or ('_bt_history_key' in history and history['_bt_history_key'] != history_digest(identity))):
+    identity = history_torrent_identity(history)
+    if not identity or ('_bt_history_key' in history and history['_bt_history_key'] != history_digest(identity)):
+        return
+    if data.get('prepared_resource_id'):
+        # A verified prepared hit carries the selected tuple without local stream aliases.
+        try:
+            checked_context(data.get('_torrent'), identity)
+        except ValueError:
             return
-    except (TypeError, KeyError, ValueError):
+    elif history_torrent_identity(data) != identity:
         return
     for key in ('_bobbi_resume_percent', '_resume_offset_seconds', 'trakt_resume_progress',
                 'simkl_resume_progress', 'nuvio_resume_percent'):
