@@ -1,4 +1,5 @@
 """Prepare the exact byte ranges Kodi needs from the selected BT video."""
+import math
 import time
 from threading import Event, Lock, Thread
 
@@ -6,9 +7,11 @@ from .backend import BackendError
 from .http_io import RequestIO
 
 MIB = 1024 * 1024
+GIB = 1024 * MIB
 SMALL_FILE = 2 * MIB
 PREFIX = 12 * MIB
 STALL_MS = 15000
+EXTRA_SECONDS = 6
 
 
 def current_span(detail):
@@ -21,7 +24,7 @@ def ranges(length, chunk):
     tail = max(MIB, chunk) if type(chunk) is int and 0 < chunk <= 4 * MIB else 2 * MIB
     # Warm the container first. One FileCache chunk at EOF covers the
     # demuxer's index seek without buffering a second large video segment.
-    prefix = MIB if length <= 1024 * MIB else min(PREFIX, (length // (1024 * MIB) + 1) * MIB)
+    prefix = MIB if length <= GIB else min(PREFIX, (length // GIB + 1) * MIB)
     if length <= prefix + tail:
         return ((0, length - 1),)
     return ((0, prefix - 1), (length - tail, length - 1))
@@ -88,11 +91,18 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     left. No swarm count, filename, container extension or unknown duration
     can authorize an open or make a fast file wait.
     """
-    if length <= 1024 * MIB or not duration or rate <= 0 or remaining <= 20:
+    if length <= SMALL_FILE or not duration or rate <= 0 or remaining <= 20:
         return 0
     bitrate = length / duration
     if rate >= bitrate:
         return 0
+    if length <= GIB:
+        # Only bridge an affordable first-minute shortfall, with one second
+        # for variable frame sizes. A partial bridge can just delay a stall.
+        desired = (bitrate - rate) * min(duration, 60) + bitrate
+        extra = math.ceil((desired - prefix) / 65536) * 65536
+        limit = min(2 * MIB, rate * EXTRA_SECONDS, tail_start - prefix)
+        return extra if 0 < extra <= limit else 0
     desired = min(64 * MIB, (bitrate - rate) * 90 + bitrate * 4, tail_start)
     affordable = rate * (remaining - 15) * .75
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
@@ -172,6 +182,7 @@ class SelectedOpening:
         self.deadline, self.session_factory, self.clock = deadline, session_factory, clock
         self.stop, self.done, self.lock = Event(), Event(), Lock()
         self.received, self.error = 0, None
+        self.extra_exit = None
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
         self.socket_deadline = deadline + 30 + continued_buffer_seconds(max(0, deadline - self.queued))
@@ -182,10 +193,12 @@ class SelectedOpening:
         self.thread.start()
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, kind, *_):
         self.stop.set()
         self.decision.set()
         self.thread.join()
+        if kind is None and self.error and self.error.code != 'TORRENT_CANCELLED':
+            raise self.error
 
     def wait(self, seconds):
         self.done.wait(seconds)
@@ -198,10 +211,20 @@ class SelectedOpening:
     def _active(self):
         if self.stop.is_set():
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
+        # Also called by the socket watchdog, including while waiting for
+        # headers or a trickling body. Optional reads never ask for more time.
+        extra = self.reads.get('extra')
+        if extra and extra.finished is None:
+            now = self.clock()
+            since = extra.start if self.length <= GIB or extra.last is None else extra.last
+            if now >= self.deadline or now - since >= EXTRA_SECONDS:
+                raise BackendError('TORRENT_EXTRA_TIMEOUT', 'preload_error')
 
     def _check_read(self):
         self._active()
         if self.clock() >= self.deadline:
+            if self.base_ready:
+                raise BackendError('TORRENT_EXTRA_TIMEOUT', 'preload_error')
             # Only the owner can extend the deadline. Pause here, keeping the
             # existing response open and the socket watchdog free to cancel.
             self.decision.wait()
@@ -231,7 +254,9 @@ class SelectedOpening:
         with self.lock:
             now = self.clock()
             started = self.reads['head'].start if self.reads else now
-            return dict(opening_queue_ms=round((started - self.queued) * 1000),
+            return dict(selected_opening_bytes=self.received, selected_opening_target=self.target,
+                        selected_file_bytes=self.length, extra_exit=self.extra_exit,
+                        opening_queue_ms=round((started - self.queued) * 1000),
                         ranges={name: read.detail(now) for name, read in self.reads.items()})
 
     def _run(self):
@@ -260,14 +285,18 @@ class SelectedOpening:
                         from urllib3.exceptions import HTTPError
                         try:
                             self._read(session, 'extra', size, size + extra - 1)
+                            self.extra_exit = 'complete'
                         except (requests.RequestException, HTTPError, OSError):
                             self._active()  # Back wins over an optional network failure.
+                            self.extra_exit = 'unavailable'
                             # Both required ranges were already received in full.
                             # Identity and range-contract errors remain terminal.
             finally:
                 session.close()
         except BackendError as error:
-            if not (self.base_ready and error.code == 'TORRENT_BUFFER_TIMEOUT'):
+            if self.base_ready and error.code == 'TORRENT_EXTRA_TIMEOUT':
+                self.extra_exit = 'timeout'
+            else:
                 self.error = error
         except Exception:
             self.error = BackendError('TORRENT_OPENING_UNAVAILABLE', 'preload_error')

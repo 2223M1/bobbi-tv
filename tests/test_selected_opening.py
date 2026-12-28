@@ -1,6 +1,8 @@
 """Selected-file timing and waiting decisions under a deterministic local clock."""
 import sys
-from threading import Event
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread, enumerate as threads
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +10,7 @@ import pytest
 from test_bobbi_torrent_adapter import (Clock, FakeOwner, Session, Response, HASH, FILE,
                                        RID, config, status, _mkv_duration_header)
 from bobbi_torrent.backend import Backend, BackendError
-from bobbi_torrent.opening import MIB
+from bobbi_torrent.opening import MIB, GIB, EXTRA_SECONDS, extra_prefix, ranges
 from bobbi_torrent.owner import Owner
 from bobbi_torrent.resolver import Resolver
 
@@ -123,6 +125,7 @@ def test_one_prompt_uses_selected_file_stall_even_if_swarm_reports_speed(mode):
         closed = False
         def __enter__(self): return self
         def __exit__(self, *_): self.closed = True
+        def wait(self, seconds): owner.wait(seconds)
         def snapshot(self): return bool(self.extended), MIB, 2*MIB, False
         def detail(self):
             idle = .2 if mode == 'moving' else clock()
@@ -167,3 +170,110 @@ def test_slow_dialog_continues_only_on_explicit_yes_and_cancels_once(monkeypatch
     assert len(cancelled) == int(answer == 2)
     assert '15' in shown[0][0][1] and '999' not in shown[0][0][1]
     assert shown[0][1]['autoclose'] == 30000
+
+
+@pytest.mark.parametrize('length', [2*MIB, 2*MIB+1, 3*MIB, 247*MIB, GIB-1, GIB, GIB+1, 12*GIB])
+def test_prefix_never_overlaps_verified_seek_bytes_or_guesses_metadata(length):
+    spans = ranges(length, 524288)
+    assert spans[0][0] == 0 and spans[-1][1] == length-1
+    assert spans[-1][0] <= length-524288
+    if len(spans) == 1:
+        return
+    prefix, tail = spans[0][1]+1, spans[1][0]
+    assert extra_prefix(length, None, 102400, 90, tail, prefix) == 0
+    for fraction in (.1, .85, .95, 1., 4.):
+        rate = fraction * length / 1602.7
+        extra = extra_prefix(length, 1602.7, rate, 90, tail, prefix)
+        assert 0 <= extra <= tail-prefix
+        if length <= GIB:
+            assert extra <= min(2*MIB, rate*EXTRA_SECONDS)
+        if fraction >= 1:
+            assert extra == 0
+
+
+def test_small_known_shortfall_is_bridged_only_when_affordable():
+    length = 600*MIB
+    clock = Clock()
+    rate = .95 * length / 1602.7
+    opening, media = make_opening(clock, length, rate)
+    with opening:
+        assert opening.done.wait(2) and opening.snapshot()[0]
+    head, tail, extra = media.calls
+    assert extra[0] == head[1]+1 and extra[1] < tail[0]
+    assert 0 < extra[1]-extra[0]+1 <= min(2*MIB, rate*6)
+    assert extra[1]+1 + rate*60 >= length/1602.7*60
+    assert extra_prefix(length, 1602.7, rate/2, 90, tail[0], head[1]+1) == 0
+
+
+@pytest.mark.parametrize('case', ['head_cancel', 'tail_cancel', 'extra_cancel', 'extra_headers',
+                                  'extra_body', 'extra_invalid', 'extra_changed'])
+def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypatch, case):
+    from bobbi_torrent import opening
+    # Force this IO edge independently of the measured-rate policy above.
+    monkeypatch.setattr(opening, 'extra_prefix', lambda *args: 65536)
+    monkeypatch.setattr(opening, 'EXTRA_SECONDS', .25)
+    length = 600*MIB if case == 'extra_body' else GIB+1
+    row = dict(FILE, length=length)
+    entered, disconnected, prompts, calls = Event(), Event(), [], []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+
+        def do_GET(self):
+            start, end = map(int, self.headers['Range'][6:].split('-'))
+            name = 'head' if not start else 'tail' if end == length-1 else 'extra'
+            calls.append(name)
+            blocked = case.startswith(name) and case != 'extra_invalid'
+            if not blocked or case == 'extra_body':
+                self.send_response(200 if name == 'extra' and case == 'extra_invalid' else 206)
+                self.send_header('Content-Range', f'bytes {start}-{end}/{length}')
+                self.send_header('Content-Length', str(end-start+1))
+                self.end_headers()
+                self.wfile.write(b'x' if blocked else bytes(end-start+1))
+            if blocked:
+                entered.set()
+                self.connection.settimeout(4)
+                try:
+                    if not self.connection.recv(1):
+                        disconnected.set()
+                except ConnectionResetError:
+                    disconnected.set()
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Endpoint) as server:
+        service = Thread(target=server.serve_forever, kwargs={'poll_interval': .01})
+        service.start()
+        owner = FakeOwner(Clock())
+        owner.cache_chunk_size = lambda: 524288
+        owner.wait_for_buffer = lambda detail: prompts.append(detail) or False
+        cfg = config(endpoint=f'http://127.0.0.1:{server.server_port}', buffering_seconds=90)
+        backend = Backend(cfg)
+        backend.status = lambda *_: status(dict(row, id=3) if case == 'extra_changed' else row)
+
+        def active():
+            if entered.is_set() and case.endswith('cancel'):
+                raise BackendError('TORRENT_CANCELLED', 'cancelled')
+
+        owner.active = active
+        resolve = Resolver(backend, owner, Session([]))
+        failures = dict(extra_changed='SELECTED_FILE_CHANGED', extra_invalid='RANGE_INVALID')
+        try:
+            began = time.monotonic()
+            def run():
+                return resolve._seekable_opening(HASH, row, began+90, lambda *_: None)
+            if case.endswith('cancel') or case in failures:
+                with pytest.raises(BackendError, match=failures.get(case, 'CANCELLED')):
+                    run()
+            else:
+                assert run()['file_stats'] == [row]
+            if case != 'extra_invalid':
+                assert entered.is_set() and disconnected.wait(1)
+            assert list(resolve.buffer_snapshot['ranges']) == calls
+            if case in ('extra_body', 'extra_headers', 'extra_changed'):
+                assert resolve.buffer_snapshot['extra_exit'] == 'timeout'
+            assert time.monotonic() - began < 2.5 and not prompts
+            assert calls == ['head', 'tail', 'extra'][:len(calls)]
+            assert not any(t.name in ('bobbi-selected-file-opening', 'bobbi-control-io') for t in threads())
+        finally:
+            backend.close()
+            server.shutdown()
+            service.join()

@@ -950,7 +950,7 @@ def test_skin_parity_does_not_count_a_different_copy_or_a_stalled_clock(tmp_path
     assert cold_failure['reference_opens_product_does_not'] and not cold_failure['cold_start_passed']
 
 
-def test_first_buffer_deadline_still_requires_the_user_even_when_extra_prefix_is_loading():
+def test_optional_read_deadline_never_prompts_or_extends_the_first_budget():
     clock=Clock();owner=FakeOwner(clock)
     prompts=[]
     owner.wait_for_buffer=lambda detail:prompts.append(detail) or False
@@ -958,6 +958,8 @@ def test_first_buffer_deadline_still_requires_the_user_even_when_extra_prefix_is
         closed=False
         def __enter__(self):return self
         def __exit__(self,*_):self.closed=True
+        def wait(self, seconds): owner.wait(seconds)
+        def detail(self): return {}
         def snapshot(self):
             # Core head and tail were verified; only the adjacent extra span is in flight.
             return False,13*1024**2,40*1024**2,True
@@ -967,9 +969,9 @@ def test_first_buffer_deadline_still_requires_the_user_even_when_extra_prefix_is
     backend=SimpleNamespace(config=config(buffering_seconds=2),selected_opening=lambda *_:opened,
                             status=lambda *_:status(row))
     resolver=Resolver(backend,owner,Session([]),clock)
-    with pytest.raises(BackendError,match='TORRENT_BUFFER_TIMEOUT'):
-        resolver._seekable_opening(HASH,row,2,lambda *_:None)
-    assert len(prompts)==1 and opened.closed and clock.now==2 and not owner.bindings
+    info = resolver._seekable_opening(HASH,row,2,lambda *_:None)
+    assert info['file_stats'] == [row]
+    assert not prompts and opened.closed and clock.now==2 and not owner.bindings
 
 
 @pytest.mark.parametrize('case', ['pasted', 'next', 'changed', 'switched'])

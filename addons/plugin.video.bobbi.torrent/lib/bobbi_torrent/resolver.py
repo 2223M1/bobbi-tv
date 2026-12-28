@@ -414,68 +414,66 @@ class Resolver:
                     url=backend.stream_url(info_hash, file))
 
     def _seekable_opening(self, info_hash, file, deadline, prefer_ready):
-        from bobbi_core.torrent_startup import continued_buffer_seconds, CONTROL_SECONDS
+        from bobbi_core.torrent_startup import CONTROL_SECONDS
+        backend, owner = self.backend, self.owner
+        chunk = getattr(owner, 'cache_chunk_size', lambda: None)()
+        opening = backend.selected_opening(info_hash, file, chunk, deadline)
+        try:
+            with opening:
+                self._wait_opening(opening, info_hash, file, deadline, prefer_ready)
+        finally:
+            # Include the final blocked or cancelled span, after the worker joins.
+            self.buffer_snapshot.update(opening.detail())
+        # A prior picker or cached file list cannot vouch for a changed hash,
+        # ID, path, size or sole eligible row after either mandatory read.
+        owner.active()
+        info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
+        selected_file_unchanged(info, file)
+        return info
+
+    def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready):
+        from bobbi_core.torrent_startup import continued_buffer_seconds
         from .opening import STALL_MS, current_span
         backend, owner = self.backend, self.owner
-        budget = backend.config['buffering_seconds']
-        continued = continued_buffer_seconds(budget)
-        chunk = getattr(owner, 'cache_chunk_size', lambda: None)()
         extended = False
         # The file list was just checked. Slow reads keep the ordinary control
         # cadence. Fast reads go straight to the mandatory final identity check.
         poll = self.clock() + 3
-        speed = peers = None
         visible_percent = 0
-        with backend.selected_opening(info_hash, file, chunk, deadline) as opening:
-            wait = getattr(opening, 'wait', owner.wait)
-            while True:
+        while True:
+            owner.active()
+            prefer_ready(deadline)
+            finished, received, target, base_ready = opening.snapshot()
+            if finished:
+                return
+            self.buffer_snapshot.update(opening.detail())
+            expired = self.clock() >= deadline
+            stalled = current_span(self.buffer_snapshot).get('idle_ms', 0) >= STALL_MS
+            if expired or (stalled and not extended):
+                if base_ready:
+                    return  # Only the optional extra prefix is still pending.
+                if extended or not self.wait_more('deadline' if expired else 'stalled'):
+                    raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
                 owner.active()
-                prefer_ready(deadline)
+                extended = True
+                deadline = max(deadline, self.clock()) + continued_buffer_seconds(backend.config['buffering_seconds'])
+                opening.continued(deadline)
+                continue
+            if self.clock() >= poll:
                 try:
-                    finished, received, target, base_ready = opening.snapshot()
-                finally:
-                    if hasattr(opening, 'detail'):
-                        self.buffer_snapshot.update(opening.detail())
-                self.buffer_snapshot.update(selected_opening_bytes=received, selected_file_bytes=file['length'],
-                                            selected_opening_target=target)
-                if peers is not None:
-                    self.buffer_snapshot['peers'] = peers
-                if speed is not None:
-                    self.buffer_snapshot['download_bps'] = speed
-                if finished:
-                    break
-                expired = self.clock() >= deadline
-                stalled = current_span(self.buffer_snapshot).get('idle_ms', 0) >= STALL_MS
-                if expired or (stalled and not extended):
-                    if extended and base_ready:
-                        break  # Only the optional extra prefix is still pending.
-                    if extended or not self.wait_more('deadline' if expired else 'stalled'):
-                        raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
+                    latest = backend.status(info_hash, min(deadline, self.clock() + 3), owner.active)
+                except BackendError as error:
                     owner.active()
-                    extended = True
-                    deadline = max(deadline, self.clock()) + continued
-                    opening.continued(deadline)
-                    continue
-                if self.clock() >= poll:
-                    try:
-                        latest = backend.status(info_hash, min(deadline,self.clock()+3), owner.active)
-                    except BackendError as error:
-                        owner.active()
-                        if error.code not in ('TORRENT_HTTP_TIMEOUT','TORRENT_CONTROL_DEADLINE'):
-                            raise
-                    else:
-                        selected_file_unchanged(latest,file)
-                        peers, speed = latest.get('active_peers'), latest.get('download_speed')
-                    poll = self.clock()+3
-                visible_percent = max(visible_percent, min(99, int(100*received/target)))
-                owner.progress('buffering', visible_percent)
-                wait(min(.4, max(0, deadline-self.clock())))
-        # Read again AFTER both ranges finish. A prior picker or cached file list
-        # cannot vouch for a changed hash, ID, path, size or sole eligible row.
-        owner.active()
-        info = backend.status(info_hash, self.clock()+CONTROL_SECONDS, owner.active)
-        selected_file_unchanged(info,file)
-        return info
+                    if error.code not in ('TORRENT_HTTP_TIMEOUT', 'TORRENT_CONTROL_DEADLINE'):
+                        raise
+                else:
+                    selected_file_unchanged(latest, file)
+                    self.buffer_snapshot.update(peers=latest.get('active_peers'),
+                                                download_bps=latest.get('download_speed'))
+                poll = self.clock() + 3
+            visible_percent = max(visible_percent, min(99, int(100 * received / target)))
+            owner.progress('buffering', visible_percent)
+            opening.wait(min(.4, max(0, deadline - self.clock())))
 
     def _small_file(self, info_hash, file, deadline, prefer_ready):
         from .opening import STALL_MS

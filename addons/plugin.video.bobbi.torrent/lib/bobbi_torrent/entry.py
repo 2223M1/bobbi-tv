@@ -33,6 +33,7 @@ def failure_log(error, request_id=''):
                              ('method', ('GET', 'POST')),
                              ('wait_choice', ('continue', 'sources', 'cancel')),
                              ('wait_reason', ('stalled', 'deadline')),
+                             ('extra_exit', ('complete', 'timeout', 'unavailable')),
                              ('substage', ('manual_recheck', 'sole_recheck', 'manual_wait', 'add_reconcile'))):
             value = diagnostic.get(key)
             if isinstance(value, str) and value in allowed:
