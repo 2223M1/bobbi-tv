@@ -398,6 +398,8 @@
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
         <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
+        <!-- Keep the capture marker opaque until the sidebar fade ends. -->
+        <animation effect="fade" start="100" end="100" time="150" condition="$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiReduceMotion) + !Skin.HasSetting(BobbiNavTopBar) + !ControlGroup(9700).HasFocus()">Hidden</animation>
         <include>LGProbePulse</include>
       </control>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">

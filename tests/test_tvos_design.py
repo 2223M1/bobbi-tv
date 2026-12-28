@@ -513,6 +513,19 @@ def test_supplement_poster_and_review_tracks_use_consistent_tvos_pitches():
     assert 'BobbiReduceMotion' in control(page,2000).findtext('autoscroll')
 
 
+def test_sidebar_keeps_its_own_capture_through_the_exit_fade():
+    root = ET.parse(SKIN/'Includes.xml')
+    bar = root.find("include[@name='TopBar']/definition/control[texture='bobbi/glass/lg-barrier-sidebar.png']")
+    hold = bar.find("animation[.='Hidden']")
+    fade = root.find("include[@name='SideNav']//animation[@type='Conditional']/effect[@type='fade'][@end='0']")
+    assert hold.get('time') == fade.get('time') == '150'
+    assert hold.get('start') == hold.get('end') == '100'
+    assert hold.get('condition').split(' + ') == [
+        '$EXP[BobbiGlassCapture]', '!Skin.HasSetting(BobbiReduceMotion)',
+        '!Skin.HasSetting(BobbiNavTopBar)', '!ControlGroup(9700).HasFocus()'
+    ]
+
+
 def test_details_keep_named_remote_actions_and_a_single_bright_focus_over_fanart():
     page = ET.parse(PICKERS/'extras.xml')
     detail = ET.parse(SKIN/'DialogVideoInfo.xml')
