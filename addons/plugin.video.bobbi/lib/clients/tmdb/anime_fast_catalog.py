@@ -146,6 +146,8 @@ def _safe_fetch(label, fetcher):
     try:
         return fetcher()
     except Exception as error:
+        if getattr(error, 'metadata_stage', None) == 'CANCELLED':
+            return None
         # Provider exceptions can contain authenticated URLs.  Log only a
         # stable operation label and class, never the exception body. Keep
         # failures visible at normal logging levels without error popups.
@@ -256,7 +258,7 @@ def _cached_anime_catalogs(category, submode, page):
     }
 
 
-def _localized_catalogs(category, submode, page, schedule_hydration=True):
+def _localized_catalogs(category, submode, page, schedule_hydration=True, *, cancelled=lambda: False):
     """Return a usable localized page after at most one foreground request.
 
     Cached zh-CN is used immediately.  A cold page requests zh-CN only; zh-TW
@@ -266,41 +268,23 @@ def _localized_catalogs(category, submode, page, schedule_hydration=True):
     """
     localized = _cached_anime_catalogs(category, submode, page)
 
-    if localized.get("zh-CN") is None:
-        localized["zh-CN"] = _safe_fetch(
-            "{} zh-CN".format(category),
-            lambda: _am6b_load_anime_catalog_page(
-                category,
-                submode,
-                page,
-                "zh-CN",
-                lambda: _fetch_catalog(category, submode, page, "zh-CN"),
-            ),
-        )
+    def load(language):
+        from bobbi_core.metadata_transport import request_budget
+        # Inherit any outer budget and keep the transport's per-request limit.
+        # The same directory owns retries and every fallback language.
+        with request_budget(float('inf'), cancelled=cancelled, quiet=True):
+            return _am6b_load_anime_catalog_page(
+                category, submode, page, language,
+                lambda: _fetch_catalog(category, submode, page, language))
 
-    if localized.get("zh-CN") is None and localized.get("zh-TW") is None:
-        localized["zh-TW"] = _safe_fetch(
-            "{} zh-TW fallback".format(category),
-            lambda: _am6b_load_anime_catalog_page(
-                category,
-                submode,
-                page,
-                "zh-TW",
-                lambda: _fetch_catalog(category, submode, page, "zh-TW"),
-            ),
-        )
-
-    if not (localized.get("zh-CN") or localized.get("zh-TW")) and localized.get("en-US") is None:
-        localized["en-US"] = _safe_fetch(
-            "{} en-US fallback".format(category),
-            lambda: _am6b_load_anime_catalog_page(
-                category,
-                submode,
-                page,
-                "en-US",
-                lambda: _fetch_catalog(category, submode, page, "en-US"),
-            ),
-        )
+    for language in AM6B_ANIME_CATALOG_LANGUAGES:
+        if cancelled():
+            return localized
+        if localized.get(language) is None:
+            localized[language] = _safe_fetch(
+                f'{category} {language}', lambda lang=language: load(lang))
+        if localized[language] is not None:
+            break
 
     if schedule_hydration:
         _schedule_missing_catalog_locales(category, submode, page, localized)
@@ -309,7 +293,8 @@ def _localized_catalogs(category, submode, page, schedule_hydration=True):
 
 def _schedule_missing_catalog_locales(category, submode, page, localized):
     missing = [language for language in AM6B_ANIME_CATALOG_LANGUAGES if localized.get(language) is None]
-    if not missing:
+    # After a complete outage only the explicit retry card should restart IO.
+    if not missing or len(missing) == len(AM6B_ANIME_CATALOG_LANGUAGES):
         return False
     lease = _lease_key("catalog", category, submode, page)
     return _schedule_plugin_call(
@@ -869,7 +854,10 @@ def handle_am6b_anime_catalog(params, next_page=False):
             return True
         from lib.public_page import capture
         preview = capture(sys.argv)
-        localized = _localized_catalogs(category, mode, page, schedule_hydration=False)
+        localized = _localized_catalogs(category, mode, page, schedule_hydration=False,
+                                        cancelled=listing.cancelled)
+        if listing.cancelled():
+            return True
         _render_anime(listing, localized, mode, label, next_action="next_page_anime", page=page, preview=preview,
                       next_params=dict(mode='anime', submode=mode, category=category), rail=rail)
         if listing.accepted and listing.active():
