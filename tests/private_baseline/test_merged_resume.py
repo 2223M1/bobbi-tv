@@ -536,6 +536,65 @@ def test_no_server_or_no_host_performs_no_foreground_network_and_old_revision_is
     assert not st.requests and ui.has_continue_watching_items()
 
 
+@pytest.mark.parametrize('prior', ['', '4'])
+def test_reentering_cinema_publishes_accounts_before_the_first_two_home_requests(scene, monkeypatch, prior):
+    import xbmcplugin
+    from contextlib import ExitStack
+    from lib import portable_runtime
+    from lib.services.widget_refresh import WidgetRefreshService
+    from bobbi_platform.account_manager import AccountManager
+    from bobbi_platform.pan_accounts import PanAccounts
+    from bobbi_platform.pan_115_accounts import Accounts as UnifiedAccounts
+
+    st = scene
+    recent = Rail.revision_key('emby_recent')
+    st.props[REV] = st.props[recent] = prior
+    st.add(items=[])
+    legacy, servers = AccountManager(st.root/'legacy.json'), Accounts(st.root)
+    unified = UnifiedAccounts(PanAccounts(st.root/'pans.json', {}), legacy, servers)
+    assert unified.snapshot('emby')['authenticated']
+    host = SimpleNamespace(root=st.root, plugin_root=st.root, accounts=legacy, report=pytest.fail,
+                           pans=SimpleNamespace(accounts=unified), check_profile=lambda: True)
+    launched, recent_rows = {}, []
+    def startup(service):
+        # Run the real release point before the owner's next periodic tick.
+        service._prime_shelves()
+        launched.update(st.props)
+    monkeypatch.setattr(WidgetRefreshService, 'start', startup)
+    def fetch(query, *args, **kwargs):
+        assert query == 'view:recent'
+        return [remote('New arrival', 42)], 1
+    monkeypatch.setattr(emby_dynamic, 'online_client', lambda *_: SimpleNamespace(
+        session=SimpleNamespace(budget=lambda _: nullcontext()), _identity=lambda **_: None, page_rows=fetch))
+    monkeypatch.setattr(xbmcplugin, 'addDirectoryItems', lambda h, rows, n: recent_rows.extend(rows) or True)
+    monitor = SimpleNamespace(abortRequested=lambda: False)
+    with ExitStack() as visit:
+        owner = portable_runtime._open_home(host, visit, monitor, SimpleNamespace(isPlayingVideo=lambda: False))
+        assert owner and launched[Rail.READY] == 'local'
+        read = ui._history_snapshot
+        def tick_during_load(database):
+            history = read(database)
+            owner.tick()
+            return history
+        monkeypatch.setattr(ui, '_history_snapshot', tick_during_load)
+        st.show(revision=launched[REV])
+        query = urlencode(dict(action='emby_rail', section='recent', rail='emby_recent', revision=launched[recent]))
+        monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '18', '?' + query])
+        router.addon_router()
+        assert [entry.get('succeeded', True) for entry in st.done] == [True, True]
+        assert st.submitted == 1 and len(recent_rows) == 1
+        assert launched[Rail.scope_key('emby')] and launched[Rail.account_key('emby')]
+        assert launched[REV] == st.props[REV] == launched[recent] == st.props[recent] == str(int(prior or 0) + 1)
+        # A real account change during this same visit still revokes immediately.
+        with closing(Registry(servers.path)) as store:
+            store.remove('a' * 32)
+        servers.snapshot('emby')
+        assert not st.props[Rail.scope_key('emby')] and not st.props[Rail.account_key('emby')]
+        owner.tick()
+        assert st.props[REV] == st.props[recent] == str(int(prior or 0) + 2)
+    assert not st.props[Rail.READY] and not st.props[Rail.PUBLIC_VISIT]
+
+
 @pytest.mark.parametrize('phase', ['read', 'submit'])
 @pytest.mark.parametrize('cache', ['cold', 'hot'])
 def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, monkeypatch, phase, cache):

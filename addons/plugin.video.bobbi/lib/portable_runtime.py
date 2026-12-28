@@ -297,6 +297,11 @@ def _open_home(host, visit, monitor, player):
         visit.callback(revisions.close)
         home = HomeRailLifecycle(host, window, refresh=revisions.tick)
         visit.callback(_close_optional, home, host.report)
+        # A returning visit has cleared its grants but kept the account owner.
+        # Publish its current scopes and revisions before the worker releases
+        # the first Home URLs. A cold visit still creates no account service.
+        if getattr(host, 'pans', None) is not None and host.check_profile():
+            _tick_optional(home)
         revisions.start()
         return home
     except Exception:
