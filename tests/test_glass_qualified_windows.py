@@ -622,6 +622,11 @@ def test_native_progress_cannot_borrow_the_previous_modal_capture():
     assert '!Window.IsVisible(progressdialog)' in condition.split(' + ')
     barrier = ET.parse(folder / 'Includes.xml').find("include[@name='LGBarrierModal']/control")
     assert barrier.findtext('visible') == '$EXP[BobbiModalGlass]'
+    # A Python modal may remain behind DialogProgress until the next poll.
+    for template in folder.parents[1].glob('*/resources/skins/Default/1080i/*.xml'):
+        for control in ET.parse(template).iter('control'):
+            if (control.findtext('texture') or '').endswith('/lg-barrier-modal.png'):
+                assert '!Window.IsVisible(progressdialog)' in control.findtext('visible').split(' + '), template
 
 
 @pytest.mark.parametrize('dialog,source', [
