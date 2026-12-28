@@ -312,41 +312,30 @@ class Backend:
         import requests
         from urllib3.exceptions import HTTPError
         length = file['length']
-        from .opening import SMALL_FILE
+        from .opening import SMALL_FILE, RangeRead, read_range
         if not 0 < length <= SMALL_FILE:
             return False
-        ranges = [(0, length - 1)]
         limit = min(deadline, self.clock() + 4)
         def check():
             active()
             if self.clock() >= limit:
                 raise TimeoutError('opening read expired')
+        stats = RangeRead(self.clock)
         try:
             with RequestIO(self.session, check):
-                for start, end in ranges:
-                    check()
-                    span = '{}-{}'.format(start, end)
-                    with self.session.get(self.stream_url(info_hash, file),
-                            headers={'Range': 'bytes='+span, 'Accept-Encoding': 'identity'},
-                            timeout=min(2, max(.001, limit-self.clock())),
-                            stream=True, allow_redirects=False) as response:
-                        if (response.status_code != 206 or response.headers.get('Content-Range') !=
-                                'bytes {}/{}'.format(span, length) or
-                                response.headers.get('Content-Encoding', 'identity') != 'identity'):
-                            return False
-                        size = 0
-                        for chunk in response.iter_content(65536):
-                            check()
-                            size += len(chunk)
-                            if size > end - start + 1:
-                                return False
-                        if size != end - start + 1:
-                            return False
+                read_range(self.session, self.stream_url(info_hash, file), length, 0, length - 1,
+                           min(2, max(.001, limit-self.clock())), check, stats.record)
                 check()
                 return True
+        except BackendError as error:
+            if error.category != 'preload_error':
+                raise
+            return False
         except (requests.RequestException, HTTPError, OSError):
             active()  # Cancellation is never converted into availability.
             return False
+        finally:
+            self.opening_detail = dict(ranges={'head': stats.detail(self.clock())})
 
     def stream_url(self, info_hash, file):
         # TorrServer's media endpoint deliberately does not use control auth.

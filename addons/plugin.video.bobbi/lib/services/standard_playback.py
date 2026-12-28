@@ -338,6 +338,18 @@ def _next_enabled(prefetch):
         return False
 
 
+def _trace_bt(request, event, elapsed_ms):
+    """Debug-only milestones. No paths, playback positions, titles or account details."""
+    import xbmc
+    if event not in ('REGISTERED', 'MATCHED_VIDEO', 'AV_STARTED', 'CLOCK_ADVANCING',
+                     'STOP', 'ERROR', 'EARLY_END', 'NATURAL_EOF', 'UNCONFIRMED_START',
+                     'SUPERSEDED', 'CANCELLED', 'EXTERNAL_PLAYBACK', 'ACCOUNT_CHANGED',
+                     'SERVICE_CLOSED', 'EVENT_OVERFLOW'):
+        event = 'RETIRED'
+    xbmc.log('[BOBBI-BT-PLAYBACK] request_id={} event={} elapsed_ms={}'.format(
+        request, event, elapsed_ms), xbmc.LOGDEBUG)
+
+
 class StandardPlayback:
     def __init__(self, host):
         import xbmc
@@ -355,6 +367,7 @@ class StandardPlayback:
         self.stream_epoch = uuid4().hex
         self.stream_revision = 0
         self.av_generation = 0
+        self.av_started_at = None
         self._item_key, self._item_request = None, ''
         self.last_seek = (0, None)
         self._overflow_lock = Lock()
@@ -365,13 +378,14 @@ class StandardPlayback:
         self.session = StandardSession(getattr(host, 'playback_accounts', host.accounts), history=self.history.save,
             next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
             paused=lambda: xbmc.getCondVisibility('Player.Paused'),
-            observer=getattr(host, 'notify_playback_event', None))
+            observer=getattr(host, 'notify_playback_event', None), trace=_trace_bt)
         parent = self
         class Player(xbmc.Player):
             def onAVStarted(self):
                 if parent.closed:
                     return
                 parent.av_generation += 1
+                parent.av_started_at = parent.session.clock()
                 parent.stream_revision += 1
             def onAVChange(self):
                 if not parent.closed:
@@ -781,6 +795,10 @@ class StandardPlayback:
                         capture_start(self, row)
                     if self.session.observe(request, url, position, duration):
                         row['clock_revision'] = revision
+                        if (self.av_started_at is not None and row['submitted_at'] <= self.av_started_at
+                                and not row.get('av_reported')):
+                            row['av_reported'] = True
+                            self.session.trace_event(row, 'AV_STARTED', self.av_started_at)
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
                         self._prepare_after_start(self.session.current)

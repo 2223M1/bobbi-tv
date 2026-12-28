@@ -231,6 +231,32 @@ def test_duplicate_end_after_fresh_seek_sample_is_delivered_once(product):
     assert [row['terminal_reason'] for row in state.saved] == ['STARTED', 'NATURAL_EOF']
 
 
+def test_torrent_milestones_are_scoped_and_never_log_paths_or_clock_positions(product, monkeypatch):
+    actor, state, messages = product.actor, product.state, []
+    monkeypatch.setattr(sys.modules['xbmc'], 'log', lambda msg, level: messages.append((msg, level)), raising=False)
+    monkeypatch.setattr(sys.modules['xbmc'], 'LOGDEBUG', 0, raising=False)
+    actor.session.next_loader = None
+    data = dict(selected(product), _torrent={'file': {'path': 'private.mkv'}})
+    product.clock[0] += .2
+    handoff(product, data)
+    product.clock[0] += .1
+    actor.player.onAVStarted()
+    actor.tick()
+    for _ in range(12):
+        state.position += .25
+        product.clock[0] += .25
+        actor.tick()
+    state.playing = False
+    actor.player.onPlayBackEnded()
+    actor.tick()
+    assert [msg.split('event=')[1].split()[0] for msg, _ in messages] == [
+        'REGISTERED', 'MATCHED_VIDEO', 'AV_STARTED', 'CLOCK_ADVANCING', 'EARLY_END']
+    assert messages[0][0].endswith('elapsed_ms=200')
+    assert all(data['request_id'] in msg and level == 0 for msg, level in messages)
+    assert 'private' not in str(messages) and 'https' not in str(messages)
+    assert not state.saved[-1]['completed']
+
+
 @pytest.mark.parametrize('version,expected', [('1'*64, True), ('2'*64, False)])
 def test_product_next_loader_uses_shared_exact_cloud_policy(product, monkeypatch, version, expected):
     # Only the storage/network boundary is a double. The resident loader uses

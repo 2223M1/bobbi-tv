@@ -31,16 +31,25 @@ class StandardSession:
 
     def __init__(self, accounts, history=lambda data: None, next_loader=None,
                  open_next=lambda data: None, clock=time.monotonic, *, paused=lambda: False,
-                 observer=None, next_policy=lambda prefetch: True):
+                 observer=None, next_policy=lambda prefetch: True, trace=None):
         self.accounts, self.history = accounts, history
         self.next_loader, self.open_next, self.clock = next_loader, open_next, clock
         self.paused = paused
         self.observer = observer
+        self.trace = trace
         self.next_policy = next_policy
         self.current = None
         self.generation = 0
         self.worker = self.job = None
         self.closed = False
+
+    def trace_event(self, row, event, at=None):
+        if self.trace and (row.get('data') or {}).get('_torrent'):
+            try:
+                elapsed = (self.clock() if at is None else at) - row['selected_at']
+                self.trace(row['request_id'], event, round(1000 * elapsed))
+            except Exception:
+                pass  # Local diagnostic output can never control playback.
 
     def _emit_observation(self, event, row, **extra):
         if self.observer is None or not row:
@@ -84,6 +93,8 @@ class StandardSession:
                 row.pop('picker', None)
             row['cancel'].set()
             row['next_data'] = None
+            if row['state'] in ('submitted', 'playing'):
+                self.trace_event(row, reason)
             if row['state'] == 'playing':
                 self._save(row, reason)
                 self._emit_observation('TERMINAL', row, reason=reason)
@@ -99,7 +110,7 @@ class StandardSession:
         self.generation += 1
         self.current = dict(request_id=request, account=deepcopy(account),
             generation=self.generation, state='selected', cancel=Event(), data=None,
-            position=0., duration=0., observed=0., progress_observed=None,
+            selected_at=self.clock(), position=0., duration=0., observed=0., progress_observed=None,
             next_data=None, terminal=None)
         return dict(request_id=request, generation=self.generation)
 
@@ -110,6 +121,7 @@ class StandardSession:
         if data.get('request_id') != request or data.get('_account') != self.current['account']:
             raise ValueError('STANDARD_SELECTION_CHANGED')
         self.current.update(data=deepcopy(data), state='submitted', submitted_at=self.clock())
+        self.trace_event(self.current, 'REGISTERED', self.current['submitted_at'])
         # Only the resident's onAVStarted + checked player read can add facts.
         self.current['data'].pop('_file_start_observation', None)
         self.current['data'].pop('_file_history_sequence', None)
@@ -170,7 +182,15 @@ class StandardSession:
         row['end_observed'] = now if observed and not cur_paused else None
         if observed:
             row.update(position=float(position), duration=float(duration), progress_observed=now)
+        if self.trace and data.get('_torrent') and not row.get('clock_confirmed'):
+            if (not observed or cur_paused or prev_paused or prev_obs is None
+                    or not 0 < position - prev_pos <= now - prev_obs + 1):
+                row['moving_since'] = now
+            elif now - row['moving_since'] >= 1:
+                row['clock_confirmed'] = True
+                self.trace_event(row, 'CLOCK_ADVANCING', now)
         if first:
+            self.trace_event(row, 'MATCHED_VIDEO', now)
             row['last_emit_at'] = now
             self._save(row, 'STARTED')
             self._emit_observation('AV_START', row, observed_clock=observed)
@@ -249,6 +269,7 @@ class StandardSession:
         natural = (kind == 'ENDED' and observed_end(row['position'], row['duration'],
             row.get('end_observed'), self.clock()))
         reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' else 'ERROR')
+        self.trace_event(row, 'EARLY_END' if kind == 'ENDED' and not natural else reason)
         row.update(state='ended' if natural else 'retired', terminal=self.clock())
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)

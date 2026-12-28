@@ -64,3 +64,51 @@ def test_actual_wait_dialog_keeps_zero_distinct_from_unknown(monkeypatch, detail
     assert text in shown[0][0][1]
     assert '总下载速度' in shown[0][0][1]
     assert logged == [dict(detail, stage='buffering')]
+
+
+def test_first_byte_delivery_and_wait_are_measured_separately():
+    clock, reports = Clock(), []
+    owner = FakeOwner(clock)
+    owner.diagnostic = reports.append
+
+    def wait(_):
+        clock.now += 24.5
+        return True
+
+    class Body(Response):
+        def read(self, count):
+            assert count == 1
+            clock.now += .5
+            return b'x'
+
+        def iter_content(self, chunk_size):
+            for _ in range(3):
+                clock.now += .25
+                yield bytes(333333)
+
+    owner.wait_for_buffer = wait
+    body = Body(b'', 206)
+    body.raw = body
+    body.headers = {'Content-Range': 'bytes 0-999999/1000000'}
+    session = Session([Response(b'MatriX.144.1'), Response({'hash': HASH}),
+        Response(status()), Response(b'')] + [Response(status(ready=False)) for _ in range(4)]
+        + [Response(status()), body])
+    Resolver(Backend(config(), session, clock), owner, Session([]), clock).resolve(request())
+    report, = reports
+    assert report['prompt_ms'] == 24500 and report['wait_choice'] == 'continue'
+    assert report['ranges']['head'] == dict(bytes=1000000, elapsed_ms=1250, first_byte_ms=500,
+                                            delivery_bps=1333332, idle_ms=0)
+    assert report['stage_ms']['buffering'] == 27750
+
+
+def test_only_closed_span_keys_and_numeric_values_reach_the_log():
+    secret = 'private?token=xyz'
+    error = BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error', dict(
+        ranges={secret: {'bytes': 1}, 'head': {'bytes': 320, 'first_byte_ms': 2, 'url': secret},
+                'tail': {'bytes': True, 'idle_ms': -1, 'delivery_bps': secret}, 'extra': secret},
+        wait_choice=secret, wait_reason='stalled', opening_queue_ms=12, prompt_ms=600))
+    text = failure_log(error, RID)
+    report = json.loads(text.split(' detail=', 1)[1])
+    assert secret not in text
+    assert report['ranges'] == {'head': {'bytes': 320, 'first_byte_ms': 2}, 'tail': {}}
+    assert report['wait_reason'] == 'stalled' and report['opening_queue_ms'] == 12

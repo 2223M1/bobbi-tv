@@ -194,6 +194,7 @@ class Resolver:
     def __init__(self, backend, owner, session, clock=time.monotonic):
         self.backend, self.owner, self.session, self.clock = backend, owner, session, clock
         self.session.trust_env = False
+        self.buffer_snapshot = {}
 
     def resolve(self, request):
         self.stage = 'backend'
@@ -224,7 +225,18 @@ class Resolver:
 
     def wait_more(self):
         callback = getattr(self.owner, 'wait_for_buffer', None)
-        return bool(callback and callback(dict(self.buffer_snapshot)))
+        if not callback:
+            return False
+        start = self.clock()
+        try:
+            accepted = callback(dict(self.buffer_snapshot)) is True
+            self.buffer_snapshot['wait_choice'] = 'continue' if accepted else 'sources'
+            return accepted
+        except BackendError:
+            self.buffer_snapshot['wait_choice'] = 'cancel'
+            raise
+        finally:
+            self.buffer_snapshot['prompt_ms'] = round((self.clock() - start) * 1000)
 
     def choose_with_status(self, choose, candidates, info_hash):
         """Keep only this already-added torrent alive while the human chooses.
@@ -263,9 +275,11 @@ class Resolver:
                     return
         worker = Thread(target=refresh, name='bobbi-file-choice-status')
         worker.start()
+        started = self.clock()
         try:
             choice = choose(candidates)
         finally:
+            self.buffer_snapshot['file_choice_ms'] = round((self.clock() - started) * 1000)
             done.set()
             # Request-local socket shutdown interrupts even trickling headers
             # or bodies. No worker may outlive Back, confirmation or an error.
@@ -393,7 +407,7 @@ class Resolver:
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
         report = getattr(owner, 'diagnostic', None)
         if report:
-            report(dict(stage='final_selection', stage_ms=self.stages,
+            report(dict(stage='final_selection', stage_ms=self.stages, metadata_polls=self.metadata_polls,
                 elapsed_ms=int((self.clock()-self.started)*1000), **self.buffer_snapshot))
         return dict(info_hash=info_hash, file=file, resolution=resolution, file_evidence=evidence,
                     url=backend.stream_url(info_hash, file))
@@ -412,9 +426,13 @@ class Resolver:
             while True:
                 owner.active()
                 prefer_ready(deadline)
-                finished, received, target, base_ready = opening.snapshot()
-                self.buffer_snapshot = dict(selected_opening_bytes=received, selected_file_bytes=file['length'],
-                                             selected_opening_target=target)
+                try:
+                    finished, received, target, base_ready = opening.snapshot()
+                finally:
+                    if hasattr(opening, 'detail'):
+                        self.buffer_snapshot.update(opening.detail())
+                self.buffer_snapshot.update(selected_opening_bytes=received, selected_file_bytes=file['length'],
+                                            selected_opening_target=target)
                 if peers is not None:
                     self.buffer_snapshot['peers'] = peers
                 if speed is not None:
@@ -490,14 +508,17 @@ class Resolver:
             # Filled counter is torrent-wide: this is an advisory startup gate,
             # never proof that this file (or a subsequent native AV) is ready.
             threshold = min(total, file['length']) if type(total) is int and total > 0 else 0
-            self.buffer_snapshot = {k: v for k, v in dict(
+            self.buffer_snapshot.update({k: v for k, v in dict(
                 torrent_preloaded=done, torrent_preload_target=threshold,
                 selected_file_bytes=file['length'],
                 peers=info.get('active_peers'), download_bps=info.get('download_speed')).items()
-                if type(v) is int and 0 <= v <= 512*1024**3}
+                if type(v) is int and 0 <= v <= 512*1024**3})
             if (type(done) is int and threshold > 0 and done >= threshold):
-                if not backend.opening_readable(info_hash, file, deadline, owner.active):
-                    raise BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error')
+                try:
+                    if not backend.opening_readable(info_hash, file, deadline, owner.active):
+                        raise BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error')
+                finally:
+                    self.buffer_snapshot.update(getattr(backend, 'opening_detail', {}))
                 self.buffer_snapshot['selected_opening_bytes'] = file['length']
                 break
             owner.progress('buffering', 100 * done / threshold if

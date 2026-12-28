@@ -92,6 +92,66 @@ def extra_prefix(length, duration, rate, remaining, tail_start, prefix=PREFIX):
     return max(0, int(min(desired - prefix, affordable)) // MIB * MIB)
 
 
+class RangeRead:
+    """Bounded measurements of one selected-file HTTP response, never its URL."""
+    def __init__(self, clock):
+        self.clock, self.start = clock, clock()
+        self.first = self.last = self.finished = None
+        self.received = self.initial = 0
+
+    def record(self, size):
+        self.last = self.clock()
+        if self.first is None:
+            self.first, self.initial = self.last, size
+        self.received += size
+
+    def detail(self, now):
+        end = now if self.finished is None else self.finished
+        last = self.start if self.last is None else self.last
+        result = dict(bytes=self.received, elapsed_ms=round((end - self.start) * 1000),
+                      idle_ms=round((end - last) * 1000))
+        if self.first is not None:
+            result['first_byte_ms'] = round((self.first - self.start) * 1000)
+            if self.last > self.first:
+                result['delivery_bps'] = int((self.received - self.initial) / (self.last - self.first))
+        return result
+
+
+def _blocks(response):
+    # Requests normally waits for a full 64 KiB block. Timestamp one actual
+    # body byte first, then return to bulk reads on this same identity stream.
+    read = getattr(getattr(response, 'raw', None), 'read', None)
+    if read:
+        first = read(1)
+        if first:
+            yield first
+    yield from response.iter_content(65536)
+
+
+def read_range(session, url, length, start, end, timeout, check, record, capture=False):
+    span = '{}-{}'.format(start, end)
+    check()
+    with session.get(url, headers={'Range': 'bytes=' + span, 'Accept-Encoding': 'identity'},
+                     timeout=timeout, allow_redirects=False, stream=True) as response:
+        if (response.status_code != 206 or response.headers.get('Content-Range') !=
+                'bytes {}/{}'.format(span, length) or
+                response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
+            raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
+        count, prefix = 0, bytearray()
+        for block in _blocks(response):
+            check()
+            count += len(block)
+            if count > end - start + 1:
+                raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
+            if capture and len(prefix) < 65536:
+                prefix.extend(block[:65536-len(prefix)])
+            if block:
+                record(len(block))
+        if count != end - start + 1:
+            raise BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error')
+        return bytes(prefix)
+
+
 class SelectedOpening:
     """One media request per disjoint span, with independent control IO."""
     def __init__(self, url, length, chunk, timeout, session_factory, clock=time.monotonic):
@@ -100,6 +160,7 @@ class SelectedOpening:
         self.timeout, self.session_factory, self.clock = timeout, session_factory, clock
         self.stop, self.done, self.lock = Event(), Event(), Lock()
         self.received, self.error = 0, None
+        self.queued, self.reads = clock(), {}
         # Planning horizon only: the resolver still owns the first deadline,
         # offers Keep Waiting once, and interrupts this reader on Back/timeout.
         self.planning_deadline = clock() + max(0, timeout - 30)
@@ -122,28 +183,28 @@ class SelectedOpening:
         if self.stop.is_set():
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
 
-    def _read(self, session, start, end, capture=False):
-        self._active()
-        span = '{}-{}'.format(start, end)
-        with session.get(self.url, headers={'Range': 'bytes=' + span, 'Accept-Encoding': 'identity'},
-                         timeout=(3.05, self.timeout), allow_redirects=False, stream=True) as response:
-            if (response.status_code != 206 or response.headers.get('Content-Range') !=
-                    'bytes {}/{}'.format(span, self.length) or
-                    response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
-                raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
-            count, prefix = 0, bytearray()
-            for block in response.iter_content(65536):
-                self._active()
-                count += len(block)
-                if count > end - start + 1:
-                    raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
-                if capture and len(prefix) < 65536:
-                    prefix.extend(block[:65536-len(prefix)])
-                with self.lock:
-                    self.received += len(block)
-            if count != end - start + 1:
-                raise BackendError('TORRENT_OPENING_INCOMPLETE', 'preload_error')
-            return bytes(prefix)
+    def _read(self, session, name, start, end):
+        with self.lock:
+            stats = self.reads[name] = RangeRead(self.clock)
+
+        def record(size):
+            with self.lock:
+                stats.record(size)
+                self.received += size
+
+        try:
+            return read_range(session, self.url, self.length, start, end, (3.05, self.timeout),
+                              self._active, record, capture=name == 'head')
+        finally:
+            with self.lock:
+                stats.finished = self.clock()
+
+    def detail(self):
+        with self.lock:
+            now = self.clock()
+            started = self.reads['head'].start if self.reads else now
+            return dict(opening_queue_ms=round((started - self.queued) * 1000),
+                        ranges={name: read.detail(now) for name, read in self.reads.items()})
 
     def _run(self):
         try:
@@ -152,11 +213,11 @@ class SelectedOpening:
                 session.trust_env = False
                 with RequestIO(session, self._active):
                     began = self.clock()
-                    head = self._read(session, *self.spans[0], capture=True)
+                    head = self._read(session, 'head', *self.spans[0])
                     size = self.spans[0][1] + 1
                     rate = size / max(.001, self.clock() - began)
                     if len(self.spans) == 2:
-                        self._read(session, *self.spans[1])
+                        self._read(session, 'tail', *self.spans[1])
                     with self.lock:
                         deadline = self.extended_deadline or self.planning_deadline
                     extra = 0
@@ -171,7 +232,7 @@ class SelectedOpening:
                         import requests
                         from urllib3.exceptions import HTTPError
                         try:
-                            self._read(session, size, size + extra - 1)
+                            self._read(session, 'extra', size, size + extra - 1)
                         except (requests.RequestException, HTTPError, OSError):
                             self._active()  # Back wins over an optional network failure.
                             # Both required ranges were already received in full.

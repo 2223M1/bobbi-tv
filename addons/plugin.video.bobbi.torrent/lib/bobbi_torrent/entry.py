@@ -31,6 +31,8 @@ def failure_log(error, request_id=''):
             detail['stage'] = stage
         for key, allowed in (('operation', ('echo', 'add', 'upload', 'status', 'preload', 'other')),
                              ('method', ('GET', 'POST')),
+                             ('wait_choice', ('continue', 'sources', 'cancel')),
+                             ('wait_reason', ('stalled', 'deadline')),
                              ('substage', ('manual_recheck', 'sole_recheck', 'manual_wait', 'add_reconcile'))):
             value = diagnostic.get(key)
             if isinstance(value, str) and value in allowed:
@@ -45,11 +47,18 @@ def failure_log(error, request_id=''):
                 detail[key] = value
         if type(diagnostic.get('binding_present')) is bool:
             detail['binding_present'] = diagnostic['binding_present']
-        for key in ('elapsed_ms', 'torrent_preloaded', 'torrent_preload_target',
+        for key in ('elapsed_ms', 'opening_queue_ms', 'file_choice_ms', 'prompt_ms',
+                    'torrent_preloaded', 'torrent_preload_target',
                     'selected_file_bytes', 'selected_opening_bytes', 'selected_opening_target', 'peers', 'download_bps'):
             value = diagnostic.get(key)
             if type(value) is int and 0 <= value <= 512*1024**3:
                 detail[key] = value
+        spans = diagnostic.get('ranges')
+        if isinstance(spans, dict):
+            detail['ranges'] = {name: {k: v for k, v in row.items()
+                if k in ('bytes', 'elapsed_ms', 'first_byte_ms', 'idle_ms', 'delivery_bps')
+                and type(v) is int and 0 <= v <= 512*1024**3}
+                for name, row in spans.items() if name in ('head', 'tail', 'extra') and isinstance(row, dict)}
         timings = diagnostic.get('stage_ms')
         if isinstance(timings, dict):
             detail['stage_ms'] = {k: v for k, v in timings.items()
