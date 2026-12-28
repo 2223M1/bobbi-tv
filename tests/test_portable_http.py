@@ -231,11 +231,14 @@ def blocked_peer(phase):
             assert not server.is_alive()
 
 
-@pytest.mark.parametrize('phase', ['headers', 'body', 'write', 'tls'])
+@pytest.mark.parametrize('phase', ['headers', 'body', 'write', 'tls', 'proxy'])
 def test_cancel_interrupts_real_io_before_releasing_worker(phase):
     cancel, released = Event(), Event()
     with blocked_peer(phase) as (url, entered, disconnected), requests.Session() as template:
         template.trust_env = False
+        if phase == 'proxy':
+            template.proxies['http'] = url
+            url = 'http://127.0.0.1:1/fixture'
         if phase == 'write':
             template.headers['X-Padding'] = 'x' * (4 * 1024 * 1024)
         events = http.iter_events(template, [url], time.monotonic() + 6, cancel.is_set,
@@ -267,7 +270,7 @@ def test_old_signal_cannot_interrupt_a_reused_connection(tmp_path, monkeypatch, 
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     import ssl
 
-    ports, attempts = [], []
+    ports, attempts, payloads = [], [], []
     second, finish = Event(), Event()
 
     class Handler(BaseHTTPRequestHandler):
@@ -278,6 +281,7 @@ def test_old_signal_cannot_interrupt_a_reused_connection(tmp_path, monkeypatch, 
 
         def do_GET(self):
             ports.append(self.client_address[1])
+            payloads.append(self.headers.get('X-Fixture'))
             if len(ports) == 2:
                 second.set()
                 finish.wait(2)
@@ -307,9 +311,17 @@ def test_old_signal_cannot_interrupt_a_reused_connection(tmp_path, monkeypatch, 
         thread = Thread(target=origin.serve_forever, kwargs={'poll_interval': .02}, daemon=True)
         thread.start()
         base = ('https' if secure else 'http') + f'://127.0.0.1:{origin.server_port}/'
+        template.headers['X-Fixture'] = 'x' * 32768
         events = http.iter_events(template, [base + '1', base + '2'],
             time.monotonic() + 4, lambda: False, 'json', 1024, slot_factory=http._slot)
         try:
+            if secure:
+                with requests.Session() as untrusted:
+                    untrusted.trust_env = False
+                    denied = list(http.iter_events(untrusted, [base], time.monotonic() + 2,
+                        lambda: False, 'json', 1024, slot_factory=http._slot))
+                    assert denied[-1][1] == 'failed' and not ports
+                    attempts.clear()
             assert next(events)[1] == 'started'
             assert next(events)[1] == 'succeeded' and second.wait(1)
             assert attempts[0]._sock is None and attempts[1]._sock is not None
@@ -317,6 +329,7 @@ def test_old_signal_cannot_interrupt_a_reused_connection(tmp_path, monkeypatch, 
             finish.set()
             assert [row[1] for row in events] == ['started', 'succeeded']
             assert len(ports) == 2 and ports[0] == ports[1]
+            assert payloads == [template.headers['X-Fixture']] * 2
         finally:
             finish.set()
             events.close()
