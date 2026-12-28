@@ -157,6 +157,8 @@ static int g_hookActive = 0;
 static int g_runtimeEnabled = 1;
 static int g_limitedRange = 0;
 static int g_shareNav = 0;
+enum { HERO_LEGACY, HERO_FULL, HERO_BANDS };
+static int g_heroRoi;
 
 static void* resolve_gles(const char* name, void* wrapper)
 {
@@ -262,6 +264,9 @@ static void bobbi_lg_init(void)
         open_swap_trace("/run/bobbi-glass");
         const char* share = getenv("BOBBI_GLASS_SHARE_NAV");
         g_shareNav = share && strcmp(share, "1") == 0;
+        const char* roi = getenv("BOBBI_GLASS_HERO_ROI");
+        if (roi && strcmp(roi, "full") == 0) g_heroRoi = HERO_FULL;
+        if (roi && strcmp(roi, "bands") == 0) g_heroRoi = HERO_BANDS;
         fprintf(stderr, "[BobbiLiquidGlass] Activated v2 inside kodi.bin (GLES2 4-Layer ROI+Epoch)\n");
     }
 }
@@ -959,6 +964,7 @@ typedef struct {
     uint64_t runs;
     uint64_t hits;
     uint64_t shared;
+    uint64_t boundsFallbacks;
     uint64_t submitNs;
     uint64_t lastUsedSwap;
     char lastReason[24];
@@ -971,6 +977,7 @@ static struct {
     int hasDiscardExt;
     int blitSupported;
     int blitVerifiedFbo;
+    int bandsVerifiedFbo;
 
     GLuint kawaseVbo;
 
@@ -1294,6 +1301,7 @@ static int ensure_gpu_programs_locked(void)
     g_gpu.hasDiscardExt = (exts != NULL && strstr(exts, "GL_EXT_discard_framebuffer") != NULL);
     g_gpu.blitSupported = (g_gpu.isGles3 && real_glBlitFramebuffer != NULL);
     g_gpu.blitVerifiedFbo = -1;
+    g_gpu.bandsVerifiedFbo = -1;
 
     /* Upload one static 64-byte VBO for Kawase fullscreen passes */
     if (!g_gpu.kawaseVbo && real_glGenBuffers && real_glBindBuffer && real_glBufferData) {
@@ -1506,10 +1514,12 @@ static void poll_runtime_mode_and_dump_stats(void)
                 const GlassSlot* sl = &g_gpu.slots[s];
                 fprintf(out,
                     "%s{\"slot\":%d,\"valid\":%d,\"alloc\":[%d,%d],\"tier\":%d,\"vram_kib\":%u,"
-                    "\"runs\":%llu,\"hits\":%llu,\"shared\":%" PRIu64 ",\"submit_ns\":%" PRIu64 ",\"reason\":\"%s\"}",
+                    "\"runs\":%llu,\"hits\":%llu,\"shared\":%" PRIu64 ",\"bounds_fallbacks\":%" PRIu64 ","
+                    "\"submit_ns\":%" PRIu64 ",\"reason\":\"%s\"}",
                     s ? "," : "", s, sl->valid, sl->allocW, sl->allocH, sl->blurTierAlloc,
                     slot_vram_kib(sl),
-                    (unsigned long long)sl->runs, (unsigned long long)sl->hits, sl->shared, sl->submitNs,
+                    (unsigned long long)sl->runs, (unsigned long long)sl->hits,
+                    sl->shared, sl->boundsFallbacks, sl->submitNs,
                     sl->lastReason[0] ? sl->lastReason : "unused");
             }
             fprintf(out, "]}\n");
@@ -1572,9 +1582,10 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
             kh = (fbH * 300) / 1080 + halo1;
             break;
         }
-        case 2: /* Top bar + Hero action stage & page dots (0..736 + 56px halo) */
+        case 2: /* The expanded dots end at 687 + 166 + 28 = 881. */
             ky = 0;
-            kh = (fbH * 736) / 1080 + padY;
+            kh = g_heroRoi == HERO_LEGACY ? (fbH * 736) / 1080 + padY
+                 : (fbH * 881 + 1079) / 1080 + (padY < 56 ? 56 : padY);
             break;
         case 3: /* Control Center top-right cluster + halo */
             kx = (fbW * 1260) / 1920 - padX;
@@ -1629,6 +1640,12 @@ static int same_hero_target(void)
            real_eglGetCurrentSurface(EGL_DRAW) == tls_heroSurface;
 }
 
+/* At 1080p top navigation ends at y=130. The highest compact detail
+ * action starts at 607-88-64=455. Leave at least 56px for refraction,
+ * bilinear footprints and the 1/8 Kawase pyramid on both sides of the gap.
+ * Pack both bands into the SAME FBO, preserving the 8-pixel sampling grid. */
+enum { NAV_END = 192, ACTION_START = 392, HERO_GAP = ACTION_START - NAV_END };
+
 static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 {
     /* Read the switch before this frame's capture, once per submitted frame.
@@ -1662,6 +1679,10 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     compute_roi_rect_gl(preset, fbW, fbH, &glX, &glY, &glW, &glH);
     if (glW < 32 || glH < 32)
         return;
+    int bands = g_heroRoi == HERO_BANDS && tag->slot == 4 && preset == 2 &&
+                fbW == 1920 && fbH == 1080 && !tls_vp[0] && !tls_vp[1] && !tls_curFbo;
+    int captureH = bands ? glH - HERO_GAP : glH;
+    int bottomH = bands ? captureH - NAV_END : captureH;
 
     uint64_t geomKey = tls_roiGeomHash[preset];
     fnv1a_u32(&geomKey, tls_curFbo);
@@ -1698,6 +1719,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     } else if (slot->fbW != fbW || slot->fbH != fbH) {
         dirtyReason = "resolution";
     } else if (slot->roiX != glX || slot->roiY != glY || slot->roiW != glW || slot->roiH != glH ||
+               slot->allocH != captureH ||
                slot->blurTierAlloc < reqTier || (needSharpCached && !slot->texSharp)) {
         dirtyReason = "roi_change";
     } else if (slot->cachedTexHash != texKey) {
@@ -1727,7 +1749,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     }
 
     int useBlitHalf = (reqTier >= 1 && g_gpu.blitSupported && real_glBlitFramebuffer != NULL);
-    if (!ensure_slot_resources_locked(slot, glW, glH, reqTier, !useBlitHalf)) {
+    if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, !useBlitHalf)) {
         snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
         end_internal_gl_pass(&sv);
         return; /* Seamless same-frame fallback to Kodi static textures! */
@@ -1743,7 +1765,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 
     int nextBuf = slot->valid ? (slot->activeBuf ^ 1) : 0;
     int w2 = glW / 2 > 1 ? glW / 2 : 1;
-    int h2 = glH / 2 > 1 ? glH / 2 : 1;
+    int h2 = captureH / 2 > 1 ? captureH / 2 : 1;
     int blitted = 0;
 
     if (useBlitHalf) {
@@ -1751,26 +1773,30 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
          * slot->fboHalf[nextBuf] (skips full-res texSharp, glCopyTexSubImage2D,
          * Pass 1 downsample, and cross-frame Mali WAR stalls). Probe glGetError
          * only once per (EGLContext, read FBO) so hot-path blits never stall. */
-        int probeError = (g_gpu.blitVerifiedFbo != (int)sv.fbo);
+        int* verified = bands ? &g_gpu.bandsVerifiedFbo : &g_gpu.blitVerifiedFbo;
+        int probeError = (*verified != (int)sv.fbo);
         if (probeError)
             while (glGetError() != GL_NO_ERROR) {}
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
         discard_fbo_color();
         real_glBindFramebuffer(GL_READ_FRAMEBUFFER, sv.fbo);
-        real_glBlitFramebuffer(glX, glY, glX + glW, glY + glH,
-                               0, 0, w2, h2,
+        real_glBlitFramebuffer(glX, glY, glX + glW, glY + bottomH,
+                               0, 0, w2, bottomH / 2,
                                GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        if (bands)
+            real_glBlitFramebuffer(0, fbH - NAV_END, glW, fbH, 0, bottomH / 2, w2, h2,
+                                   GL_COLOR_BUFFER_BIT, GL_LINEAR);
         if (!probeError) {
             blitted = 1;
         } else if (glGetError() == GL_NO_ERROR) {
-            g_gpu.blitVerifiedFbo = (int)sv.fbo;
+            *verified = (int)sv.fbo;
             blitted = 1;
         } else {
             /* Driver rejected blit on this FBO format; disable blit and fall back cleanly. */
             g_gpu.blitSupported = 0;
             g_gpu.blitVerifiedFbo = -1;
             while (glGetError() != GL_NO_ERROR) {}
-            if (!ensure_slot_resources_locked(slot, glW, glH, reqTier, 1)) {
+            if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, 1)) {
                 snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
                 end_internal_gl_pass(&sv);
                 return;
@@ -1784,20 +1810,23 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
         real_glBindFramebuffer(GL_FRAMEBUFFER, sv.fbo);
         real_glActiveTexture(GL_TEXTURE0);
         real_glBindTexture(GL_TEXTURE_2D, slot->texSharp);
-        if (real_glCopyTexSubImage2D)
-            real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, glH);
+        if (real_glCopyTexSubImage2D) {
+            real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, bottomH);
+            if (bands)
+                real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, bottomH, 0, fbH - NAV_END, glW, NAV_END);
+        }
 
         /* 2. Pass 1: Downsample 1/2 into ping-pong fboHalf[nextBuf] */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
         draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
-                         slot->texSharp, glW, glH, w2, h2, 1.25f);
+                         slot->texSharp, glW, captureH, w2, h2, 1.25f);
     }
 
     if (reqTier >= 1) {
         int w4 = glW / 4 > 1 ? glW / 4 : 1;
-        int h4 = glH / 4 > 1 ? glH / 4 : 1;
+        int h4 = captureH / 4 > 1 ? captureH / 4 : 1;
         int w8 = glW / 8 > 1 ? glW / 8 : 1;
-        int h8 = glH / 8 > 1 ? glH / 8 : 1;
+        int h8 = captureH / 8 > 1 ? captureH / 8 : 1;
 
         /* Pass 2: Downsample 1/4 */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboQtrTmp);
@@ -1814,7 +1843,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
             /* Deep console UIVisualEffectView tier (~24px frost for Sidebar & Modal sheets):
              * 1/8 -> 1/16 -> 1/8up (distinct FBO to avoid intra-frame WAR stall) -> 1/4 */
             int w16 = glW / 16 > 1 ? glW / 16 : 1;
-            int h16 = glH / 16 > 1 ? glH / 16 : 1;
+            int h16 = captureH / 16 > 1 ? captureH / 16 : 1;
             real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboSixteenth);
             draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                              slot->texEighth, w8, h8, w16, h16, 1.50f);
@@ -1903,6 +1932,25 @@ static int extract_quad_bounds(GLsizei indexCount, GLenum idxType, const void* i
     return 1;
 }
 
+static int packed_origin_y(const GlassSlot* slot, const float* mvp,
+                           float minX, float minY, float maxX, float maxY)
+{
+    int top = 1, bottom = 1;
+    for (int k = 0; k < 4; ++k) {
+        float x = (k & 1) ? maxX : minX, y = (k & 2) ? maxY : minY;
+        float clipW = mvp[3] * x + mvp[7] * y + mvp[15];
+        if (!(clipW > 0.0f)) return -1;
+        float clipY = mvp[1] * x + mvp[5] * y + mvp[13];
+        float screenY = (1.0f - clipY / clipW) * 0.5f * (float)slot->fbH;
+        if (!isfinite(screenY)) return -1;
+        top &= screenY <= NAV_END - 56;
+        bottom &= screenY >= ACTION_START + 56 && screenY <= slot->roiH - 56;
+    }
+    if (top) return slot->roiY + HERO_GAP;
+    if (bottom) return slot->roiY;
+    return -1; /* Unknown transform or material crossing the seam: classic. */
+}
+
 static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, GLenum type, const void* indices)
 {
     if (!g_runtimeEnabled)
@@ -1944,9 +1992,6 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     float halfW = 0.5f * (maxX - minX);
     float halfH = 0.5f * (maxY - minY);
 
-    SavedGLState sv;
-    begin_internal_gl_pass(&sv);
-
     float mvp[16];
     if (tls_hasMatrix) {
         mat4_mul(mvp, tls_proj, tls_model);
@@ -1959,6 +2004,17 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
         };
         memcpy(mvp, ortho, sizeof(mvp));
     }
+
+    int originY = slot->roiY;
+    if (slot->allocH != slot->roiH) {
+        originY = packed_origin_y(slot, mvp, minX, minY, maxX, maxY);
+        if (originY < 0 || tag->shapeOrRoi != 0 || tag->bevelPx != 5 || tag->refractPx != 4) {
+            slot->boundsFallbacks++;
+            return 0;
+        }
+    }
+    SavedGLState sv;
+    begin_internal_gl_pass(&sv);
 
     /* Continuous smooth focus lift response (eliminates step threshold jump!) */
     float sx = sqrtf(tls_model[0] * tls_model[0] + tls_model[1] * tls_model[1]);
@@ -1988,8 +2044,8 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     glUniform1i(g_gpu.gTexBlurLoc, 1);
 
     real_glUniform4f(g_gpu.gRoiRectPxLoc,
-                     (float)slot->roiX, (float)slot->roiY,
-                     (float)slot->roiW, (float)slot->roiH);
+                     (float)slot->roiX, (float)originY,
+                     (float)slot->roiW, (float)slot->allocH);
     glUniform2f(g_gpu.gHalfSizeLoc, halfW, halfH);
 
     float shapeVal = (float)tag->shapeOrRoi;

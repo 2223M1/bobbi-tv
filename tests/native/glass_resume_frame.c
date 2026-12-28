@@ -331,6 +331,105 @@ static void home_quad(GLuint program, GLuint base, GLuint diffuse, float x, floa
     glUseProgram(0);
 }
 
+static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
+                             GLuint nav, GLuint pill, unsigned char *image) {
+    enum { bytes = 1920 * 900 * 4 };
+    unsigned char *original = malloc(bytes), *reference = malloc(bytes), *actual = malloc(bytes);
+    assert(original && reference && actual);
+    g_shareNav = 1;
+    unsigned fullKib = 0;
+    for (int pass = 0; pass < 4; ++pass) {
+        g_heroRoi = pass == 0 ? HERO_LEGACY : pass == 1 ? HERO_FULL : HERO_BANDS;
+        test_now += 600000000;
+        glBindTexture(GL_TEXTURE_2D, art);
+        if (pass == 3) {
+            /* The last change is below the old y=792 limit, in the same texture. */
+            for (int y = 560; y < 600; ++y)
+                for (int x = 540; x < 740; ++x)
+                    image[(1280*y + x)*4] ^= 255;
+        }
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, image);
+        home_quad(program, art, 0, 0, 0, 1920, 1080);
+        home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        assert(tls_navFromHero);
+        GlassSlot *slot = &g_gpu.slots[0];
+        assert(slot->allocH == (pass == 0 ? 792 : pass == 1 ? 952 : 752));
+        if (pass == 1) fullKib = slot_vram_kib(slot);
+        home_quad(program, test_base, pill, 80, 54, 1416, 76);
+        home_quad(program, test_base, pill, 1684, 64, 156, 52);
+        home_quad(program, test_base, test_diffuse, 328, 455, 230, 72);
+        home_quad(program, test_base, test_diffuse, 413, 706, 66, 66);
+        home_quad(program, test_base, test_diffuse, 857, 687, 206, 28);
+        tls_hasMatrix = 1;
+        tls_model[13] = 166.0f;
+        home_quad(program, test_base, test_diffuse, 857, 687, 206, 28);
+        tls_model[13] = 0.0f;
+        tls_hasMatrix = 0;
+        assert(g_stats.drawnSlots == 3 && g_stats.glassDrawsCurFrame == 6);
+        assert(slot->boundsFallbacks == (pass > 2));
+        unsigned char *target = pass == 0 ? original : pass == 1 ? reference : actual;
+        glReadPixels(0, 180, 1920, 900, GL_RGBA, GL_UNSIGNED_BYTE, target);
+        assert(glGetError() == GL_NO_ERROR);
+        if (pass == 2) {
+            unsigned delta = 0, oldDelta = 0, changed = 0;
+            for (int i = 0; i < bytes; ++i) {
+                unsigned d = abs((int)reference[i] - actual[i]);
+                if (d > delta) delta = d;
+                changed += d != 0;
+                if (i < 50*1920*4) {
+                    unsigned old = abs((int)reference[i] - original[i]);
+                    if (old > oldDelta) oldDelta = old;
+                }
+                if ((i & 3) == 3) assert(reference[i] == actual[i]);
+            }
+            printf("{\"phase\":\"hero-extent\",\"full_kib\":%u,\"bands_kib\":%u,"
+                   "\"changed_channels\":%u,\"max_delta\":%u,\"old_dots_max_delta\":%u}\n",
+                   fullKib, slot_vram_kib(slot), changed, delta, oldDelta);
+            fflush(stdout);
+            assert(delta <= 2 && slot_vram_kib(slot) < fullKib);
+            memcpy(original, actual, bytes);
+            /* Unexpected geometry in the gap must use the Kodi material. */
+            home_quad(program, test_base, test_diffuse, 324, 240, 66, 66);
+            assert(g_stats.glassDrawsCurFrame == 6 && slot->boundsFallbacks == 1);
+        } else if (pass == 3) {
+            /* Read the refracted centre, not the uncovered background. */
+            unsigned center = (32 * 1920 + 960) * 4;
+            assert(abs((int)actual[center] - original[center]) >= 5);
+        }
+        assert(eglSwapBuffers(display, surface));
+    }
+    snapshot_stats("bands");
+    /* A still directory retains its own slot 1 while detail navigates on
+     * top. The shared reference must not evict the parent on every frame. */
+    for (int i = 0; i < 4; ++i) {
+        GlassSlot *parent = &g_gpu.slots[1];
+        uint64_t runs = g_stats.blurRuns, hits = parent->hits, shared = parent->shared;
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        home_quad(program, art, 0, 0, 0, 1920, 1080);
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        assert(!tls_navFromHero);
+        home_quad(program, test_base, pill, 102, 60, 164, 60);
+        home_quad(program, art, 0, 0, 0, 1920, 1080);
+        home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        assert(tls_navFromHero && parent->shared == shared + 1);
+        home_quad(program, test_base, pill, 1684, 64, 156, 52);
+        if (i) assert(g_stats.blurRuns == runs && parent->hits == hits + 1);
+        test_now += 16666667;
+        assert(eglSwapBuffers(display, surface));
+    }
+    glViewport(0, 0, 1280, 720);
+    home_quad(program, art, 0, 0, 0, 1280, 720);
+    home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+    assert(g_gpu.slots[0].allocH == g_gpu.slots[0].roiH);
+    assert(eglSwapBuffers(display, surface));
+    free(original);
+    free(reference);
+    free(actual);
+}
+
 static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext context) {
     EGLint size[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
@@ -426,6 +525,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         assert(!tls_navFromHero && !tls_afterHero && g_stats.presentedSlots == 3);
     }
     snapshot_stats("shared");
+    test_hero_extent(display, surface, program, art, nav, pill, image);
     free(actual);
     free(reference);
     free(image);
