@@ -15,6 +15,21 @@ def test_no_probe_on_other_kodi_hosts(monkeypatch):
     ce_memory.IdleHeap().check(lambda: pytest.fail('GUI queried'))
 
 
+def test_short_burst_can_release_before_a_third_start(monkeypatch):
+    # Anonymous KiB observations on the 20-start AM6B+ run. The large file
+    # cache is independent of this decision.
+    monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
+    sizes = iter([70, 118, 157, 80, 110])
+    monkeypatch.setattr(ce_memory, '_anonymous_kib', lambda: next(sizes)*1024)
+    release = Mock()
+    monkeypatch.setattr(ce_memory, '_release_pages', release)
+    heap = ce_memory.IdleHeap()
+    for _ in range(4):
+        heap.check(lambda: True)
+    release.assert_called_once_with()
+    assert heap.threshold == heap.HIGH_KIB
+
+
 def test_only_anon_pages_trigger_and_a_large_live_set_does_not_keep_triggering(monkeypatch):
     monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
     sizes = iter([108, 467, 241, 241, 251, 311, 110])
@@ -30,7 +45,7 @@ def test_only_anon_pages_trigger_and_a_large_live_set_does_not_keep_triggering(m
     release.assert_called_once_with()
     heap.check(lambda: True)
     assert release.call_count == 2
-    assert heap.threshold == heap.HIGH_KIB
+    assert heap.threshold == 110*1024 + heap.GROWTH_KIB
 
 
 def test_unavailable_statistics_or_allocator_disables_only_this_visit(monkeypatch):

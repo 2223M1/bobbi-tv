@@ -25,9 +25,9 @@ def _release_pages():
 
 class IdleHeap:
     """Checked by the existing Home worker, never by the player or GUI thread."""
-    # AM6B+ settled around 110 MiB anonymous after a release. Leave room for
-    # another full playback buffer before considering the next one.
-    HIGH_KIB = 176 * 1024
+    # On AM6B+ two short starts took a 70–110 MiB working set past 150 MiB.
+    # Waiting for a third can miss the next idle window between plays.
+    HIGH_KIB = 144 * 1024
     GROWTH_KIB = 48 * 1024
 
     def __init__(self):
