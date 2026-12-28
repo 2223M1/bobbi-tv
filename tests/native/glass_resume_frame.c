@@ -449,6 +449,7 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
     home_quad(program, art, 0, 0, 0, 1280, 720);
     home_quad(program, test_barrier, 0, 0, 0, 1, 1);
     assert(g_gpu.slots[0].allocH == g_gpu.slots[0].roiH);
+    assert(!g_gpu.slots[0].fused && g_gpu.slots[0].texQtrTmp);
     assert(eglSwapBuffers(display, surface));
     free(reference);
     free(actual);
@@ -471,6 +472,8 @@ static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLCont
         uint64_t shared = g_gpu.slots[1].shared;
         home_quad(program, test_barrier, 0, 0, 0, 1, 1);
         assert(!!tls_afterHero == (kind != PLAYER));
+        if (kind == PLAYER)
+            assert(!g_gpu.slots[0].fused && g_gpu.slots[0].texEighth);
         if (kind == ARRAYS || kind == ELEMENTS) {
             glBindTexture(GL_TEXTURE_2D, test_base);
             glUseProgram(program);
@@ -509,6 +512,60 @@ static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLCont
     }
     glDeleteBuffers(1, &vbo);
     assert(eglDestroySurface(display, other));
+}
+
+static PFN_glGetUniformLocation original_uniform;
+
+static GLint no_frost_texel(GLuint program, const GLchar *name) {
+    return strcmp(name, "u_frostTexel") == 0 ? -1 : original_uniform(program, name);
+}
+
+static void test_filter_fallback(EGLDisplay display, EGLSurface surface, EGLConfig config,
+                                 EGLContext context, GLuint program, GLuint art, GLuint nav, GLuint pill) {
+    /* Simulate a driver without the fused shading interface. It must
+     * render the same scene with the regular filter, then recover in
+     * the next working context. All three draws share the input texture. */
+    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, g_gpu.isGles3 ? 3 : 2, EGL_NONE};
+    EGLContext other = eglCreateContext(display, config, context, version);
+    assert(other != EGL_NO_CONTEXT);
+    BobbiTag hero = {.kind = TAG_BARRIER, .slot = 4, .shapeOrRoi = 2};
+    register_tag(test_barrier, &hero);
+    enum { bytes = 1920 * 150 * 4 };
+    unsigned char *ref = malloc(bytes), *pixels = malloc(bytes);
+    assert(ref && pixels);
+    original_uniform = real_glGetUniformLocation;
+    for (int pass = 0; pass < 3; ++pass) {
+        assert(eglMakeCurrent(display, surface, surface, pass == 1 ? other : context));
+        real_glGetUniformLocation = pass == 1 ? no_frost_texel : original_uniform;
+        glViewport(0, 0, 1920, 1080);
+        home_quad(program, art, 0, 0, 0, 1920, 1080);
+        home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        home_quad(program, test_base, pill, 102, 60, 164, 60);
+        const GlassSlot *slot = &g_gpu.slots[0];
+        assert(slot->fused == (pass != 1) && !!g_gpu.progFused == slot->fused);
+        assert(!!slot->texQtrTmp == !slot->fused && !!slot->texEighth == !slot->fused);
+        assert(tls_navFromHero && g_stats.drawnSlots == 2 && g_stats.glassDrawsCurFrame == 1);
+        glReadPixels(0, 930, 1920, 150, GL_RGBA, GL_UNSIGNED_BYTE, pass ? pixels : ref);
+        assert(glGetError() == GL_NO_ERROR);
+        if (pass) {
+            unsigned peak = 0;
+            for (int i = 0; i < bytes; ++i) {
+                unsigned d = abs((int)ref[i] - pixels[i]);
+                if (d > peak) peak = d;
+                if (i % 4 == 3) assert(!d);
+            }
+            printf("{\"phase\":\"filter-recovery\",\"fused\":%d,\"max_delta\":%u}\n",
+                   slot->fused, peak);
+            fflush(stdout);
+            assert(peak <= (pass == 1 ? 8u : 0u));
+        }
+        test_now += 16666667;
+        assert(eglSwapBuffers(display, surface));
+    }
+    assert(eglDestroyContext(display, other));
+    free(ref);
+    free(pixels);
 }
 
 static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext context) {
@@ -579,6 +636,9 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         home_quad(program, nav, 0, 0, 0, 1, 1);
         int reuse = pass == 1 || pass == 2 || pass == 5;
         assert(tls_navFromHero == reuse);
+        assert(slot0->fused && slot1->fused);
+        assert(slot0->texHalf[0] && slot0->texHalf[1] && slot0->texBlur[0] && slot0->texBlur[1]);
+        assert(!slot1->texQtrTmp && !slot1->texEighth);
         assert(slot0->runs == heroRuns + (pass != 2));
         assert(slot1->runs == runs + !reuse && slot1->hits == hits && slot1->shared == shared + reuse);
         home_quad(program, test_base, test_diffuse, 324, 574, 66, 66);
@@ -610,6 +670,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
     test_hero_extent(display, surface, program, art, nav, pill, image);
     glViewport(0, 0, 1920, 1080);
     test_marker_boundaries(display, config, context, surface, program, nav);
+    test_filter_fallback(display, surface, config, context, program, art, nav, pill);
     free(actual);
     free(reference);
     free(image);
@@ -667,6 +728,7 @@ int main(int argc, char **argv) {
     glDisable(GL_BLEND);
     mode_file(1);
     assert(draw_frame(display, surface, "initial") == 1);
+    assert(!g_gpu.slots[3].fused && g_gpu.slots[3].texEighth);
     test_now += 1000000000ULL;
     assert(draw_frame(display, surface, "initial-confirm") == 1);
     mode_file(0);

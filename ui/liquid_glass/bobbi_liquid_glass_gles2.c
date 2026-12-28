@@ -752,6 +752,31 @@ static const char* g_kawaseDownFragSrc =
     "  gl_FragColor = sum * 0.125;\n"
     "}\n";
 
+/* Approximate the two fixed 2x passes (1.35 and 1.45 texels) with one
+ * 4x pass. Group the separable source weights into bilinear footprints,
+ * folding the four lightest axis taps into the centre. Weights sum to 1.
+ * Each ring samples four rotations in source texels, not normalized UVs. */
+static const char* g_fusedDownFragSrc =
+    "#version 100\n"
+    "precision highp float;\n"
+    "varying vec2 v_uv;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec2 u_halfPixel;\n"
+    "uniform vec4 u_clampRect;\n"
+    "vec4 pair(vec2 offset) {\n"
+    "  vec2 v = offset*u_halfPixel;\n"
+    "  return texture2D(u_tex, clamp(v_uv + v, u_clampRect.xy, u_clampRect.zw))\n"
+    "       + texture2D(u_tex, clamp(v_uv - v, u_clampRect.xy, u_clampRect.zw));\n"
+    "}\n"
+    "vec4 ring(vec2 d) { return pair(d) + pair(vec2(-d.y, d.x)); }\n"
+    "void main() {\n"
+    "  gl_FragColor = texture2D(u_tex, v_uv) * 0.1371875\n"
+    "    + ring(vec2(1.931786, 0.0)) * 0.065625\n"
+    "    + ring(vec2(1.99625)) * 0.0625\n"
+    "    + (ring(vec2(3.925, 2.0675)) + ring(vec2(2.0675, 3.925))) * 0.0296875\n"
+    "    + ring(vec2(3.925)) * 0.028203125;\n"
+    "}\n";
+
 static const char* g_kawaseUpFragSrc =
     "#version 100\n"
     "precision mediump float;\n"
@@ -795,9 +820,9 @@ static const char* g_glassVertSrc =
  * - Local ROI-sized sharp & Dual-Kawase texture UV mapping with clamped safety margins
  * - Photometrically calibrated highlight compression, dark smoked density, & subtle
  *   dual-polar grazing Fresnel sheen (no 360-deg white wireframe border!)
+ * compile_shader supplies the version header and optional fused filter.
  */
 static const char* g_glassFragSrc =
-    "#version 100\n"
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
     "precision highp float;\n"
     "#else\n"
@@ -806,6 +831,21 @@ static const char* g_glassFragSrc =
     "varying vec2 v_localPx;\n"
     "uniform sampler2D u_texSharp;\n"
     "uniform sampler2D u_texBlur;\n"
+    "#ifdef BOBBI_FUSED_FROST\n"
+    "uniform vec2 u_frostTexel;\n"
+    "vec4 frostPair(vec2 uv, vec2 offset) {\n"
+    "  vec2 lo = 1.5*u_frostTexel, hi = vec2(1.0) - lo;\n"
+    "  vec2 d = offset * (1.40*u_frostTexel);\n"
+    "  return texture2D(u_texBlur, clamp(uv+d, lo, hi))\n"
+    "       + texture2D(u_texBlur, clamp(uv-d, lo, hi));\n"
+    "}\n"
+    "vec4 sampleFrost(vec2 uv) {\n"
+    "  if (u_frostTexel.x <= 0.0) return texture2D(u_texBlur, uv);\n"
+    "  vec4 axes = frostPair(uv, vec2(2.0,0.0)) + frostPair(uv, vec2(0.0,2.0));\n"
+    "  vec4 diagonals = frostPair(uv, vec2(1.0,1.0)) + frostPair(uv, vec2(-1.0,1.0));\n"
+    "  return (axes + 2.0*diagonals) * (1.0/12.0);\n"
+    "}\n"
+    "#endif\n"
     "uniform vec4 u_roiRectPx;\n" /* xy = roiOriginPx (GL bottom-up), zw = roiSizePx */
     "uniform vec2 u_halfSize;\n"
     "uniform vec4 u_params0;\n"   /* x=shape, y=bevelPx, z=refractPx, w=rimClarity */
@@ -905,7 +945,11 @@ static const char* g_glassFragSrc =
     "  vec2 uvRefr = clamp(uvBase + deltaUV, uvMin, uvMax);\n"
     "  vec2 uvFrost = clamp(uvBase + deltaUV * 0.28, uvMin, uvMax);\n"
     "  vec4 sharpSample = texture2D(u_texSharp, uvRefr);\n"
+    "#ifdef BOBBI_FUSED_FROST\n"
+    "  vec4 blurSample = sampleFrost(uvFrost);\n"
+    "#else\n"
     "  vec4 blurSample = texture2D(u_texBlur, uvFrost);\n"
+    "#endif\n"
     "  float sceneValid = u_params1.w * max(sharpSample.a, blurSample.a);\n"
     "\n"
     "  if (sceneValid < 0.05) {\n"
@@ -942,11 +986,12 @@ typedef struct {
     GLuint texEighth, fboEighth;
     GLuint texSixteenth, fboSixteenth; /* Allocated lazily ONLY when blurTier >= 2 */
     GLuint texEighthUp, fboEighthUp;   /* Tier >= 2 upsample target (avoids WAR hazard on fboEighth) */
-    GLuint texBlur[2], fboBlur[2];     /* Ping-pong 1/4-res final frosted targets */
+    GLuint texBlur[2], fboBlur[2];     /* Ping-pong 1/8 fused or 1/4 conventional targets */
     int activeBuf;         /* 0 or 1: published buffer read by execute_glass_draw */
 
     int allocW, allocH;
     int blurTierAlloc;     /* 0=half-only, 1=std 1/8, 2=deep 1/16 */
+    int fused;
     int roiX, roiY, roiW, roiH;
     int fbW, fbH;
     int valid;
@@ -975,11 +1020,14 @@ static struct {
 
     GLuint progDown;
     GLint downTexLoc, downHalfPixLoc, downClampLoc;
+    GLuint progFused;
+    GLint fusedTexLoc, fusedStepLoc, fusedClampLoc;
 
     GLuint progUp;
     GLint upTexLoc, upHalfPixLoc, upClampLoc;
 
     GLuint progGlass;
+    GLint gFrostTexelLoc;
     GLint gMvpLoc, gDepthLoc, gTexSharpLoc, gTexBlurLoc;
     GLint gRoiRectPxLoc, gHalfSizeLoc, gParams0Loc, gParams1Loc, gColorLoc, gPeakLoc;
 
@@ -1117,6 +1165,7 @@ static void free_slot_gpu(GlassSlot* sl, int contextAlive)
     sl->activeBuf = 0;
     sl->allocW = sl->allocH = 0;
     sl->blurTierAlloc = -1;
+    sl->fused = 0;
     sl->valid = 0;
 }
 
@@ -1135,8 +1184,11 @@ static uint32_t slot_vram_kib(const GlassSlot* sl)
         int w8 = sl->allocW / 8 > 1 ? sl->allocW / 8 : 1;
         int h8 = sl->allocH / 8 > 1 ? sl->allocH / 8 : 1;
         uint64_t blurCount = (sl->texBlur[0] ? 1ULL : 0ULL) + (sl->texBlur[1] ? 1ULL : 0ULL);
-        bytes += (uint64_t)w4 * (uint64_t)h4 * 4ULL * (1ULL + blurCount); /* texQtrTmp + texBlur[0..1] */
-        bytes += (uint64_t)w8 * (uint64_t)h8 * 4ULL; /* texEighth */
+        uint64_t quarter = (uint64_t)w4 * h4 * 4ULL;
+        uint64_t eighth = (uint64_t)w8 * h8 * 4ULL;
+        if (sl->texQtrTmp) bytes += quarter;
+        if (sl->texEighth) bytes += eighth;
+        bytes += (sl->fused ? eighth : quarter) * blurCount;
     }
     if (sl->blurTierAlloc >= 2) {
         int w8 = sl->allocW / 8 > 1 ? sl->allocW / 8 : 1;
@@ -1155,7 +1207,13 @@ static GLuint compile_shader(GLenum type, const char* src)
     GLuint sh = glCreateShader(type);
     if (!sh)
         return 0;
-    real_glShaderSource(sh, 1, &src, NULL);
+    if (src == g_glassFragSrc) {
+        const char* header = g_gpu.progFused ? "#version 100\n#define BOBBI_FUSED_FROST\n" : "#version 100\n";
+        const char* parts[] = {header, src};
+        real_glShaderSource(sh, 2, parts, NULL);
+    } else {
+        real_glShaderSource(sh, 1, &src, NULL);
+    }
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -1231,6 +1289,39 @@ static int make_fbo_tex(int w, int h, GLuint* outTex, GLuint* outFbo)
     return 1;
 }
 
+static GLuint create_fused_downsample(void)
+{
+    GLuint prog = link_program_2attr(g_kawaseVertSrc, g_fusedDownFragSrc, "a_pos", "a_uv");
+    if (!prog)
+        return 0;
+    g_gpu.fusedTexLoc = real_glGetUniformLocation(prog, "u_tex");
+    g_gpu.fusedStepLoc = real_glGetUniformLocation(prog, "u_halfPixel");
+    g_gpu.fusedClampLoc = real_glGetUniformLocation(prog, "u_clampRect");
+    if (g_gpu.fusedTexLoc >= 0 && g_gpu.fusedStepLoc >= 0 && g_gpu.fusedClampLoc >= 0)
+        return prog;
+    glDeleteProgram(prog);
+    return 0;
+}
+
+/* Shader support varies across GLES2 devices. If either half of the
+ * optional filter fails, use the regular Kawase path for this context. */
+static void init_glass_filter(void)
+{
+    g_gpu.progFused = create_fused_downsample();
+    g_gpu.progGlass = link_program_2attr(g_glassVertSrc, g_glassFragSrc, "a_pos", "a_local");
+    if (!g_gpu.progFused)
+        return;
+    if (g_gpu.progGlass) {
+        g_gpu.gFrostTexelLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_frostTexel");
+        if (g_gpu.gFrostTexelLoc >= 0)
+            return;
+        glDeleteProgram(g_gpu.progGlass);
+    }
+    glDeleteProgram(g_gpu.progFused);
+    g_gpu.progFused = 0;
+    g_gpu.progGlass = link_program_2attr(g_glassVertSrc, g_glassFragSrc, "a_pos", "a_local");
+}
+
 /* Caller MUST already be inside begin_internal_gl_pass / end_internal_gl_pass! */
 static int ensure_gpu_programs_locked(void)
 {
@@ -1242,7 +1333,7 @@ static int ensure_gpu_programs_locked(void)
         fprintf(stderr, "[BobbiLiquidGlass] Context recreated; resetting GPU handles\n");
         for (int s = 0; s < MAX_SLOTS; ++s)
             free_slot_gpu(&g_gpu.slots[s], 0);
-        g_gpu.progDown = g_gpu.progUp = g_gpu.progGlass = 0;
+        g_gpu.progDown = g_gpu.progUp = g_gpu.progGlass = g_gpu.progFused = 0;
         g_gpu.kawaseVbo = 0;
         g_gpu.isGles3 = 0;
         g_gpu.hasDiscardExt = 0;
@@ -1259,8 +1350,9 @@ static int ensure_gpu_programs_locked(void)
 
     g_gpu.progDown = link_program_2attr(g_kawaseVertSrc, g_kawaseDownFragSrc, "a_pos", "a_uv");
     g_gpu.progUp = link_program_2attr(g_kawaseVertSrc, g_kawaseUpFragSrc, "a_pos", "a_uv");
-    g_gpu.progGlass = link_program_2attr(g_glassVertSrc, g_glassFragSrc, "a_pos", "a_local");
+    init_glass_filter();
     if (!g_gpu.progDown || !g_gpu.progUp || !g_gpu.progGlass) {
+        if (g_gpu.progFused) { glDeleteProgram(g_gpu.progFused); g_gpu.progFused = 0; }
         if (g_gpu.progDown) { glDeleteProgram(g_gpu.progDown); g_gpu.progDown = 0; }
         if (g_gpu.progUp) { glDeleteProgram(g_gpu.progUp); g_gpu.progUp = 0; }
         if (g_gpu.progGlass) { glDeleteProgram(g_gpu.progGlass); g_gpu.progGlass = 0; }
@@ -1327,9 +1419,10 @@ static void discard_fbo_color(void)
 }
 
 /* Lazy per-layer ROI-sized allocation; caller MUST hold internal GL pass! */
-static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int reqTier, int needSharp)
+static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int reqTier, int needSharp, int fused)
 {
-    if (sl->texHalf[0] && sl->texHalf[1] && sl->allocW == reqW && sl->allocH == reqH && sl->blurTierAlloc >= reqTier) {
+    if (sl->texHalf[0] && sl->texHalf[1] && sl->allocW == reqW && sl->allocH == reqH &&
+            sl->blurTierAlloc >= reqTier && sl->fused == fused) {
         if (!needSharp || sl->texSharp)
             return 1;
         real_glActiveTexture(GL_TEXTURE0);
@@ -1363,10 +1456,11 @@ static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int r
         int h4 = reqH / 4 > 1 ? reqH / 4 : 1;
         int w8 = reqW / 8 > 1 ? reqW / 8 : 1;
         int h8 = reqH / 8 > 1 ? reqH / 8 : 1;
-        if (!make_fbo_tex(w4, h4, &sl->texQtrTmp, &sl->fboQtrTmp) ||
-            !make_fbo_tex(w8, h8, &sl->texEighth, &sl->fboEighth) ||
-            !make_fbo_tex(w4, h4, &sl->texBlur[0], &sl->fboBlur[0]) ||
-            !make_fbo_tex(w4, h4, &sl->texBlur[1], &sl->fboBlur[1])) {
+        int blurW = fused ? w8 : w4, blurH = fused ? h8 : h4;
+        if ((!fused && !make_fbo_tex(w4, h4, &sl->texQtrTmp, &sl->fboQtrTmp)) ||
+            (!fused && !make_fbo_tex(w8, h8, &sl->texEighth, &sl->fboEighth)) ||
+            !make_fbo_tex(blurW, blurH, &sl->texBlur[0], &sl->fboBlur[0]) ||
+            !make_fbo_tex(blurW, blurH, &sl->texBlur[1], &sl->fboBlur[1])) {
             free_slot_gpu(sl, 1);
             while (glGetError() != GL_NO_ERROR) {}
             return 0;
@@ -1389,6 +1483,7 @@ static int ensure_slot_resources_locked(GlassSlot* sl, int reqW, int reqH, int r
     sl->allocW = reqW;
     sl->allocH = reqH;
     sl->blurTierAlloc = reqTier;
+    sl->fused = fused;
     while (glGetError() != GL_NO_ERROR) {}
     return 1;
 }
@@ -1507,11 +1602,11 @@ static void poll_runtime_mode_and_dump_stats(void)
                 fprintf(out,
                     "%s{\"slot\":%d,\"valid\":%d,\"alloc\":[%d,%d],\"tier\":%d,\"vram_kib\":%u,"
                     "\"runs\":%llu,\"hits\":%llu,\"shared\":%" PRIu64 ",\"bounds_fallbacks\":%" PRIu64 ","
-                    "\"submit_ns\":%" PRIu64 ",\"reason\":\"%s\"}",
+                    "\"fused\":%d,\"submit_ns\":%" PRIu64 ",\"reason\":\"%s\"}",
                     s ? "," : "", s, sl->valid, sl->allocW, sl->allocH, sl->blurTierAlloc,
                     slot_vram_kib(sl),
                     (unsigned long long)sl->runs, (unsigned long long)sl->hits,
-                    sl->shared, sl->boundsFallbacks, sl->submitNs,
+                    sl->shared, sl->boundsFallbacks, sl->fused, sl->submitNs,
                     sl->lastReason[0] ? sl->lastReason : "unused");
             }
             fprintf(out, "]}\n");
@@ -1693,6 +1788,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     int bands = hero_barrier(tag) && standard_viewport() && !tls_curFbo;
     int captureH = bands ? glH - HERO_GAP : glH;
     int bottomH = bands ? captureH - NAV_END : captureH;
+    int eligible = standard_viewport() && (hero_barrier(tag) || nav_barrier(tag));
 
     uint64_t geomKey = tls_roiGeomHash[preset];
     fnv1a_u32(&geomKey, tls_curFbo);
@@ -1729,7 +1825,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     } else if (slot->fbW != fbW || slot->fbH != fbH) {
         dirtyReason = "resolution";
     } else if (slot->roiX != glX || slot->roiY != glY || slot->roiW != glW || slot->roiH != glH ||
-               slot->allocH != captureH ||
+               slot->allocH != captureH || slot->fused != (eligible && g_gpu.progFused) ||
                slot->blurTierAlloc < reqTier || (needSharpCached && !slot->texSharp)) {
         dirtyReason = "roi_change";
     } else if (slot->cachedTexHash != texKey) {
@@ -1759,7 +1855,8 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     }
 
     int useBlitHalf = (reqTier >= 1 && g_gpu.blitSupported && real_glBlitFramebuffer != NULL);
-    if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, !useBlitHalf)) {
+    int fused = eligible && g_gpu.progFused;
+    if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, !useBlitHalf, fused)) {
         snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
         end_internal_gl_pass(&sv);
         return; /* Seamless same-frame fallback to Kodi static textures! */
@@ -1806,7 +1903,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
             g_gpu.blitSupported = 0;
             g_gpu.blitVerifiedFbo = -1;
             while (glGetError() != GL_NO_ERROR) {}
-            if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, 1)) {
+            if (!ensure_slot_resources_locked(slot, glW, captureH, reqTier, 1, fused)) {
                 snprintf(slot->lastReason, sizeof(slot->lastReason), "gpu_alloc_fail");
                 end_internal_gl_pass(&sv);
                 return;
@@ -1834,7 +1931,13 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
                          slot->texSharp, glW, captureH, w2, h2, 1.25f);
     }
 
-    if (reqTier >= 1) {
+    if (fused) {
+        /* Keep the half-resolution rim. Only the glass pixels themselves
+         * evaluate the final eight taps, from this frame's 1/8 texture. */
+        real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur[nextBuf]);
+        draw_kawase_pass(g_gpu.progFused, g_gpu.fusedTexLoc, g_gpu.fusedStepLoc, g_gpu.fusedClampLoc,
+                         slot->texHalf[nextBuf], w2, h2, glW / 8, captureH / 8, 1.0f);
+    } else if (reqTier >= 1) {
         int w4 = glW / 4 > 1 ? glW / 4 : 1;
         int h4 = captureH / 4 > 1 ? captureH / 4 : 1;
         int w8 = glW / 8 > 1 ? glW / 8 : 1;
@@ -2055,6 +2158,9 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     GLuint chosenBlur = (tag->shapeOrRoi == 255 || !slot->texBlur[buf]) ? slot->texHalf[buf] : slot->texBlur[buf];
     real_glBindTexture(GL_TEXTURE_2D, chosenBlur);
     glUniform1i(g_gpu.gTexBlurLoc, 1);
+    if (g_gpu.progFused)
+        glUniform2f(g_gpu.gFrostTexelLoc, slot->fused ? 8.0f / slot->allocW : 0.0f,
+                    slot->fused ? 8.0f / slot->allocH : 0.0f);
 
     real_glUniform4f(g_gpu.gRoiRectPxLoc,
                      (float)slot->roiX, (float)originY,
