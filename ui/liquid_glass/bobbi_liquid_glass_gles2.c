@@ -614,7 +614,7 @@ typedef struct {
     GLint vp[4];
     GLint sc[4];
     uint32_t attrMask;
-    AttribShadow attribs[4]; /* We only touch attributes 0..3 internally */
+    AttribShadow attribs[2]; /* Only positions and UVs receive new pointers. */
 } SavedGLState;
 
 static void begin_internal_gl_pass(SavedGLState* s)
@@ -638,22 +638,17 @@ static void begin_internal_gl_pass(SavedGLState* s)
     memcpy(s->vp, tls_vp, sizeof(s->vp));
     memcpy(s->sc, tls_sc, sizeof(s->sc));
     s->attrMask = tls_attribEnabledMask;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 2; ++i)
         s->attribs[i] = tls_attribs[i];
 }
 
-static void end_internal_gl_pass(const SavedGLState* s)
+/* Compositing draws into Kodi's current target. Rebinding it would also
+ * transiently replace a separate GLES3 read framebuffer. */
+static void restore_draw_state(const SavedGLState* s)
 {
-    real_glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
-    if (s->readFbo != s->fbo)
-        real_glBindFramebuffer(GL_READ_FRAMEBUFFER, s->readFbo);
-    real_glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
-    real_glScissor(s->sc[0], s->sc[1], s->sc[2], s->sc[3]);
-    if (s->scissorOn) real_glEnable(GL_SCISSOR_TEST); else real_glDisable(GL_SCISSOR_TEST);
     if (s->blendOn) real_glEnable(GL_BLEND); else real_glDisable(GL_BLEND);
     if (real_glBlendFuncSeparate)
         real_glBlendFuncSeparate(s->blendSrcRGB, s->blendDstRGB, s->blendSrcA, s->blendDstA);
-    if (s->depthOn) real_glEnable(GL_DEPTH_TEST); else real_glDisable(GL_DEPTH_TEST);
 
     real_glActiveTexture(GL_TEXTURE1);
     real_glBindTexture(GL_TEXTURE_2D, s->tex1);
@@ -662,9 +657,9 @@ static void end_internal_gl_pass(const SavedGLState* s)
     if (s->activeUnit != GL_TEXTURE0)
         real_glActiveTexture(s->activeUnit);
 
-    /* Restore ALL vertex attributes 0..3 (both VBO bindings and CPU/VBO pointers!) */
+    /* Attributes 2 and 3 only had their enable bits changed. */
     for (GLuint i = 0; i < 4; ++i) {
-        if (s->attribs[i].valid) {
+        if (i < 2 && s->attribs[i].valid) {
             real_glBindBuffer(GL_ARRAY_BUFFER, s->attribs[i].vbo);
             real_glVertexAttribPointer(i,
                                        s->attribs[i].size ? s->attribs[i].size : 4,
@@ -683,6 +678,18 @@ static void end_internal_gl_pass(const SavedGLState* s)
     real_glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->elemBuf);
     real_glUseProgram(s->prog);
     tls_inInternalPass = 0;
+}
+
+static void end_internal_gl_pass(const SavedGLState* s)
+{
+    real_glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
+    if (s->readFbo != s->fbo)
+        real_glBindFramebuffer(GL_READ_FRAMEBUFFER, s->readFbo);
+    real_glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
+    real_glScissor(s->sc[0], s->sc[1], s->sc[2], s->sc[3]);
+    if (s->scissorOn) real_glEnable(GL_SCISSOR_TEST); else real_glDisable(GL_SCISSOR_TEST);
+    if (s->depthOn) real_glEnable(GL_DEPTH_TEST); else real_glDisable(GL_DEPTH_TEST);
+    restore_draw_state(s);
 }
 
 static inline void fnv1a_u32(uint64_t* h, uint32_t v)
@@ -1019,16 +1026,16 @@ static struct {
     GLuint kawaseVbo;
 
     GLuint progDown;
-    GLint downTexLoc, downHalfPixLoc, downClampLoc;
+    GLint downHalfPixLoc, downClampLoc;
     GLuint progFused;
-    GLint fusedTexLoc, fusedStepLoc, fusedClampLoc;
+    GLint fusedStepLoc, fusedClampLoc;
 
     GLuint progUp;
-    GLint upTexLoc, upHalfPixLoc, upClampLoc;
+    GLint upHalfPixLoc, upClampLoc;
 
     GLuint progGlass;
     GLint gFrostTexelLoc;
-    GLint gMvpLoc, gDepthLoc, gTexSharpLoc, gTexBlurLoc;
+    GLint gMvpLoc, gDepthLoc;
     GLint gRoiRectPxLoc, gHalfSizeLoc, gParams0Loc, gParams1Loc, gColorLoc, gPeakLoc;
 
     GlassSlot slots[MAX_SLOTS];
@@ -1294,10 +1301,10 @@ static GLuint create_fused_downsample(void)
     GLuint prog = link_program_2attr(g_kawaseVertSrc, g_fusedDownFragSrc, "a_pos", "a_uv");
     if (!prog)
         return 0;
-    g_gpu.fusedTexLoc = real_glGetUniformLocation(prog, "u_tex");
+    GLint texLoc = real_glGetUniformLocation(prog, "u_tex");
     g_gpu.fusedStepLoc = real_glGetUniformLocation(prog, "u_halfPixel");
     g_gpu.fusedClampLoc = real_glGetUniformLocation(prog, "u_clampRect");
-    if (g_gpu.fusedTexLoc >= 0 && g_gpu.fusedStepLoc >= 0 && g_gpu.fusedClampLoc >= 0)
+    if (texLoc >= 0 && g_gpu.fusedStepLoc >= 0 && g_gpu.fusedClampLoc >= 0)
         return prog;
     glDeleteProgram(prog);
     return 0;
@@ -1359,18 +1366,18 @@ static int ensure_gpu_programs_locked(void)
         return 0;
     }
 
-    g_gpu.downTexLoc = real_glGetUniformLocation(g_gpu.progDown, "u_tex");
     g_gpu.downHalfPixLoc = real_glGetUniformLocation(g_gpu.progDown, "u_halfPixel");
     g_gpu.downClampLoc = real_glGetUniformLocation(g_gpu.progDown, "u_clampRect");
 
-    g_gpu.upTexLoc = real_glGetUniformLocation(g_gpu.progUp, "u_tex");
     g_gpu.upHalfPixLoc = real_glGetUniformLocation(g_gpu.progUp, "u_halfPixel");
     g_gpu.upClampLoc = real_glGetUniformLocation(g_gpu.progUp, "u_clampRect");
 
     g_gpu.gMvpLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_mvp");
     g_gpu.gDepthLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_depth");
-    g_gpu.gTexSharpLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_texSharp");
-    g_gpu.gTexBlurLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_texBlur");
+    /* Private programs keep their sampler units until relink. The single
+     * source in each filter and the sharp sampler start at unit zero. */
+    real_glUseProgram(g_gpu.progGlass);
+    glUniform1i(real_glGetUniformLocation(g_gpu.progGlass, "u_texBlur"), 1);
     g_gpu.gRoiRectPxLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_roiRectPx");
     g_gpu.gHalfSizeLoc = real_glGetUniformLocation(g_gpu.progGlass, "u_halfSize");
     g_gpu.gParams0Loc = real_glGetUniformLocation(g_gpu.progGlass, "u_params0");
@@ -1617,7 +1624,7 @@ static void poll_runtime_mode_and_dump_stats(void)
 }
 
 /* ---------------- Compact ROI Capture + Multi-Tier Dual Kawase ---------------- */
-static void draw_kawase_pass(GLuint prog, GLint texLoc, GLint hpLoc, GLint clampLoc,
+static void draw_kawase_pass(GLuint prog, GLint hpLoc, GLint clampLoc,
                              GLuint srcTex, int srcW, int srcH, int dstW, int dstH,
                              float offsetScale)
 {
@@ -1625,7 +1632,6 @@ static void draw_kawase_pass(GLuint prog, GLint texLoc, GLint hpLoc, GLint clamp
     real_glUseProgram(prog);
     real_glActiveTexture(GL_TEXTURE0);
     real_glBindTexture(GL_TEXTURE_2D, srcTex);
-    glUniform1i(texLoc, 0);
 
     float minU = 1.5f / (float)(srcW > 2 ? srcW : 2);
     float minV = 1.5f / (float)(srcH > 2 ? srcH : 2);
@@ -1927,7 +1933,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 
         /* 2. Pass 1: Downsample 1/2 into ping-pong fboHalf[nextBuf] */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
-        draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
+        draw_kawase_pass(g_gpu.progDown, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                          slot->texSharp, glW, captureH, w2, h2, 1.25f);
     }
 
@@ -1935,7 +1941,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
         /* Keep the half-resolution rim. Only the glass pixels themselves
          * evaluate the final eight taps, from this frame's 1/8 texture. */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur[nextBuf]);
-        draw_kawase_pass(g_gpu.progFused, g_gpu.fusedTexLoc, g_gpu.fusedStepLoc, g_gpu.fusedClampLoc,
+        draw_kawase_pass(g_gpu.progFused, g_gpu.fusedStepLoc, g_gpu.fusedClampLoc,
                          slot->texHalf[nextBuf], w2, h2, glW / 8, captureH / 8, 1.0f);
     } else if (reqTier >= 1) {
         int w4 = glW / 4 > 1 ? glW / 4 : 1;
@@ -1945,12 +1951,12 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 
         /* Pass 2: Downsample 1/4 */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboQtrTmp);
-        draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
+        draw_kawase_pass(g_gpu.progDown, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                          slot->texHalf[nextBuf], w2, h2, w4, h4, 1.35f);
 
         /* Pass 3: Downsample 1/8 */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboEighth);
-        draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
+        draw_kawase_pass(g_gpu.progDown, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                          slot->texQtrTmp, w4, h4, w8, h8, 1.45f);
 
         GLuint blurSrcEighth = slot->texEighth;
@@ -1960,19 +1966,19 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
             int w16 = glW / 16 > 1 ? glW / 16 : 1;
             int h16 = captureH / 16 > 1 ? captureH / 16 : 1;
             real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboSixteenth);
-            draw_kawase_pass(g_gpu.progDown, g_gpu.downTexLoc, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
+            draw_kawase_pass(g_gpu.progDown, g_gpu.downHalfPixLoc, g_gpu.downClampLoc,
                              slot->texEighth, w8, h8, w16, h16, 1.50f);
 
             GLuint upFbo = slot->fboEighthUp ? slot->fboEighthUp : slot->fboEighth;
             real_glBindFramebuffer(GL_FRAMEBUFFER, upFbo);
-            draw_kawase_pass(g_gpu.progUp, g_gpu.upTexLoc, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
+            draw_kawase_pass(g_gpu.progUp, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
                              slot->texSixteenth, w16, h16, w8, h8, 1.45f);
             blurSrcEighth = slot->texEighthUp ? slot->texEighthUp : slot->texEighth;
         }
 
         /* Final Upsample 1/8 -> 1/4 silky frosted ping-pong target */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboBlur[nextBuf]);
-        draw_kawase_pass(g_gpu.progUp, g_gpu.upTexLoc, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
+        draw_kawase_pass(g_gpu.progUp, g_gpu.upHalfPixLoc, g_gpu.upClampLoc,
                          blurSrcEighth, w8, h8, w4, h4, 1.40f);
     }
 
@@ -2152,12 +2158,10 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     real_glActiveTexture(GL_TEXTURE0);
     GLuint chosenSharp = slot->texSharp ? slot->texSharp : slot->texHalf[buf];
     real_glBindTexture(GL_TEXTURE_2D, chosenSharp);
-    glUniform1i(g_gpu.gTexSharpLoc, 0);
 
     real_glActiveTexture(GL_TEXTURE1);
     GLuint chosenBlur = (tag->shapeOrRoi == 255 || !slot->texBlur[buf]) ? slot->texHalf[buf] : slot->texBlur[buf];
     real_glBindTexture(GL_TEXTURE_2D, chosenBlur);
-    glUniform1i(g_gpu.gTexBlurLoc, 1);
     if (g_gpu.progFused)
         glUniform2f(g_gpu.gFrostTexelLoc, slot->fused ? 8.0f / slot->allocW : 0.0f,
                     slot->fused ? 8.0f / slot->allocH : 0.0f);
@@ -2209,7 +2213,7 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
     real_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     slot->lastUsedSwap = g_stats.totalSwaps;
-    end_internal_gl_pass(&sv);
+    restore_draw_state(&sv);
     g_stats.glassDrawsCurFrame++;
     g_stats.drawnSlots |= 1u << slotIdx;
     return 1;

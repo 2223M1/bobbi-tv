@@ -514,6 +514,74 @@ static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLCont
     assert(eglDestroySurface(display, other));
 }
 
+static PFN_glBindFramebuffer original_bind;
+static unsigned lens_binds;
+
+static void count_framebuffer_binds(GLenum target, GLuint fbo) {
+    ++lens_binds;
+    original_bind(target, fbo);
+}
+
+static void test_lens_state(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
+                            GLuint nav, GLuint pill) {
+    home_quad(program, art, 0, 0, 0, 1920, 1080);
+    home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+    home_quad(program, nav, 0, 0, 0, 1, 1);
+    assert(tls_navFromHero);
+    GLuint read = 0, vbo;
+    if (g_gpu.isGles3) {
+        glGenFramebuffers(1, &read);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    }
+    glGenBuffers(1, &vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, 128, NULL, GL_STATIC_DRAW);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 16, (const void *)8);
+    glEnableVertexAttribArray(2);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(91, 900, 180, 171);
+    glDisable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ZERO, GL_ONE);
+    original_bind = real_glBindFramebuffer;
+    real_glBindFramebuffer = count_framebuffer_binds;
+    home_quad(program, test_base, pill, 102, 60, 164, 60);
+    real_glBindFramebuffer = original_bind;
+    assert(g_stats.glassDrawsCurFrame == 1 && !lens_binds);
+    GLint value, rect[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &value);
+    assert(value == 0);
+    if (read) {
+        glGetIntegerv(0x8CAA /* GL_READ_FRAMEBUFFER_BINDING */, &value);
+        assert((GLuint)value == read);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &read);
+    }
+    glGetIntegerv(GL_VIEWPORT, rect);
+    assert(!rect[0] && !rect[1] && rect[2] == 1920 && rect[3] == 1080);
+    glGetIntegerv(GL_SCISSOR_BOX, rect);
+    assert(rect[0] == 91 && rect[1] == 900 && rect[2] == 180 && rect[3] == 171);
+    assert(glIsEnabled(GL_SCISSOR_TEST) && glIsEnabled(GL_DEPTH_TEST) && !glIsEnabled(GL_BLEND));
+    glGetIntegerv(GL_BLEND_SRC_RGB, &value);
+    assert(value == GL_ONE);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &value);
+    assert(value == GL_ZERO);
+    glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &value);
+    assert(value);
+    glGetVertexAttribiv(2, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &value);
+    assert((GLuint)value == vbo);
+    void *offset;
+    glGetVertexAttribPointerv(2, GL_VERTEX_ATTRIB_ARRAY_POINTER, &offset);
+    assert(offset == (void *)8 && glGetError() == GL_NO_ERROR);
+    glDisableVertexAttribArray(2);
+    glDeleteBuffers(1, &vbo);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    test_now += 16666667;
+    assert(eglSwapBuffers(display, surface));
+}
+
 static PFN_glGetUniformLocation original_uniform;
 
 static GLint no_frost_texel(GLuint program, const GLchar *name) {
@@ -544,6 +612,11 @@ static void test_filter_fallback(EGLDisplay display, EGLSurface surface, EGLConf
         home_quad(program, test_base, pill, 102, 60, 164, 60);
         const GlassSlot *slot = &g_gpu.slots[0];
         assert(slot->fused == (pass != 1) && !!g_gpu.progFused == slot->fused);
+        GLint unit;
+        glGetUniformiv(g_gpu.progGlass, real_glGetUniformLocation(g_gpu.progGlass, "u_texSharp"), &unit);
+        assert(unit == 0);
+        glGetUniformiv(g_gpu.progGlass, real_glGetUniformLocation(g_gpu.progGlass, "u_texBlur"), &unit);
+        assert(unit == 1);
         assert(!!slot->texQtrTmp == !slot->fused && !!slot->texEighth == !slot->fused);
         assert(tls_navFromHero && g_stats.drawnSlots == 2 && g_stats.glassDrawsCurFrame == 1);
         glReadPixels(0, 930, 1920, 150, GL_RGBA, GL_UNSIGNED_BYTE, pass ? pixels : ref);
@@ -667,6 +740,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         assert(!tls_navFromHero && !tls_afterHero && g_stats.presentedSlots == 3);
     }
     snapshot_stats("shared");
+    test_lens_state(display, surface, program, art, nav, pill);
     test_hero_extent(display, surface, program, art, nav, pill, image);
     glViewport(0, 0, 1920, 1080);
     test_marker_boundaries(display, config, context, surface, program, nav);
