@@ -313,6 +313,124 @@ static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char 
     fflush(stdout);
     return drawn;
 }
+static void home_quad(GLuint program, GLuint base, GLuint diffuse, float x, float y, float w, float h) {
+    const float quad[][2] = {{x,y}, {x+w,y}, {x,y+h}, {x+w,y+h}};
+    const unsigned short indices[] = {0,1,2,2,1,3};
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, base);
+    glUseProgram(program);
+    if (diffuse) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, diffuse);
+    }
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+    glEnableVertexAttribArray(0);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    glDisableVertexAttribArray(0);
+    glActiveTexture(GL_TEXTURE0);
+    glUseProgram(0);
+}
+
+static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext context) {
+    EGLint size[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
+    EGLSurface surface = eglCreatePbufferSurface(display, config, size);
+    assert(surface != EGL_NO_SURFACE && eglMakeCurrent(display, surface, surface, context));
+    glViewport(0, 0, 1920, 1080);
+    GLuint program = link_program_2attr(
+        "#version 100\nattribute vec2 m_attrpos; varying vec2 uv; void main(){"
+        "uv=m_attrpos/vec2(1920.,1080.); gl_Position=vec4(uv.x*2.-1.,1.-2.*uv.y,0.,1.);}",
+        "#version 100\nprecision mediump float; varying vec2 uv; uniform sampler2D art;"
+        "void main(){gl_FragColor=texture2D(art,uv);}", "m_attrpos", "a_uv");
+    assert(program && glGetAttribLocation(program, "m_attrpos") == 0);
+    GLuint art = make_rgba_tex(1280, 720);
+    GLuint nav = make_rgba_tex(16, 4), pill = make_rgba_tex(16, 4);
+    BobbiTag hero = {.kind = TAG_BARRIER, .slot = 4, .shapeOrRoi = 2};
+    BobbiTag top = {.kind = TAG_BARRIER, .slot = 5, .shapeOrRoi = 1};
+    BobbiTag material = {.kind = TAG_GLASS, .slot = 1, .bevelPx = 5, .refractPx = 4,
+                         .rimClarity = 94, .tintAlpha = 116, .specStrength = 96, .vibrancy = 140};
+    register_tag(test_barrier, &hero);
+    register_tag(nav, &top);
+    register_tag(pill, &material);
+    material.slot = 0;
+    material.tintAlpha = 118;
+    material.rimClarity = 92;
+    material.specStrength = 115;
+    material.vibrancy = 135;
+    register_tag(test_diffuse, &material);
+    enum { artBytes = 1280 * 720 * 4, bandBytes = 1920 * 150 * 4 };
+    unsigned char *image = malloc(artBytes), *reference = malloc(bandBytes), *actual = malloc(bandBytes);
+    assert(image && reference && actual);
+    const char *file = getenv("BOBBI_TEST_ART_RGBA");
+    if (file) {
+        FILE *input = fopen(file, "rb");
+        assert(input && fread(image, 1, artBytes, input) == artBytes);
+        fclose(input);
+    } else {
+        for (int i = 0; i < artBytes/4; ++i) {
+            int x = i % 1280, y = i / 1280;
+            image[i*4] = ((x/11 + y/13) & 1) ? 255 : 13;
+            image[i*4+1] = (x + 5*y) & 255;
+            image[i*4+2] = (7*x + 3*y) & 255;
+            image[i*4+3] = 255;
+        }
+    }
+    GlassSlot *slot0 = &g_gpu.slots[0], *slot1 = &g_gpu.slots[1];
+    for (int pass = 0; pass < 6; ++pass) {
+        /* The reference and shared passes see the same pixels. Replacing
+         * one texture in place tests the last change with no settling draw. */
+        g_shareNav = pass != 0;
+        test_now += 600000000;
+        glBindTexture(GL_TEXTURE_2D, art);
+        if (pass == 5)
+            for (int i = 0; i < artBytes; i += 4) image[i] ^= 255;
+        if (pass != 2)
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, image);
+        uint64_t runs = slot1->runs, hits = slot1->hits, shared = slot1->shared;
+        uint64_t heroRuns = slot0->runs;
+        home_quad(program, art, 0, 0, 0, 1920, 1080);
+        home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        if (pass == 3)
+            home_quad(program, art, 0, 0, 0, 300, 160);
+        if (pass == 4) {
+            glClearColor(1, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        home_quad(program, nav, 0, 0, 0, 1, 1);
+        int reuse = pass == 1 || pass == 2 || pass == 5;
+        assert(tls_navFromHero == reuse);
+        assert(slot0->runs == heroRuns + (pass != 2));
+        assert(slot1->runs == runs + !reuse && slot1->hits == hits && slot1->shared == shared + reuse);
+        home_quad(program, test_base, test_diffuse, 324, 574, 66, 66);
+        home_quad(program, test_base, pill, 102, 60, 164, 60);
+        home_quad(program, test_base, pill, 1684, 64, 156, 52);
+        assert(g_stats.drawnSlots == 3 && g_stats.glassDrawsCurFrame == 3);
+        glReadPixels(0, 930, 1920, 150, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+        assert(glGetError() == GL_NO_ERROR);
+        if (pass == 0) {
+            memcpy(reference, actual, bandBytes);
+        } else if (pass <= 2) {
+            unsigned peak = 0, changed = 0;
+            for (int i = 0; i < bandBytes; ++i) {
+                unsigned delta = abs((int)actual[i] - reference[i]);
+                if (delta > peak) peak = delta;
+                changed += delta != 0;
+            }
+            printf("{\"phase\":\"nav-pixels\",\"cached\":%d,\"changed_channels\":%u,"
+                   "\"max_delta\":%u}\n", pass == 2, changed, peak);
+            fflush(stdout);
+            assert(peak <= 2);
+        } else if (pass == 4 || pass == 5) {
+            assert(memcmp(actual, reference, bandBytes) != 0);
+        }
+        assert(eglSwapBuffers(display, surface));
+        assert(!tls_navFromHero && !tls_afterHero && g_stats.presentedSlots == 3);
+    }
+    snapshot_stats("shared");
+    free(actual);
+    free(reference);
+    free(image);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     test_runtime = argv[1];
@@ -559,6 +677,7 @@ int main(int argc, char **argv) {
         assert(g_trace.fd == -1 && g_trace.rows == complete);
     }
     snapshot_stats("trace-stopped");
+    test_adjacent_nav(display, config, next);
     printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
            "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,
            requested == 3 ? "blit_and_rejected_blit_copy" : "es2_copy");
