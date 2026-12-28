@@ -419,10 +419,13 @@ class Resolver:
         continued = continued_buffer_seconds(budget)
         chunk = getattr(owner, 'cache_chunk_size', lambda: None)()
         extended = False
-        poll = self.clock()
+        # The file list was just checked. Slow reads keep the ordinary control
+        # cadence. Fast reads go straight to the mandatory final identity check.
+        poll = self.clock() + 3
         speed = peers = None
         visible_percent = 0
         with backend.selected_opening(info_hash, file, chunk, budget+continued+30) as opening:
+            wait = getattr(opening, 'wait', owner.wait)
             while True:
                 owner.active()
                 prefer_ready(deadline)
@@ -462,7 +465,7 @@ class Resolver:
                     poll = self.clock()+3
                 visible_percent = max(visible_percent, min(99, int(100*received/target)))
                 owner.progress('buffering', visible_percent)
-                owner.wait(min(.4, max(0, deadline-self.clock())))
+                wait(min(.4, max(0, deadline-self.clock())))
         # Read again AFTER both ranges finish. A prior picker or cached file list
         # cannot vouch for a changed hash, ID, path, size or sole eligible row.
         owner.active()

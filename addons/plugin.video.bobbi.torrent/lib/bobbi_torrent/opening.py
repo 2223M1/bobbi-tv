@@ -175,6 +175,9 @@ class SelectedOpening:
         self.stop.set()
         self.thread.join()
 
+    def wait(self, seconds):
+        self.done.wait(seconds)
+
     def continued(self, deadline):
         with self.lock:
             self.extended_deadline = deadline

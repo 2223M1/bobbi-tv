@@ -762,11 +762,10 @@ def test_partial_torrent_checks_the_selected_file_bytes(code, span, size, works)
 
 
 def test_large_selected_file_uses_one_reader_per_span_and_rechecks_identity():
-    import time
     from bobbi_torrent.opening import ranges
     clock, row = Clock(), dict(FILE, length=600_000_000)
     owner = FakeOwner(clock)
-    owner.wait = lambda seconds: time.sleep(.005)
+    owner.wait = lambda seconds: pytest.fail('A ready media worker must wake its owner directly')
     owner.cache_chunk_size = lambda: 4*1024**2
     partial = dict(status(row), preloaded_bytes=1, preload_size=32_212_254)
     control = Session([Response(b'MatriX.144.1'),Response({'hash':HASH})]+[Response(partial)]*10)
@@ -780,6 +779,7 @@ def test_large_selected_file_uses_one_reader_per_span_and_rechecks_identity():
     assert len(media.calls)==2 and len({c[1] for c in media.calls})==1
     assert all(c[1]==result['url'] and not c[2]['allow_redirects'] and 'auth' not in c[2] for c in media.calls)
     assert media.closed and not backend.preload_attempted and control.calls[-1][2]['json']['action']=='get'
+    assert [c[2].get('json', {}).get('action') for c in control.calls].count('get') == 2
 
 def test_kodi_seek_span_covers_configured_chunk_and_reads_short_files_once():
     from bobbi_torrent.opening import MIB, PREFIX, ranges
