@@ -424,8 +424,15 @@ class WidgetRefreshService:
                     and not self.window.getProperty(Keys.READY)):
                 self.window.setProperty(Keys.READY, 'true' if prepared else 'local')
 
+    def _home_idle(self):
+        return (not self.stop.is_set() and not self.monitor.abortRequested()
+                and xbmc.getGlobalIdleTime() >= 4 and not self.player.isPlaying()
+                and not xbmc.getCondVisibility('System.HasVisibleModalDialog | Container.IsUpdating')
+                and _on_home() and xbmc.getSkinDir() == 'skin.bobbi.cinema' and self._profile_current())
+
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties
+        from bobbi_platform.ce_memory import IdleHeap
         from lib.utils.kodi.utils import get_property, kodilog
         monitor, player = self.monitor, self.player
         try:
@@ -433,6 +440,7 @@ class WidgetRefreshService:
         except (AttributeError, ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError):
             kodilog('Home will use ordinary directories', level=xbmc.LOGDEBUG)
         next_local_due = 0.0
+        heap = IdleHeap()
         while not self.stop.is_set() and not monitor.abortRequested():
             try:
                 if (xbmc.getSkinDir() == 'skin.bobbi.cinema' and not player.isPlayingVideo()
@@ -442,6 +450,7 @@ class WidgetRefreshService:
                         self.refresh_dependencies()
                         next_local_due = now + self.interval
                         self._schedule_public(now)
+                        heap.check(self._home_idle)
                     self.refresh_emby_realtime()
             except Exception as error:
                 kodilog('WidgetRefresh error: ' + type(error).__name__, level=xbmc.LOGERROR)
