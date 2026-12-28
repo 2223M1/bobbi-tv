@@ -179,7 +179,10 @@ def test_detail_preview_uses_two_complete_lines_and_keeps_full_plot_available():
         for y in (top, top + int(shift.get('end').split(',')[1])):
             origin = y * screen / 1080
             assert round(origin + height) <= round(origin + 2 * line * spacing + ink_top)
-    assert 'BobbiReduceMotion' in box.findtext('autoscroll')
+    assert box.findtext('autoscroll') == 'Control.HasFocus(983) + !Skin.HasSetting(BobbiReduceMotion)'
+    up = control(detail, 981).find("onup[@condition='Control.IsVisible(983)']")
+    assert up is not None and up.text == '983'
+    assert control(detail, 983).findtext('onback') == '981'
     track = control(detail, box.findtext('pagecontrol'))
     assert bounds(track)[0] > bounds(box)[2]
     assert bounds(track)[1] == bounds(box)[1] + 2 and bounds(track)[3] == bounds(box)[3] - 2
