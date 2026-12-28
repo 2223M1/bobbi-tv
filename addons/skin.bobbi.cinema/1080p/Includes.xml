@@ -144,7 +144,7 @@
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionListTravel</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionListStill</include>
   </include>
-  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">88</scrolltime></include>
+  <include name="MotionListTravel"><scrolltime tween="cubic" easing="out">145</scrolltime></include>
   <include name="MotionListStill"><scrolltime>0</scrolltime></include>
 
   <!-- ===== canvas & backdrop ===== -->
