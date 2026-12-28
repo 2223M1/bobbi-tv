@@ -1,5 +1,6 @@
 """Visible texture delivery must not depend on slow/optional disk maintenance."""
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
 from threading import Event
 import time
@@ -8,6 +9,46 @@ import pytest
 
 from test_image_cache import PNG
 from bobbi_core import image_cache as module
+
+
+def test_cached_file_is_a_read_only_location_hint_without_admission_or_touch(tmp_path, monkeypatch):
+    def forbidden(*args):
+        pytest.fail('a lookup must not read image bytes, fetch or touch the file')
+    cache = module.ImageCache(tmp_path, transport=forbidden)
+    path = '/t/p/w185/face.png'
+    target = cache._file(path)
+    target.write_bytes(PNG)
+    os.utime(target, (1000000000, 1000000000))
+    before = target.stat()
+    monkeypatch.setattr(Path, 'read_bytes', forbidden)
+    monkeypatch.setattr(Path, 'touch', forbidden)
+    assert cache.cached_file(path) == target
+    assert target.stat().st_mtime_ns == before.st_mtime_ns and not cache.inflight
+    for other in (None, '', '/t/p/w342/face.png', '/emby-art/token', 'https://example.invalid/face.png',
+                  '/t/p/w185/../face.png', path + '?auth=foreign'):
+        assert cache.cached_file(other) is None
+    cache.stopped.set()
+    assert cache.cached_file(path) is None
+
+
+def test_cached_file_rejects_non_files_links_size_and_directory_replacement(tmp_path):
+    root = tmp_path / 'images'
+    cache = module.ImageCache(root, max_bytes=len(PNG))
+    path = '/t/p/w185/face.png'
+    target = cache._file(path)
+    target.mkdir()
+    assert cache.cached_file(path) is None
+    target.rmdir()
+    for raw in (b'', PNG + b'extra'):
+        target.write_bytes(raw)
+        assert cache.cached_file(path) is None
+    target.write_bytes(PNG)
+    os.link(target, tmp_path / 'alias')
+    assert cache.cached_file(path) is None
+    root.rename(tmp_path / 'previous')
+    root.mkdir()
+    target.write_bytes(PNG)
+    assert cache.cached_file(path) is None
 
 
 def test_visible_busy_probe_is_not_blocked_by_disk_pruning(tmp_path, monkeypatch):

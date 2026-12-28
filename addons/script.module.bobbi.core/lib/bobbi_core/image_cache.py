@@ -13,6 +13,7 @@ import re
 import secrets
 import socket
 from socketserver import ThreadingMixIn
+import stat
 import tempfile
 from threading import BoundedSemaphore, Event, Lock, Thread
 import time
@@ -61,6 +62,7 @@ class ImageCache:
         if any(p.is_symlink() for p in (self.root, *self.root.parents)):
             raise ValueError('IMAGE_CACHE_PATH')
         self.root.mkdir(parents=True, exist_ok=True)
+        self._root_info = self.root.stat()
         self.lock, self.inflight, self.failures = Lock(), {}, {}
         self._last_report = {}
         # The Kodi owner calls busy(). Never hold its state lock across file IO.
@@ -74,6 +76,23 @@ class ImageCache:
 
     def _file(self, path):
         return self.root / (hashlib.sha256(path.encode()).hexdigest() + '.' + path.rsplit('.', 1)[1])
+
+    def cached_file(self, path):
+        """Optional public art for a local view. Eviction may still win before Kodi opens it."""
+        if self.stopped.is_set() or not isinstance(path, str) or not ART.fullmatch(path):
+            return None
+        try:
+            if not os.path.samestat(self._root_info, self.root.lstat()):
+                return None
+            target = self._file(path)
+            info = target.lstat()
+            if (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and 0 < info.st_size <= min(self.max_bytes, MAX_BYTES)
+                    and target.resolve(strict=True) == target.absolute() and not self.stopped.is_set()):
+                return target
+        except (OSError, RuntimeError):
+            pass  # Missing, replaced or inaccessible files leave the text intact.
+        return None
 
     def _cached(self, target):
         try:
