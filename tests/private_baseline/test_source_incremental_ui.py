@@ -74,6 +74,91 @@ def test_new_ranked_source_appends_without_reset_and_compensates_native_bind(win
     assert [item.writes for item in old] == writes
 
 
+@pytest.mark.parametrize('case', [
+    'idle', 'auto-fallback', 'auto-claimed', 'restore', 'position', 'saved-filter',
+    'filter-click', 'direction', 'touch', 'pending-ok', 'moved', 'popup', 'blocked',
+    'closed', 'superseded', 'revoked', 'confirmed', 'no-dialog', 'unavailable',
+])
+def test_first_async_batch_only_focuses_the_untouched_empty_picker(window, monkeypatch, case):
+    from bobbi_core.source_list_session import SourceListSession
+    from types import SimpleNamespace
+    session = window.source_session = SourceListSession({}, list)
+    session.publish(session.epoch, 'fixture', state='RUNNING')
+    calls, selected = [], []
+    state = SimpleNamespace(step=0, dialog=-1 if case == 'no-dialog' else 13001,
+                            current=True, profile=True, focus=0)
+    window.source_pump = SimpleNamespace(window_current=lambda: state.current,
+                                         scope_current=lambda: state.profile)
+    window._source_interacted = window._selection_locked = False
+    window._auto_select_pending = case == 'auto-fallback'
+    window.action_exitkeys_id = {10, 92}
+    window.last_error = ''
+    window._restore_key = 'previous' if case == 'restore' else None
+    window._restore_position = 0 if case == 'position' else None
+    window.filter_applied = case == 'saved-filter'
+    window.sources = window.list_sources = []
+    window.getControlList = lambda _: window.display_list
+    window.getFocusId = lambda: state.focus
+    window.setFocusId = lambda n: setattr(state, 'focus', n)
+    window.setFocus = lambda ctl: calls.append((ctl, state.step)) or window.setFocusId(1000)
+    window._resolve_item = lambda *a, **kw: selected.append(True)
+    window._handle_filter_action = lambda: None
+    window.show = window.onInit
+    monkeypatch.setattr(ui.xbmcgui, 'getCurrentWindowDialogId', lambda: state.dialog)
+    monkeypatch.setattr(ui, 'get_setting', lambda *a: '0')
+
+    def refresh(**unused):
+        if state.step == 0:
+            return
+        window.sources = window.list_sources = [source('first')]
+        if case == 'unavailable':
+            window.list_sources[0].shareFailure = 'share_revoked'
+        if state.step == 2:
+            session.publish(session.epoch, 'fixture', state='COMPLETE')
+            state.dialog, state.profile = 13001, True
+            return
+        if case == 'direction':
+            window.onAction(SimpleNamespace(getId=lambda: 1))
+        elif case == 'touch':
+            window.onAction(SimpleNamespace(getId=lambda: 100))
+        elif case == 'pending-ok':
+            window.onAction(SimpleNamespace(getId=lambda: 7))
+        elif case == 'filter-click':
+            window.onClick(1400)
+        elif case == 'moved':
+            state.focus = 1400
+        elif case == 'popup':
+            state.dialog = 10100
+        elif case == 'blocked':
+            window._source_modal = True
+        elif case == 'closed':
+            window.close()
+        elif case == 'superseded':
+            state.current = False
+        elif case == 'revoked':
+            state.profile = False
+        elif case == 'confirmed':
+            session.confirmed = 'chosen'
+        elif case == 'auto-claimed':
+            window._selection_locked = True
+
+    def wait(seconds):
+        state.step += 1
+        if state.step == 2:
+            window.setFocusId(1300)  # Later publication must not pull focus back.
+        if state.step > 2:
+            window.close()
+        return False
+
+    window._refresh_progressive_sources = refresh
+    monkeypatch.setattr(ui.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=wait))
+    window._run_progressive_window()
+    expected = {'idle': 1, 'auto-fallback': 2}.get(case)
+    assert calls == ([(window.display_list, expected)] if expected else [])
+    assert not selected
+
+
 @pytest.mark.parametrize('template', ['source_select.xml', 'source_select_direct.xml'])
 def test_ordinary_rows_show_one_copy_of_each_fact_and_no_pending_badge(window, template):
     window._card_fields = ui._source_card_fields(template, 'skin.bobbi.cinema')

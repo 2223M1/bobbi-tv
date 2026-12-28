@@ -206,6 +206,7 @@ class SourceSelect(BaseWindow):
             self.populate_sources_list()
         # A newly opened recommendation list starts at its first card, not an
         # ordinal saved for an older, differently ordered search result set.
+        self._empty_dialog = None
         if self.list_sources:
             position = self._restore_position if self._restore_position is not None else 0
             restored = getattr(self, '_restore_key', None)
@@ -219,6 +220,12 @@ class SourceSelect(BaseWindow):
             self.setFocus(self.display_list)
         else:
             self.setFocusId(1400 if self.filter_applied else 1300)
+            if (self.source_session and not self.filter_applied and not self._source_interacted
+                    and not getattr(self, '_restore_key', None) and self._restore_position is None):
+                with contextlib.suppress(RuntimeError):
+                    dialog = xbmcgui.getCurrentWindowDialogId()
+                    if dialog not in (-1, 0, 9999):
+                        self._empty_dialog = dialog
         super().onInit()
         if hasattr(self, '_source_ready'):
             self._source_ready.set()
@@ -324,8 +331,29 @@ class SourceSelect(BaseWindow):
                 if self._source_ready.is_set() and not self._selection_locked and not getattr(self, '_source_modal', False):
                     self._refresh_progressive_sources()
                     self._maybe_auto_select()
+                    if (getattr(self, '_empty_dialog', None) and self.list_sources
+                            and not self._auto_select_pending and not self.list_sources[0].shareFailure):
+                        self._focus_first_batch(current)
         finally:
             self.close()
+
+    def _focus_first_batch(self, current):
+        from lib.portable import selection_current
+        dialog, self._empty_dialog = self._empty_dialog, None
+        # The list bind has already queued its cursor. Move focus once, with
+        # no synthetic click, and only from this dialog's untouched header.
+        with contextlib.suppress(RuntimeError):
+            if (current() and selection_current(self) and xbmcgui.getCurrentWindowDialogId() == dialog
+                    and self.getFocusId() == 1300 and not self._source_interacted
+                    and not self._source_closed.is_set() and not self._selection_locked
+                    and not self.source_session.confirmed and self._restore_position is None
+                    and not self.filter_applied and not getattr(self, '_source_modal', False)):
+                self.setFocus(self.display_list)
+
+    def onAction(self, action):
+        # SELECT arrives separately from onClick. Never retarget a pending OK.
+        self._empty_dialog = None
+        super().onAction(action)
 
     def _eligible_for_auto_play(self, source, context):
         """Only independently bound personal files can skip manual selection."""
