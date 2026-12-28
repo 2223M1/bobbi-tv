@@ -29,6 +29,7 @@ assert not forbidden, forbidden
         [
             sys.executable,
             "-I",
+            "-B",
             "-c",
             script,
             str(ROOT / "addons/plugin.video.bobbi"),
