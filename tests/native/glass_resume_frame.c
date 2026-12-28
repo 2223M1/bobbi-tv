@@ -331,19 +331,48 @@ static void home_quad(GLuint program, GLuint base, GLuint diffuse, float x, floa
     glUseProgram(0);
 }
 
+static void test_unsupported_poses(GLuint program, GLuint pill) {
+    uint64_t fallbacks = g_gpu.slots[0].boundsFallbacks;
+    int draws = g_stats.glassDrawsCurFrame;
+    /* An element in the seam, then two whole-UI zooms around screen centre.
+     * The wide top bar and shifted dots each lose their sampling halo. */
+    home_quad(program, test_base, test_diffuse, 324, 240, 66, 66);
+    tls_hasMatrix = 1;
+    tls_model[0] = tls_model[5] = .98f;
+    tls_model[12] = .02f * 960;
+    tls_model[13] = .02f * 540;
+    home_quad(program, test_base, pill, 80, 54, 1416, 76);
+    tls_model[0] = tls_model[5] = 1.05f;
+    tls_model[12] = -.05f * 960;
+    tls_model[13] = -.05f * 540;
+    home_quad(program, test_base, test_diffuse, 857, 853, 206, 28);
+    tls_model[0] = tls_model[5] = 1.0f;
+    tls_model[12] = tls_model[13] = 0;
+    tls_hasMatrix = 0;
+    assert(g_stats.glassDrawsCurFrame == draws);
+    assert(g_gpu.slots[0].boundsFallbacks == fallbacks + 3);
+}
+
 static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
                              GLuint nav, GLuint pill, unsigned char *image) {
     enum { bytes = 1920 * 900 * 4 };
-    unsigned char *original = malloc(bytes), *reference = malloc(bytes), *actual = malloc(bytes);
-    assert(original && reference && actual);
-    g_shareNav = 1;
-    unsigned fullKib = 0;
-    for (int pass = 0; pass < 4; ++pass) {
-        g_heroRoi = pass == 0 ? HERO_LEGACY : pass == 1 ? HERO_FULL : HERO_BANDS;
+    unsigned char *reference = malloc(bytes), *actual = malloc(bytes);
+    assert(reference && actual);
+    /* The real non-default framebuffer takes the complete capture path.
+     * Compare its pixels to the same scene on the packed display target. */
+    GLuint refTex, refFbo;
+    SavedGLState saved;
+    begin_internal_gl_pass(&saved);
+    assert(make_fbo_tex(1920, 1080, &refTex, &refFbo));
+    end_internal_gl_pass(&saved);
+    unsigned fullKib = 0, priorCenter = 0;
+    const unsigned center = (32 * 1920 + 960) * 4;
+    for (int pass = 0; pass < 3; ++pass) {
+        glBindFramebuffer(GL_FRAMEBUFFER, pass ? 0 : refFbo);
         test_now += 600000000;
         glBindTexture(GL_TEXTURE_2D, art);
-        if (pass == 3) {
-            /* The last change is below the old y=792 limit, in the same texture. */
+        if (pass == 2) {
+            /* Only update the area behind the lowered dots, in the same texture. */
             for (int y = 560; y < 600; ++y)
                 for (int x = 540; x < 740; ++x)
                     image[(1280*y + x)*4] ^= 255;
@@ -354,8 +383,8 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
         home_quad(program, nav, 0, 0, 0, 1, 1);
         assert(tls_navFromHero);
         GlassSlot *slot = &g_gpu.slots[0];
-        assert(slot->allocH == (pass == 0 ? 792 : pass == 1 ? 952 : 752));
-        if (pass == 1) fullKib = slot_vram_kib(slot);
+        assert(slot->allocH == (pass ? 752 : 952));
+        if (!pass) fullKib = slot_vram_kib(slot);
         home_quad(program, test_base, pill, 80, 54, 1416, 76);
         home_quad(program, test_base, pill, 1684, 64, 156, 52);
         home_quad(program, test_base, test_diffuse, 328, 455, 230, 72);
@@ -367,38 +396,34 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
         tls_model[13] = 0.0f;
         tls_hasMatrix = 0;
         assert(g_stats.drawnSlots == 3 && g_stats.glassDrawsCurFrame == 6);
-        assert(slot->boundsFallbacks == (pass > 2));
-        unsigned char *target = pass == 0 ? original : pass == 1 ? reference : actual;
+        assert(slot->boundsFallbacks == 0);
+        unsigned char *target = pass ? actual : reference;
         glReadPixels(0, 180, 1920, 900, GL_RGBA, GL_UNSIGNED_BYTE, target);
         assert(glGetError() == GL_NO_ERROR);
-        if (pass == 2) {
-            unsigned delta = 0, oldDelta = 0, changed = 0;
+        if (pass == 1) {
+            unsigned delta = 0, changed = 0;
             for (int i = 0; i < bytes; ++i) {
                 unsigned d = abs((int)reference[i] - actual[i]);
                 if (d > delta) delta = d;
                 changed += d != 0;
-                if (i < 50*1920*4) {
-                    unsigned old = abs((int)reference[i] - original[i]);
-                    if (old > oldDelta) oldDelta = old;
-                }
                 if ((i & 3) == 3) assert(reference[i] == actual[i]);
             }
             printf("{\"phase\":\"hero-extent\",\"full_kib\":%u,\"bands_kib\":%u,"
-                   "\"changed_channels\":%u,\"max_delta\":%u,\"old_dots_max_delta\":%u}\n",
-                   fullKib, slot_vram_kib(slot), changed, delta, oldDelta);
+                   "\"changed_channels\":%u,\"max_delta\":%u}\n",
+                   fullKib, slot_vram_kib(slot), changed, delta);
             fflush(stdout);
             assert(delta <= 2 && slot_vram_kib(slot) < fullKib);
-            memcpy(original, actual, bytes);
-            /* Unexpected geometry in the gap must use the Kodi material. */
-            home_quad(program, test_base, test_diffuse, 324, 240, 66, 66);
-            assert(g_stats.glassDrawsCurFrame == 6 && slot->boundsFallbacks == 1);
-        } else if (pass == 3) {
+            priorCenter = actual[center];
+        } else if (pass == 2) {
             /* Read the refracted centre, not the uncovered background. */
-            unsigned center = (32 * 1920 + 960) * 4;
-            assert(abs((int)actual[center] - original[center]) >= 5);
+            assert(abs((int)actual[center] - (int)priorCenter) >= 5);
+            test_unsupported_poses(program, pill);
         }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
         assert(eglSwapBuffers(display, surface));
     }
+    glDeleteFramebuffers(1, &refFbo);
+    glDeleteTextures(1, &refTex);
     snapshot_stats("bands");
     /* A still directory retains its own slot 1 while detail navigates on
      * top. The shared reference must not evict the parent on every frame. */
@@ -425,7 +450,6 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
     home_quad(program, test_barrier, 0, 0, 0, 1, 1);
     assert(g_gpu.slots[0].allocH == g_gpu.slots[0].roiH);
     assert(eglSwapBuffers(display, surface));
-    free(original);
     free(reference);
     free(actual);
 }
@@ -468,11 +492,16 @@ static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLCont
             real_eglSwapBuffers = fail_swap;
             assert(!eglSwapBuffers(display, surface));
             real_eglSwapBuffers = swap;
+            mode_file(0); /* The failed attempt must not mask a mode change. */
         } else if (kind == SURFACE) {
             assert(eglMakeCurrent(display, other, other, context));
         }
         home_quad(program, nav, 0, 0, 0, 1, 1);
         assert(!tls_navFromHero && g_gpu.slots[1].shared == shared);
+        if (kind == FAILED) {
+            assert(!g_runtimeEnabled && !tls_armedSlots);
+            mode_file(1);
+        }
         assert(glGetError() == GL_NO_ERROR);
         if (kind == SURFACE) assert(eglMakeCurrent(display, surface, surface, context));
         test_now += 16666667;
@@ -529,7 +558,6 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
     for (int pass = 0; pass < 6; ++pass) {
         /* The reference and shared passes see the same pixels. Replacing
          * one texture in place tests the last change with no settling draw. */
-        g_shareNav = pass != 0;
         test_now += 600000000;
         glBindTexture(GL_TEXTURE_2D, art);
         if (pass == 5)
@@ -540,6 +568,8 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         uint64_t heroRuns = slot0->runs;
         home_quad(program, art, 0, 0, 0, 1920, 1080);
         home_quad(program, test_barrier, 0, 0, 0, 1, 1);
+        if (pass == 0)
+            glViewport(0, 0, 1920, 1080); /* Break adjacency without changing pixels. */
         if (pass == 3)
             home_quad(program, art, 0, 0, 0, 300, 160);
         if (pass == 4) {

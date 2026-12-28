@@ -156,9 +156,6 @@ static void* g_eglLib = NULL;
 static int g_hookActive = 0;
 static int g_runtimeEnabled = 1;
 static int g_limitedRange = 0;
-static int g_shareNav = 0;
-enum { HERO_LEGACY, HERO_FULL, HERO_BANDS };
-static int g_heroRoi;
 
 static void* resolve_gles(const char* name, void* wrapper)
 {
@@ -262,11 +259,6 @@ static void bobbi_lg_init(void)
         unsetenv("LD_PRELOAD");
         ensure_symbols();
         open_swap_trace("/run/bobbi-glass");
-        const char* share = getenv("BOBBI_GLASS_SHARE_NAV");
-        g_shareNav = share && strcmp(share, "1") == 0;
-        const char* roi = getenv("BOBBI_GLASS_HERO_ROI");
-        if (roi && strcmp(roi, "full") == 0) g_heroRoi = HERO_FULL;
-        if (roi && strcmp(roi, "bands") == 0) g_heroRoi = HERO_BANDS;
         fprintf(stderr, "[BobbiLiquidGlass] Activated v2 inside kodi.bin (GLES2 4-Layer ROI+Epoch)\n");
     }
 }
@@ -1567,6 +1559,31 @@ static void draw_kawase_pass(GLuint prog, GLint texLoc, GLint hpLoc, GLint clamp
     real_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+/* In the 1080p skin, navigation ends at y=130. The highest compact detail
+ * action starts at 607-88-64=455. The last Home dots reach 687+166+28=881.
+ * Preserve a halo for the lens and every filter tap, including bilinear
+ * footprints. Both bands share the original 1/8 sampling grid. */
+enum {
+    HERO_HALO = 56, HERO_LAST_Y = 881,
+    NAV_END = 192, ACTION_START = 392, HERO_GAP = ACTION_START - NAV_END
+};
+
+static int hero_barrier(const BobbiTag* tag)
+{
+    /* Slot 0, tier 1, preset 2. The player shares the slot, not the preset. */
+    return tag->slot == 4 && tag->shapeOrRoi == 2;
+}
+
+static int nav_barrier(const BobbiTag* tag)
+{
+    return tag->slot == 5 && tag->shapeOrRoi == 1;
+}
+
+static int standard_viewport(void)
+{
+    return !tls_vp[0] && !tls_vp[1] && tls_vp[2] == 1920 && tls_vp[3] == 1080;
+}
+
 static void compute_roi_rect_gl(int preset, int fbW, int fbH,
                                 int* outGlX, int* outGlY, int* outGlW, int* outGlH)
 {
@@ -1582,10 +1599,9 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
             kh = (fbH * 300) / 1080 + halo1;
             break;
         }
-        case 2: /* The expanded dots end at 687 + 166 + 28 = 881. */
+        case 2: /* Hash the entire region, including both moving bands. */
             ky = 0;
-            kh = g_heroRoi == HERO_LEGACY ? (fbH * 736) / 1080 + padY
-                 : (fbH * 881 + 1079) / 1080 + (padY < 56 ? 56 : padY);
+            kh = (fbH * HERO_LAST_Y + 1079) / 1080 + (padY < HERO_HALO ? HERO_HALO : padY);
             break;
         case 3: /* Control Center top-right cluster + halo */
             kx = (fbW * 1260) / 1920 - padX;
@@ -1624,9 +1640,8 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
 static void arm_capture(const BobbiTag* tag)
 {
     tls_armedSlots |= 1u << (tag->slot & 3);
-    /* Only the shipped tier-1 Hero barrier. Slot 0 also serves the player. */
-    if (g_shareNav && tag->slot == 4 && tag->shapeOrRoi == 2 &&
-            real_eglGetCurrentSurface && real_eglGetCurrentContext && !tls_vp[0] && !tls_vp[1]) {
+    if (hero_barrier(tag) && standard_viewport() &&
+            real_eglGetCurrentSurface && real_eglGetCurrentContext) {
         tls_heroSurface = real_eglGetCurrentSurface(EGL_DRAW);
         tls_heroFbo = tls_curFbo;
         tls_afterHero = tls_heroSurface != EGL_NO_SURFACE;
@@ -1635,16 +1650,10 @@ static void arm_capture(const BobbiTag* tag)
 
 static int same_hero_target(void)
 {
-    return (tls_armedSlots & 1u) && tls_curFbo == tls_heroFbo &&
-           !tls_vp[0] && !tls_vp[1] && real_eglGetCurrentContext() == g_gpu.ctx &&
+    return (tls_armedSlots & 1u) && tls_curFbo == tls_heroFbo && standard_viewport() &&
+           real_eglGetCurrentContext() == g_gpu.ctx &&
            real_eglGetCurrentSurface(EGL_DRAW) == tls_heroSurface;
 }
-
-/* At 1080p top navigation ends at y=130. The highest compact detail
- * action starts at 607-88-64=455. Leave at least 56px for refraction,
- * bilinear footprints and the 1/8 Kawase pyramid on both sides of the gap.
- * Pack both bands into the SAME FBO, preserving the 8-pixel sampling grid. */
-enum { NAV_END = 192, ACTION_START = 392, HERO_GAP = ACTION_START - NAV_END };
 
 static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 {
@@ -1652,9 +1661,10 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
      * Reading only after eglSwapBuffers loses the sole redraw of a resumed
      * static dialog and leaves its capture unarmed indefinitely. */
     static uint64_t sampledSwap = UINT64_MAX;
-    if (sampledSwap != g_stats.totalSwaps) {
+    uint64_t attempts = g_stats.totalSwaps + g_stats.failedSwaps;
+    if (sampledSwap != attempts) {
         sample_runtime_mode();
-        sampledSwap = g_stats.totalSwaps;
+        sampledSwap = attempts;
     }
     if (!g_runtimeEnabled)
         return;
@@ -1679,8 +1689,8 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     compute_roi_rect_gl(preset, fbW, fbH, &glX, &glY, &glW, &glH);
     if (glW < 32 || glH < 32)
         return;
-    int bands = g_heroRoi == HERO_BANDS && tag->slot == 4 && preset == 2 &&
-                fbW == 1920 && fbH == 1080 && !tls_vp[0] && !tls_vp[1] && !tls_curFbo;
+    /* Only pack the main 1080p target. Otherwise capture the full extent. */
+    int bands = hero_barrier(tag) && standard_viewport() && !tls_curFbo;
     int captureH = bands ? glH - HERO_GAP : glH;
     int bottomH = bands ? captureH - NAV_END : captureH;
 
@@ -1697,7 +1707,7 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
      * pyramids start at the top edge and must agree down to the 1/8 grid.
      * The paired Home and detail controls stay well above Nav's lower halo.
      * Do not overwrite an independent slot 1 cache or count a capture. */
-    if (adjacentHero && tag->slot == 5 && tag->shapeOrRoi == 1 && same_hero_target()) {
+    if (adjacentHero && nav_barrier(tag) && same_hero_target()) {
         const GlassSlot* hero = &g_gpu.slots[0];
         if (hero->valid && hero->blurTierAlloc == 1 && hero->texBlur[hero->activeBuf] &&
                 hero->fbW == fbW && hero->fbH == fbH && hero->roiX == glX && hero->roiW == glW &&
@@ -1806,15 +1816,17 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     }
 
     if (!blitted) {
-        /* 1. Copy only [glX, glY, glW, glH] from caller FBO into compact (glW x glH) slot->texSharp */
+        /* Copy the same bands to the full-resolution ES2 texture. */
         real_glBindFramebuffer(GL_FRAMEBUFFER, sv.fbo);
         real_glActiveTexture(GL_TEXTURE0);
         real_glBindTexture(GL_TEXTURE_2D, slot->texSharp);
-        if (real_glCopyTexSubImage2D) {
-            real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, bottomH);
-            if (bands)
-                real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, bottomH, 0, fbH - NAV_END, glW, NAV_END);
+        if (!real_glCopyTexSubImage2D) {
+            end_internal_gl_pass(&sv);
+            return;
         }
+        real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, glX, glY, glW, bottomH);
+        if (bands)
+            real_glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, bottomH, 0, fbH - NAV_END, glW, NAV_END);
 
         /* 2. Pass 1: Downsample 1/2 into ping-pong fboHalf[nextBuf] */
         real_glBindFramebuffer(GL_FRAMEBUFFER, slot->fboHalf[nextBuf]);
@@ -1935,16 +1947,17 @@ static int extract_quad_bounds(GLsizei indexCount, GLenum idxType, const void* i
 static int packed_origin_y(const GlassSlot* slot, const float* mvp,
                            float minX, float minY, float maxX, float maxY)
 {
+    if (!standard_viewport() || tls_curFbo) return -1;
     int top = 1, bottom = 1;
     for (int k = 0; k < 4; ++k) {
         float x = (k & 1) ? maxX : minX, y = (k & 2) ? maxY : minY;
         float clipW = mvp[3] * x + mvp[7] * y + mvp[15];
-        if (!(clipW > 0.0f)) return -1;
+        if (!(clipW > 0.0f) || !isfinite(clipW)) return -1;
         float clipY = mvp[1] * x + mvp[5] * y + mvp[13];
         float screenY = (1.0f - clipY / clipW) * 0.5f * (float)slot->fbH;
         if (!isfinite(screenY)) return -1;
-        top &= screenY <= NAV_END - 56;
-        bottom &= screenY >= ACTION_START + 56 && screenY <= slot->roiH - 56;
+        top &= screenY <= NAV_END - HERO_HALO;
+        bottom &= screenY >= ACTION_START + HERO_HALO && screenY <= slot->roiH - HERO_HALO;
     }
     if (top) return slot->roiY + HERO_GAP;
     if (bottom) return slot->roiY;
