@@ -63,11 +63,15 @@ class Host:
 
         def translate(path):
             if path.startswith('special://profile/'):
-                return str(self.root / self.profile / path[len('special://profile/'):])
-            if path.startswith('special://masterprofile/'):
-                return str(self.root / 'master' / path[len('special://masterprofile/'):])
-            assert not path.startswith('special://')
-            return path
+                profile, suffix = self.profile, path[len('special://profile/'):]
+            elif path.startswith('special://masterprofile/'):
+                profile, suffix = 'master', path[len('special://masterprofile/'):]
+            else:
+                assert not path.startswith('special://')
+                return path
+            # Kodi returns native strings. Rebuilding a Path on every call interns
+            # its components and charges the repeated test for CPython table growth.
+            return os.path.normpath(os.path.join(self.root, profile, suffix))
 
         def addon(name=PLUGIN.name):
             fields = dict(id=name, path=str(PLUGIN), profile=f'special://profile/addon_data/{name}',
