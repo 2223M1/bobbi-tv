@@ -126,6 +126,27 @@ def test_local_load_runs_off_caller_and_late_result_after_close_is_rejected(shar
     assert session.status()['providers']['漫迪 MDsub']['state'] == 'CANCELLED'
 
 
+def test_replaced_picker_does_not_refresh_or_select_after_native_wait(monkeypatch):
+    from types import SimpleNamespace
+    from lib.gui import source_select as ui
+    win = ui.SourceSelect.__new__(ui.SourceSelect)
+    active = [True]
+    win.source_pump = SimpleNamespace(window_current=lambda: active[0])
+    win.sources, win._selection_locked = [], False
+    win.show = lambda: win._source_ready.set()
+    win._refresh_progressive_sources = lambda: pytest.fail('refreshed replaced window')
+    win._maybe_auto_select = lambda: pytest.fail('autoplay from replaced window')
+
+    def wait(_):
+        active[0] = False
+        return False
+
+    monkeypatch.setattr(ui.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=wait))
+    win._run_progressive_window()
+    assert win._source_closed.is_set()
+
+
 def test_local_identity_rows_do_not_use_remote_filtering_or_cache(shared, monkeypatch):
     from lib.clients import mdsub_provider
     source = local_source()

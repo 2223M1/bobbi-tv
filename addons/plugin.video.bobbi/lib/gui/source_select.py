@@ -323,7 +323,7 @@ class SourceSelect(BaseWindow):
                 # A warm first batch often arrives just after onInit. Limit
                 # the shorter wait to an empty picker during its first second.
                 interval = .04 if not self.sources and monotonic() - opened < 1 else .12
-                if monitor.waitForAbort(interval) or self._source_closed.is_set():
+                if monitor.waitForAbort(interval) or self._source_closed.is_set() or not current():
                     break
                 if not self._source_ready.is_set() and monotonic() >= opening_deadline:
                     notification('未能打开片源列表，请返回后重试。', time=5000)
@@ -530,6 +530,10 @@ class SourceSelect(BaseWindow):
         self.setProperty('playback_error', self.last_error)
 
     def handle_action(self, action_id: int, control_id: Optional[int] = None) -> None:
+        # Back and a queued click can be dispatched by the same native wait.
+        closed = getattr(self, '_source_closed', None)
+        if closed is not None and closed.is_set():
+            return
         # An explicit move, page, or pointer action takes ownership of the cursor.
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
             self._cursor_after_bind = None

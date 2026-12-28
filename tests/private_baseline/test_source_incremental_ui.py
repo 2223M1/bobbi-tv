@@ -159,6 +159,18 @@ def test_first_async_batch_only_focuses_the_untouched_empty_picker(window, monke
     assert not selected
 
 
+def test_native_click_in_the_same_callback_batch_as_back_is_dropped(window):
+    from threading import Event
+    window.action_exitkeys_id, window.previous_window = {10, 92}, None
+    window._source_closed = Event()
+    clicked = []
+    window._handle_source_action = lambda action, control: clicked.append((action, control))
+    window.onClick(1400)
+    window.onAction(SimpleNamespace(getId=lambda: 92))
+    window.onClick(1000)
+    assert clicked == [(7, 1400)]
+
+
 @pytest.mark.parametrize('template', ['source_select.xml', 'source_select_direct.xml'])
 def test_ordinary_rows_show_one_copy_of_each_fact_and_no_pending_badge(window, template):
     window._card_fields = ui._source_card_fields(template, 'skin.bobbi.cinema')
