@@ -2,7 +2,7 @@
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Event, Thread, enumerate as threads
+from threading import Event, Thread, current_thread, enumerate as threads
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +14,7 @@ from bobbi_torrent.backend import Backend, BackendError
 from bobbi_torrent.opening import MIB, GIB, EXTRA_SECONDS, extra_prefix, ranges
 from bobbi_torrent.owner import Owner
 from bobbi_torrent.resolver import Resolver
+from bobbi_torrent.stock import Selection
 
 
 class PacedMedia(Session):
@@ -149,6 +150,72 @@ def test_back_interrupts_direct_torrent_download_before_add(stage):
                 Resolver(backend, owner, download).resolve(selected)
             assert time.monotonic() - began < 1.5 and disconnected.wait(.5)
             assert failure.value.diagnostic['stage'] == 'download'
+            assert not any(t.name == 'bobbi-control-io' for t in threads())
+        finally:
+            server.shutdown()
+            service.join()
+
+
+@pytest.mark.parametrize('case', ['normal', 'back', 'generation', 'late', 'deadline'])
+def test_torrent_download_polls_cancellation_locally_and_rechecks_before_add(case, monkeypatch):
+    from bobbi_core import torrent_startup
+    waiting, disconnected = Event(), Event()
+    checks, adds = [], []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def log_message(self, *_): pass
+
+        def do_GET(self):
+            waiting.set()
+            if case in ('normal', 'late'):
+                time.sleep(1 if case == 'normal' else .1)
+                self.send_response(302)
+                self.send_header('Location', 'magnet:?xt=urn:btih:' + HASH)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            self.connection.settimeout(2)
+            try:
+                if not self.connection.recv(1):
+                    disconnected.set()
+            except ConnectionResetError:
+                disconnected.set()
+            except TimeoutError:
+                pass
+
+    def host(action, body):
+        if body['operation'] == 'torrent_current':
+            checks.append(current_thread().name)
+        stale = case in ('generation', 'late') and waiting.is_set()
+        return dict(request_id=RID, selection_identity=body['selection_identity'],
+                    generation=2 if stale else 1, state='selected', account={})
+
+    def add(*_):
+        adds.append(True)
+        raise BackendError('STOP_BEFORE_ADD')
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Endpoint) as server, requests.Session() as download:
+        service = Thread(target=server.serve_forever, kwargs={'poll_interval': .01})
+        service.start()
+        try:
+            selected = dict(request_id=RID, action='play_url', url=f'http://127.0.0.1:{server.server_port}/fixture')
+            window = SimpleNamespace(getProperty=lambda key: RID if key == 'bobbi.portable_selection' else '',
+                                     setProperty=lambda *_: None)
+            owner = Owner(RID, Selection(selected, host, prepare=True), window,
+                          SimpleNamespace(abortRequested=lambda: False))
+            owner.cancel_probe = lambda: case == 'back' and waiting.is_set()
+            backend = SimpleNamespace(ready=lambda *_: None, add=add)
+            if case == 'deadline':
+                monkeypatch.setattr(torrent_startup, 'DOWNLOAD_SECONDS', .18)
+            with pytest.raises(BackendError) as failure:
+                Resolver(backend, owner, download).resolve(selected)
+            expected = {'normal': 'STOP_BEFORE_ADD', 'back': 'TORRENT_CANCELLED',
+                        'deadline': 'TORRENT_DOWNLOAD_TIMEOUT'}.get(case, 'TORRENT_OWNER_UNAVAILABLE')
+            assert failure.value.code == expected and len(adds) == int(case == 'normal')
+            if case == 'normal':
+                assert 1 <= checks.count('bobbi-control-io') <= 3
+            if case in ('back', 'generation', 'deadline'):
+                assert disconnected.wait(.5)
             assert not any(t.name == 'bobbi-control-io' for t in threads())
         finally:
             server.shutdown()

@@ -270,6 +270,8 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
     spec.loader.exec_module(picker)
     monkeypatch.setattr(picker, 'local_client', lambda: pytest.fail('Configured BT must not require a helper'))
     monkeypatch.setattr(picker, 'uuid4', lambda: SimpleNamespace(hex=RID))
+    monitors = []
+    monkeypatch.setattr(picker.xbmc, 'Monitor', lambda: monitors.append(True) or surface.monitor)
     item = SimpleNamespace(type='Torrent', guid='provider:one', title='Fixture S01E02', url=MAGNET, infoHash=HASH, debridType='')
     root, _, query = argv(season='1', episode='2', release_title=item.title)
     account = surface.data['_account']
@@ -303,6 +305,7 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
         monkeypatch.setattr(entry.Resolver, 'resolve',
                             lambda self, req: self.owner.wait_for_buffer({'wait_reason': 'deadline'}))
     assert picker.manual_modal(win, None) is (not interrupt)
+    assert len(monitors) == 2  # One picker and one resolver, including every cancellation probe.
     assert events == (['show','close','retry'] if interrupt in (True, 'sources') else ['show','close'])
     assert surface.operations.count('torrent_reserve') == 1
     assert surface.operations.count('cancel') == int(bool(interrupt))

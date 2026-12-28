@@ -173,7 +173,7 @@ def main(argv=None):
         owner.active()
         def cancelled():
             owner.active()
-            return xbmc.Monitor().abortRequested()
+            return owner.monitor.abortRequested()
         config = playback_config(cancelled=cancelled)
         backend = Backend(config)
         session = requests.Session()

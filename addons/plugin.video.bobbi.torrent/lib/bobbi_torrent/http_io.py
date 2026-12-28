@@ -13,8 +13,9 @@ from threading import Event, Lock, Thread
 
 
 class RequestIO:
-    def __init__(self, session, check):
+    def __init__(self, session, check, *, poll=None):
         self.session, self.check = session, check
+        self.poll = check if poll is None else poll
         self.done, self.lock = Event(), Lock()
         self.sockets, self.error, self.adapters = [], None, None
 
@@ -33,9 +34,16 @@ class RequestIO:
             pass
 
     def watch(self):
+        due = time.monotonic() + .4
         while not self.done.wait(.05):
             try:
-                self.check()
+                # A local poll may only cancel. Full ownership checks still
+                # bracket requests and reads, and recur during blocked IO.
+                if time.monotonic() < due:
+                    self.poll()
+                else:
+                    self.check()
+                    due = time.monotonic() + .4
             except Exception as error:
                 with self.lock:
                     self.error = error
@@ -80,12 +88,12 @@ class RequestIO:
                 sock.setblocking(False)
                 result = sock.connect_ex(address)
                 while result in pending:
-                    self.check()
+                    self.poll()
                     remaining = attempt_deadline - time.monotonic()
                     if remaining <= 0:
                         raise socket.timeout('Connection budget exhausted')
                     _, writable, exceptional = select.select([], [sock], [sock], min(.05, remaining))
-                    self.check()
+                    self.poll()
                     if writable or exceptional:
                         result = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 if result:
@@ -153,7 +161,7 @@ class RequestIO:
                 try:
                     secured.setblocking(False)
                     while True:
-                        guard.check()
+                        guard.poll()
                         remaining = self._connection._control_connect_deadline - time.monotonic()
                         if remaining <= 0:
                             raise socket.timeout('Connection budget exhausted')

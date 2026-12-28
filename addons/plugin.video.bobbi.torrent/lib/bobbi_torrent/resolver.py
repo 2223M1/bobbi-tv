@@ -294,6 +294,7 @@ class Resolver:
 
     def _resolve(self, request):
         from bobbi_core.torrent_startup import DOWNLOAD_SECONDS, CONTROL_SECONDS
+        from requests.exceptions import Timeout as RequestTimeout
         expected = checked_expected_file(request['expected_file']) if 'expected_file' in request else None
         owner, backend = self.owner, self.backend
         owner.active()
@@ -309,19 +310,20 @@ class Resolver:
                 from .http_io import RequestIO
                 deadline = self.clock() + DOWNLOAD_SECONDS
 
-                def check_download():
-                    owner.active()
+                def check_download(check=owner.active):
+                    check()
                     if self.clock() >= deadline:
                         raise TimeoutError('TORRENT_DOWNLOAD_TIMEOUT')
 
                 # The resolver owns this session. Interrupt stalled headers
                 # and bodies without touching the control or media sockets.
-                with RequestIO(self.session, check_download):
+                local = getattr(owner, 'check_cancelled', owner.active)
+                with RequestIO(self.session, check_download, poll=lambda: check_download(local)):
                     raw, info_hash, magnet = resolve_http(locator, self.session.get, check_download,
                         self.clock, deadline)
         except BackendError:
             raise
-        except TimeoutError:
+        except (TimeoutError, RequestTimeout):
             owner.active()
             raise BackendError('TORRENT_DOWNLOAD_TIMEOUT', 'torrent_download_timeout') from None
         except Exception:

@@ -266,9 +266,10 @@ def _provider_file(window, source, force_picker, current):
 
 def manual_modal(window, base_modal):
     from lib.utils.kodi.utils import get_addon_handle
+    monitor = xbmc.Monitor()
     window._auto_select_pending = bool(window.item_information.get('auto_select_sources') is True
                                        and getattr(window, 'source_session', None))
-    while not xbmc.Monitor().abortRequested():
+    while not monitor.abortRequested():
         if not selection_current(window):
             return False
         window._selection_locked = False
@@ -301,7 +302,7 @@ def manual_modal(window, base_modal):
             continue
         request_id = window.item_information.get('request_id')
         def still_selected():
-            return bool(request_id and selection_current(window) and not xbmc.Monitor().abortRequested()
+            return bool(request_id and selection_current(window) and not monitor.abortRequested()
                         and window.item_information.get('request_id') == request_id
                         and xbmcgui.Window(10000).getProperty(SELECTION) == request_id)
 

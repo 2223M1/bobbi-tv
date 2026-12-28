@@ -43,11 +43,13 @@ class Owner:
         return ready
 
     def cancelled(self):
-        return (self.monitor.abortRequested() or self.cancel_probe()
-            or (self.window.getProperty('bobbi.portable_selection') or self.window.getProperty('bobbi_active_player_session')) != self.request_id
-            or self.window.getProperty('bobbi_cinema_cancel') == self.request_id)
+        try:
+            self.check_cancelled()
+            return False
+        except BackendError:
+            return True
 
-    def active(self):
+    def check_cancelled(self):
         if self.monitor.abortRequested():
             raise BackendError('TORRENT_ABORTED', 'aborted')
         if self.cancel_probe() or (self._dialog is not None and self._dialog.iscanceled()):
@@ -56,6 +58,9 @@ class Owner:
             raise BackendError('TORRENT_CANCELLED', 'cancelled')
         if (self.window.getProperty('bobbi.portable_selection') or self.window.getProperty('bobbi_active_player_session')) != self.request_id:
             raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+
+    def active(self):
+        self.check_cancelled()
         if self.protocol is None:
             raise BackendError('TORRENT_OWNER_UNAVAILABLE', 'superseded')
         # Window properties can cancel, only the captured stock owner can admit.
