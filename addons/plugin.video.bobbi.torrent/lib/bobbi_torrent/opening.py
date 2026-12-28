@@ -214,7 +214,8 @@ def _blocks(response, resumable):
     yield from response.iter_content(65536)
 
 
-def read_range(session, url, length, start, end, timeout, check, record, capture=False, recheck=None):
+def read_range(session, url, length, start, end, timeout, check, record, capture=False, recheck=None,
+               capture_offset=0):
     from requests.exceptions import ChunkedEncodingError
     from urllib3.exceptions import ProtocolError
     wanted, count, prefix = end - start + 1, 0, bytearray()
@@ -236,8 +237,9 @@ def read_range(session, url, length, start, end, timeout, check, record, capture
                     count += len(block)
                     if count > wanted:
                         raise BackendError('TORRENT_OPENING_RANGE_INVALID', 'preload_error')
-                    if capture and len(prefix) < 65536:
-                        prefix.extend(block[:65536-len(prefix)])
+                    if capture and count > capture_offset and len(prefix) < 65536:
+                        first = max(0, capture_offset - (count - len(block)))
+                        prefix.extend(block[first:first+65536-len(prefix)])
                     if block:
                         record(len(block))
             except (ChunkedEncodingError, ProtocolError):
@@ -335,7 +337,7 @@ class SelectedOpening:
             self._active()
             stats.resume_offset = stats.received
 
-    def _read(self, session, name, start, end):
+    def _read(self, session, name, start, end, capture_at=None):
         self._check_read()
         with self.lock:
             stats = self.reads[name] = RangeRead(self.clock)
@@ -350,7 +352,8 @@ class SelectedOpening:
 
         try:
             return read_range(session, self.url, self.length, start, end, (3.05, idle_limit),
-                              self._check_read, record, capture=name == 'head',
+                              self._check_read, record, capture=name == 'head' or capture_at is not None,
+                              capture_offset=0 if capture_at is None else capture_at - start,
                               recheck=(lambda: self._request_recheck(stats)) if name in ('head', 'tail') else None)
         finally:
             with self.lock:
@@ -372,10 +375,18 @@ class SelectedOpening:
             with self.lock:
                 self.base_ready = True
             return
-        self._read(session, 'tail', *self.spans[1])
         prefix = self.spans[0][1] + 1
         tail = self.spans[1][0]
         duration = duration_hint(head)
+        capture_at = None
+        if head[4:8] == b'ftyp':
+            from .mp4 import movie_header
+            duration, offset = movie_header(head, self.length)
+            if offset is not None and offset >= tail:
+                capture_at = offset
+        sample = self._read(session, 'tail', *self.spans[1], capture_at=capture_at)
+        if capture_at is not None:
+            duration, _ = movie_header(sample, self.length, capture_at)
         rate = self.reads['head'].delivery_rate()
         with self.lock:
             extra = extra_prefix(self.length, duration, rate, self.deadline - self.clock(), tail, prefix)
