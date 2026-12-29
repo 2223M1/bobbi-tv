@@ -297,45 +297,100 @@ def offline_115_source(source):
     raise ValueError('OFFLINE_SOURCE_INVALID')
 
 
-def _offline_candidate(window, source):
+def _offline_choice(window, source):
     prepared = getattr(window, 'prepared_session', None)
-    if (prepared is None or getattr(source, 'type', None) != 'Torrent'
-            or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
-        return False
+    if prepared is None:
+        return None, 'session_missing'
+    if (getattr(source, 'type', None) != 'Torrent' or getattr(source, 'debridType', '')
+            or getattr(source, 'preparedResourceId', '')):
+        return None, 'source_type'
     try:
         metadata = getattr(source, 'stremioMetadata', None) or {}
         if not isinstance(metadata, dict) or any(metadata.get(k) is not None for k in ('fileIdx', 'file_idx')):
-            return False
+            return None, 'file_index'
         from bobbi_core.public_torrent import download_origin
         from bobbi_torrent.stock import OfflineChoice, selected_source
         info_hash, magnet, url, origin = offline_115_source(source)
         account = prepared.account
-        if account.get('authenticated') is not True or account != getattr(window, '_picker_account', None):
-            return None
+        if account.get('authenticated') is not True:
+            return None, 'guest'
+        if account != getattr(window, '_picker_account', None):
+            return None, 'picker_account'
         canonical = ''
         if url:
             for link in (url, getattr(source, 'guid', '')):
                 station = download_origin(link)
                 if station:
                     if station != origin or canonical and canonical != selected_source(link):
-                        return None
+                        return None, 'download_identity'
                     canonical = selected_source(link)
-        return OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical)
-    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
-        return False
+        choice = OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical)
+        return choice, 'download' if url else 'magnet'
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError) as error:
+        if error.args == ('OFFLINE_ORIGIN_UNKNOWN',):
+            return None, 'origin'
+        if error.args == ('OFFLINE_TRACKER_UNKNOWN',):
+            return None, 'trackers'
+        return None, 'source_identity'
 
 
-def offline_115_available(window, source):
-    if not _offline_candidate(window, source):
-        return False
-    try:
-        prepared = window.prepared_session
-        account = prepared.account
-        status = prepared.call('ping', {})
-        return (status.get('state') == 'RUNNING' and status.get('account') == account
-                and (status.get('dependency') or {}).get('ready') is True)
-    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
-        return False
+def _offline_candidate(window, source):
+    return _offline_choice(window, source)[0]
+
+
+def _offline_denial(status, account):
+    if status.get('state') != 'RUNNING':
+        return 'service'
+    if status.get('account') != account:
+        return 'service_account'
+    dependency = status.get('dependency') or {}
+    state = dependency.get('state')
+    if dependency.get('ready') is not True or state not in (None, 'READY', 'CHECKING'):
+        return {'ACCOUNT_MISMATCH': 'dependency_account', 'CHECKING': 'dependency_checking',
+                'DEPENDENCY_UNAVAILABLE': 'dependency_unavailable'}.get(state, 'dependency_unknown')
+
+
+def offline_115_available(window, source, *, selected=False):
+    choice, reason = _offline_choice(window, source)
+    available = retried = False
+    if choice:
+        try:
+            prepared = window.prepared_session
+            account = prepared.account
+            if selected:
+                from bobbi_core.prepared_retry import transient_read_failure
+                # Only a real click can retry this read, sharing the original
+                # 300 ms budget on the same Host. Never retry a denial or write.
+                deadline = monotonic() + .3
+                try:
+                    status = prepared.call('ping', {}, timeout=.2)
+                except OSError as error:
+                    if (not transient_read_failure(error) or not selection_current(window)
+                            or window.prepared_session is not prepared or _offline_candidate(window, source) != choice):
+                        raise
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise
+                    retried = True
+                    status = prepared.call('ping', {}, timeout=min(.3, remaining))
+                if monotonic() >= deadline:
+                    raise TimeoutError()
+            else:
+                status = prepared.call('ping', {})
+            denial = _offline_denial(status, account)
+            available = denial is None
+            reason = denial or reason
+        except OSError as error:
+            reason = 'ping_timeout' if isinstance(error, TimeoutError) else 'ping_transport'
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+            reason = 'ping_rejected'
+    if selected:
+        try:
+            xbmc.log('[BOBBI-115-PICK] available={} reason={} retry={}'.format(
+                int(available), reason, int(retried)), xbmc.LOGINFO)
+        except (AttributeError, RuntimeError):
+            pass
+    return available
 
 
 def _playing_request():

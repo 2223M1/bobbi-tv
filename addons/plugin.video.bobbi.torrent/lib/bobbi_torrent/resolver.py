@@ -439,6 +439,7 @@ class Resolver:
             self.substage = 'sole_recheck' if evidence == 'SOLE_ELIGIBLE_FILE' else 'manual_recheck'
             info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
+        local_reason = 'unverified_download' if getattr(owner, 'torrent_policy', None) else 'not_requested'
         if offline and evidence != 'USER_CONFIRMED_FILE':
             from .offline_115 import wait_for_ready
             def keep_alive(limit):
@@ -448,6 +449,7 @@ class Resolver:
             except BackendError as error:
                 if error.category not in ('offline_timeout', 'offline_unavailable'):
                     raise
+                local_reason = error.category
                 owner.active()
                 # A timeout keeps the original read-only verification alive
                 # during buffering. Never submit again or revive a rejection.
@@ -462,6 +464,8 @@ class Resolver:
                     recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
             else:
                 raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
+        elif offline:
+            local_reason = 'manual_file'
         if evidence == 'AUTO_VERIFIED_FILE':
             owner.selected(info_hash, file)  # Only automatic identity can seed cloud preparation.
         owner.progress('local' if offline else 'buffering')
@@ -494,7 +498,8 @@ class Resolver:
             prefer_ready(self.buffer_deadline)  # The final local read may itself have taken several seconds.
         report = getattr(owner, 'diagnostic', None)
         if report:
-            report(dict(stage='final_selection', stage_ms=self.stages, metadata_polls=self.metadata_polls,
+            report(dict(stage='final_selection', offline_115=local_reason,
+                stage_ms=self.stages, metadata_polls=self.metadata_polls,
                 elapsed_ms=int((self.clock()-self.started)*1000), **self.buffer_snapshot))
         return dict(info_hash=info_hash, file=file, resolution=resolution, file_evidence=evidence,
                     url=backend.stream_url(info_hash, file))

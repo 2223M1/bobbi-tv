@@ -1105,6 +1105,9 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
     session.movie_years = identity_state.movie_years
     session.revoked_hint = params.get('_revoked_hint')
+    # Reuse the original session so opening the picker after providers start
+    # needs no second account read while their requests are in flight.
+    session.picker_prepared = prepared_session
     from bobbi_core.search_trace import configure, observe
     if binding is not None and current():
         configure(binding.root('script.module.bobbi.core'), session.epoch)

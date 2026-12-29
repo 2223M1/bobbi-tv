@@ -147,9 +147,10 @@ class SourceSelect(BaseWindow):
         sources: Optional[List[TorrentStream]] = None,
         uncached: Optional[List[TorrentStream]] = None,
         playback_client=_CAPTURE_PLAYBACK,
+        prepared_session=None,
     ):
         super().__init__(xml_file, location, item_information=item_information,
-                         playback_client=playback_client)
+                         playback_client=playback_client, prepared_session=prepared_session)
         self._card_fields = _source_card_fields(xml_file, xbmc.getSkinDir())
         self._has_retry_button = xml_file == 'source_select.xml'
         self.uncached_sources: List[TorrentStream] = uncached or []
@@ -953,10 +954,12 @@ class SourceSelect(BaseWindow):
         offline = False
         playback = {}
         if getattr(self, 'prepared_session', None):
-            from lib.portable import offline_115_available, _playing_request
+            from lib.portable import _playing_request
             # Pin the old video before the account and 115 readiness calls.
             playback['replace_request'] = _playing_request() or ''
-            offline = offline_115_available(self, selected_source)
+        if getattr(selected_source, 'type', None) == 'Torrent':
+            from lib.portable import offline_115_available
+            offline = offline_115_available(self, selected_source, selected=True)
         self._resolve_item(selected_source, offline_115=offline, **playback)
         # The enclosing search still owns its original deadline and cancellation
         # on exit. An early manual click must not close the retry list's providers.

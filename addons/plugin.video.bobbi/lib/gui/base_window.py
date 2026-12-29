@@ -27,7 +27,7 @@ _CAPTURE_PLAYBACK = object()
 
 class BaseWindow(xbmcgui.WindowXMLDialog):
     def __init__(self, xml_file, location, item_information=None, previous_window=None,
-                 playback_client=_CAPTURE_PLAYBACK):
+                 playback_client=_CAPTURE_PLAYBACK, prepared_session=None):
         super().__init__(xml_file, location)
         if playback_client is _CAPTURE_PLAYBACK:
             from bobbi_platform.playback_client import capture_transport
@@ -38,8 +38,13 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         binding, self.playback_client, _ = self._picker_transport
         self.item_information = {}
         from bobbi_platform.prepared_sessions import capture
-        self.prepared_session = (capture(dict(item_information or {}), binding=binding)
-                                 if binding is not None else None)
+        self.prepared_session = None
+        if binding is not None:
+            if prepared_session is None:
+                self.prepared_session = capture(dict(item_information or {}), binding=binding)
+            elif (binding.is_current() and binding.root('plugin.video.bobbi') == prepared_session.root
+                  and (item_information or {}).get('_account', prepared_session.account) == prepared_session.account):
+                self.prepared_session = prepared_session
         self.previous_window = previous_window
         self.CACHE_KEY = ""
         self._last_focused_control = (None, None)

@@ -390,6 +390,8 @@ def test_only_unavailable_cloud_can_fall_back_on_same_live_file(monkeypatch, fai
     clock = Clock()
     owner = FakeOwner(clock)
     owner.offline_data = {'target': RID}
+    observations = []
+    owner.diagnostic = observations.append
     def wait(*args):
         calls.append('wait')
         raise BackendError('TORRENT_OFFLINE_TIMEOUT', failure if failure != 'changed' else 'offline_timeout')
@@ -410,6 +412,7 @@ def test_only_unavailable_cloud_can_fall_back_on_same_live_file(monkeypatch, fai
         result = resolver.resolve(request())
         assert result['file'] == FILE and result['info_hash'] == HASH
         assert calls == ['add', 'wait', 'local']
+        assert observations[-1]['offline_115'] == failure
 
 
 def test_progress_uses_measurements_instead_of_elapsed_seconds():
@@ -440,6 +443,8 @@ def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
     clock = Clock()
     owner = FakeOwner(clock)
     owner.offline_data = {'target': RID}
+    observations = []
+    owner.diagnostic = observations.append
     picked = []
     def choose(files):
         assert files == rows
@@ -453,6 +458,7 @@ def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
     result = Resolver(backend, owner, SimpleNamespace(), clock=clock).resolve(request())
     assert picked == [rows[1]] and result['file'] == rows[1]
     assert result['file_evidence'] == 'USER_CONFIRMED_FILE'
+    assert observations[-1]['offline_115'] == 'manual_file'
 
 
 def test_verified_cd2_replay_preserves_selected_subtitle_context(picker, ready):

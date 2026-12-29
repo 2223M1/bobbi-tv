@@ -293,7 +293,8 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
     data = dict(scene.media, url='plugin://plugin.video.bobbi.torrent/play_url?' + urlencode(payload),
                 info_hash=advertised, _offline_choice=window._standard_options['offline_choice'])
     xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
-    xbmc.LOGINFO, xbmc.log = 1, lambda *a: None
+    logs = []
+    xbmc.LOGINFO, xbmc.log = 1, lambda message, level: logs.append(message)
     xbmc.Monitor = lambda: SimpleNamespace(abortRequested=lambda: False,
         waitForAbort=lambda delay: setattr(clock, 'now', clock.now + delay))
     gui.DialogProgress = lambda: SimpleNamespace(create=lambda *_: None, update=lambda *_: None,
@@ -360,6 +361,9 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
         assert not sent and local == [added, 'preload']
         assert result['resolved_backend'] == 'local_torrserver'
         assert actions.count('torrent_bind') == int(case == 'rejected')
+        reason = 'offline_unavailable' if case == 'rejected' else 'unverified_download'
+        assert any('"offline_115":"' + reason + '"' in line for line in logs)
+        assert 'local-secret' not in repr(logs) and actual not in repr(logs)
     else:
         assert local == [(actual, '', body)] + (['preload'] if case == 'late' else [])
         assert actions.count('torrent_bind') == 1
