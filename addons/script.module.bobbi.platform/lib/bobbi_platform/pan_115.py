@@ -36,10 +36,9 @@ def _integer(value):
     return number(int(decimal(value)))
 
 
-def _offline_accepted(value):
-    return (value.get('real_state', True) in (True, '1')
-            and all(str(value.get(field, 0)) == '0'
-                    for field in ('errno', 'errNo', 'errcode', 'errCode', 'code', 'msg_code')))
+def _offline_ok(value):
+    return all(str(value.get(field, 0)) == '0'
+               for field in ('errno', 'errNo', 'errcode', 'errCode', 'code', 'msg_code'))
 
 
 def _sha(value):
@@ -116,7 +115,9 @@ class Client:
         if type(page) is not int or not 1 <= page <= 10000:
             raise PanError('PAN_PAGE_INVALID')
         data = _reply(self.session.request(OFFLINE_115, query={'ac': 'task_lists', 'page': page, 'page_size': 30}))
-        verified = _offline_accepted(data)
+        # A successful task_lists response can carry real_state=false.
+        # Use the advertised per-task actions, not a mutation receipt.
+        verified = _offline_ok(data)
         rows = data.get('tasks')
         # The API's "total" is the account quota. "count" counts actual tasks.
         count = _integer(data.get('count'))
@@ -150,7 +151,10 @@ class Client:
                 # A BTIH can reappear after re-adding the same magnet. Require
                 # the original task instance and the same targets on recheck.
                 created = row.get('add_time')
-                if (verified and name and entry['status'] is not None and type(created) in (int, str)
+                actions = row.get('available_actions')
+                can_delete = (isinstance(actions, list) and 'delete' in actions if 'available_actions' in row
+                              else data.get('real_state', True) in (True, '1'))
+                if (verified and can_delete and name and entry['status'] is not None and type(created) in (int, str)
                         and re.fullmatch('[1-9][0-9]{0,18}', str(created))):
                     fields = ('add_time', 'name', 'status', 'size', 'wp_path_id',
                               'file_id', 'delete_file_id', 'del_path')
@@ -189,7 +193,7 @@ class Client:
         operation.check()
         reply = _reply(self.session.request(OFFLINE_115, form={
             'ac': 'task_del', 'hash[0]': matches[0][1]['info_hash'], 'flag': int(delete_files)}))
-        if not _offline_accepted(reply):
+        if not _offline_ok(reply) or reply.get('real_state', True) not in (True, '1'):
             raise PanError('PAN_API_REJECTED')
         return matches[0][1]['info_hash'].lower()  # Consumed in the Host, never sent to the picker.
 

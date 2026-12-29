@@ -33,6 +33,7 @@ def offline(drive):
             page = int(parse_qs(urlsplit(request.full_url).query)['page'][0])
             value = dict(state=True, count=len(state.tasks), page=page, page_size=30,
                          tasks=state.tasks[(page - 1) * 30:page * 30])
+            value.update(getattr(state, 'list_fields', {}))
             status = 200
         else:
             assert request.full_url == OFFLINE_115
@@ -206,3 +207,14 @@ def test_confirmed_deletion_notifies_same_account_owner_without_returning_hash(d
     drive.pans.offline_removed = lambda *args: removed.append(args)
     assert drive.pans.dispatch(DELETE, offline.body()) == {'accepted': True}
     assert removed == [(drive.expected, 'a'*40, True)]
+
+
+def test_real_list_with_false_real_state_and_explicit_actions(drive, offline):
+    offline.list_fields = dict(real_state=False, errcode=0)
+    offline.tasks[0]['available_actions'] = ['copy', 'delete', 'view']
+    body = offline.body()
+    offline.tasks[0]['available_actions'] = ['copy', 'view']
+    with pytest.raises(PanError, match='PAN_FILE_CHANGED'):
+        drive.pans.dispatch(DELETE, body)
+    assert 'delete_ticket' not in offline.read()[0]
+    assert 'POST' not in offline.calls
