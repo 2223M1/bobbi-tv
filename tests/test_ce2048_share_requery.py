@@ -118,3 +118,44 @@ def test_overlay_is_bounded_ttl_exact_tuple_and_late_failure_safe():
         assert db.execute('SELECT COUNT(*) FROM share_outcomes').fetchone()[0] == 1024
         db.execute('UPDATE share_outcomes SET expires=0')
         assert not failure.known_result(db,dict(selected,size=1029),scope)
+
+
+@pytest.mark.parametrize('status', ['share_revoked', 'identity_changed', 'network_timeout',
+                                    'other_account', 'expired', 'recovered'])
+def test_cached_qq_match_only_yields_to_a_mirror_after_confirmed_revocation(tmp_path, monkeypatch, status):
+    path = tmp_path / 'mirror.sqlite3'
+    scope = dict(account_id='fixture', authenticated=True, epoch=3)
+    reader = SimpleNamespace(account_scope=lambda timeout: scope)
+    mirrors = [dict(cell=cell, code='fixture-' + cell, password='') for cell in ('A1', 'B1', 'C1')]
+    monkeypatch.setattr(qq, 'routes', lambda *a, **kw: [dict(group='g', origin='fixture', shares=mirrors)])
+    calls = []
+    def find(share, *args):
+        calls.append(share['cell'])
+        return [dict(name='Audit Fixture.2024.1080p.mkv', size=1024, fid='123')]
+    api = SimpleNamespace(search=find, account_scope=scope)
+    spec = dict(tmdb_id=101, mode='movies', year=2024, aliases=['Audit Fixture'], media_key='movies:101:0:0')
+    def search():
+        return qq.search(spec, time.monotonic()+4, Event(), catalogue=tmp_path / 'public',
+                         cache_path=path, client=api, share_reader=reader)
+    original, = search()
+    selected = failure.card_tuple(original, spec['media_key'])
+    owner = dict(scope, epoch=2) if status == 'other_account' else scope
+    with closing(qq.Cache(path)) as cache:
+        code = 'share_revoked' if status in ('expired', 'recovered', 'other_account') else status
+        failure.record_result(cache.db, selected, owner, 1, code)
+        if status == 'expired':
+            with cache.db:
+                cache.db.execute('UPDATE share_outcomes SET expires=0')
+        if status == 'recovered':
+            failure.record_result(cache.db, selected, owner, 2)
+    rows = search()
+    if status == 'share_revoked':
+        assert calls == ['A1', 'B1']
+        assert [(s['guid'], s['shareFailure']) for s in rows] == [
+            ('qqdocs:B1:123', ''), ('qqdocs:A1:123', 'share_revoked')]
+        with closing(qq.Cache(path)) as cache:
+            assert [cache.selected(r['guid'], spec['media_key'])['cell'] for r in rows] == ['B1', 'A1']
+    else:
+        assert calls == ['A1']
+        assert [row['guid'] for row in rows] == ['qqdocs:A1:123']
+        assert rows[0]['shareFailure'] != 'share_revoked'

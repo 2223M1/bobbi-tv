@@ -236,9 +236,18 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
         api = client or (client_factory() if client_factory is not None else Client())
         from bobbi_core.share_failure import account_scope, card_state, card_tuple
         cache = Cache(cache_path, deadline, cancelled)
+        # A previously cached search hit can refer to the only link we
+        # already know was revoked. Keep that exact card for manual retry
+        # without letting it consume the group's healthy mirror slot.
+        revoked = {}
+        mirror_scope = None
+        if (share_reader is not None and any(len(route['shares']) > 1 for route in planned)
+                and cache.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='share_outcomes'").fetchone()):
+            mirror_scope = account_scope(reader=share_reader, timeout=min(.1, max(0, work_deadline-time.monotonic())))
         for route in planned:
-            group_matched = False
+            missing = set()
             for share in route['shares'][:3]:
+                matched = False
                 for query in query_values:
                     if time.monotonic() >= work_deadline or requests >= 8:
                         break
@@ -271,25 +280,39 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
                         guard(work_deadline, cancelled)
                         if not matches(row['name'], spec):
                             continue
-                        group_matched = True
+                        matched = True
                         # Mirrors of an identical filename/size are redundant.
                         unique = (route['group'], row['name'].casefold(), row['size'])
                         if unique in seen:
                             continue
-                        seen.add(unique)
                         item = dict(row, cell=share['cell'], origin=route['origin'])
                         entry = fields(item)
                         if catalogue == CATALOG:
                             from .collection_labels import membership
                             entry['sourceLibraries'] = membership(route['group'])
+                        if mirror_scope and len(route['shares']) > 1:
+                            from bobbi_core.share_failure import known_result
+                            evidence = card_tuple(entry, spec['media_key'])
+                            if known_result(cache.db, evidence, mirror_scope) == 'share_revoked':
+                                missing.add(unique)
+                                if len(revoked) < 16:
+                                    revoked[entry['guid']] = entry, item
+                                continue
+                        seen.add(unique)
+                        missing.discard(unique)
                         selections.append((entry['guid'], spec['media_key'], item))
                         result.append(entry)
-                    if group_matched or len(result) >= 16:
+                    if matched or len(result) >= 16:
                         break
-                if group_matched or len(result) >= 16:
+                if (matched and not missing) or len(result) >= 16:
                     break
             if len(result) >= 16:
                 break
+        for entry, item in revoked.values():
+            if len(result) >= 16:
+                break
+            selections.append((entry['guid'], spec['media_key'], item))
+            result.append(entry)
         guard(deadline, cancelled)
         cache.persist(searches, selections)
         # Resolve display scope at publication, not before slow network IO.
