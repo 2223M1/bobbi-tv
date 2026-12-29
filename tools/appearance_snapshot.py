@@ -438,6 +438,22 @@ def _source_capsule_errors(name: str, window: ET.Element) -> list[str]:
     def face(control, top='6'):
         return control.findtext('top') == top and control.findtext('height') == '54'
 
+    if name == 'source_pack_select.xml':
+        # The pack chooser has file rows instead of a quality and filter strip.
+        for kind, states in (('itemlayout', {''}), ('focusedlayout', {'Control.HasFocus(1000)', '!Control.HasFocus(1000)'})):
+            layout = window.find(f".//control[@type='list'][@id='1000']/{kind}")
+            if layout is None or layout.get('height') != '66':
+                errors.append(f'{name}: file list 1000 {kind} must retain its 66 px target')
+                continue
+            pills = layout.findall("control[@type='image'][width='900']")
+            labels = layout.findall("control[@type='label'][label='$INFO[ListItem.Label]']")
+            if (any(len(parts) != len(states) or {c.findtext('visible', '') for c in parts} != states
+                    for parts in (pills, labels))
+                    or not all(face(c) for c in pills + labels)
+                    or not all(capsule(c.find('texture')) for c in pills)):
+                errors.append(f'{name}: file list 1000 {kind} needs centred 54 px capsules and filenames')
+        return errors
+
     quality = window.find(".//control[@type='list'][@id='1300']")
     if quality is None or quality.findtext('top') != '161' or quality.findtext('height') != '66':
         errors.append(f'{name}: quality list 1300 must retain its 66 px target')
@@ -570,6 +586,7 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
     ssd = _parse_xml(plugin_1080i / 'source_select_direct.xml')
     errors.extend(_source_capsule_errors('source_select_direct.xml', ssd))
     errors.extend(_source_capsule_errors('source_select.xml', _parse_xml(plugin_1080i / 'source_select.xml')))
+    errors.extend(_source_capsule_errors('source_pack_select.xml', _parse_xml(plugin_1080i / 'source_pack_select.xml')))
     ssd_list = ssd.find(".//control[@id='1000']")
     ssd_w764 = [
         lbl for lbl in (ssd_list.iter('control') if ssd_list is not None else ())

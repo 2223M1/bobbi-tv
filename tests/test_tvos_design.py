@@ -89,6 +89,15 @@ def test_source_controls_have_room_for_focus_without_a_clock(name):
     within(bounds(grid))
     assert min(int(grid.find(kind).get('height')) for kind in ('itemlayout','focusedlayout')) >= 66
     if name == 'source_pack_select.xml':
+        for kind in ('itemlayout', 'focusedlayout'):
+            row = grid.find(kind)
+            assert int(row.get('height')) == 66
+            for part in row.findall('control'):
+                _, top, _, bottom = bounds(part)
+                assert top + bottom == 66  # Include the film icon, chevron and focus shadow.
+                if part.get('type') == 'label' or part.findtext('width') == '900':
+                    assert (top, bottom) == (6, 60)
+        assert control(root,1111).find('hitrect').get('w') == '66'
         return
     filters = control(root, 1400)
     owner = next(p for p in root.iter('control') if filters in list(p))

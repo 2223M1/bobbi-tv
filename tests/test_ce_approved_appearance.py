@@ -122,8 +122,12 @@ def test_window_fade_must_cover_the_entire_page_and_have_a_matching_exit(xml_tre
     ('source_select.xml', ".//control[@id='1300']/itemlayout/control/texture", 'border', '33,0,33,0', 'itemlayout'),
     ('source_select_direct.xml', ".//control[@id='1400']/height", None, '66', '1400'),
     ('source_select_direct.xml', ".//control[@id='1300']/focusedlayout/control[@type='label']/top", None, '0', 'focusedlayout'),
+    ('source_pack_select.xml', ".//control[@id='1000']/itemlayout", 'height', '54', 'itemlayout'),
+    ('source_pack_select.xml', ".//control[@id='1000']/itemlayout/control/texture", 'border', '33,0,33,0', 'itemlayout'),
+    ('source_pack_select.xml', ".//control[@id='1000']/focusedlayout/control[width='900']/height", None, '66', 'focusedlayout'),
+    ('source_pack_select.xml', ".//control[@id='1000']/focusedlayout/control[@type='label']/top", None, '0', 'focusedlayout'),
 ])
-def test_source_capsule_checks_follow_the_controls_in_both_pickers(xml_tree, name, selector, attribute, value, role):
+def test_source_capsule_checks_follow_the_controls_in_all_pickers(xml_tree, name, selector, attribute, value, role):
     node = xml_tree(name, snapshot.PLUGIN_SKIN_DIRS[0]).find(selector)
     if attribute:
         node.set(attribute, value)

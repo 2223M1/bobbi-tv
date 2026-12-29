@@ -89,66 +89,66 @@
         <onup>1000</onup><ondown>1000</ondown>
         <scrolltime tween="cubic" easing="out">180</scrolltime>
         <preloaditems>2</preloaditems>
-        <itemlayout width="900" height="78">
+        <itemlayout width="900" height="66">
           <control type="image">
-            <left>0</left><top>6</top><width>900</width><height>66</height>
-            <texture colordiffuse="1CFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>900</width><height>54</height>
+            <texture colordiffuse="1CFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
           </control>
           <control type="image">
-            <left>24</left><top>25</top><width>28</width><height>28</height>
+            <left>24</left><top>19</top><width>28</width><height>28</height>
             <texture colordiffuse="F2F5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/film-outline.png</texture>
           </control>
           <control type="label">
-            <left>68</left><top>6</top><width>780</width><height>66</height>
+            <left>68</left><top>6</top><width>780</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
           </control>
           <control type="image">
-            <left>860</left><top>30</top><width>18</width><height>18</height>
+            <left>860</left><top>24</top><width>18</width><height>18</height>
             <texture colordiffuse="8CEBEBF5">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/chevron-right.png</texture>
           </control>
         </itemlayout>
-        <focusedlayout width="900" height="78">
+        <focusedlayout width="900" height="66">
           <control type="image">
-            <left>-12</left><top>-6</top><width>924</width><height>90</height>
+            <left>-12</left><top>-6</top><width>924</width><height>78</height>
             <texture border="26,20,26,20">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/settings-pill-shadow-780x66.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
-            <left>0</left><top>6</top><width>900</width><height>66</height>
-            <texture colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>900</width><height>54</height>
+            <texture colordiffuse="FFFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
-            <left>0</left><top>6</top><width>900</width><height>66</height>
-            <texture colordiffuse="32FFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>900</width><height>54</height>
+            <texture colordiffuse="32FFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
-            <left>24</left><top>25</top><width>28</width><height>28</height>
+            <left>24</left><top>19</top><width>28</width><height>28</height>
             <texture colordiffuse="FF1D1D1F">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/film-outline.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
-            <left>24</left><top>25</top><width>28</width><height>28</height>
+            <left>24</left><top>19</top><width>28</width><height>28</height>
             <texture colordiffuse="FFF5F5F7">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/film-outline.png</texture>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
-            <left>68</left><top>6</top><width>780</width><height>66</height>
+            <left>68</left><top>6</top><width>780</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Label28</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
             <scroll>true</scroll><scrollspeed>45</scrollspeed>
             <visible>Control.HasFocus(1000)</visible>
           </control>
           <control type="label">
-            <left>68</left><top>6</top><width>780</width><height>66</height>
+            <left>68</left><top>6</top><width>780</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Label28</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
             <visible>!Control.HasFocus(1000)</visible>
           </control>
           <control type="image">
-            <left>860</left><top>30</top><width>18</width><height>18</height>
+            <left>860</left><top>24</top><width>18</width><height>18</height>
             <texture colordiffuse="FF6E6E73">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/icons/chevron-right.png</texture>
             <visible>Control.HasFocus(1000)</visible>
           </control>
