@@ -46,6 +46,13 @@ def mapped_family(media, path, catalog):
         return bound_family(name, 0, media['episode'], release_number(catalog, 0, media['episode']))
     pair = release_context(media, catalog)
     season, episode = (pair['season'], pair['episode']) if pair else (media['season'], media['episode'])
+    if pair and pair['absolute_episode'] and pair['absolute_episode'] != episode:
+        from .episode_order import ambiguous_number
+        from .filename_semantics import parse_filename
+        parsed = parse_filename(name)
+        if (not parsed.strong and parsed.markers
+                and ambiguous_number(catalog['episode_order'], season, int(parsed.markers[0]['episode']))):
+            raise ValueError('This release number names two catalogue episodes')
     try:
         return bound_family(name, season, episode)
     except ValueError:
@@ -62,6 +69,12 @@ def checked_body(body):
     if body['purpose'] not in ('current', 'next', 'manual', 'recommendation'):
         raise ValueError('Unknown preparation purpose')
     media, selected = body['media'], body['selected']
+    _check_media(media)
+    source_hash = _check_file(selected)
+    return media, selected, source_hash
+
+
+def _check_media(media):
     if not isinstance(media, dict) or set(media) != {'tmdb_id', 'kind', 'season', 'episode', 'anime', 'title', 'release_title'}:
         raise ValueError('Exact source catalog context required')
     if (type(media['tmdb_id']) is not int or media['tmdb_id'] <= 0 or media['kind'] not in {'movie', 'tv'}
@@ -76,6 +89,9 @@ def checked_body(body):
         raise ValueError('Exact episode required')
     if media['kind'] == 'movie' and (media['season'] != 0 or media['episode'] != 0):
         raise ValueError('Movie cannot carry an episode')
+
+
+def _check_file(selected):
     required = {'source_info_hash', 'torrent_file_id', 'torrent_path', 'torrent_file_bytes'}
     if not isinstance(selected, dict) or set(selected) != required:
         raise ValueError('Exact handoff file tuple required')
@@ -86,7 +102,7 @@ def checked_body(body):
             or type(selected['torrent_file_bytes']) is not int or selected['torrent_file_bytes'] <= 0
             or not isinstance(selected['torrent_path'], str) or not 1 <= len(selected['torrent_path']) <= 4096):
         raise ValueError('Exact positive file tuple required')
-    return media, selected, source_hash
+    return source_hash
 
 
 def _file_table(metadata, source_hash):
@@ -139,6 +155,7 @@ class _Source:
                               (metadata.get('title'), metadata.get('name'), media['release_title']))
         self.tv = media['kind'] == 'tv'
         self.anchor = None
+        self.anchor_checked = False
         if self.tv:
             from .pack_selection import PackFiles
             self.pack = PackFiles(self.videos, metadata, media['release_title'])
@@ -153,12 +170,12 @@ class _Source:
             raise ExactSelectionError('target_unresolved')
         if season == 0:
             number = release_number(self.catalog, season, episode)
-            rows, released = self.pack.special(episode, number)
+            strong, released = self.pack.special(episode, number)
             if released:
                 # No new IPC binding or synthetic S01Exx. A bare number needs
                 # the verified release and its regular anchor below.
                 return released[0], number
-            binding = None
+            binding, weak = None, []
         else:
             try:
                 pair = release_context(media, self.catalog)
@@ -170,27 +187,41 @@ class _Source:
             else:
                 binding = bind_selected_episode({'tmdb_id': media['tmdb_id']},
                                                 {'season': season, 'episode': episode}, self.source_hash)
-            rows = self.pack.candidates(season, episode, binding)
-        try:
-            chosen = self.selector(rows, season, episode, self.title, self.source_hash,
-                                   json.dumps(binding) if binding else '')
-        except ExactSelectionError as error:
-            if error.category == 'no_candidate' and not self.pack.empty and not rows:
-                raise ExactSelectionError('target_unresolved') from None
-            raise
+            strong, weak = self.pack.candidates(season, episode, binding)
+        rows = strong + weak
+        if not rows:
+            raise ExactSelectionError('no_candidate' if self.pack.empty else 'target_unresolved')
+        raw = json.dumps(binding) if binding else ''
+
+        def exact(candidates):
+            return self.selector(candidates, season, episode, self.title, self.source_hash, raw)
+
+        chosen = exact(rows)
+        # The interactive selector can rank explicit markers over weak ones.
+        # Do not silently harvest a second edition of the same episode.
+        if weak and chosen in strong:
+            for other in weak:
+                try:
+                    alternative = exact([other])
+                except ValueError:
+                    continue
+                if alternative == other:
+                    raise ExactSelectionError('target_unresolved')
         return chosen, None
 
     def _check_numbered_special(self, media, item, number, release_family):
         from .episode_sequence import release_anchor, release_number
         from .pack_selection import same_release_directory
         season, episode = release_anchor(self.catalog)
-        self.pack.check_release(item['path'], self.catalog, season, number, unscoped=True)
+        self.pack.check_release(item['path'], self.catalog, season, number, number, unscoped=True)
         if self.anchor is None:
             self.prove(dict(media, season=season, episode=episode))
-        anchor, anchor_family = self.anchor
-        self.pack.check_release(anchor['path'], self.catalog, season,
-                                release_number(self.catalog, season, episode), unscoped=True)
-        if (anchor['id'] == item['id'] or release_family != anchor_family
+        anchor = self.anchor.file
+        if not self.anchor_checked:
+            self.pack.check_release(anchor['path'], self.catalog, season, episode,
+                                    release_number(self.catalog, season, episode), unscoped=True)
+            self.anchor_checked = True
+        if (anchor['id'] == item['id'] or release_family != self.anchor.family
                 or not same_release_directory(anchor['path'], item['path'])
                 or specifications(anchor['path']) != specifications(item['path'])):
             raise ValueError('Unverified release of a numbered special')
@@ -198,6 +229,10 @@ class _Source:
     def prove(self, media, expected=None):
         from .catalog_identity import prove_work
         if self.tv:
+            from .episode_sequence import release_anchor
+            position = media['season'], media['episode']
+            if expected is None and self.anchor and position == release_anchor(self.catalog):
+                return self.anchor
             item, number = self._choose(media)
         else:
             item = self.selector(self.videos, '', '', self.title, self.source_hash, '')
@@ -215,22 +250,24 @@ class _Source:
             raise SourceIntentError('release_family_unresolved') from None
         if not release_family:
             raise SourceIntentError('release_family_unresolved')
+        proof = _Proof(item, release_family, work)
         if self.tv:
-            from .episode_sequence import release_anchor
-            position = media['season'], media['episode']
             if number is not None:
                 self._check_numbered_special(media, item, number, release_family)
-            elif position == release_anchor(self.catalog):
-                self.anchor = item, release_family
-            elif media['season'] == 0:
-                from .episode_scope import check_episode_scope
-                check_episode_scope(item['path'], self.pack.releases, self.catalog['aliases'], 0,
-                                    self.catalog['year'], episode=media['episode'])
-        return _Proof(item, release_family, work)
+            elif not media['season'] or 'release_number' in work:
+                self.pack.check_release(item['path'], self.catalog, *position, work.get('release_number'))
+            elif self.catalog.get('episode_sequence') is not None:
+                from .catalog_identity import release_context
+                pair = release_context(media, self.catalog) or media
+                self.pack.check_release(item['path'], self.catalog, pair['season'], pair['episode'])
+            if position == release_anchor(self.catalog):
+                self.anchor = proof
+        return proof
 
 
 def select_episode(media, metadata, selector, catalog):
     """Recheck a discovery candidate with the same rules as the selected file."""
+    _check_media(media)
     source = metadata.get('hash') if isinstance(metadata, dict) else None
     if media.get('kind') != 'tv' or not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
         raise SourceIntentError('intent_invalid')
@@ -241,7 +278,8 @@ def _compatible(media, current, candidate, following, catalog, adjacent):
     first, original, _ = current
     item, release, _ = following
     a, b = PurePosixPath(first['path']), PurePosixPath(item['path'])
-    if specifications(first['path']) != specifications(item['path']):
+    if (a.suffix.casefold() != b.suffix.casefold()
+            or specifications(first['path']) != specifications(item['path'])):
         return False
     if original == release:
         return True
@@ -265,6 +303,10 @@ def _targets(body, metadata, account, destination, selector, catalog, include_ne
         media, selected, source_hash = checked_body(body)
     except ValueError:
         raise SourceIntentError('intent_invalid') from None
+    media = dict(media)
+    purpose, request_id = body['purpose'], body['request_id']
+    if not isinstance(catalog, dict):
+        raise SourceIntentError('work_identity_unresolved')
     if harvest and catalog.get('episode_order') is not None:
         from .episode_order import IndexedOrder
         catalog = dict(catalog, episode_order=IndexedOrder(catalog['episode_order']))
@@ -278,14 +320,17 @@ def _targets(body, metadata, account, destination, selector, catalog, include_ne
         item, release, work = proof
         request = dict(provider='115', account=account, destination=destination, source_info_hash=source_hash,
                        media_id=identity, version_key=_version(release), bytes_required=source.total, purpose=purpose)
+        identity_proof = dict(work)
+        if 'following' in work:
+            identity_proof['following'] = [pair[:] for pair in work['following']]
         selection = dict(file=dict(item), title=media['title'], release_title=PurePosixPath(item['path']).name,
-                         anime=media['anime'], request_id=body['request_id'], work_identity=work,
+                         anime=media['anime'], request_id=request_id, work_identity=identity_proof,
                          metadata_sha256=table_digest)
         return request, selection
 
     if include_current:
-        yield target(_media_id(media), current, body['purpose'])
-    if not source.tv or not include_next or body['purpose'] not in ('current', 'manual'):
+        yield target(_media_id(media), current, purpose)
+    if not source.tv or not include_next or purpose not in ('current', 'manual'):
         return
 
     from .episode_sequence import catalog_coordinates, catalog_episode, following
@@ -299,7 +344,8 @@ def _targets(body, metadata, account, destination, selector, catalog, include_ne
     seen = set(skip_media_ids)
     seen.add(_media_id(media))
     used = {current.file['id']}
-    original = release_context(media, catalog) if media['season'] else None
+    legacy = not harvest and media['season'] and 'following' not in current.work
+    original = release_context(media, catalog) if legacy else None
     for offset, (season, episode) in enumerate(positions, 1):
         candidate = dict(media, season=season, episode=episode)
         identity = _media_id(candidate)
@@ -307,7 +353,7 @@ def _targets(body, metadata, account, destination, selector, catalog, include_ne
             continue
         seen.add(identity)
         try:
-            if original and 'following' not in current.work:
+            if original:
                 pair = release_context(candidate, catalog)
                 if not pair or original['season'] != pair['season']:
                     continue

@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 import unicodedata
 
 from .filename_semantics import STRONG, WEAK
+from .torrent_episode_matching import _season_contexts
 from .torrent_selection import ExactSelectionError, _regular_episode_extra, is_sample_or_trailer
 
 
@@ -22,9 +23,10 @@ def _first(patterns, name):
 class PackFiles:
     """One bounded pass, retaining all competing versions under each marker."""
     def __init__(self, videos, metadata, release_title):
-        self.releases = tuple(dict.fromkeys(text for text in
-            (metadata.get('title'), metadata.get('name'), release_title) if isinstance(text, str) and text))
-        self.explicit, self.unscoped = defaultdict(list), defaultdict(list)
+        self.titles = tuple(text for text in (metadata.get('title'), metadata.get('name'))
+                            if isinstance(text, str) and text)
+        self.releases = tuple(dict.fromkeys(self.titles + (release_title,)))
+        self.explicit, self.weak = defaultdict(list), defaultdict(list)
         self.empty = not videos
         for item in videos:
             name = item['path'].rsplit('/', 1)[-1]
@@ -36,17 +38,20 @@ class PackFiles:
             else:
                 marker = _first(WEAK, name)
                 if marker:
-                    self.unscoped[int(marker['episode'])].append(item)
+                    # A single season label can narrow the bucket. Covering
+                    # ranges and conflicts still need the exact selector.
+                    contexts = _season_contexts(item['path'])
+                    season = next(iter(contexts)) if len(contexts) == 1 else None
+                    self.weak[season, int(marker['episode'])].append(item)
 
     def candidates(self, season, episode, binding):
-        rows = list(self.explicit.get((season, episode), ()))
-        if season:
-            numbers = {episode}
-            if binding:
-                numbers.add(binding['absolute_episode'])
-            for number in numbers:
-                rows.extend(self.unscoped.get(number, ()))
-        return rows
+        strong = self.explicit.get((season, episode), [])
+        numbers = {episode}
+        if binding:
+            numbers.add(binding['absolute_episode'])
+        weak = [row for n in numbers for scope in (season, None)
+                for row in self.weak.get((scope, n), ())]
+        return strong, weak
 
     def special(self, episode, number):
         """Keep explicit S00Exx and independently numbered extras distinct.
@@ -56,7 +61,7 @@ class PackFiles:
         in interactive playback. A menu cannot enter background preparation.
         """
         explicit = self.explicit.get((0, episode), ())
-        released = self.unscoped.get(number, ()) if number else ()
+        released = self.weak.get((None, number), ()) if number else ()
         def playable(row):
             return not is_sample_or_trailer(row['path']) and not _regular_episode_extra(row['path'])
         strong = [row for row in explicit if playable(row)]
@@ -65,22 +70,33 @@ class PackFiles:
             raise ExactSelectionError('no_candidate' if self.empty else 'target_unresolved')
         return strong, weak
 
-    def check_release(self, path, catalog, release_season, number, *, unscoped=False):
+    def check_release(self, path, catalog, season, episode, number=None, *, unscoped=False):
         """Use the release number only for packaging, never for catalogue IDs."""
         from .anime_range_candidates import covers_number, check_file_tail, _season_label
-        from .episode_scope import check_episode_scope
+        from .episode_scope import check_episode_scope, named_pack_range
         aliases, year = catalog['aliases'], catalog['year']
         parts = path.split('/')
         labels = self.releases + tuple(parts[:-1])
         if unscoped and any(_season_label(unicodedata.normalize('NFKC', text))
                             for text in labels + (parts[-1],)):
             raise ValueError('A scoped file cannot stand in for a continuous release number')
-        packs = {text for text in set(labels) if covers_number(text, aliases, year, number)}
+        packs = {text for text in set(labels) if number and covers_number(text, aliases, year, number)}
+        # The client title may veto a conflict. It cannot be the only source
+        # of a release range for an otherwise unnumbered catalogue special.
+        if unscoped and not any(text in packs or named_pack_range(text, aliases, season, year, number)
+                                for text in self.titles + tuple(parts[:-1])):
+            raise ValueError('No matching release range in the actual file table')
         releases = [text for text in self.releases if text not in packs]
         branch = '/'.join([text for text in parts[:-1] if text not in packs] + parts[-1:])
-        check_episode_scope(branch, releases, aliases, release_season, year, episode=number,
-                            range_episode=number, require_range=not packs)
-        check_file_tail(path, year)
+        season_year = (catalog.get('season_years') or {}).get(season)
+        years = (year, season_year) if season_year else year
+        # Standard releases can retain episode prose or a group suffix:
+        # prove_work already required the exact basename alias. Always reject
+        # contradictory season, bonus, year or single-episode declarations.
+        check_episode_scope(branch, releases, aliases, season, years, episode=episode,
+                            require_work=not season or bool(number), range_episode=number)
+        if unscoped:
+            check_file_tail(path, year)
 
 
 def same_release_directory(first, other):

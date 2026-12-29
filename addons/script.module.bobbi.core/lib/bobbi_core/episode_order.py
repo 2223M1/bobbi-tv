@@ -77,6 +77,13 @@ def _continuous(rows):
                for number, row in enumerate(rows, 1))
 
 
+def _overlaps(rows):
+    """Local and global numbers can name different files in the same season."""
+    local = {(row['season'], row['episode']) for row in rows}
+    return {(row['season'], number) for number, row in enumerate(rows, 1)
+            if number != row['episode'] and (row['season'], number) in local}
+
+
 class IndexedOrder(dict):
     """A request-local view of a verified production order for a whole pack.
 
@@ -88,12 +95,19 @@ class IndexedOrder(dict):
         self.coordinates, self.positions = {}, {}
         rows = _rows(order)
         continuous = _continuous(rows)
+        self.overlaps = _overlaps(rows) if continuous else set()
         for number, row in enumerate(rows, 1):
             key = row['catalog_season'], row['catalog_episode']
             self.coordinates.setdefault(key, []).append(row)
             if continuous:
                 identity = row['episode_id'], row['season'], row['episode']
                 self.positions.setdefault(identity, []).append(number)
+
+
+def ambiguous_number(order, season, number):
+    """Only called after continuous_episode has independently proved the order."""
+    overlap = order.overlaps if isinstance(order, IndexedOrder) else _overlaps(_rows(order))
+    return (season, number) in overlap
 
 
 def lookup(order, catalog_season, catalog_episode):
@@ -110,7 +124,7 @@ def continuous_episode(order, target):
     """Prove a complete, ordered single-season sequence, not an assumed offset."""
     if not isinstance(order, dict) or not isinstance(target, dict):
         return None
-    key = target['episode_id'], target['season'], target['episode']
+    key = target.get('episode_id'), target.get('season'), target.get('episode')
     if isinstance(order, IndexedOrder):
         found = order.positions.get(key, ())
     else:
