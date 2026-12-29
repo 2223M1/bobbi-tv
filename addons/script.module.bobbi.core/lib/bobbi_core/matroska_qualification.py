@@ -255,7 +255,11 @@ class Headers:
             if not 0<number<2**63 or number in numbers or not 1<=kind<=254:
                 unsupported()
             numbers.add(number)
-            if 0x55ee in values and uint(values[0x55ee])!=0:
+            # MaxBlockAdditionID=1 is used by muxers with a Dolby Vision
+            # configuration. Accept only this codec-defined maximum with an
+            # independently checked HEVC mapping. Never infer DV playback.
+            maximum = uint(values.get(0x55ee, b'\x00'))
+            if maximum and not (self.native and maximum == 1 and 0x41e4 in values):
                 self.last_element=0x55ee
                 unsupported('BLOCK_ADDITION_UNSUPPORTED')
             if 0x41e4 in values:

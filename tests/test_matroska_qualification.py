@@ -95,7 +95,7 @@ def test_native_ambiguous_or_disabled_audio_cannot_grant_audio_evidence(audio):
 @pytest.mark.parametrize('mapping', [
     dolby_mapping(b'abcd'), dolby_mapping(length=10), dolby_mapping(extra=integer(0x41f0, 3)),
     dolby_mapping(extra=elem(0x41e7, b'dvcC')), dolby_mapping() + dolby_mapping(),
-    dolby_mapping() + integer(0x55ee, 1), elem(0x41e4)])
+    dolby_mapping() + integer(0x55ee, 2), integer(0x55ee, 1), elem(0x41e4)])
 def test_native_rejects_unknown_duplicate_or_per_block_data(mapping):
     video = track(codec=b'V_MPEGH/ISO/HEVC', extra=mapping)
     source = Sparse(metadata=info() + elem(mkv.TRACKS, video), attachments=0)
@@ -375,3 +375,14 @@ def test_only_recover_subsecond_chapter_time_when_all_kodi_marks_agree():
 def test_do_not_project_an_ambiguous_edition_onto_kodi(options):
     prefix, size = chapter_prefix(**options)
     assert mkv.refine_chapters(prefix, size, 1500., (10000,)) == ()
+
+
+def test_native_dv_uses_codec_defined_maximum_even_without_mapping_name():
+    # S01E02 9.54 GiB HEVC, mapping present with no per-block ID.
+    record = bytes.fromhex('0100103510') + bytes(19)
+    mapping = elem(0x41e4, elem(0x41e7, b'dvvC') + elem(0x41ed, record))
+    video = track(b'V_MPEGH/ISO/HEVC', 3840, 1744, integer(0x55ee, 1) + mapping)
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, video + audio_track()), attachments=0)
+    facts = mkv.inspect_headers(source.budget(), 0, native=True)
+    assert facts['streams'][0]['codec_name'] == 'hevc'
+    assert facts['streams'][1]['channels'] == 6
