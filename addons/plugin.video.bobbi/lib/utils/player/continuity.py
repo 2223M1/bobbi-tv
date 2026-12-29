@@ -95,8 +95,7 @@ def next_cloud_data(current, index):
     result.update(url=local_path(index['mount_root'], entry['path']), source_title=entry['title'],
                   type='Direct', indexer='115 · CD2', is_torrent=False,
                   tv_data={'season': season, 'episode': episode + 1},
-                  autoplay=True, playnext_context=True, cinema_continuity=True,
-                  subtitles_path=[local_path(index['mount_root'], p) for p in entry.get('subtitles', [])[:4]])
+                  autoplay=True, playnext_context=True, cinema_continuity=True)
     for key in ('prepared_version_key', 'prepared_source_info_hash'):
         result.pop(key, None)
         if entry.get(key):
@@ -104,6 +103,11 @@ def next_cloud_data(current, index):
     result.pop('prepared_resource_id', None)
     if entry.get('state') == 'qualified':
         result['prepared_resource_id'] = entry['key']
+    elif entry.get('subtitles'):
+        from lib.clients.bobbi_library import mounted_subtitles
+        paths = mounted_subtitles(result['url'], entry['subtitles'])
+        if paths:
+            result.update(subtitles_path=paths, _auto_subtitles=True)
     if current.get('selection_policy') == 'exact':
         result['request_id'] = uuid4().hex
     return result

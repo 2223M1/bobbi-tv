@@ -250,7 +250,16 @@ def rank(row, context, allow_season_pack=False, allow_incomplete=False):
     return (int(exact), int(bilingual), int(simplified), int(same_medium))
 
 
-def inspect_text(raw, extension, duration=None):
+def _independent_chinese(text):
+    # Japanese and Korean dialogue may contain Han characters. An unlabelled
+    # same-stem file needs a separate Chinese line. Preserve bilingual SRT
+    # lines, ASS \N breaks, simultaneous events and slash-separated dialogue.
+    return any(not re.search(r'[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f\uac00-\ud7af]', line)
+               and re.search(r'[\u3400-\u9fff].*[\u3400-\u9fff]', line)
+               for line in re.split(r'[\n/／|]+', text))
+
+
+def inspect_text(raw, extension, duration=None, *, unlabelled=False):
     from bobbi_core.fonts import subtitle_text
     from bobbi_core.subtitle_cues import parse
     if extension not in TEXT_EXTENSIONS or not 0 < len(raw) <= MAX_BYTES:
@@ -269,7 +278,7 @@ def inspect_text(raw, extension, duration=None):
                 raise ValueError('Bounded text subtitle required')
     cues = parse(raw, extension)
     chinese = [c for c in cues if re.search(r'[\u3400-\u9fff]', c['text'])]
-    if not chinese:
+    if not chinese or (unlabelled and not any(_independent_chinese(c['text']) for c in chinese)):
         raise ValueError('Insufficient full Chinese dialogue')
     # Sparse dialogue, opening credits or a shifted subtitle are not evidence
     # of a wrong work. Explicit forced/signs/commentary labels are excluded by
@@ -296,7 +305,7 @@ def candidate_rank(record, context):
     return (int(record['bilingual']), score[0], score[2], score[3])
 
 
-def publish(raw, extension, root=None, volume=None, *, current=lambda: True):
+def publish(raw, extension, root=None, volume=None, *, current=lambda: True, chinese=False):
     """Publish candidate bytes without forging the qualified SubtitleStore."""
     if root is None:
         raise ValueError('SUBTITLE_ROOT_REQUIRED')
@@ -313,12 +322,12 @@ def publish(raw, extension, root=None, volume=None, *, current=lambda: True):
             or extension not in TEXT_EXTENSIONS or not 0 < len(raw) <= MAX_BYTES):
         raise ValueError('Private same-volume bounded text cache required')
     digest = hashlib.sha256(raw).hexdigest()
-    target = directory / (digest[:32] + extension)
+    target = directory / (digest[:32] + ('.zh' if chinese else '') + extension)
     if not target.exists() and not target.is_symlink():
         # No automatic eviction of subtitles or user files. Stop cache growth.
         total, count = 0, 0
         for item in directory.iterdir():
-            if re.fullmatch(r'[a-f0-9]{32}\.(?:srt|ass|ssa|vtt)', item.name):
+            if re.fullmatch(r'[a-f0-9]{32}(?:\.zh)?\.(?:srt|ass|ssa|vtt)', item.name):
                 total += item.lstat().st_size
                 count += 1
                 if count >= 2048 or total + len(raw) > 256 * 1024 * 1024:

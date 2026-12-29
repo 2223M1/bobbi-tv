@@ -68,7 +68,7 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
             from bobbi_torrent.backend import subtitle_connection
             base, auth = subtitle_connection()
             candidate = fetch_candidate(None, base, auth, context['_torrent'], torrent_receipt,
-                context, deadline, cancelled, root=root)
+                context, deadline, cancelled, root=root, for_playback=True)
         except (ImportError, OSError, ValueError, RuntimeError) as error:
             try:
                 elapsed_ms = int((clock() - started) * 1000)

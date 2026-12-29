@@ -379,15 +379,14 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             metadata = {}
         elif not isinstance(metadata, dict):
             metadata = {"_invalid_stremio_metadata": True}
-        if str(getattr(source, 'guid', '') or '').startswith('bobi:') and source.type == IndexerType.DIRECT:
-            # Exact selected-file sidecars from the validated personal index.
-            # Keep unrelated Stremio/provider subtitle handling unchanged.
-            paths = getattr(source, 'localSubtitles', [])
-            if isinstance(paths, list):
-                playback_data['subtitles_path'] = [p for p in paths[:4] if isinstance(p, str)
-                    and p.startswith('/storage/videos/Clouddrive/CloudDrive/115open/')
-                    and not any(part in {'.', '..'} for part in p.split('/'))
-                    and '\x00' not in p and p.lower().endswith(('.ass', '.srt', '.ssa'))]
+        if (str(getattr(source, 'guid', '') or '').startswith('bobi:') and source.type == IndexerType.DIRECT
+                and not playback_data.get('prepared_resource_id')):
+            # Only legacy mounted cards use Kodi paths. Qualified copies get
+            # their subtitle from the same fresh receipt as the video.
+            from lib.clients.bobbi_library import mounted_subtitles
+            paths = mounted_subtitles(url, getattr(source, 'localSubtitles', []))
+            if paths:
+                playback_data.update(subtitles_path=paths, _auto_subtitles=True)
         if source.debridType:
             playback_data["debrid_type"] = source.debridType
         if metadata:
@@ -404,7 +403,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         if (not defer_prepared and playback_data.get('selection_policy') == 'exact'
                 and playback_data.get('prepared_resource_id')):
             from lib.clients.bobbi_library import load_prepared_index, PreparedSourceUnavailable
-            from bobbi_core.prepared_transport import playback_path
+            from bobbi_core.prepared_transport import project_verified
             session = getattr(self, 'prepared_session', None)
             prepared = load_prepared_index(session=session)
             entries = [entry for title in prepared['titles'] for entry in title['sources']
@@ -412,16 +411,12 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             entry = session.resolve_entry(playback_data, prepared, entries[0]) if session and len(entries) == 1 else None
             if not entry:
                 raise PreparedSourceUnavailable('115 文件暂不可用，请换源或刷新片源')
-            playback_data['url'] = playback_path(prepared['mount_root'], entry)
-            playback_data['source_title'] = entry['title']
-            playback_data['video_context'] = entry.get('video_context')
-            if entry.get('_playback_url'):
-                playback_data['subtitles_path'] = []
+            project_verified(playback_data, prepared['mount_root'], entry)
         # Manual 115 playback must first prove the exact file from BT metadata.
         if not offline_115 and playback_data.get('selection_policy') == 'exact' and playback_data.get('is_torrent'):
             try:
-                from lib.clients.bobbi_library import load_prepared_index, local_path
-                from bobbi_core.prepared_transport import playback_path
+                from lib.clients.bobbi_library import load_prepared_index
+                from bobbi_core.prepared_transport import project_verified
                 from bobbi_core.prepared_index import selected_cloud
                 session = getattr(self, 'prepared_session', None)
                 prepared = load_prepared_index(session=session)
@@ -429,13 +424,13 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                 if entry:
                     entry = session.resolve_entry(playback_data, prepared, entry) if session else None
                 if entry:
-                    playback_data.update(url=playback_path(prepared['mount_root'], entry),
+                    cloud = dict(playback_data,
                         type=IndexerType.DIRECT, indexer='115 · CD2', is_torrent=False, magnet='',
                         source_title=entry['title'], prepared_resource_id=entry['key'],
                         prepared_version_key=entry['prepared_version_key'],
-                        prepared_source_info_hash=entry['prepared_source_info_hash'],
-                        video_context=entry.get('video_context'),
-                        subtitles_path=[] if entry.get('_playback_url') else [local_path(prepared['mount_root'], p) for p in entry.get('subtitles', [])[:4]])
+                        prepared_source_info_hash=entry['prepared_source_info_hash'])
+                    project_verified(cloud, prepared['mount_root'], entry)
+                    playback_data = cloud
                     playback_data.pop('episode_binding', None)
                     playback_data.pop('info_hash', None)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):

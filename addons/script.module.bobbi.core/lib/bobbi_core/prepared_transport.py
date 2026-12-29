@@ -27,3 +27,31 @@ def playback_path(root, entry):
             or any(p in {'.', '..'} for p in entry['path'].split('/'))):
         raise ValueError('PREPARED_PLAYBACK_PATH')
     return root + entry['path']
+
+
+def project_verified(data, root, entry):
+    """Carry the exact selected file through picker, replay and continuation."""
+    context = entry.get('video_context')
+    if context:
+        from .video_context import checked_video
+        context = checked_video(context)
+        selected = context['selected']
+        if (data.get('prepared_source_info_hash') != entry.get('prepared_source_info_hash')
+                or data.get('prepared_version_key') != entry.get('prepared_version_key')
+                or selected['source_info_hash'] != data['prepared_source_info_hash']
+                or context['release_key'] != data['prepared_version_key']
+                or selected['torrent_file_bytes'] != entry['bytes']):
+            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+        metadata = dict(info_hash=selected['source_info_hash'],
+                        file=dict(id=selected['torrent_file_id'], path=selected['torrent_path'],
+                                  length=selected['torrent_file_bytes']))
+        if data.get('_torrent', metadata) != metadata:
+            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+        data['_torrent'] = metadata
+    data.update(url=playback_path(root, entry), source_title=entry['title'], video_context=context)
+    # Never hand a prepared card's historical FUSE path to Kodi. The current
+    # resolve receipt provides a profile export or a worker-owned CD2 lookup.
+    data.pop('_auto_subtitles', None)
+    if not data.get('_manual_subtitles'):
+        data.pop('subtitles_path', None)
+    data.setdefault('subtitles_path', [])

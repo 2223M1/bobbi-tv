@@ -530,5 +530,11 @@ def test_stock_prepared_file_reuses_the_exact_resolve_probe_before_handoff(tmp_p
                 _manual_subtitles=failure == 'manual', _account={})
     result = standard_playback.resolve_selected(data, lambda: False, session=session)
     assert result['url'] == MOUNT_ROOT + entry['path']
-    assert result['subtitles_path'] == ([descriptor['path']] if failure == 'none' else [])
+    original = Path(descriptor['path'])
+    tagged = original.with_suffix('.zh.ass')
+    assert result['subtitles_path'] == ([str(tagged)] if failure == 'none' else [])
+    if failure == 'none':
+        assert tagged.read_bytes() == original.read_bytes() and tagged.stat().st_nlink == original.stat().st_nlink == 1
+    else:
+        assert not tagged.exists()
     assert calls == (['resolve'] if failure in ('manual', 'changed_video', 'disabled') else ['resolve', 'fonts'])

@@ -89,6 +89,7 @@ class Lease:
         self.accounts, self.scope = accounts, deepcopy(scope)
         self.current = current
         self.revoked = Event()
+        self.playback_subtitles = None
 
     def valid(self):
         if not self.revoked.is_set():
@@ -219,6 +220,19 @@ class PreparationHost:
 
     def retire_offline(self, scope, source_hash, files):
         return self.request(_RETIRE_OFFLINE, (source_hash, files), scope)
+
+    def playback_subtitle(self, scope, key, deadline, cancelled):
+        """Resident subtitle worker only. No URL or path comes from the caller."""
+        from .runtime_paths import ProfilePath
+        with self.lock:
+            lease = self.lease
+            if self.state != 'RUNNING' or lease is None or lease.scope != scope or lease.playback_subtitles is None:
+                return None
+            reader = lease.playback_subtitles
+        stopped = lambda: self.stop.is_set() or cancelled() or not lease.valid()
+        root = ProfilePath('subtitle-browser', profile=self.root)
+        result = reader.read(key, root, deadline, stopped)
+        return result if result and not stopped() else None
 
     def request(self, method, body, scope):
         from .capabilities import descriptor
@@ -514,8 +528,10 @@ class Session:
         if c.get('playback_transport') == 'http':
             from .prepared_transport import resolve_address
             address = lambda provider, item: resolve_address(provider, item, qualifier)
+        from .prepared_subtitles import PreparedSubtitles
+        self.lease.playback_subtitles = PreparedSubtitles(provider_client, qualifier)
         self.resolve_lane = ResolveLane(PreparedResolver(self.queue, c['account'], resolve_provider, protection,
-                                                       address=address))
+            address=address, subtitles=self.lease.playback_subtitles))
         self.resources.callback(self.resolve_lane.close)
         direct_io = DirectIO(self.provider, provider_client, qualifier, cancelled, address=address)
         self.direct_queue = DirectQueue(state / 'direct.sqlite3', root / 'bobi-direct.json',

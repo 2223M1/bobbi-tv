@@ -122,12 +122,17 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
         entries = [row for title in index.get('titles', []) for row in title.get('sources', [])
                    if row.get('key') == candidate.get('prepared_resource_id')]
         try:
-            if session is None or len(entries) != 1 or not session.resolve_entry(candidate, index, entries[0], cancelled,
-                                                     budget=fresh_budget, pending_on_timeout=True):
+            resolved = (session.resolve_entry(candidate, index, entries[0], cancelled,
+                                              budget=fresh_budget, pending_on_timeout=True)
+                        if session is not None and len(entries) == 1 else None)
+            if not resolved:
                 candidate = None
             else:
+                from bobbi_core.prepared_transport import project_verified
+                project_verified(candidate, index['mount_root'], resolved)
                 candidate['_next_cloud_verified'] = True
-                candidate['video_context'] = entries[0].get('video_context')
+                if resolved.get('_caption'):
+                    candidate['_verified_caption'] = resolved['_caption']
         except TimeoutError:
             # A pending cloud read does not justify replacing the selected
             # episode. The final stock handoff must verify this file again.

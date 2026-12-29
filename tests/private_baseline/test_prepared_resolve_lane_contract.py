@@ -175,6 +175,36 @@ def test_real_session_client_lane_resolver_delivers_only_ephemeral_http_url(flow
     assert len(calls) == 1 and flow.addresses == ['cloud-file']
 
 
+@pytest.mark.parametrize('source_kind', ['prepared', 'magnet', 'deferred', 'legacy'])
+def test_picker_and_magnet_keep_the_same_verified_file_for_subtitles(flow, source_kind):
+    from lib.clients.bobbi_library import to_source
+    from lib.domain.torrent import TorrentStream
+    from lib.gui.base_window import BaseWindow
+    session, data, snapshot, entry, _, calls = session_flow(flow)
+    entry['subtitles'] = ['/115open/inbox/Series S01E01.tc.ass', '/115open/inbox/Series S01E01.sc.ass']
+    if source_kind == 'legacy':
+        entry.pop('state')
+    session.load_index = lambda: deepcopy(snapshot)
+    window = SimpleNamespace(item_information=dict(data, selection_policy='exact'), prepared_session=session)
+    source = to_source(snapshot, entry)
+    assert source.localSubtitles[0].endswith('.sc.ass')
+    if source_kind == 'magnet':
+        source = TorrentStream(type='Torrent', title=entry['title'], infoHash=entry['prepared_source_info_hash'])
+    result = BaseWindow.prepare_source_data(window, source, source.url, '', source_kind == 'magnet',
+                                            defer_prepared=source_kind == 'deferred')
+    if source_kind == 'legacy':
+        assert not calls and result['subtitles_path'] == source.localSubtitles
+        assert result['_auto_subtitles'] is True
+        return
+    assert result['prepared_resource_id'] == entry['key'] and not result.get('subtitles_path')
+    if source_kind == 'deferred':
+        assert not calls and '_torrent' not in result
+        return
+    assert result['url'] == URL and len(calls) == 1
+    assert result['video_context'] == entry['video_context']
+    assert result['_torrent'] == dict(info_hash='a' * 40, file=dict(id=7, path='Series S01E01.mkv', length=1000))
+
+
 @pytest.mark.parametrize('change', ['profile', 'account', 'cancel'])
 def test_ready_http_result_cannot_escape_changed_session_or_cancelled_consumer(flow, change):
     session, data, snapshot, entry, cancelled, calls = session_flow(flow, change)

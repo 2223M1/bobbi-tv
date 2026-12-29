@@ -5,11 +5,12 @@ from bobbi_core.runtime_measurement import measured
 
 
 class PreparedResolver:
-    def __init__(self, queue, account, provider, protection=None, observer=None, address=None):
+    def __init__(self, queue, account, provider, protection=None, observer=None, address=None, subtitles=None):
         self.queue, self.account, self.provider = queue, account, provider
         self.protection = protection
         self.observer = observer
         self.address = address
+        self.subtitles = subtitles
 
     @measured('resolve_owner_plan')
     def plan(self, body):
@@ -48,11 +49,17 @@ class PreparedResolver:
         if self.provider.account_scope() != self.account:
             return False
         parent = item['cloud_path'].rsplit('/', 1)[0]
-        values = [row for row in self.provider.identified_files(parent)
+        directory = self.provider.identified_files(parent)
+        values = [row for row in directory
                   if row.get('file_id') == item['file_id'] and row.get('path') == item['cloud_path']
                   and row.get('bytes') == item['bytes'] and not row.get('directory') and not row.get('forbidden')]
         if len(values) != 1 or self.provider.account_scope() != self.account:
             return False
+        if self.subtitles is not None:
+            from .prepared_subtitles import siblings
+            # The lane hands this plan back to the owner only after the worker
+            # completes. Do not send filenames, credentials or URLs through IPC.
+            plan['siblings'] = siblings(values[0], directory)
         if self.address is None:
             return True
         url = self.address(self.provider, values[0])
@@ -95,4 +102,16 @@ class PreparedResolver:
         if self.protection is not None:
             # Establish durable protection before finish releases the probe.
             self.protection.arm(plan, playback_url=result.get('playback_url'))
+        if self.subtitles is not None:
+            from .prepared_subtitles import exported_caption
+            caption = exported_caption(self.queue.db, result)
+            choices = plan.get('siblings', ())
+            if caption:
+                if caption['traditional'] and choices and choices[0]['rank'] == 0:
+                    # A simplified sibling appeared after preparation. Keep the
+                    # local traditional export if this optional read fails.
+                    caption['prefer_simplified'] = True
+                    choices = choices[:1]
+                result['caption'] = caption
+            self.subtitles.remember(result, choices)
         return result

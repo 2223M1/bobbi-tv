@@ -158,6 +158,19 @@ def discover(data, host, deadline, cancelled):
     from lib.services.startup_tracks import preferred_subtitle
     if cancelled() or not host.check_profile() or (preferred_subtitle() or '').casefold() not in CHINESE_CODES:
         return None
+    stopped = lambda: cancelled() or not host.check_profile()
+    if data.get('_prepared_lookup'):
+        try:
+            from pathlib import Path
+            descriptor = host.preparation.playback_subtitle(
+                data['_account'], data['_prepared_lookup'], deadline, stopped)
+            if descriptor and Path(descriptor['path']).parent == Path(host.subtitle_root) and not stopped():
+                return dict(file=descriptor['path'], bytes=descriptor['bytes'], sha256=descriptor['sha256'],
+                            account_scope=data['_account'])
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            host.report('SUBTITLE_CD2_UNAVAILABLE')
+        if stopped() or time.monotonic() >= deadline:
+            return None
     provider = host.subtitle_candidates()
     context = playback_context(data, None)
     evidence = None
@@ -169,9 +182,13 @@ def discover(data, host, deadline, cancelled):
         identity = torrent_file_identity(metadata['info_hash'], file['id'], file['path'], file['length'])
         context['_torrent'] = checked_context(metadata, identity)
         evidence = dict(file_identity=identity)
-    stopped = lambda: cancelled() or not host.check_profile()
     candidate = discover_candidate(context, deadline, stopped, provider, host.sidecar_candidate,
                                    evidence, root=host.subtitle_root)
+    if candidate and str(candidate.get('origin', '')).startswith('local:'):
+        from bobbi_core.prepared_subtitles import playback_copy
+        local = playback_copy(host.subtitle_root, candidate['file'],
+                              lambda: not stopped() and provider.candidate_current(candidate))
+        candidate = dict(candidate, file=local)
     return kodi_candidate(candidate, provider, host.subtitle_root, stopped)
 
 
@@ -192,8 +209,8 @@ def resolve_selected(data, cancelled, *, session=None):
         data['url'] = resolve_direct(data, cancelled)
     resolve_selected_cloud(data, cancelled, session)
     if data.get('prepared_resource_id'):
-        from lib.clients.bobbi_library import load_prepared_index, local_path
-        from bobbi_core.prepared_transport import playback_path
+        from lib.clients.bobbi_library import load_prepared_index
+        from bobbi_core.prepared_transport import project_verified
         snapshot = load_prepared_index(session=session)
         entries = [entry for title in snapshot['titles'] for entry in title['sources']
                    if entry['key'] == data['prepared_resource_id']]
@@ -202,60 +219,45 @@ def resolve_selected(data, cancelled, *, session=None):
         if not verified:
             raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
         entry = verified['entry']
-        # Older mounted records may carry only the original resource proof.
-        # Never fabricate a torrent tuple or opt them into direct HTTP input.
-        if entry.get('video_context'):
-            if (data.get('prepared_source_info_hash') != entry.get('prepared_source_info_hash')
-                    or data.get('prepared_version_key') != entry.get('prepared_version_key')):
-                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
-            from bobbi_core.video_context import checked_video
-            context = checked_video(entry['video_context'])
-            selected = context['selected']
-            if (selected['source_info_hash'] != data['prepared_source_info_hash']
-                    or context['release_key'] != data['prepared_version_key']
-                    or selected['torrent_file_bytes'] != entry['bytes']):
-                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
-            # A prepared card and its original magnet should carry the same
-            # subtitle evidence, including when Kodi reopens a cached row.
-            metadata = dict(info_hash=selected['source_info_hash'],
-                            file=dict(id=selected['torrent_file_id'], path=selected['torrent_path'],
-                                      length=selected['torrent_file_bytes']))
-            if data.get('_torrent', metadata) != metadata:
-                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
-            data['_torrent'] = metadata
-        data.update(url=playback_path(snapshot['mount_root'], entry),
-                    source_title=entry['title'], video_context=entry.get('video_context'),
-                    subtitles_path=[] if entry.get('_playback_url') else [local_path(snapshot['mount_root'], path)
-                                    for path in entry.get('subtitles', [])[:4]])
+        project_verified(data, snapshot['mount_root'], entry)
         if not cancelled() and not data.get('_manual_subtitles'):
-            _prepare_caption(session, data, verified['verification'], cancelled)
+            _prepare_caption(session, data, verified['verification'], cancelled, entry.get('_caption'))
     if cancelled():
         raise RuntimeError('SELECTION_CANCELLED')
     return data
 
 
-def _prepare_caption(session, data, verification, cancelled):
+def _prepare_caption(session, data, verification, cancelled, caption):
     """Use the exact completed file probe. Cold or stale fonts cannot block video."""
     try:
         from lib.services.startup_tracks import preferred_subtitle
         from bobbi_core.subtitle_language import CHINESE_CODES
-        from bobbi_core.manual_subtitle import matches
+        from bobbi_core.prepared_subtitles import playback_copy
         from bobbi_core.runtime_paths import ProfilePath
         from pathlib import Path
-        if (preferred_subtitle() or '').casefold() not in CHINESE_CODES:
+        if ((preferred_subtitle() or '').casefold() not in CHINESE_CODES
+                or (caption and caption.get('prefer_simplified'))):
             return
-        context = {k: verification[k] for k in ('request_id', 'verification_id')}
-        if (context['request_id'] != data['request_id'] or verification['resource_id'] != data['prepared_resource_id']
-                or verification['source_info_hash'] != data.get('prepared_source_info_hash')):
-            return
-        result = session.prepare_fonts(data, context, cancelled)
-        descriptor = result.get('file')
-        root = Path(ProfilePath('subtitle-browser', profile=session.root))
-        if (result.get('state') == 'ready' and result.get('request_id') == data['request_id']
-                and isinstance(descriptor, dict) and descriptor.get('sha256') == result.get('subtitle_sha256')
-                and Path(descriptor['path']).parent == root and matches(descriptor['path'], descriptor)
-                and not cancelled() and session.account_current(data['_account'])):
-            data['subtitles_path'] = [descriptor['path']]
+        if verification is not None:
+            context = {k: verification[k] for k in ('request_id', 'verification_id')}
+            if (context['request_id'] != data['request_id'] or verification['resource_id'] != data['prepared_resource_id']
+                    or verification['source_info_hash'] != data.get('prepared_source_info_hash')):
+                return
+            if not caption or caption.get('extension') in ('.ass', '.ssa'):
+                try:
+                    result = session.prepare_fonts(data, context, cancelled)
+                except (AttributeError, OSError, RuntimeError, ValueError):
+                    result = {}  # Optional fonts cannot hide an independently prepared file.
+                descriptor = result.get('file')
+                if (result.get('state') == 'ready' and result.get('request_id') == data['request_id']
+                        and isinstance(descriptor, dict) and descriptor.get('sha256') == result.get('subtitle_sha256')):
+                    caption = dict(descriptor, traditional=bool(caption and caption.get('traditional')))
+        if caption and not cancelled() and not data.get('_manual_subtitles'):
+            root = Path(ProfilePath('subtitle-browser', profile=session.root))
+            current = lambda: not cancelled() and session.account_current(data['_account'])
+            local = playback_copy(root, caption, current)
+            if current():
+                data.update(subtitles_path=[local['path']], _auto_subtitles=True)
     except (AttributeError, ImportError, KeyError, OSError, ValueError, RuntimeError, TypeError):
         return
 
@@ -339,7 +341,9 @@ def next_data(current, cancelled, *, session=None, host=None):
                 if applies(current) else next_cloud_data(current, index))
     if not data or cancelled():
         return None
-    data.update(request_id=uuid4().hex, selection_policy='exact',
+    # A completed cloud resolve already armed protection for this request.
+    request = data['request_id'] if data.get('_next_cloud_verified') else uuid4().hex
+    data.update(request_id=request, selection_policy='exact',
                 _account=deepcopy(current['_account']), direct_playback_handoff=True)
     if data.get('_catalog_next') and not current.get('_continuation_final'):
         return data  # Metadata only. A long pause must not age a playable URL or register a stream.
@@ -349,6 +353,9 @@ def next_data(current, cancelled, *, session=None, host=None):
         # Open the BT transport only after EOF's final cloud-first recheck.
         return resolve_standard(data, cancelled) if current.get('_continuation_final') else data
     if data.get('_next_cloud_verified'):
+        caption = data.pop('_verified_caption', None)
+        if caption and not cancelled():
+            _prepare_caption(session, data, None, cancelled, caption)
         return data if not cancelled() else None
     return resolve_selected(data, cancelled, session=session)
 
@@ -722,6 +729,13 @@ class StandardPlayback:
         if self.subtitle_worker is not None:
             return False
         data = dict(row.get('subtitle_context', {}), **compact_subtitle_data(row['data']))
+        # A subtitle_start hint cannot redirect an authenticated cloud read.
+        # Bind only to this registered player's request, resource and transport.
+        data.pop('_prepared_lookup', None)
+        if row['data'].get('prepared_resource_id'):
+            from bobbi_platform.playback import selected_identity
+            data['_prepared_lookup'] = (row['request_id'], row['data']['prepared_resource_id'],
+                                        selected_identity(row['data']['url']))
         job = self.subtitle_job = dict(request_id=row['request_id'], data=deepcopy(data),
             cancel=row['cancel'], stop=stop, deadline=time.monotonic() + 30)
         def work():

@@ -32,7 +32,8 @@ def checked_context(metadata, file_identity):
     return dict(info_hash=metadata['info_hash'].lower(), file=dict(selected))
 
 
-def fetch_candidate(session, base_url, auth, metadata, row, context, deadline, cancelled, root=None, transport=None):
+def fetch_candidate(session, base_url, auth, metadata, row, context, deadline, cancelled, root=None, transport=None,
+                    *, for_playback=False):
     """Read exact same-package text only, within the common worker's deadline."""
     from bobbi_core.subtitle_candidates import LookupStopped, inspect_text, publish
     if root is None:
@@ -77,9 +78,14 @@ def fetch_candidate(session, base_url, auth, metadata, row, context, deadline, c
     if len(raw) != candidate['length']:
         raise ValueError('Incomplete torrent subtitle')
     extension = os.path.splitext(candidate['path'])[1].lower()
+    if for_playback:
+        from .fonts import subtitle_utf8
+        rank = _torrent_rank(_safe_path(selected['path']).rsplit('/', 1)[-1], _safe_path(candidate['path']))
+        raw = subtitle_utf8(raw, traditional=rank == 1)
     raw, bilingual = inspect_text(raw, extension, context['duration'])
     guard()
-    return dict(file=publish(raw, extension, root, current=lambda: not cancelled()), bilingual=bilingual,
+    return dict(file=publish(raw, extension, root, current=lambda: not cancelled(), chinese=for_playback),
+                bilingual=bilingual,
                 origin='same-torrent', state='candidate')
 
 
@@ -149,12 +155,37 @@ def _sidecar_language(label, media_stem):
     return None
 
 
+def sidecar_rank(media_name, name, *, allow_unlabelled=False):
+    """Exact release stem and language. A plain stem still needs a dialogue check."""
+    media_stem = os.path.splitext(media_name)[0].casefold()
+    stem, extension = os.path.splitext(name)
+    if not media_stem or extension.casefold() not in {'.srt', '.ass', '.ssa', '.vtt'}:
+        return None
+    stem = stem.casefold()
+    if stem == media_stem:
+        return 3 if allow_unlabelled else None
+    if stem.startswith(media_stem) and stem[len(media_stem):len(media_stem) + 1] in ". _[ (":
+        return _sidecar_language(stem[len(media_stem):], media_stem)
+    return None
+
+
+def _torrent_rank(media_name, path):
+    name = path.rsplit('/', 1)[-1]
+    stem, extension = os.path.splitext(name)
+    if extension.casefold() not in _EXTENSIONS:
+        return None
+    if stem.casefold() == os.path.splitext(media_name)[0].casefold():
+        ranks = [_language(folder) for folder in path.split('/')[:-1]]
+        return min((rank for rank in ranks if rank is not None), default=None)
+    return sidecar_rank(media_name, name)
+
+
 def matching_chinese_sidecars(media_path, file_stats):
     """Choose one exact release basename; ambiguity is not resolved by guessing."""
     media_path = _safe_path(media_path)
     if not media_path or not isinstance(file_stats, (list, tuple)):
         return []
-    media_stem = os.path.splitext(media_path.rsplit("/", 1)[-1])[0].casefold()
+    media_name = media_path.rsplit("/", 1)[-1]
     matches = []
     for candidate in file_stats[:4096]:
         if not isinstance(candidate, dict):
@@ -166,18 +197,7 @@ def matching_chinese_sidecars(media_path, file_stats):
             continue
         if type(file_id) is not int or file_id < 1:
             continue
-        stem, extension = os.path.splitext(path.rsplit("/", 1)[-1])
-        if extension.casefold() not in _EXTENSIONS:
-            continue
-        stem = stem.casefold()
-        if stem == media_stem:
-            ranks = [_language(folder) for folder in path.split("/")[:-1]]
-            ranks = [rank for rank in ranks if rank is not None]
-            rank = min(ranks) if ranks else None
-        elif stem.startswith(media_stem) and stem[len(media_stem):len(media_stem) + 1] in ". _[ (":
-            rank = _sidecar_language(stem[len(media_stem):], media_stem)
-        else:
-            rank = None
+        rank = _torrent_rank(media_name, path)
         if rank is not None:
             matches.append((rank, candidate))
     if not matches:

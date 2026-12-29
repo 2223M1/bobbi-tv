@@ -20,15 +20,16 @@ def normalized_family(name):
     return unicodedata.normalize("NFKC", str(name)).strip().lstrip("@").casefold()
 
 
-def _system_chinese_text(data):
-    """Strict GB18030 fallback for Linux Python builds without _codecs_cn.
+def _system_chinese_text(data, encoding='gb18030'):
+    """Strict fallback for Linux Python builds without the Chinese codecs.
 
     Use the installed libc converter, not a shell, network service or a copied
     Python extension. Both buffers are bounded; invalid/truncated input fails.
     """
     import ctypes
     import sys
-    if not sys.platform.startswith('linux') or not 0 < len(data) <= MAX_SUBTITLE_BYTES:
+    if (not sys.platform.startswith('linux') or not 0 < len(data) <= MAX_SUBTITLE_BYTES
+            or encoding not in ('gb18030', 'big5')):
         raise ValueError('Chinese codec unavailable')
     try:
         library = ctypes.CDLL(None, use_errno=True)
@@ -40,7 +41,7 @@ def _system_chinese_text(data):
         convert.restype = ctypes.c_size_t
         close_codec.argtypes = [ctypes.c_void_p]
         close_codec.restype = ctypes.c_int
-        descriptor = open_codec(b'UTF-8', b'GB18030')
+        descriptor = open_codec(b'UTF-8', encoding.upper().encode('ascii'))
         if descriptor == ctypes.c_void_p(-1).value:
             raise ValueError('Chinese codec unavailable')
         try:
@@ -61,24 +62,47 @@ def _system_chinese_text(data):
         raise ValueError('Chinese codec unavailable') from error
 
 
-def subtitle_text(data):
+def subtitle_text(data, *, traditional=False):
     if not data or len(data) > MAX_SUBTITLE_BYTES:
         raise ValueError("Subtitle size budget")
-    encodings = ("utf-16",) if data.startswith((b"\xff\xfe", b"\xfe\xff")) else ("utf-8-sig", "gb18030")
+    # GB/BIG5 in a release name often indicates script, not byte encoding.
+    # Always honour Unicode first, including BOM-less UTF-16 cue/header text.
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encodings = ("utf-16",)
+    elif b"\x00" in data[:1024]:
+        even, odd = data[:1024:2].count(0), data[1:1024:2].count(0)
+        if max(even, odd) < 8 or min(even, odd) * 3 >= max(even, odd):
+            raise ValueError("Not a subtitle")
+        encodings = ("utf-16-be" if even > odd else "utf-16-le",)
+    else:
+        encodings = ("utf-8-sig", "big5", "gb18030") if traditional else ("utf-8-sig", "gb18030")
     for encoding in encodings:
         try:
             try:
                 text = data.decode(encoding)
             except LookupError:
-                if encoding != 'gb18030':
+                if encoding not in ('gb18030', 'big5'):
                     raise ValueError('Subtitle codec unavailable')
-                text = _system_chinese_text(data)
+                try:
+                    text = _system_chinese_text(data, encoding)
+                except ValueError:
+                    if encoding == 'big5':
+                        continue
+                    raise
             if "\x00" in text or "<html" in text[:1024].casefold():
                 raise ValueError("Not a subtitle")
             return text
         except UnicodeError:
             pass
     raise ValueError("Unknown subtitle encoding")
+
+
+def subtitle_utf8(data, *, traditional=False):
+    """Render a bounded UTF-8 copy without altering the original evidence."""
+    encoded = subtitle_text(data, traditional=traditional).encode('utf-8')
+    if len(encoded) > MAX_SUBTITLE_BYTES:
+        raise ValueError('Subtitle size budget')
+    return encoded
 
 
 def ass_font_requirements(data):

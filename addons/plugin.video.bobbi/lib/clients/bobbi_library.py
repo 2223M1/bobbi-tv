@@ -21,6 +21,30 @@ def local_path(root, path):
     return root + path
 
 
+def mounted_subtitles(video, paths):
+    """Validate legacy index names without opening or statting the FUSE mount."""
+    from bobbi_core.prepared_index import MOUNT_ROOT
+    from bobbi_core.torrent_subtitles import sidecar_rank
+    if (not isinstance(video, str) or not video.startswith(MOUNT_ROOT + '/115open/')
+            or not isinstance(paths, list)):
+        return []
+    parent, name = video.rsplit('/', 1)
+    ranked = []
+    for path in paths[:64]:
+        if not isinstance(path, str):
+            continue
+        if path.startswith('/115open/'):
+            path = MOUNT_ROOT + path
+        if (path.rpartition('/')[0] != parent
+                or any(part in ('.', '..', '') for part in path.split('/')[1:])
+                or any(c in path for c in ('\\', '|', '\x00', '\r', '\n'))):
+            continue
+        rank = sidecar_rank(name, path.rsplit('/', 1)[-1], allow_unlabelled=True)
+        if rank is not None:
+            ranked.append((rank, path))
+    return [path for _, path in sorted(ranked)[:4]]
+
+
 def load_prepared_index(*, session=_CAPTURE):
     session = _session(session)
     if session is None:
@@ -238,12 +262,13 @@ def find_sources(data, tmdb_id, mode, season=None, episode=None):
 def to_source(data, entry, identity=None):
     from lib.domain.torrent import TorrentStream
     from lib.utils.general.processors import PreProcessBuilder
+    url = local_path(data['mount_root'], entry['path'])
     source = TorrentStream(title=entry['title'], type='Direct', indexer='115 · CD2',
                            bobbiAnimeRelease=entry.get('origin') == 'bt-anime',
-                           size=entry['bytes'], url=local_path(data['mount_root'], entry['path']),
+                           size=entry['bytes'], url=url,
                            guid='bobi:' + entry['key'],
                            catalogIdentity=identity or {},
-                           localSubtitles=[local_path(data['mount_root'], p) for p in entry.get('subtitles', [])[:4]])
+                           localSubtitles=mounted_subtitles(url, entry.get('subtitles')))
     source.preparedResourceId = entry.get('key', '') if entry.get('state') == 'qualified' else ''
     source.preparedVersionKey = entry.get('prepared_version_key', '')
     source.preparedInfoHash = entry.get('prepared_source_info_hash', '')
