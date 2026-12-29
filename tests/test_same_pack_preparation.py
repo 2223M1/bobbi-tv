@@ -233,7 +233,8 @@ def test_two_completed_packs_select_first_then_neighbours_then_idle_with_no_add(
         assert proof['work_identity']['following'] == [list(row) for row in COORDINATES[episode + 1:episode + 3]]
         assert item['following'] == proof['work_identity']['following']
         assert '_selection' not in item and 'work_identity' not in item
-        assert rig.service.subtitles._target(item['key'], rig.queue.status(task)) == (proof['metadata_sha256'], True)
+        assert rig.service.subtitles._target(item['key'], rig.queue.status(task)) == (
+            proof['metadata_sha256'], True, SELECTED_BACKEND)
 
 
 @pytest.mark.parametrize('failure', ['timeout', 'changed_size'])
@@ -523,6 +524,32 @@ def test_missing_original_receipt_cannot_authorize_147_sibling_subtitles(rig):
     assert not verified_pack_origin(rig.db, task, record['media_id'], record['version_key'])
     with pytest.raises(ValueError):
         rig.service.subtitles._target(sibling['key'], rig.queue.status(task))
+
+
+@pytest.mark.parametrize('missing', [False, True])
+def test_147_sibling_subtitle_cannot_substitute_an_identical_table_from_144(rig, missing):
+    from bobbi_core.subtitle_preparation import SubtitlePreparation
+    _, source, _, _ = rig.select()
+    rig.drain()
+    worker, cache = rig.service.subtitles, rig.service.metadata_cache
+    first, second, _ = rig.published()
+    worker._record(first['key'], first['video_context']['key'], 'MANUAL_SELECTION', 0, {})
+    other = dict(rig.metadata[source], title='Other release label')
+    other.pop('backend')
+    assert cache.store(other)
+    if missing:
+        (cache.root / (source + '.147.json')).unlink()
+    action = SubtitlePreparation.next_action(worker)
+    assert action['resource'] == second['key']
+    if not missing:
+        expected = sha256(normalized(rig.metadata[source])[1]).hexdigest()
+        assert action['selection']['metadata_sha256'] == expected
+    else:
+        assert action['kind'] == 'metadata_recovery' and action['backend'] == SELECTED_BACKEND
+        assert worker.complete(action, dict(state='METADATA', metadata=other))
+        row = rig.db.execute('SELECT state,detail FROM subtitle_preparation WHERE resource=?', (second['key'],)).fetchone()
+        assert row['state'] == 'METADATA_UNAVAILABLE'
+        assert json.loads(row['detail'])['reason'] == 'REGISTERED_METADATA_CHANGED'
 
 
 @pytest.mark.parametrize('video_count', [1, 2])

@@ -82,13 +82,16 @@ class SubtitlePreparation:
                 or request['destination'] != row['destination']):
             raise ValueError('Release target changed')
         manual = request['purpose'] == 'manual'
-        if not manual and request['_selection'].get('metadata_backend') == SELECTED_BACKEND:
+        backend = request['_selection'].get('metadata_backend')
+        if backend is not None and backend != SELECTED_BACKEND:
+            raise ValueError('Unknown selected file table')
+        if not manual and backend == SELECTED_BACKEND:
             from .preparation import verified_pack_origin
             origin = verified_pack_origin(self.queue.db, row['id'], request['media_id'], request['version_key'])
             if not origin or origin['purpose'] != 'manual':
                 raise ValueError('Unproved selected file table')
             manual = True
-        return digest(request['_selection']['metadata_sha256']), manual
+        return digest(request['_selection']['metadata_sha256']), manual, backend
 
     def _manual_revision(self, key):
         return self.queue.db.execute('''SELECT 1 FROM subtitle_current c JOIN subtitle_revisions r ON r.seq=c.revision
@@ -144,8 +147,15 @@ class SubtitlePreparation:
                 # A manual binding can arrive before the first automatic job.
                 self._record(rid, video['key'], 'MANUAL_SELECTION', 0, {})
                 return None
-            table, manual = self._target(rid, row)
-            meta = self.cache.load_selected(row['source_hash'], table, manual=manual)
+            table, manual, backend = self._target(rid, row)
+            if backend:
+                # Matching path/size/ID rows do not authorize substituting a
+                # differently named release from the other backend's cache.
+                meta = self.cache.load(row['source_hash'], backend=backend)
+                if meta and file_table_digest(meta['file_stats']) != table:
+                    raise ValueError('Selected subtitle file table changed')
+            else:
+                meta = self.cache.load_selected(row['source_hash'], table, manual=manual)
             if meta is None:
                 # A missing table cannot establish either membership or absence.
                 # Keep a separate retry budget from the subtitle byte reads.
@@ -155,7 +165,7 @@ class SubtitlePreparation:
                         dict(reason='METADATA_CACHE_MISS', metadata_attempts=count), delay=None)
                     return None
                 self.pending = dict(kind='metadata_recovery', resource=rid, task=task, video=video,
-                    account=row['account'], destination=row['destination'], table=table, manual=manual,
+                    account=row['account'], destination=row['destination'], table=table, manual=manual, backend=backend,
                     attempts=attempts - 1, metadata_attempts=count + 1)
                 return self.pending
             selection = select(video, meta, self.matcher)
@@ -261,7 +271,7 @@ class SubtitlePreparation:
         try:
             row = self.queue.status(plan['task'])
             if (self.cancelled() or row['account'] != plan['account'] or row['destination'] != plan['destination']
-                    or self._target(rid, row) != (plan['table'], plan['manual'])
+                    or self._target(rid, row) != (plan['table'], plan['manual'], plan['backend'])
                     or prepared_video(self.queue, rid, source) != video):
                 return False
         except (KeyError, TypeError, ValueError):
@@ -282,6 +292,7 @@ class SubtitlePreparation:
                                 length=selected['torrent_file_bytes'])
                 if (value['hash'] != source or expected not in value['file_stats']
                         or file_table_digest(value['file_stats']) != plan['table']
+                        or (plan['backend'] is not None and backend != plan['backend'])
                         or (backend != BACKEND and not (plan['manual'] and backend == SELECTED_BACKEND))):
                     raise ValueError('Registered file table differs from the accepted selection')
                 if self.cache.store(metadata):
