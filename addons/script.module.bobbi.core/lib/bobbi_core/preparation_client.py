@@ -184,19 +184,28 @@ def source_intent(data, target):
         return None
 
 
-def advance_intent(data):
-    """A prepared current episode still needs its own next episode prepared."""
-    if data.get('selection_policy') != 'exact' or data.get('is_torrent') or data.get('mode') not in {'tv', 'anime', 'episode'}:
+def advance_intent(data, *, request_id=None, qualification=None):
+    """Only a separately granted operation can echo the resolved file's token."""
+    if (not isinstance(data, dict) or data.get('selection_policy') != 'exact' or data.get('is_torrent')
+            or data.get('file_evidence') != 'AUTO_VERIFIED_FILE'
+            or data.get('mode') not in ('tv', 'anime', 'episode')):
         return None
     try:
         import re
+        from bobbi_core.video_context import checked_video
         ids, television = data['ids'], data['tv_data']
-        message = dict(request_id=data['request_id'], resource_id=data['prepared_resource_id'],
-            media_id='tmdb:tv:{}:s{}:e{}'.format(int(ids['tmdb_id']), int(television['season']), int(television['episode'])),
+        coordinates = (ids['tmdb_id'], television['season'], television['episode'])
+        if any(type(n) not in (int, str) or not re.fullmatch('[0-9]+', str(n)) for n in coordinates):
+            return None
+        video = checked_video(data['video_context'])
+        message = dict(request_id=request_id, qualification=qualification,
+            resource_id=data['prepared_resource_id'], media_id='tmdb:tv:{}:s{}:e{}'.format(*map(int, coordinates)),
             version_key=data['prepared_version_key'], source_info_hash=data['prepared_source_info_hash'])
-        if (not re.fullmatch('[0-9a-f]{32}', message['request_id']) or not re.fullmatch('[0-9a-f]{64}', message['resource_id'])
-                or not re.fullmatch('[0-9a-f]{40}', message['source_info_hash'])
-                or not isinstance(message['version_key'], str) or not message['version_key']):
+        if (request_id == data['request_id'] or not re.fullmatch('[0-9a-f]{32}', request_id)
+                or not re.fullmatch('[0-9a-f]{64}', qualification)
+                or not re.fullmatch('[0-9a-f]{64}', message['resource_id'])
+                or video['media_id'] != message['media_id'] or video['release_key'] != message['version_key']
+                or video['selected']['source_info_hash'] != message['source_info_hash']):
             return None
         return message
     except (ValueError, KeyError, TypeError):
@@ -208,9 +217,7 @@ def playback_intent(data):
     if (not isinstance(data, dict) or data.get('selection_policy') != 'exact'
             or data.get('file_evidence') != 'AUTO_VERIFIED_FILE'):
         return None
-    if data.get('prepared_resource_id'):
-        return advance_intent(data)
-    if data.get('resolved_backend') != 'local_torrserver':
+    if data.get('prepared_resource_id') or data.get('resolved_backend') != 'local_torrserver':
         return None
     try:
         torrent = data['_torrent']
@@ -227,7 +234,7 @@ def playback_intent(data):
 
 
 def submit_verified(session, intent, cancel):
-    """Retry a lost reply only after confirmed absence on the same bound session."""
+    """Rolling episodes spend one grant on send. A lost reply allows only reads."""
     request = intent['request_id']
     method = 'advance' if 'resource_id' in intent else 'prepare'
     for delay in (0, .25, 1):
@@ -240,6 +247,8 @@ def submit_verified(session, intent, cancel):
                     continue
                 if result.get('state') != 'absent':
                     return result.get('state') in ('queued', 'validating', 'accepted')
+                if method == 'advance' or (intent.get('media') or {}).get('kind') == 'tv':
+                    return False
             if cancel.is_set():
                 return False
             result = session.call(method, intent)

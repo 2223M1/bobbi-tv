@@ -461,9 +461,24 @@ class StandardPlayback:
         host.bind_owner(self.dispatch)
         host.playback = self  # Host owns final draining AND the runtime lease.
 
+    def _rolling_player_current(self, row):
+        """Recheck Kodi on the resident after a worker crossed the owner queue."""
+        import xbmc
+        try:
+            return bool(not self.closed and row and row['state'] == 'playing'
+                and row.get('clock_revision') == (self.stream_revision, self.last_seek[0])
+                and self.host.check_profile() is True and not self.session.paused() and self.player.isPlaying()
+                and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
+                and self._bound_url(row))
+        except (RuntimeError, AttributeError, KeyError, TypeError, OSError, ValueError):
+            return False
+
     def _prepare_after_start(self, row):
         """Only a configured, account-bound preparation owner can accept work."""
         if row.get('prepare_checked') or row['progress_observed'] is None:
+            return
+        rolling = self.session.rolling_episode(row)
+        if rolling and not self.session.rolling_started(row):
             return
         if self.prepare_worker and self.prepare_worker.is_alive():
             return
@@ -473,7 +488,13 @@ class StandardPlayback:
                 or not getattr(self.host, 'preparation', None) or not row['account'].get('authenticated')):
             return
         from bobbi_core.preparation_client import playback_intent, submit_verified
-        intent = playback_intent(row['data'])
+        if rolling:
+            if (self.closed or self.host.check_profile() is not True
+                    or getattr(prepared, 'account', None) != row['account']):
+                return
+            intent = self.session.reserve_rolling(row)
+        else:
+            intent = playback_intent(row['data'])
         if intent is None:
             return
 
@@ -628,6 +649,14 @@ class StandardPlayback:
                 if row and row.get('torrent_selection'):
                     self._attach_seek_gate(row, result)
             return result
+        if operation == 'preparation_current' and body.get('method') in ('prepare', 'advance'):
+            row = self.session.current
+            if row and self.session.rolling_episode(row):
+                if not row.get('rolling_intent') or body.get('intent') != row['rolling_intent']:
+                    return False
+                if not self._rolling_player_current(row):
+                    row['rolling_intent'] = None
+                    return False
         result = self.session.dispatch(body)
         self._publish_next_summary()
         return result
@@ -815,6 +844,7 @@ class StandardPlayback:
             self._bind_prepared()
             if _verified_bt_next(data):
                 self._attach_seek_gate(self.session.current, receipt)
+                self.session.current['verified_bt_successor'] = True
                 data = dict(data)
                 apply_registration(data, receipt)
             identity = selected_identity(data['url'])

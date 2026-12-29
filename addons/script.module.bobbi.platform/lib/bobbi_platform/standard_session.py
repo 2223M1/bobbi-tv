@@ -8,6 +8,7 @@ from copy import deepcopy
 import re
 from threading import Event, Thread
 import time
+from uuid import uuid4
 
 from .playback import check_media
 
@@ -125,6 +126,10 @@ class StandardSession:
         # Only the resident's onAVStarted + checked player read can add facts.
         self.current['data'].pop('_file_start_observation', None)
         self.current['data'].pop('_file_history_sequence', None)
+        if self.current.get('offline_115') and data.get('prepared_resource_id'):
+            # The picker owns just the manual transfer. A prepared video may
+            # qualify separately after its own matched, advancing AV samples.
+            self.current['prepare_checked'] = False
         return {'accepted': True}
 
     def can_select_after_login(self, generation):
@@ -151,6 +156,74 @@ class StandardSession:
                 or chosen.startswith('transport:') and row.get('source_info_hash') == source)):
             return False
         return row.setdefault('offline_intent', deepcopy(intent)) == intent
+
+    @staticmethod
+    def rolling_episode(row):
+        data = row.get('data') or {}
+        return (data.get('mode') in ('tv', 'anime', 'episode')
+                and bool(data.get('prepared_resource_id') or data.get('resolved_backend') == 'local_torrserver'))
+
+    @staticmethod
+    def rolling_started(row):
+        return (row['state'] == 'playing' and row.get('av_reported') and row.get('clock_confirmed')
+                and row['progress_observed'] is not None and row['progress_observed'] == row['observed']
+                and not row.get('last_paused') and not row.get('pending_stop'))
+
+    def _rolling_intent(self, row, request):
+        """Recheck the resident's resolved file and current opt-in at admission."""
+        from bobbi_core.preparation_client import advance_intent, playback_intent
+        if (not self.rolling_started(row) or row.get('local_bt') or not row['account'].get('authenticated')
+                or self.next_policy(True) is not True):
+            return None
+        data = row['data']
+        if not data.get('prepared_resource_id'):
+            if (row.get('offline_115') or not (row.get('verified_bt_successor')
+                    or row.get('torrent_selection') == 'bt:' + str(data.get('info_hash')))):
+                return None
+            return playback_intent(data)
+        from bobbi_core.prepared_transport import verified_playback
+        if not verified_playback(row):
+            return None
+        # Echo only the qualification claimed from this host's resolve lane.
+        # The ledger recomputes it before accepting a new window.
+        intent = advance_intent(data, request_id=request, qualification=row['prepared_binding'].qualification)
+        if not intent or not row.get('offline_115'):
+            return intent
+        chosen, source = row.get('torrent_selection', ''), intent['source_info_hash']
+        if not (chosen == 'bt:' + source
+                or chosen.startswith('transport:') and row.get('source_info_hash') == source):
+            return None
+        # A cached exact hit need not have sent a transfer. If the picker did
+        # pin one, a later resolve cannot silently switch files or episodes.
+        original = row.get('offline_intent')
+        if original:
+            media = original['media']
+            if (original['selected'] != data['video_context']['selected'] or media['kind'] != 'tv'
+                    or intent['media_id'] != 'tmdb:tv:{}:s{}:e{}'.format(
+                        media['tmdb_id'], media['season'], media['episode'])):
+                return None
+        return intent
+
+    def reserve_rolling(self, row):
+        """Keep the original playback ID (and any manual receipt) immutable."""
+        if (row is not self.current or not self.current_request(row['request_id'])
+                or 'rolling_intent' in row or not self.rolling_episode(row)):
+            return None
+        request = uuid4().hex if row['data'].get('prepared_resource_id') else row['request_id']
+        intent = self._rolling_intent(row, request)
+        row['rolling_intent'] = deepcopy(intent)
+        if intent and 'resource_id' in intent:
+            row['advance_request_id'] = intent['request_id']
+        return intent
+
+    def admitted_rolling(self, row):
+        """Discovery may only read back the still-current, already spent grant."""
+        if (not row or row is not self.current or not row.get('rolling_submitted')
+                or not self.current_request(row['request_id']) or not self.rolling_episode(row)):
+            return None
+        request = row.get('advance_request_id') or row['request_id']
+        intent = self._rolling_intent(row, request)
+        return intent if intent == row['rolling_submitted'] else None
 
     def torrent_ticket(self, body, check_profile):
         """Bind one selection to a torrent. A download gains a hash only after inspection."""
@@ -200,8 +273,7 @@ class StandardSession:
                 validate_snapshot(body['account'], authenticated=True)
             result = self.select(body['request_id'], body['account'])
             if offline:
-                # This one explicit transfer never authorizes rolling preparation
-                # of other episodes when playback subsequently starts.
+                # Never reuse the pre-play transfer grant for background work.
                 self.current.update(offline_115=True, prepare_checked=True)
                 if 'offline_target' in body:
                     self.current['offline_target'] = deepcopy(body['offline_target'])
@@ -224,13 +296,23 @@ class StandardSession:
             row = self.current
             if not row or row['account'] != body.get('account') or not self.current_request(row['request_id']):
                 return False
+            if body.get('method') in ('prepare', 'advance') and self.rolling_episode(row):
+                target = row.get('rolling_intent')
+                if (not target or target != body.get('intent')
+                        or body['method'] != ('advance' if 'resource_id' in target else 'prepare')):
+                    return False
+                row['rolling_intent'] = None  # A late reply cannot reopen this grant.
+                if self._rolling_intent(row, target['request_id']) != target:
+                    return False
+                row['rolling_submitted'] = target
+                return True
             if row.get('offline_115'):
                 return self._allow_offline_selection(row, body)
-            if row.get('local_bt') or row['state'] != 'playing' or row['progress_observed'] is None:
+            if (body.get('method') != 'prepare' or row.get('local_bt') or row['state'] != 'playing'
+                    or row['progress_observed'] is None or row['data'].get('prepared_resource_id')):
                 return False
             target = playback_intent(row['data'])
-            return bool(target and target == body.get('intent')
-                        and body.get('method') == ('advance' if 'resource_id' in target else 'prepare'))
+            return bool(target and target == body.get('intent'))
         if operation == 'snapshot':
             row = self.current
             data = row.get('data') or {} if row else {}
@@ -262,8 +344,10 @@ class StandardSession:
         row['end_observed'] = now if observed and not cur_paused else None
         if observed:
             row.update(position=float(position), duration=float(duration), progress_observed=now)
-        if self.trace and data.get('_torrent') and not row.get('clock_confirmed'):
+        rolling = self.rolling_episode(row)
+        if (rolling or self.trace and data.get('_torrent')) and not row.get('clock_confirmed'):
             if (not observed or cur_paused or prev_paused or prev_obs is None
+                    or rolling and not row.get('av_reported')
                     or not 0 < position - prev_pos <= now - prev_obs + 1):
                 row['moving_since'] = now
             elif now - row['moving_since'] >= 1:
