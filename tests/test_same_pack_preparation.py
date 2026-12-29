@@ -192,6 +192,36 @@ def rig(tmp_path, monkeypatch):
         h.service.close()
 
 
+@pytest.mark.parametrize('backend', ['MatriX.144.1', SELECTED_BACKEND])
+def test_reselecting_another_episode_survives_a_localised_torrent_label(rig, backend):
+    first, table, videos, rig.catalog = edition('dbd', 1)
+    if backend != SELECTED_BACKEND:
+        table.pop('backend')
+    rig.metadata[table['hash']] = table
+    rig.cloud.add(table)
+    assert rig.service.dispatch('prepare_selected', first)['state'] == 'queued'
+    rig.until(lambda: rig.count() == 1)
+    cache = rig.service.metadata_cache
+    path = cache.root / (table['hash'] + ('.147.json' if backend == SELECTED_BACKEND else '.json'))
+    original = path.read_bytes()
+    # The title is assigned by the indexer. Selecting the same torrent from
+    # a different locale must preserve the first subtitle release receipt.
+    second, _, _, _ = edition('dbd', 2)
+    second['request_id'] = 'e' * 32
+    table['title'] = PACK
+    assert table['title'] != json.loads(original)['metadata']['title']
+    assert rig.service.dispatch('prepare_selected', second)['state'] == 'queued'
+    rig.drain()
+    result = rig.service.intake.status(second['request_id'])
+    assert result['state'] == 'accepted', result
+    assert result['result']['tasks'][0]['media_id'] == 'tmdb:tv:34121:s1:e2'
+    assert not rig.cloud.adds and len(rig.cloud.jobs) == 1
+    assert path.read_bytes() == original
+    assert cache.load_release(table['hash'], json.loads(original)['sha256'])['file_stats'] == table['file_stats']
+    e2, = [item for item in rig.published() if item['episode'] == 2]
+    assert e2['video_context']['selected']['torrent_file_id'] == videos[1]['id']
+
+
 def test_two_completed_packs_select_first_then_neighbours_then_idle_with_no_add(rig):
     original, tables = {}, {}
     for group, anchor in (('kamigami', 1), ('dbd', 13)):

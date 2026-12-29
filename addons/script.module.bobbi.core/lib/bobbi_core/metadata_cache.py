@@ -281,9 +281,10 @@ class MetadataCache:
         with self._lock:
             existing = self._load(*key)
             if existing is not None:
-                if backend != BACKEND:
-                    existing.pop('backend')
-                if existing != value:
+                # The same torrent can be registered under a translated
+                # display title. Keep the original envelope (and subtitle
+                # proof) intact. Only the bound, ordered file table matters.
+                if existing['file_stats'] != value['file_stats']:
                     raise ValueError('An existing torrent cache entry is immutable')
                 return True
             if self.root.stat().st_mtime_ns != self._directory_stamp:

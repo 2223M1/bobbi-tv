@@ -49,6 +49,23 @@ def test_65th_table_evicts_the_least_recent_unpinned_entry_and_reuses_the_index(
     assert len(cache.take_available()) <= 64
 
 
+@pytest.mark.parametrize('change', ['id', 'length', 'path', 'order', 'missing'])
+def test_new_label_cannot_replace_a_different_file_table(tmp_path, change):
+    cache = MetadataCache(tmp_path)
+    assert cache.store(table(1))
+    replacement = dict(table(1), title='Translated title')
+    files = replacement['file_stats']
+    if change == 'order':
+        files.reverse()
+    elif change == 'missing':
+        files.pop()
+    else:
+        files[0][change] = {'id': 9, 'length': 210, 'path': 'Series/different.mkv'}[change]
+    with pytest.raises(ValueError, match='immutable'):
+        cache.store(replacement)
+    assert cache.load(replacement['hash']) == table(1)
+
+
 def test_successful_read_refreshes_lru_across_restart(tmp_path, monkeypatch):
     monkeypatch.setattr(cache_module, 'MAX_ENTRIES', 2)
     cache = MetadataCache(tmp_path)
