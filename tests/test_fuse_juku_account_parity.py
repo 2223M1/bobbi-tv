@@ -78,11 +78,15 @@ def test_only_completed_tasks_with_real_directory_ids_can_open_a_folder(drive, m
     assert len(result['items'][0]['key']) == 64 and 'a'*40 not in str(result)
 
 
-def test_task_folder_return_survives_insert_and_cancel_keeps_account(drive, monkeypatch):
-    from bobbi_platform import pan_ui
+def test_task_folder_return_survives_insert_and_cancel_keeps_account(drive, monkeypatch, tmp_path):
+    from bobbi_platform import pan_ui, paths, runtime
+    binding = SimpleNamespace(require_current=lambda: None, is_current=lambda: True, root=lambda: tmp_path)
+    monkeypatch.setattr(paths, 'ProfileBinding', lambda: binding)
+    monkeypatch.setattr(runtime, 'bind_call', lambda _: pan_ui.call)
     rows = [dict(name='Other',status=0,percent=25),dict(name='Movie',status=2,percent=100,destination='93')]
     calls = []
-    def read(body, title, monitor, action):
+    def read(body, title, monitor, action, *, send):
+        assert send is pan_ui.call
         assert action == 'pan_offline_tasks' and body == dict(expected=drive.expected, page=1)
         return dict(items=rows[:],has_more=False)
     def folder(row, dialog):

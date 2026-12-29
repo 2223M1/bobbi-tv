@@ -80,6 +80,12 @@ def _save_navigation(expected, stack):
 
 def _failure(error):
     code = str(error) if isinstance(error, PanError) else ''
+    if code == 'PAN_115_OFFLINE_WRONG_USER':
+        return tr(None, '扫码账号与原账号不一致，未切换账号。请用原账号重新扫码。',
+                  'The scanned account differs from the saved one. Scan again with the original account.')
+    if code == 'PAN_115_OFFLINE_UNAUTHORIZED':
+        return tr(None, '115 仍未授权读取离线任务，请稍后再试。',
+                  '115 still denied access to offline tasks. Please try again later.')
     if is_english():
         return {
             'PAN_EMBY_DIRECT_AUTH_REQUIRED': 'This media requires private credentials or has no direct same-origin URL for Kodi. No transcoding or public sharing occurred.',
@@ -386,14 +392,14 @@ def _login_once(row, dialog, expected):
     return False
 
 
-def _read_directory(body, title, monitor, action='pan_list_files'):
+def _read_directory(body, title, monitor, action='pan_list_files', *, send=None):
     """Cancellable UI wait. Worker only returns data; late replies cannot navigate."""
     import xbmcgui
     done, job = Event(), {}
     body = dict(body, operation_id=uuid4().hex)
     def read():
         try:
-            job['result'] = call(action, body, timeout=28)
+            job['result'] = (send or call)(action, body, timeout=28)
         except Exception as error:
             job['error'] = error
         finally:
@@ -423,21 +429,45 @@ def _read_directory(body, title, monitor, action='pan_list_files'):
         if progress is not None:
             progress.close()
         if not done.is_set():
-            _cancel_async('pan_cancel_operation', dict(expected=body['expected'], operation_id=body['operation_id']))
+            _cancel_async('pan_cancel_operation', dict(expected=body['expected'], operation_id=body['operation_id']),
+                          send=send)
 
 
 def offline_tasks(row, dialog, monitor):
+    from .account_dialog import profile_dialog
+    from .runtime import bind_call
+    try:
+        dialog = profile_dialog(dialog)
+        send = bind_call(dialog.binding.root() / 'runtime.json')
+        return _offline_tasks(row, dialog, monitor, send)
+    except (ValueError, RuntimeError, OSError, TypeError, KeyError) as error:
+        if (not monitor.abortRequested() and getattr(dialog, 'binding', None) and dialog.binding.is_current()
+                and not (isinstance(error, PanError) and error.args == ('PAN_SELECTION_CANCELLED',))):
+            dialog.ok(tr(None, '115 离线任务', '115 Offline Tasks'), _failure(error))
+
+
+def _offline_tasks(row, dialog, monitor, send):
+    from .cloud_ui import renew_offline_login
     expected = scope(row['account'], '115', authenticated=True)
     page = 1
     focus = 0
     selected_key = None
+    attempted_login = False
     title = tr(None, '115 离线任务', '115 Offline Tasks')
     while not monitor.abortRequested():
+        dialog.binding.require_current()
         try:
-            result = _read_directory(dict(expected=expected, page=page), title, monitor, 'pan_offline_tasks')
-        except (ValueError, RuntimeError, OSError):
-            dialog.ok(title, tr(None, '读取失败，请返回后重试。', 'Could not read tasks. Go back and try again.'))
-            return
+            result = _read_directory(dict(expected=expected, page=page), title, monitor,
+                                     'pan_offline_tasks', send=send)
+        except PanError as error:
+            if attempted_login or error.args != ('PAN_115_OFFLINE_UNAUTHORIZED',):
+                raise
+            attempted_login = True
+            if not renew_offline_login(dialog, monitor, send, expected):
+                return
+            # Re-read only this page, with a fresh operation ID and no prior selection.
+            focus, selected_key = 0, None
+            continue
         if result is None:
             return
         lines = []

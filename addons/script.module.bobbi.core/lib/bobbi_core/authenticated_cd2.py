@@ -69,7 +69,7 @@ class AuthenticatedCD2(CD2):
         try:
             return super().rpc(method, payload)
         except CD2Error as error:
-            if error.status != '16':
+            if error.status not in ('16', 'http-401'):
                 raise
             if not self.authentication.renew(self, revision) or method not in READ_ONLY:
                 # The durable queue must reconcile this submission. Even an

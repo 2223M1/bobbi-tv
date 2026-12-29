@@ -63,6 +63,66 @@ class _LoginAdapter:
 _refresh_account_view = refresh_account_view
 
 
+def renew_offline_login(dialog, monitor, send, expected):
+    """One attended renewal for the same 115 user, without leaving the task list."""
+    from .account_manager import account_id
+    from .i18n import action_labels
+    from .pan_115_accounts import legacy_scope, projected
+    from .pan_accounts import PanError, scope
+
+    binding = dialog.binding
+    previous = legacy_scope(scope(expected, '115', authenticated=True))
+
+    class Visit:
+        def abortRequested(self):
+            return monitor.abortRequested() or not binding.is_current()
+
+        def waitForAbort(self, delay):
+            return monitor.waitForAbort(delay) or not binding.is_current()
+
+    visit = Visit()
+
+    def current():
+        return (not visit.abortRequested() and projected(send('account_status', {})) == expected
+                and not visit.abortRequested())
+
+    if not current():
+        return False
+    if dialog.yesno(tr(None, '115 登录已失效', '115 Sign-In Expired'),
+                    tr(None, '用原账号扫码登录并重新读取离线任务？',
+                       'Scan with the same account and reload offline tasks?'),
+                    *action_labels('扫码登录', 'Sign In')) is not True:
+        return False
+    client = choose_client(dialog, binding.root())
+    if not client or visit.abortRequested():
+        return False
+
+    def install(action, body):
+        # An expired cookie can still have a valid local account scope. Verify
+        # the scanned UID before the sole writer sees any new credentials.
+        if action != 'account_install' or body['expected'] != previous:
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        if account_id(body['credentials']) != previous['account_id']:
+            raise PanError('PAN_115_OFFLINE_WRONG_USER')
+        binding.require_current()
+        if not current() or window.cancelled:
+            raise PanError('PAN_SELECTION_CANCELLED')
+        receipt = send(action, body)
+        if projected(receipt) != expected:  # A same-user renewal preserves the epoch.
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        return receipt
+
+    adapter = _LoginAdapter(Login(app=client[0]), previous, send=install)
+    try:
+        with login_dialog(binding.root(), 'bobbi-offline-qr-', '115 · ' + client[1],
+                          monitor=visit) as (window, runner, image):
+            if not runner.run(adapter, lambda state: render_qr(window, image, state)) or window.cancelled:
+                return False
+    finally:
+        adapter.cancel()
+    return current()
+
+
 def choose_client(dialog, root):
     import os
     from tempfile import NamedTemporaryFile

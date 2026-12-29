@@ -451,6 +451,8 @@ class Session:
             ('xunlei', 'https://xluser-ssl.xunlei.com/v1/auth/token')}
         shield_error = self.provider == 'xunlei' and (parsed.hostname == 'api-pan.xunlei.com'
             or parsed.path == '/v1/shield/captcha/init')
+        offline_list = (self.provider == '115' and method == 'GET' and url.split('?', 1)[0] == OFFLINE_115
+                        and query.get('ac') == 'task_lists')
         def _check():
             if self.operation is not None:
                 self.operation.check()
@@ -464,10 +466,13 @@ class Session:
                     reply = self.opener.open(Request(url, data=data, headers=headers), timeout=timeout)
                 except HTTPError as error:
                     if not (error.code == 400 and oauth_error or error.code in (400, 401, 403) and shield_error
+                            or offline_list and error.code in (401, 403)
                             or error.code in (301, 302, 303, 307, 308) and metadata):
                         raise
-                    reply = error  # OAuth pending is structured, bounded JSON, not success.
+                    reply = error  # Classify these route-specific responses before reading a body.
                 with reply:
+                    if offline_list and reply.status == 401:
+                        raise PanError('PAN_115_OFFLINE_UNAUTHORIZED')
                     if reply.status == 429:
                         hdr = reply.headers.get('Retry-After')
                         raise RateLimited(retry_after(hdr), raw_delay=raw_retry_after(hdr))

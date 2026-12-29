@@ -11,7 +11,7 @@ from bobbi_core import authenticated_cd2 as auth
 from bobbi_core.cd2 import CD2, CD2Error, field
 
 
-def clients(monkeypatch, *, rejected=False, barrier=None):
+def clients(monkeypatch, *, rejected=False, barrier=None, status='16'):
     calls, secrets, lock = [], [], Lock()
     def credentials():
         value = dict(username='fixture', password='fixture')
@@ -29,7 +29,7 @@ def clients(monkeypatch, *, rejected=False, barrier=None):
         if expired and barrier:
             barrier.wait(2)
         if expired:
-            raise CD2Error('16')
+            raise CD2Error(status)
         return [b'result']
     monkeypatch.setattr(CD2, 'rpc', rpc)
     # Also executable against the frozen old implementation: it exposes the
@@ -43,8 +43,9 @@ def clients(monkeypatch, *, rejected=False, barrier=None):
     return providers, calls, secrets
 
 
-def test_concurrent_expiration_is_one_login_across_io_lanes(monkeypatch):
-    providers, calls, secrets = clients(monkeypatch, barrier=Barrier(2))
+@pytest.mark.parametrize('status', ['16', 'http-401'])
+def test_concurrent_expiration_is_one_login_across_io_lanes(monkeypatch, status):
+    providers, calls, secrets = clients(monkeypatch, barrier=Barrier(2), status=status)
     try:
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda p: p.rpc('GetSubFiles'), providers))
@@ -66,8 +67,9 @@ def test_rejected_login_backoff_is_shared_not_per_lane(monkeypatch):
         for p in providers: p.session.close()
 
 
-def test_failed_mutation_is_not_replayed_and_next_lane_reuses_renewal(monkeypatch):
-    providers, calls, _ = clients(monkeypatch)
+@pytest.mark.parametrize('status', ['16', 'http-401'])
+def test_failed_mutation_is_not_replayed_and_next_lane_reuses_renewal(monkeypatch, status):
+    providers, calls, _ = clients(monkeypatch, status=status)
     try:
         with pytest.raises(CD2Error): providers[0].rpc('AddOfflineFiles')
         assert providers[1].rpc('GetSubFiles') == [b'result']
@@ -92,12 +94,13 @@ def test_new_generation_of_same_token_still_suppresses_late_renewal(monkeypatch)
         for p in providers: p.session.close()
 
 
-def test_second_read_failure_is_not_an_unbounded_retry(monkeypatch):
+@pytest.mark.parametrize('status', ['16', 'http-401'])
+def test_second_read_failure_is_not_an_unbounded_retry(monkeypatch, status):
     calls = []
     def rpc(self, method, payload=b''):
         calls.append(method)
         if method == 'GetToken': return [field(1, 1) + field(3, 'still-rejected')]
-        raise CD2Error('16')
+        raise CD2Error(status)
     monkeypatch.setattr(CD2, 'rpc', rpc)
     p = auth.AuthenticatedCD2('expired', 'http://127.0.0.1:19798/',
                              lambda: dict(username='fixture', password='fixture'))
@@ -106,6 +109,17 @@ def test_second_read_failure_is_not_an_unbounded_retry(monkeypatch):
         assert calls == ['GetSubFiles', 'GetToken', 'GetSubFiles']
     finally:
         p.session.close()
+
+
+@pytest.mark.parametrize('status', ['http-403', 'http-502', '7'])
+def test_other_errors_never_trigger_a_login(monkeypatch, status):
+    providers, calls, secrets = clients(monkeypatch, status=status)
+    try:
+        with pytest.raises(CD2Error):
+            providers[0].rpc('GetSubFiles')
+        assert calls == ['GetSubFiles'] and not secrets
+    finally:
+        for p in providers: p.session.close()
 
 
 def test_shared_auth_never_crosses_endpoints_and_rejected_client_closes(monkeypatch):
