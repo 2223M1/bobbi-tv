@@ -525,9 +525,6 @@ class StandardPlayback:
         operation = body.get('operation')
         if operation == 'login_checkpoint':
             return {} if self.player.isPlaying() else self.session.dispatch(body)
-        if operation == 'select' and 'after_login' in body:
-            if self.player.isPlaying() or not self.session.can_select_after_login(body['after_login']):
-                return {}  # Superseded during QR. Leave the newer subtitles and preparation alone.
         if operation == 'resource_snapshot' and len(body) == 1:
             return self._resource_snapshot()
         if operation == 'font_preflight_guard':
@@ -540,46 +537,9 @@ class StandardPlayback:
                         and not self.player.isPlaying() and self.host.check_profile())
             return {'allowed': self.host.accounts.run_if_current(row['account'], idle) is True}
         if operation in ('torrent_reserve', 'torrent_current', 'torrent_bind'):
-            import re
-            request, chosen = body.get('request_id'), body.get('selection_identity')
-            if (not self.session.current_request(request) or not isinstance(chosen, str)
-                    or not re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen)):
-                return {}
-            row = self.session.current
-            target = row.get('offline_target')
-            if target and target['selection_identity'] != chosen:
-                return {}
-            if operation == 'torrent_reserve' and row['state'] == 'selected':
-                if row.setdefault('torrent_selection', chosen) != chosen:
-                    return {}
-                if chosen.startswith('transport:') and not row.get('offline_115'):
-                    # Local URL playback grants no later right to share the swarm.
-                    row.update(local_bt=True, prepare_checked=True)
-            if row.get('torrent_selection') != chosen or row['state'] not in ('selected', 'submitted'):
-                return {}
-            if operation == 'torrent_bind':
-                from bobbi_core.public_torrent import valid_binding
-                if (not valid_binding(body) or not row.get('offline_115') or not target
-                        or target['info_hash'] and target['info_hash'] != body['info_hash']
-                        or row['state'] != 'selected' or row['generation'] != body['generation']
-                        or not self.host.check_profile()
-                        or row.setdefault('source_info_hash', body['info_hash']) != body['info_hash']):
-                    return {}
-            proof = {'source_info_hash': row['source_info_hash']} if 'source_info_hash' in row else {}
-            return dict(request_id=request, generation=row['generation'], state=row['state'],
-                        selection_identity=chosen, account=deepcopy(row['account']), **proof)
+            return self.session.torrent_ticket(body, self.host.check_profile)
         if operation == 'select':
-            prior = self.session.current
-            target = body.get('replace_request')
-            if (target and prior and prior['state'] in ('selected', 'submitted', 'playing')
-                    and target != prior['request_id']):
-                return {}  # Another selection won while the picker was closing.
-            replacing = (prior and prior['state'] == 'playing' and target == prior['request_id']
-                         and body['request_id'] != target and prior['account'] == body['account'])
-            self.clear_subtitle_state()
-            from bobbi_platform.prepared_sessions import from_host
-            self.prepared_request = body.get('request_id')
-            self.prepared_session = from_host(self.host, body.get('account'))
+            return self._select(body)
         if operation in ('watch_picker', 'picker_offer'):
             from lib.utils.player.next_source_picker import picker_request
             return picker_request(self, body)
@@ -651,7 +611,26 @@ class StandardPlayback:
                     self._attach_seek_gate(row, result)
             return result
         result = self.session.dispatch(body)
-        if operation == 'select' and replacing and result.get('request_id') == body['request_id']:
+        self._publish_next_summary()
+        return result
+
+    def _select(self, body):
+        if 'after_login' in body:
+            if self.player.isPlaying() or not self.session.can_select_after_login(body['after_login']):
+                return {}  # Superseded during QR. Leave the newer subtitles and preparation alone.
+        prior = self.session.current
+        target = body.get('replace_request')
+        if (target and prior and prior['state'] in ('selected', 'submitted', 'playing')
+                and target != prior['request_id']):
+            return {}  # Another selection won while the picker was closing.
+        replacing = (prior and prior['state'] == 'playing' and target == prior['request_id']
+                     and body['request_id'] != target and prior['account'] == body['account'])
+        self.clear_subtitle_state()
+        from bobbi_platform.prepared_sessions import from_host
+        self.prepared_request = body.get('request_id')
+        self.prepared_session = from_host(self.host, body.get('account'))
+        result = self.session.dispatch(body)
+        if replacing and result.get('request_id') == body['request_id']:
             self._stop_replaced_video(prior, body['request_id'])
         self._publish_next_summary()
         return result

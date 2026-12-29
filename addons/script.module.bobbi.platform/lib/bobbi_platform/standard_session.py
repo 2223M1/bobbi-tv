@@ -152,6 +152,37 @@ class StandardSession:
             return False
         return row.setdefault('offline_intent', deepcopy(intent)) == intent
 
+    def torrent_ticket(self, body, check_profile):
+        """Bind one selection to a torrent. A download gains a hash only after inspection."""
+        operation = body['operation']
+        request, chosen = body.get('request_id'), body.get('selection_identity')
+        if (not self.current_request(request) or not isinstance(chosen, str)
+                or not re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen)):
+            return {}
+        row = self.current
+        target = row.get('offline_target')
+        if target and target['selection_identity'] != chosen:
+            return {}
+        if operation == 'torrent_reserve' and row['state'] == 'selected':
+            if row.setdefault('torrent_selection', chosen) != chosen:
+                return {}
+            if chosen.startswith('transport:') and not row.get('offline_115'):
+                # Local URL playback grants no later right to share the swarm.
+                row.update(local_bt=True, prepare_checked=True)
+        if row.get('torrent_selection') != chosen or row['state'] not in ('selected', 'submitted'):
+            return {}
+        if operation == 'torrent_bind':
+            from bobbi_core.public_torrent import valid_binding
+            if (not valid_binding(body) or not row.get('offline_115') or not target
+                    or target['info_hash'] and target['info_hash'] != body['info_hash']
+                    or row['state'] != 'selected' or row['generation'] != body['generation']
+                    or not check_profile()
+                    or row.setdefault('source_info_hash', body['info_hash']) != body['info_hash']):
+                return {}
+        proof = {'source_info_hash': row['source_info_hash']} if 'source_info_hash' in row else {}
+        return dict(request_id=request, generation=row['generation'], state=row['state'],
+                    selection_identity=chosen, account=deepcopy(row['account']), **proof)
+
     def dispatch(self, body):
         operation = body.get('operation')
         if operation == 'login_checkpoint':
