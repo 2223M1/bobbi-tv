@@ -242,6 +242,7 @@
       "lib/bobbi_core/episode_order.py",
       "lib/bobbi_core/episode_revision.py",
       "lib/bobbi_core/episode_scope.py",
+      "lib/bobbi_core/episode_sequence.py",
       "lib/bobbi_core/file_evidence.py",
       "lib/bobbi_core/file_media_facts.py",
       "lib/bobbi_core/file_ref.py",
@@ -262,6 +263,7 @@
       "lib/bobbi_core/library_directory.py",
       "lib/bobbi_core/library_labels.py",
       "lib/bobbi_core/manual_subtitle.py",
+      "lib/bobbi_core/matroska_hdr.py",
       "lib/bobbi_core/matroska_qualification.py",
       "lib/bobbi_core/media_library_index.py",
       "lib/bobbi_core/media_pointer.py",
@@ -281,6 +283,7 @@
       "lib/bobbi_core/original_audio.py",
       "lib/bobbi_core/pack_media_equivalence.py",
       "lib/bobbi_core/pack_parser.py",
+      "lib/bobbi_core/pack_selection.py",
       "lib/bobbi_core/playback_completion.py",
       "lib/bobbi_core/playback_request.py",
       "lib/bobbi_core/playback_start_facts.py",
@@ -288,7 +291,9 @@
       "lib/bobbi_core/preparation_client.py",
       "lib/bobbi_core/preparation_host.py",
       "lib/bobbi_core/preparation_intake.py",
+      "lib/bobbi_core/preparation_pack.py",
       "lib/bobbi_core/preparation_worker.py",
+      "lib/bobbi_core/prepared_continuity.py",
       "lib/bobbi_core/prepared_index.py",
       "lib/bobbi_core/prepared_protection.py",
       "lib/bobbi_core/prepared_qualification.py",
@@ -365,7 +370,8 @@
       "lib/bobbi_core/typed_ref.py",
       "lib/bobbi_core/ui_properties.py",
       "lib/bobbi_core/video_context.py",
-      "resources/cinema/episode-mappings.json"
+      "resources/cinema/episode-mappings.json",
+      "resources/cinema/release-orders.json"
     ],
     "script.module.requests": [
       "addon.xml",
