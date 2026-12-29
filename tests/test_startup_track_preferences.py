@@ -1,4 +1,6 @@
 """Real startup controller, ListItem and OSD against a stock Kodi RPC fixture."""
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace as NS
 import sys
 
@@ -28,6 +30,112 @@ def tracks(pad, monkeypatch):
 
 AUDIO = ('Player.SetAudioStream', dict(playerid=1, stream=5))
 SUBTITLE = ('Player.SetSubtitle', dict(playerid=1, subtitle=10, enable=True))
+
+
+@pytest.mark.parametrize('outcome', ['attach', 'embedded', 'no_match', 'changed_file', 'late_index'])
+def test_empty_table_starts_one_lookup_but_only_commits_after_embedded_grace(
+        tracks, product, tmp_path, monkeypatch, outcome):
+    from bobbi_core.subtitle_candidates import publish
+    p = tracks
+    p.settings['auto_audio'] = False
+    embedded = p.sub_rows
+    p.sub_rows, p.sub, p.visible = [], None, False
+    saved = publish(b'fixture', '.srt', tmp_path)
+    lookups = []
+
+    def discover(data, host, deadline, cancelled):
+        lookups.append(data['_account'])
+        if outcome != 'no_match':
+            return dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+
+    monkeypatch.setattr(product.module, 'discover', discover)
+    p.dialog.notification = lambda *a, **kw: None
+    start = product.clock[0]
+    p.start()
+    product.actor.subtitle_worker.join(1)
+    assert lookups == [p.row['account']]
+    product.clock[0] = start + 1.4
+    p.actor.tick()
+    assert not p.state.subtitles and not p.changes()
+    if outcome in ('embedded', 'late_index'):
+        p.sub_rows = embedded
+        if outcome == 'embedded':
+            p.sub = 0
+    if outcome == 'changed_file':
+        Path(saved['path']).chmod(0o600)
+        Path(saved['path']).write_bytes(b'changed')
+    product.clock[0] = start + 1.5
+    p.actor.tick()
+    reads = list(p.reads)
+    for _ in range(10):
+        p.actor.tick()
+    assert p.reads == reads
+    if outcome == 'late_index':
+        assert not p.state.subtitles and not p.changes()
+        p.sub = 0
+        p.actor.player.onAVChange()
+        p.actor.tick()
+    assert p.state.subtitles == ([saved['path']] if outcome == 'attach' else [])
+    assert p.changes() == ([SUBTITLE] if outcome in ('embedded', 'late_index') else [])
+    product.clock[0] = start + 4
+    p.start()
+    assert len(lookups) == 1 and p.actor.subtitle_worker is None
+
+
+@pytest.mark.parametrize('winner', ['embedded', 'manual'])
+def test_a_late_embedded_table_or_osd_pick_cancels_the_inflight_lookup(tracks, product, monkeypatch, winner):
+    p = tracks
+    p.settings['auto_audio'] = False
+    embedded = p.sub_rows
+    p.sub_rows, p.sub, p.visible = [], None, False
+    started, release = Event(), Event()
+    checks = []
+
+    def discover(data, host, deadline, cancelled):
+        checks.append(cancelled)
+        started.set()
+        release.wait(3)
+        return {'file': 'late.ass'}
+
+    monkeypatch.setattr(product.module, 'discover', discover)
+    p.start()
+    worker = p.actor.subtitle_worker
+    try:
+        assert started.wait(1) and not checks[0]()
+        p.sub_rows, p.sub, p.visible = embedded, 0, True
+        if winner == 'manual':
+            p.open()
+            p.panel('subtitle')
+            p.pick('toggle')
+        p.actor.player.onAVChange()
+        p.actor.tick()
+        assert checks[0]()
+    finally:
+        release.set()
+        worker.join(1)
+    p.actor.tick()
+    assert not p.row.get('subtitle') and not p.state.subtitles
+    assert (SUBTITLE in p.changes()) == (winner == 'embedded')
+
+
+@pytest.mark.parametrize('change', ['manual', 'profile', 'shutdown', 'same_request'])
+def test_finished_empty_table_lookup_is_rechecked_before_the_owner_publishes_it(tracks, change):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub_rows, p.sub, p.visible = [], None, False
+    p.start()
+    p.actor.subtitle_worker.join(1)
+    assert p.actor.subtitle_job['result']
+    if change == 'manual':
+        p.row['tracks'].finish()
+    elif change == 'profile':
+        p.profile = False
+    elif change == 'shutdown':
+        p.actor.host.stopping.set()
+    else:
+        p.actor.session.select(p.row['request_id'], p.row['account'])
+    p.actor.tick()
+    assert not p.actor.session.current.get('subtitle') and not p.state.subtitles
 
 
 @pytest.fixture

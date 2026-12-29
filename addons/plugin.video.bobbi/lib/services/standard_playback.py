@@ -612,12 +612,14 @@ class StandardPlayback:
         if self.subtitle_worker and not self.subtitle_worker.is_alive():
             self.subtitle_worker.join()
             job, self.subtitle_job, self.subtitle_worker = self.subtitle_job, None, None
-            if (self.session.current_request(job['request_id']) and job.get('result')
-                    and self.session.current['cancel'] is job['cancel'] and not job['cancel'].is_set()
-                    and self._candidate_current(job['result'])
-                    and not (self.session.current.get('data') or {}).get('_manual_subtitles')
+            row = self.session.current
+            # A manual pick or an embedded track may have won after the
+            # worker's final cancellation check, before this owner tick.
+            if (job.get('result') and not job['stop'].is_set() and not self.host.stopping.is_set()
+                    and self.session.current_request(job['request_id']) and row['cancel'] is job['cancel']
+                    and not row.get('manual_subtitle') and not row['data'].get('_manual_subtitles')
+                    and self.host.check_profile() and self._candidate_current(job['result'])
                     and time.monotonic() < job['deadline']):
-                row = self.session.current
                 row['subtitle'] = job['result']
 
     def start_discovery(self, row, stop):
@@ -626,11 +628,12 @@ class StandardPlayback:
             return False
         data = dict(row.get('subtitle_context', {}), **compact_subtitle_data(row['data']))
         job = self.subtitle_job = dict(request_id=row['request_id'], data=deepcopy(data),
-            cancel=row['cancel'], deadline=time.monotonic() + 30)
+            cancel=row['cancel'], stop=stop, deadline=time.monotonic() + 30)
         def work():
             try:
                 accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
-                cancelled = lambda: stop.is_set() or job['cancel'].is_set() or not accounts.is_current(job['data']['_account'])
+                cancelled = lambda: (stop.is_set() or job['cancel'].is_set() or self.host.stopping.is_set()
+                                     or not accounts.is_current(job['data']['_account']))
                 job['result'] = discover(job['data'], self.host, job['deadline'], cancelled)
                 if cancelled():
                     job['result'] = None

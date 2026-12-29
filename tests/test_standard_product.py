@@ -469,6 +469,7 @@ def test_late_embedded_full_track_beats_external_and_respects_off(product, track
     product.actor.session.next_loader = None
     product.state.table.update(rows=[], visible=False, current=None)
     handoff(product, selected(product))
+    product.actor.subtitle_worker.join(1)
     product.actor.player.onAVStarted()
     product.clock[0] += 1
     product.state.table.update(current=0, rows=[dict(index=0,language='eng',isdefault=False),

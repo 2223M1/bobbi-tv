@@ -7,6 +7,7 @@ from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 
 
 _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError)
+_EMBEDDED_GRACE = 1.5
 _COMMENTARY = re.compile(r'\bcommentary\b|评论音轨|評論音軌|导演解说|導演解說', re.I)
 
 
@@ -68,7 +69,7 @@ class PlaybackSubtitleController:
         self.baseline = None
         self.audio_language = self.subtitle_language = None
         self.stop = Event()
-        self.audio_checked = self.searched = False
+        self.audio_checked = self.searched = self.candidate_seen = False
         self.failures = set()
 
     def finish(self):
@@ -85,21 +86,27 @@ class PlaybackSubtitleController:
                 self.finish()
                 return
         now = owner.session.clock()
-        if now - self.started > 2 or row.get('manual_audio'):
+        age = now - self.started
+        if age > 2 or row.get('manual_audio'):
             self.audio_checked = True
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
         pending = self.searched and (owner.subtitle_worker is not None or row.get('subtitle'))
-        if now - self.started > (32 if pending else 8):
+        if age > (32 if pending else 8):
             self.finish()
             return
-        if (self.revision == owner.stream_revision and now < self.due
-                and (self.stop.is_set() or not row.get('subtitle'))):
+        # Wake once for a ready file. An index that lags its table should
+        # not turn a cached result into an RPC poll on every playback tick.
+        ready = age >= _EMBEDDED_GRACE and row.get('subtitle') and not self.stop.is_set()
+        if self.revision == owner.stream_revision and now < self.due and (self.candidate_seen or not ready):
             return
-        self.due = now + (.35 if now - self.started < 4 else .8)
+        self.candidate_seen = bool(ready)
+        self.due = now + (.35 if age < 4 else .8)
+        if age < _EMBEDDED_GRACE:
+            self.due = min(self.due, self.started + _EMBEDDED_GRACE)
         self.revision = owner.stream_revision
         try:
-            self._check(owner, row, now - self.started)
+            self._check(owner, row, age)
         except _OBSERVATION_ERRORS as error:
             reason = type(error).__name__
             if reason not in self.failures:
@@ -132,7 +139,9 @@ class PlaybackSubtitleController:
         projection = None
 
         def current():
-            if (owner.session.current is not row or owner.closed or not owner.host.check_profile()
+            if (owner.session.current is not row or row['data'] is not data or owner.closed
+                    or owner.bound != row['request_id'] or owner.bound_epoch != row['generation']
+                    or owner.host.stopping.is_set() or not owner.host.check_profile()
                     or not owner.player.isPlayingVideo()):
                 return False
             if projection is None:
@@ -142,9 +151,7 @@ class PlaybackSubtitleController:
                 # The bare RPC label never grants control. Require both live
                 # full paths and the actual item's request, without tag fallback.
                 item = owner.player.getPlayingItem()
-                same = (row['data'] is data and owner.bound == row['request_id']
-                        and owner.bound_epoch == row['generation'] and not owner.host.stopping.is_set()
-                        and _local_bt_projection(row, projection[0]) == projection
+                same = (_local_bt_projection(row, projection[0]) == projection
                         and item.getProperty('bobbi.standard.request') == row['request_id']
                         and item.getPath() == owner.player.getPlayingFile() == projection[1])
             return (same and owner.session.current is row and owner.session.current_request(row['request_id'])
@@ -180,10 +187,16 @@ class PlaybackSubtitleController:
         if (self.stop.is_set() or owner.stream_revision != self.revision
                 or owner.session.current is not row or not owner.host.check_profile()):
             return
+
+        def permitted(language):
+            if (not language or self.subtitle_language not in (None, language) or self.stop.is_set()
+                    or row.get('manual_subtitle') or data.get('_manual_subtitles') or data.get('subtitles_path')):
+                self.finish()
+                return False
+            return True
+
         language = preferred_subtitle()
-        if (not language or self.subtitle_language not in (None, language) or row.get('manual_subtitle')
-                or data.get('_manual_subtitles') or data.get('subtitles_path')):
-            self.finish()
+        if not permitted(language):
             return
         self.subtitle_language = language
         before = read('subtitle')
@@ -214,27 +227,33 @@ class PlaybackSubtitleController:
         elif language.casefold() not in CHINESE_CODES:
             return
         elif not candidate:
-            if not self.searched and age >= 1.5 and current():
+            # An empty first table is common with slow demuxers. Overlap the
+            # lookup with startup but keep the full embedded-track window.
+            if (not self.searched and (not before['rows'] or age >= _EMBEDDED_GRACE)
+                    and permitted(preferred_subtitle()) and current()):
                 self.searched = owner.start_discovery(row, self.stop)
+            return
+        elif age < _EMBEDDED_GRACE:
             return
         if read('subtitle')['proof'] != before['proof']:
             return
-        if (preferred_subtitle() != language or row.get('manual_subtitle') or data.get('_manual_subtitles')
-                or data.get('subtitles_path') or self.stop.is_set()):
-            self.finish()
+        if not permitted(preferred_subtitle()) or not current():
             return
-        if not current():
-            return
+        if not choice:
+            from bobbi_core.manual_subtitle import matches
+            if (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)
+                    or not matches(candidate['file'], candidate)):
+                self.finish()
+                owner.host.report('SUBTITLE_CANDIDATE_CHANGED')
+                return
+            if not current() or not permitted(preferred_subtitle()):
+                return
         # Never replay an uncertain setter. A user action after this point wins.
         self.finish()
         if choice:
             rpc('Player.SetSubtitle', dict(playerid=before['player'], subtitle=choice['index'], enable=True))
             owner.host.report('SUBTITLE_EMBEDDED_ENABLED')
         else:
-            from bobbi_core.manual_subtitle import matches
-            if not (owner._candidate_current(candidate) and matches(candidate['file'], candidate) and current()):
-                owner.host.report('SUBTITLE_CANDIDATE_CHANGED')
-                return
             owner.player.setSubtitles(candidate['file'])
             owner.host.report('SUBTITLE_EXTERNAL_ATTACHED')
             import xbmcgui
