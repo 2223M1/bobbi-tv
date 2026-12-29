@@ -89,6 +89,53 @@ def handoff(product, data):
     return item
 
 
+@pytest.mark.parametrize('case', ['replace', 'background', 'changed_item', 'changed_path',
+                                  'changed_profile', 'missing_tag', 'late_stop', 'lost_reply'])
+def test_picker_stops_only_the_attached_video_once_before_resolving(product, monkeypatch, case):
+    from bobbi_platform import kodi, runtime
+
+    actor, state = product.actor, product.state
+    actor.session.next_loader = None
+    old = selected(product)
+    item = handoff(product, old)
+    commands = []
+
+    def send(method, params):
+        commands.append((method, params))
+        if case == 'lost_reply':
+            raise RuntimeError('lost')
+        return 'OK'
+
+    monkeypatch.setattr(kodi, 'rpc', send)
+    select = dict(operation='select', request_id='b' * 32, account=product.account)
+    if case != 'background':
+        select['replace_request'] = old['request_id']
+    assert runtime._ownership_request('standard_playback', select)
+    if case == 'changed_item':
+        item.setProperty('bobbi.standard.request', 'd' * 32)
+    if case == 'changed_path':
+        state.url += '.replacement'
+    if case == 'changed_profile':
+        actor.host.check_profile = lambda: False
+    if case == 'missing_tag':
+        item.props.clear()
+        item.ids.clear()
+    if case == 'late_stop':
+        state.playing = False
+    assert actor.dispatch(select)['request_id'] == select['request_id']
+    assert actor.session.current['state'] == 'selected'
+    expected = [('Player.Stop', {'playerid': 1})] if case in ('replace', 'lost_reply') else []
+    assert commands == expected
+    assert state.saved[-1]['terminal_reason'] == 'SUPERSEDED'
+    assert not state.saved[-1]['completed']
+    if expected:
+        actor.player.onPlayBackStopped()
+        state.playing = False
+        actor.tick()
+        assert actor.session.current_request(select['request_id'])
+        assert commands == expected
+
+
 def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, monkeypatch):
     data = selected(product)
     product.actor.dispatch(dict(operation='subtitle_start', request_id=data['request_id'], data=data))

@@ -111,6 +111,25 @@ def picker(monkeypatch):
     return state
 
 
+@pytest.mark.parametrize('manual', [True, False])
+def test_only_manual_picker_sends_the_playing_request_for_replacement(picker, manual, monkeypatch):
+    playing = 'a' * 32
+    monkeypatch.setattr(sys.modules['xbmc'], 'Player', lambda: SimpleNamespace(
+        isPlayingVideo=lambda: True,
+        getPlayingItem=lambda: SimpleNamespace(getProperty=lambda k: playing)), raising=False)
+    window = picker.window([])
+    window._source_interacted = manual
+    invoke = picker.module.call
+    selections = []
+    def record(action, body):
+        if body.get('operation') == 'select':
+            selections.append(body)
+        return invoke(action, body)
+    monkeypatch.setattr(picker.module, 'call', record)
+    picker.module.queue_selected(window, source())
+    assert selections[0].get('replace_request') == (playing if manual else None)
+
+
 @pytest.mark.parametrize('handle', [17, -1])
 def test_one_stock_handoff_preserves_exact_chosen_object_identity(picker, handle, monkeypatch):
     chosen = source()

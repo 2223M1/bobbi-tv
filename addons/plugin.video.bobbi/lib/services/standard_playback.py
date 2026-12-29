@@ -619,9 +619,31 @@ class StandardPlayback:
                 if row and row.get('torrent_selection'):
                     self._attach_seek_gate(row, result)
             return result
+        prior = self.session.current
+        replacing = (operation == 'select' and prior and prior['state'] == 'playing'
+                     and body.get('replace_request') == prior['request_id']
+                     and body['request_id'] != prior['request_id'] and prior['account'] == body['account'])
         result = self.session.dispatch(body)
+        if replacing and result.get('request_id') == body['request_id']:
+            self._stop_replaced_video(prior, body['request_id'])
         self._publish_next_summary()
         return result
+
+    def _stop_replaced_video(self, prior, request):
+        """Release the old decoder on a manual switch, before slow source IO."""
+        from bobbi_platform.kodi import rpc
+        from bobbi_platform.standard_session import matches_path
+        from bobbi_platform.standard_subtitle_ui import request_id
+        try:
+            if (self.bound == prior['request_id'] and self.bound_epoch == prior['generation']
+                    and self.session.current_request(request) and self.player.isPlayingVideo()
+                    and matches_path(prior['data'], self.player.getPlayingFile())
+                    and request_id(self.player) == self.bound and self.host.check_profile()):
+                # Kodi 21 queues the video-only RPC. Player.stop() blocks the
+                # selection call while Kodi drains the decoder and audio sink.
+                rpc('Player.Stop', {'playerid': 1})
+        except (AttributeError, RuntimeError, ValueError, OSError):
+            self.host.report('REPLACED_VIDEO_STOP_UNCONFIRMED')  # Never resend a late stop.
 
     def _publish_next_summary(self):
         try:

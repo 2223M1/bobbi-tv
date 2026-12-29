@@ -179,6 +179,9 @@ def _ownership_request(action, body):
             fields.add('offline_115')
         elif body.get('local_bt') is True:
             fields.add('local_bt')
+        previous = body.get('replace_request')
+        if isinstance(previous, str) and re.fullmatch('[0-9a-f]{32}', previous) and previous != request:
+            fields.add('replace_request')
         return set(body) == fields and isinstance(body.get('account'), dict)
     if operation == 'register':
         data = body.get('data')

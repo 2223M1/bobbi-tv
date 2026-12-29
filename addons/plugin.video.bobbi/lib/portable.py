@@ -299,6 +299,16 @@ def offline_115_available(window, source):
         return False
 
 
+def _playing_request():
+    from bobbi_platform.standard_subtitle_ui import request_id
+    try:
+        player = xbmc.Player()
+        if player.isPlayingVideo():
+            return request_id(player)
+    except (AttributeError, RuntimeError):
+        return None  # A transition is not permission to stop another player.
+
+
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
                    local_subtitle_origin='local', *, offline_115=False, local_bt=False):
     if window._selection_locked or not selection_current(window):
@@ -335,6 +345,10 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
             from bobbi_platform.standard_subtitle_ui import SelectedSubtitle
             manual = SelectedSubtitle(local_subtitle, local_subtitle_origin,
                                       window.item_information['request_id'], account)
+        if getattr(window, '_source_interacted', False):
+            playing = _playing_request()
+            if playing:
+                selection_args['replace_request'] = playing
         selection = _control(window, 'standard_playback', dict(operation='select',
             request_id=window.item_information['request_id'], account=account, **selection_args))
         if not isinstance(selection, dict) or selection.get('request_id') != window.item_information['request_id']:
