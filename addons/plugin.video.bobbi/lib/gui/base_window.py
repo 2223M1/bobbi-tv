@@ -151,7 +151,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         elif action_id != 7:
             self.handle_action(action_id, self.getFocusId())
 
-    def _ensure_playback_info(self, source: TorrentStream, *, offline_115=False, local_bt=False):
+    def _ensure_playback_info(self, source: TorrentStream, *, offline_115=False, local_bt=False, defer_prepared=False):
         from lib.clients.catalog_providers import provider_for, resolve_source
         catalog_provider = provider_for(source)
         if catalog_provider:
@@ -204,7 +204,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             url=url,
             magnet=magnet,
             is_torrent=is_torrent,
-            offline_115=offline_115 or local_bt,
+            offline_115=offline_115 or local_bt, defer_prepared=defer_prepared,
         )
         if offline_115:
             from lib.utils.player.utils import get_jacktorr_url
@@ -301,6 +301,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         pack_select: bool = False,
         *,
         offline_115: bool = False,
+        defer_prepared: bool = False,
     ) -> Dict[str, Any]:
         """Prepare the source data dictionary for resolving playback."""
         restricted_range = bool(getattr(source, 'requiresCatalogEpisodeProof', False))
@@ -400,7 +401,8 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             value = metadata.get(source_key, behavior_hints.get(source_key))
             if value is not None:
                 playback_data[target_key] = value
-        if playback_data.get('selection_policy') == 'exact' and playback_data.get('prepared_resource_id'):
+        if (not defer_prepared and playback_data.get('selection_policy') == 'exact'
+                and playback_data.get('prepared_resource_id')):
             from lib.clients.bobbi_library import load_prepared_index, PreparedSourceUnavailable
             from bobbi_core.prepared_transport import playback_path
             session = getattr(self, 'prepared_session', None)

@@ -202,6 +202,25 @@ def resolve_selected(data, cancelled, *, session=None):
         if not verified:
             raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
         entry = verified['entry']
+        if (data.get('prepared_source_info_hash') != entry.get('prepared_source_info_hash')
+                or data.get('prepared_version_key') != entry.get('prepared_version_key')):
+            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+        if entry.get('video_context'):
+            from bobbi_core.video_context import checked_video
+            context = checked_video(entry['video_context'])
+            selected = context['selected']
+            if (selected['source_info_hash'] != data['prepared_source_info_hash']
+                    or context['release_key'] != data['prepared_version_key']
+                    or selected['torrent_file_bytes'] != entry['bytes']):
+                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+            # A prepared card and its original magnet should carry the same
+            # subtitle evidence, including when Kodi reopens a cached row.
+            metadata = dict(info_hash=selected['source_info_hash'],
+                            file=dict(id=selected['torrent_file_id'], path=selected['torrent_path'],
+                                      length=selected['torrent_file_bytes']))
+            if data.get('_torrent', metadata) != metadata:
+                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+            data['_torrent'] = metadata
         data.update(url=playback_path(snapshot['mount_root'], entry),
                     source_title=entry['title'], video_context=entry.get('video_context'),
                     subtitles_path=[] if entry.get('_playback_url') else [local_path(snapshot['mount_root'], path)

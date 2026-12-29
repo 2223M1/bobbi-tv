@@ -503,6 +503,10 @@ def manual_modal(window, base_modal):
                     data = dict(source_data, **resolved)
                     for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
                         data.pop(flag, None)
+            elif source.type == 'Direct' and getattr(source, 'preparedResourceId', ''):
+                # resolve_selected below owns the fresh ID/path/size check and
+                # the only usable address. Do not issue a throwaway URL here.
+                data = window._ensure_playback_info(source, defer_prepared=True)
             else:
                 data = window._ensure_playback_info(source)
             if not data:

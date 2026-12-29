@@ -99,6 +99,22 @@ def configure_torrent_input(item, url, metadata):
         pass
 
 
+def _prepared_input(url, data):
+    # Only complete, verified CD2 video contexts can opt into the built-in
+    # input. LAN, share, mounted and arbitrary HTTP sources keep Kodi defaults.
+    from bobbi_core.prepared_transport import checked_url
+    from bobbi_core.video_context import checked_video
+    try:
+        selected = checked_video(data['video_context'])
+        source = selected['selected']
+        return (data.get('selection_policy') == 'exact' and checked_url(url) == data['url']
+                and selected['release_key'] == data['prepared_version_key']
+                and source['source_info_hash'] == data['prepared_source_info_hash']
+                and source['torrent_path'].lower().endswith(('.mkv', '.mp4', '.m4v', '.webm')))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
 def make_item(url, data):
     import xbmcgui
     item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url)
@@ -110,6 +126,9 @@ def make_item(url, data):
             item.setMimeType(data['mime'])
     if data.get('resolved_backend') == 'local_torrserver' and not data.get('prepared_resource_id'):
         configure_torrent_input(item, url, data.get('_torrent'))
+    elif data.get('prepared_resource_id') and _prepared_input(url, data):
+        item.setContentLookup(False)
+        item.setProperty('inputstream', 'inputstream.ffmpeg')
     video_info = dict(data.get('video_info') or {})
     if data.get('title') and 'title' not in video_info:
         video_info['title'] = data['title']

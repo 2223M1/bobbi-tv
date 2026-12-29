@@ -284,3 +284,24 @@ def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
     result = Resolver(backend, owner, SimpleNamespace(), clock=clock).resolve(request())
     assert picked == [rows[1]] and result['file'] == rows[1]
     assert result['file_evidence'] == 'USER_CONFIRMED_FILE'
+
+
+def test_verified_cd2_replay_preserves_selected_subtitle_context(picker, ready):
+    from lib.services.standard_playback import resolve_selected
+    from bobbi_platform.kodi import _prepared_input
+    row = ready.projection['titles'][0]['sources'][0]
+    data = dict(ready.data, prepared_resource_id=row['key'], prepared_source_info_hash=HASH,
+                prepared_version_key=row['prepared_version_key'])
+    url = 'http://127.0.0.1:19798/static/http/file.mkv'
+    def resolve(*args, **kwargs):
+        assert kwargs['return_verification']
+        return dict(entry=dict(row, _playback_url=url), verification={})
+    session = SimpleNamespace(load_index=lambda: ready.projection, resolve_entry=resolve)
+    result = resolve_selected(data, lambda: False, session=session)
+    assert result['_torrent'] == dict(file=FILE, info_hash=HASH)
+    assert _prepared_input(url, result)
+    for other in ('https://example.com/file.mkv', 'http://127.0.0.1:19798/file|foo=1', '/storage/a.mkv'):
+        assert not _prepared_input(other, dict(result, url=other))
+    assert not _prepared_input(url, dict(result, prepared_version_key='f'*64))
+    with pytest.raises(ValueError, match='SELECTED_CLOUD_FILE_CHANGED'):
+        resolve_selected(dict(data, prepared_source_info_hash='f'*40), lambda: False, session=session)
