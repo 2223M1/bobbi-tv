@@ -81,7 +81,14 @@ class SubtitlePreparation:
         if (request['source_info_hash'] != row['source_hash'] or request['account'] != row['account']
                 or request['destination'] != row['destination']):
             raise ValueError('Release target changed')
-        return digest(request['_selection']['metadata_sha256']), request['purpose'] == 'manual'
+        manual = request['purpose'] == 'manual'
+        if not manual and request['_selection'].get('metadata_backend') == SELECTED_BACKEND:
+            from .preparation import verified_pack_origin
+            origin = verified_pack_origin(self.queue.db, row['id'], request['media_id'], request['version_key'])
+            if not origin or origin['purpose'] != 'manual':
+                raise ValueError('Unproved selected file table')
+            manual = True
+        return digest(request['_selection']['metadata_sha256']), manual
 
     def _manual_revision(self, key):
         return self.queue.db.execute('''SELECT 1 FROM subtitle_current c JOIN subtitle_revisions r ON r.seq=c.revision

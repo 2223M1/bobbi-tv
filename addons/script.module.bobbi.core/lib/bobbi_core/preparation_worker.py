@@ -9,9 +9,10 @@ from dataclasses import dataclass
 import json
 import math
 import re
+import time
 from uuid import uuid4
 
-from .preparation import in_manual_window
+from .preparation import IDLE_TARGET, check_mapping, finished_task, in_manual_window, lookup_existing
 
 
 def _target_key(value):
@@ -21,7 +22,7 @@ def _target_key(value):
     return ('', '')
 
 
-def next_qualification_target(db, task, payload):
+def next_qualification_target(db, task, payload, *, now=None, playing=False):
     """Read the next unbound target; the cursor is scheduling, not proof.
 
     A missing/deleted/already-bound cursor still divides the canonical ordering.
@@ -30,12 +31,29 @@ def next_qualification_target(db, task, payload):
     payload = payload if isinstance(payload, dict) else {}
     preferred = _target_key(payload.get('_manual_target'))
     cursor = _target_key(payload.get('_qualification_cursor'))
-    row = db.execute('''SELECT t.payload FROM preparation_targets t WHERE t.task=?
+    if now is None:
+        # Read-only diagnostics can open a pre-extension ledger. Never install
+        # a schema, recover a task or discard its cursor just to inspect it.
+        now = time.time()
+        if not db.execute("""SELECT 1 FROM sqlite_master WHERE type='table'
+                AND name='preparation_target_schedule'""").fetchone():
+            row = db.execute('''SELECT t.payload FROM preparation_targets t WHERE t.task=?
+                AND NOT EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.task
+                    AND b.media_id=t.media_id AND b.version_key=t.version_key)
+                ORDER BY CASE WHEN (t.media_id,t.version_key)=(?,?) THEN 0
+                              WHEN (t.media_id,t.version_key)>(?,?) THEN 1 ELSE 2 END,
+                    t.media_id,t.version_key LIMIT 1''', (task, *preferred, *cursor)).fetchone()
+            return json.loads(row[0]) if row else None
+    row = db.execute('''SELECT t.payload FROM preparation_targets t
+        LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
+        WHERE t.task=? AND COALESCE(s.retry_at,0)<=? AND (?=0 OR COALESCE(s.priority,0)<?)
         AND NOT EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.task
             AND b.media_id=t.media_id AND b.version_key=t.version_key)
-        ORDER BY CASE WHEN (t.media_id,t.version_key)=(?,?) THEN 0
-                      WHEN (t.media_id,t.version_key)>(?,?) THEN 1 ELSE 2 END,
-            t.media_id,t.version_key LIMIT 1''', (task, *preferred, *cursor)).fetchone()
+        ORDER BY CASE WHEN (t.media_id,t.version_key)=(?,?) THEN -1
+                      WHEN s.retry_at>0 THEN 4 ELSE COALESCE(s.priority,0) END,
+            CASE WHEN (t.media_id,t.version_key)>(?,?) THEN 1 ELSE 2 END,
+            t.media_id,t.version_key LIMIT 1''',
+        (task, now, int(bool(playing)), IDLE_TARGET, *preferred, *cursor)).fetchone()
     return json.loads(row[0]) if row else None
 
 
@@ -75,29 +93,29 @@ class PreparationWorker:
         self.followup = None
         queue.recover()
 
-    def _action(self, kind, row):
+    def _action(self, kind, row, playing=False):
         value = {key: row[key] for key in ('account', 'destination', 'source_hash', 'reserved_bytes')}
-        if kind == 'capacity' and '_manual_until' in row['payload']:
+        if kind == 'capacity' and lookup_existing(row['payload']):
             value['lookup_existing'] = True
         if kind == 'qualify':
             value['observation'] = row['payload']['provider_observation']
             from .ledger import encode
-            # Advance before IO in the existing owner's short transaction.
-            # Failure/None retains the original task backoff but cannot keep
-            # every other episode behind a permanently unreadable first file.
+            # Advance before IO. Idle-only siblings never inherit the click's
+            # priority while the selected video is playing.
             with self.queue.ledger.transaction():
                 payload = self.queue.status(row['id'])['payload']
                 if not in_manual_window(payload, self.queue.now()):
                     payload.pop('_manual_target', None)
-                target = next_qualification_target(self.queue.db, row['id'], payload)
-                value['targets'] = [target] if target else []
-                if target:
-                    # A click promotes one file, never the rest of its pack.
-                    payload.pop('_manual_target', None)
-                    payload.pop('_manual_until', None)
-                    payload['_qualification_cursor'] = [target['media_id'], target['version_key']]
-                    self.queue.db.execute('UPDATE tasks SET payload=? WHERE id=?',
-                                          (encode(payload), row['id']))
+                target = next_qualification_target(self.queue.db, row['id'], payload,
+                                                   now=self.queue.now(), playing=playing)
+                if not target:
+                    return None
+                value['targets'] = [target]
+                payload.pop('_manual_target', None)
+                payload.pop('_manual_until', None)
+                payload['_qualification_cursor'] = [target['media_id'], target['version_key']]
+                self.queue.db.execute('UPDATE tasks SET payload=? WHERE id=?',
+                                      (encode(payload), row['id']))
         self.pending = Action(uuid4().hex, kind, row['id'], json.dumps(value, sort_keys=True))
         return self.pending
 
@@ -122,7 +140,10 @@ class PreparationWorker:
             if state == 'mapping':
                 # Exact user selections and current/next may qualify while
                 # another video is playing. Recommendations stay paused.
-                return self._action('qualify', row)
+                if not finished_task(row):
+                    self._defer(row['id'], 60, 'preparation_unproved_completion')
+                    continue
+                return self._action('qualify', row, playing)
         return None
 
     def perform(self, action):
@@ -159,7 +180,10 @@ class PreparationWorker:
                 return {'ok': True}
             if action.kind == 'qualify':
                 # This callback is a service-owned adapter, never an IPC field.
-                return {'ok': True, 'qualified': self.qualifier(self.provider, deepcopy(value))}
+                qualified = self.qualifier(self.provider, deepcopy(value))
+                if qualified and self.provider.account_scope() != value['account']:
+                    return {'ok': False, 'error': 'ACCOUNT_CHANGED'}
+                return {'ok': True, 'qualified': qualified}
             return {'ok': False, 'error': 'UNKNOWN_ACTION'}
         except Exception as error:
             # Exception strings from HTTP libraries commonly contain auth URLs.
@@ -172,9 +196,25 @@ class PreparationWorker:
                     result['probe'] = metrics
             return result
 
-    def _defer(self, task, delay, event, detail=None):
+    def _defer(self, task, delay, event, detail=None, *, target=None):
         with self.queue.ledger.transaction():
-            self.queue.db.execute('UPDATE tasks SET next_poll=? WHERE id=?', (self.queue.now() + delay, task))
+            now = self.queue.now()
+            due = now + delay
+            if target is not None:
+                # Persist a per-episode cooldown. Yield one scheduler tick
+                # after an IO failure, then let any other unbound file proceed.
+                self.queue.db.execute('''INSERT INTO preparation_target_schedule
+                    (task,media_id,version_key,priority,retry_at) VALUES(?,?,?,0,?)
+                    ON CONFLICT(task,media_id,version_key) DO UPDATE SET retry_at=excluded.retry_at''',
+                    (task, target['media_id'], target['version_key'], due))
+                earliest = self.queue.db.execute('''SELECT MIN(COALESCE(s.retry_at,0))
+                    FROM preparation_targets p LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
+                    WHERE p.task=? AND NOT EXISTS(SELECT 1 FROM prepared_bindings b
+                        WHERE b.task=p.task AND b.media_id=p.media_id AND b.version_key=p.version_key)''',
+                    (task,)).fetchone()[0]
+                if earliest is not None:
+                    due = max(now + 1, earliest)
+            self.queue.db.execute('UPDATE tasks SET next_poll=? WHERE id=?', (due, task))
             self.queue.ledger._audit(event, None, dict(task=task, **(detail or {})))
 
     def complete(self, action, result):
@@ -184,6 +224,8 @@ class PreparationWorker:
         self.pending = None
         if self.queue.status(action.task)['state'] == 'suppressed':
             return False  # Late IO after confirmed removal cannot republish.
+        request = action.request if action.kind == 'qualify' else None
+        target = request['targets'][0] if request else None
         if action.kind == 'submit':
             self.queue.submitted(action.task, result.get('ok') is True)
             if result.get('ok') is not True:
@@ -200,7 +242,7 @@ class PreparationWorker:
             metrics = _probe_metrics(result.get('probe'))
             if action.kind == 'qualify' and metrics:
                 detail['probe'] = metrics
-            self._defer(action.task, 60, 'preparation_io_failed', detail)
+            self._defer(action.task, 60, 'preparation_io_failed', detail, target=target)
             return True
         if action.kind == 'capacity' and 'observation' in result:
             # This account already has a task for the hash. Never add it a
@@ -219,12 +261,26 @@ class PreparationWorker:
         elif action.kind == 'qualify':
             value = result['qualified']
             if not isinstance(value, dict) or set(value) != {'file', 'qualification', 'mapping'}:
-                self._defer(action.task, 60, 'preparation_qualification_unavailable')
+                self._defer(action.task, 60, 'preparation_qualification_unavailable', target=target)
                 return True
             # Both checks may fail. Leave the task unresolved and preserve the
             # observed resource; there is no index publication before publish.
-            external = self.queue.status(action.task)['payload'].get('_existing_task')
-            resource = self.queue.ledger.register(value['file'], managed=not external, identity_verified=True)
-            self.queue.ledger.mark_ready(resource, value['qualification'])
-            self.queue.publish(action.task, resource, value['mapping'])
+            row = self.queue.status(action.task)
+            current = self.queue.db.execute('''SELECT payload FROM preparation_targets
+                WHERE task=? AND media_id=? AND version_key=?''',
+                (action.task, target['media_id'], target['version_key'])).fetchone()
+            if (not current or json.loads(current[0]) != target or not finished_task(row)
+                    or row['payload']['provider_observation'] != request['observation']
+                    or any(row[k] != request[k] for k in ('account', 'destination', 'source_hash', 'reserved_bytes'))):
+                return False
+            try:
+                file, mapping = value['file'], value['mapping']
+                check_mapping(row, file, target, mapping)
+                external = row['payload'].get('_existing_task')
+                resource = self.queue.ledger.register(file, managed=not external, identity_verified=True)
+                self.queue.ledger.mark_ready(resource, value['qualification'])
+                self.queue.publish(action.task, resource, mapping)
+            except (KeyError, ValueError, TypeError) as error:
+                self._defer(action.task, 60, 'preparation_qualification_rejected',
+                            dict(error=type(error).__name__), target=target)
         return True

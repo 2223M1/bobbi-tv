@@ -420,6 +420,7 @@ class Session:
         self.resources = ExitStack()
         self.config, self.lease, self.playing_probe, self.report = config, lease, playing, report
         self.future = self.owner = None
+        self._advance = None
         self._waker, self._watched_futures = None, set()
         self.playing, self.next_work, self.next_fonts, self.next_publish = True, 0, 0, 0
         self.next_font_prune = 0
@@ -444,6 +445,7 @@ class Session:
         from .cloud_qualifier import CloudQualifier
         from .ledger import Ledger
         from .preparation import PreparationQueue
+        from .preparation_pack import PackHarvest
         from .preparation_intake import Intake
         from .preparation_worker import PreparationWorker
         from .catalog_identity import Catalog
@@ -502,7 +504,10 @@ class Session:
         self.metadata_cache = MetadataCache(state / 'torrent-file-metadata')
         self.resources.callback(self.metadata_cache.close)
         self.ledger = self.resources.enter_context(Ledger(state / 'resources.sqlite'))
-        self.queue, self.intake = PreparationQueue(self.ledger), Intake(self.ledger)
+        self.queue = PreparationQueue(self.ledger, account=c['account'], destination=c['destination'])
+        self.intake = Intake(self.ledger)
+        self.packs = PackHarvest(self.queue, self.provider, self.catalog, self.selector,
+                                 self.metadata_cache, self._recover_subtitle_metadata, self.lease)
         from .media_probe import qualification_probe
         binary = _optional_ffprobe(c.get('ffprobe'))
         qualifier = CloudQualifier(binary, c['cd2_endpoint'], c['download_capability'], cancelled,
@@ -646,26 +651,65 @@ class Session:
 
     def _submit(self, kind, value, operation, *args):
         self.lease.check()
-        writes_metadata = kind == 'discovery' or (kind == 'subtitle' and value.get('kind') == 'metadata_recovery')
+        writes_metadata = kind in ('discovery', 'pack') or (kind == 'subtitle' and value.get('kind') == 'metadata_recovery')
         if kind == 'intent':
             writes_metadata = value['purpose'] == 'manual' or not self.metadata_cache.indexed(
                 value['selected']['source_info_hash'])
         if writes_metadata and self.metadata_cache.full:
-            self.metadata_cache.set_pins(self.subtitles.metadata_pins(fonts=self.font_work is not None))
+            pins = self.subtitles.metadata_pins(fonts=self.font_work is not None)
+            pins.update(row[0] for row in self.queue.db.execute('''SELECT t.source_hash
+                FROM preparation_pack_jobs j JOIN tasks t ON t.id=j.task WHERE j.retry_at>=0
+                AND t.state='ready' AND t.account=? AND t.destination=?''',
+                (self.queue.account, self.queue.destination)))
+            self.metadata_cache.set_pins(pins)
         self.future, self.owner = self.executor.submit(operation, *args), (kind, value)
+
+    def _accept_intent(self, value, result):
+        if not self._has_row("SELECT 1 FROM preparation_intents WHERE id=? AND state='validating'",
+                             (value['request_id'],)):
+            self._advance = None
+            return  # Retired while the file table or catalogue was in flight.
+        advance = getattr(self, '_advance', None)
+        if advance is not None:
+            if (self.intake.advance_context(value) != advance
+                    or any(result[0][0][key] != advance[key] for key in
+                           ('account', 'destination', 'media_id', 'version_key'))
+                    or result[0][1]['metadata_sha256'] != advance['metadata_sha256']):
+                raise ValueError('Prepared episode changed during advance')
+        accepted, proved = [], []
+        for rank, (request, selection) in enumerate(result):
+            try:
+                task = self.queue.request(request, selection,
+                    existing_task=advance['task_id'] if advance else None,
+                    origin_id=advance.get('origin_id') if advance else None, target_rank=rank)
+            except ValueError:
+                if rank == 0:
+                    raise
+                continue  # An optional sibling cannot cancel the selected episode.
+            accepted.append(dict(task, version_key=request['version_key'], media_id=request['media_id']))
+            proved.append((request, selection))
+        self._advance = None
+        if not self.intake.finish(value['request_id'], {'tasks': accepted}, True):
+            return
+        packs = getattr(self, 'packs', None)
+        if packs is not None:
+            try:
+                packs.schedule(value, accepted)
+            except Exception:
+                self.report('PREPARATION_PACK_SCHEDULE_UNAVAILABLE')
+        if self.discovery and value['purpose'] != 'manual':
+            try:
+                self.discovery.after_intent(proved, accepted)
+            except Exception:
+                self.report('NEXT_DISCOVERY_SCHEDULE_UNAVAILABLE')
 
     def _complete(self, kind, value, result):
         if kind == 'account':
             self.readiness.complete(account=result)
         elif kind == 'intent':
-            accepted = [dict(self.queue.request(request, selection), version_key=request['version_key'],
-                             media_id=request['media_id']) for request, selection in result]
-            self.intake.finish(value['request_id'], {'tasks': accepted}, True)
-            if self.discovery and value['purpose'] != 'manual':
-                try:
-                    self.discovery.after_intent(result, accepted)
-                except Exception:
-                    self.report('NEXT_DISCOVERY_SCHEDULE_UNAVAILABLE')
+            self._accept_intent(value, result)
+        elif kind == 'pack':
+            self.packs.complete(value, result, self.playing)
         elif kind == 'worker':
             self.worker.complete(value, result)
         elif kind == 'discovery':
@@ -691,12 +735,15 @@ class Session:
         if kind == 'account':
             self.readiness.complete(error=error)
         elif kind == 'intent':
+            self._advance = None
             # _validate and _complete failures used to be indistinguishable.
             # Preserve only fixed diagnostics, never exception text or bodies.
             result = (dict(error=error.error_type, stage=error.stage, reason=error.reason)
                       if isinstance(error, IntentValidationError) else
                       dict(error=type(error).__name__, stage='publication', reason='publication_failed'))
             self.intake.finish(value['request_id'], result, False)
+        elif kind == 'pack':
+            self.packs.failed(value, interrupted=self.playing and isinstance(error, TimeoutError))
         elif kind == 'worker':
             # Preserve submission uncertainty. Never retry a mutation because
             # a local publication or process was interrupted.
@@ -717,9 +764,10 @@ class Session:
         return registered_metadata(self.torrent_session, self.config['torrserver_endpoint'], source,
             lambda: self.playing or not self.lease.valid(), budget=2.0, selected=selected)
 
-    def _validate(self, value):
+    def _validate(self, value, advance=None):
         from .torrent_metadata import registered_metadata
         from .source_intent import verified_intents
+        from .metadata_cache import SELECTED_BACKEND
         # Source proof has no cloud IO. Capture it while the selected torrent
         # is still live, even if CD2 is temporarily offline. Provider identity
         # remains mandatory in the separate cloud readiness/IO lanes.
@@ -729,11 +777,22 @@ class Session:
             # A foreground transfer must match the live file table, including
             # the exact IDs on the backend serving this selection.
             manual = value['purpose'] == 'manual'
-            metadata = None if manual else self.metadata_cache.load(value['selected']['source_info_hash'])
-            live = metadata is None
-            if live:
-                metadata = registered_metadata(self.torrent_session, self.config['torrserver_endpoint'],
-                    value['selected']['source_info_hash'], lambda: not self.lease.valid(), selected=manual)
+            source = value['selected']['source_info_hash']
+            def recover(digest, *, selected):
+                return registered_metadata(self.torrent_session, self.config['torrserver_endpoint'],
+                    digest, lambda: not self.lease.valid(), selected=selected)
+            if advance is not None:
+                from .preparation_pack import bound_metadata
+                if (value['purpose'] != 'current' or advance['account'] != self.config['account']
+                        or advance['destination'] != self.config['destination']):
+                    raise ValueError('Invalid rolling episode scope')
+                held = self.packs.held_table(advance.get('origin_id'))
+                metadata, live = bound_metadata(self.metadata_cache, source, advance, recover, held)
+            else:
+                metadata = None if manual else self.metadata_cache.load(source)
+                live = metadata is None
+                if live:
+                    metadata = recover(source, selected=manual)
             self.lease.check()
             stage = 'catalog'
             catalog = self.catalog.lookup(value['media'])
@@ -741,10 +800,18 @@ class Session:
             stage = 'identity'
             result = verified_intents(value, metadata, self.config['account'], self.config['destination'],
                                       self.selector, catalog, include_next=not manual)
+            if metadata.get('backend') == SELECTED_BACKEND:
+                for _, selection in result:
+                    selection['metadata_backend'] = SELECTED_BACKEND
             stage = 'metadata_cache'
-            # The 147 file table stays separate and is only available for the
-            # already selected subtitle target. Default loads remain 144.1.
+            # A 147 table stays private to the exact selected transfer and its
+            # verified members. Ordinary automatic loads remain 144.1.
             if live and not self.lease.commit(lambda: self.metadata_cache.store(metadata)):
+                if value['media']['kind'] == 'tv' and getattr(self, 'packs', None) is not None:
+                    # Keep one already verified, bounded table for the selected
+                    # transfer. It cannot outlive this account/profile lease.
+                    origin = advance.get('origin_id') if advance else None
+                    self.packs.retained = (origin or value['request_id'], metadata)
                 self.report('PREPARATION_METADATA_CACHE_PINNED')
             self.lease.check()
             return result
@@ -816,6 +883,18 @@ class Session:
         self._submit('worker', action, self.worker.perform, action)
         return True
 
+    def _start_pack(self, now, *, window):
+        packs = getattr(self, 'packs', None)
+        if packs is None or (self.playing and not window):
+            return False
+        action = self.lease.commit(lambda: packs.next_action(self.playing, window=window))
+        if not action:
+            return False
+        self._idle_backoff = 1.0
+        self.next_work = now + 1.0
+        self._submit('pack', action, packs.perform, action)
+        return True
+
     def tick(self):
         self.lease.check()
         now = time.monotonic()
@@ -869,7 +948,13 @@ class Session:
                 if intent:
                     self._idle_backoff = 1.0
                     self.next_work = now + 1.0
-                    self._submit('intent', intent, self._validate, intent)
+                    try:
+                        context = getattr(self.intake, 'advance_context', None)
+                        self._advance = self.lease.commit(lambda: context(intent)) if context else None
+                    except (KeyError, ValueError, TypeError) as error:
+                        self.lease.commit(lambda failure=error: self._failed('intent', intent, failure))
+                        return
+                    self._submit('intent', intent, self._validate, intent, self._advance)
                     return
             if manual_delay == 0 and self._start_transfer(now):
                 return
@@ -904,9 +989,13 @@ class Session:
             self.next_work = now + 1.0
             self._submit('direct', direct, self.direct_queue.perform, direct)
             return
+        if self._start_pack(now, window=True):
+            return
         if (manual_delay != 0 and
                 self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1")
                 and self._start_transfer(now)):
+            return
+        if self._start_pack(now, window=False):
             return
         has_bindings = not self.playing and self._has_row('SELECT 1 FROM prepared_bindings LIMIT 1')
         if not self.playing:

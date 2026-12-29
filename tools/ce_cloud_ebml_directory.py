@@ -127,12 +127,18 @@ def load_bound_task(path, expected, legacy_account, destination, guard):
             or checked['bytes_required'] != row['reserved_bytes']):
         raise DiagnosticError('TASK_BINDING_INVALID')
     selection = selected['_selection']
-    if (type(selection) is not dict or set(selection) != {'file', 'title', 'release_title', 'anime',
-            'request_id', 'metadata_sha256', 'work_identity'}
+    fields = {'file', 'title', 'release_title', 'anime', 'request_id', 'metadata_sha256', 'work_identity'}
+    if (type(selection) is not dict or set(selection) not in (fields, fields | {'metadata_backend'})
             or selection['request_id'] != expected['selection_request']
             or type(selection['metadata_sha256']) is not str
             or not re.fullmatch('[0-9a-f]{64}', selection['metadata_sha256'])):
         raise DiagnosticError('TASK_BINDING_INVALID')
+    if 'metadata_backend' in selection:
+        from bobbi_core.metadata_cache import SELECTED_BACKEND
+        file = selection['file']
+        if (selection['metadata_backend'] != SELECTED_BACKEND or type(file) is not dict
+                or type(file.get('id')) is not int or file['id'] < 1):
+            raise DiagnosticError('TASK_BINDING_INVALID')
     observation = payload.get('provider_observation')
     if (type(observation) is not dict or set(observation) != {'account', 'destination',
             'source_info_hash', 'state', 'file_id', 'parent_id'}

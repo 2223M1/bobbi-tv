@@ -19,6 +19,8 @@ TERMINAL = ('ready', 'failed', 'suppressed')
 MANUAL_WINDOW = 100
 DOWNLOAD_POLL = 15
 MEDIA = re.compile(r'tmdb:(?:movie:[1-9]\d*|tv:[1-9]\d*:s\d+:e[1-9]\d*)\Z')
+TV_EPISODE = re.compile(r'tmdb:tv:([1-9]\d*):s(\d+):e([1-9]\d*)\Z')
+IDLE_TARGET = 3
 
 
 def scope_path(value):
@@ -58,6 +60,12 @@ def in_manual_window(payload, now, delay=0):
     return type(deadline) in (int, float) and now + delay < deadline <= now + MANUAL_WINDOW
 
 
+def lookup_existing(payload):
+    """New local ledgers can still refer to an existing remote series pack."""
+    return ('_manual_until' in payload or
+            (payload.get('purpose') in ('current', 'next') and bool(TV_EPISODE.fullmatch(payload.get('media_id', '')))))
+
+
 def _valid_percent(value):
     return type(value) in (int, float) and 0 <= value <= 100
 
@@ -94,14 +102,17 @@ def download_status(row, now):
     return result
 
 
-def _download_finished(row):
-    """Release only a download slot, never its reservation or qualification.
+def finished_task(row):
+    """A persisted completion, never a file qualification or a fresh cloud read.
 
     A mapping/checking label alone is insufficient (including legacy rows).
     Completion must already be persisted for this account, destination and
     torrent with both cloud object IDs. Unknown/malformed evidence fails closed.
     """
-    if row['provider'] != '115' or row['state'] not in ('mapping', 'checking'):
+    if not hasattr(row, 'keys') or not {
+            'provider', 'state', 'source_hash', 'account', 'destination', 'payload'} <= set(row.keys()):
+        return False
+    if row['provider'] != '115' or row['state'] not in ('mapping', 'checking', 'ready'):
         return False
     if (not isinstance(row['account'], str) or not 1 <= len(row['account']) <= 256
             or not isinstance(row['source_hash'], str)
@@ -109,14 +120,14 @@ def _download_finished(row):
         return False
     try:
         scope_path(row['destination'])
-        payload = json.loads(row['payload'])
+        payload = row['payload'] if isinstance(row['payload'], dict) else json.loads(row['payload'])
     except (TypeError, ValueError):
         return False
     observation = payload.get('provider_observation') if isinstance(payload, dict) else None
     if not isinstance(observation, dict) or set(observation) != {
             'account', 'destination', 'source_info_hash', 'state', 'file_id', 'parent_id'}:
         return False
-    return (observation['state'] == 'finished'
+    return (not payload.get('_removed_from_cloud') and observation['state'] == 'finished'
             and observation['account'] == row['account']
             and observation['destination'] == row['destination']
             and observation['source_info_hash'] == row['source_hash']
@@ -124,11 +135,78 @@ def _download_finished(row):
                     for key in ('file_id', 'parent_id')))
 
 
+def _check_selection(request, selection):
+    required = {'file', 'title', 'release_title', 'anime', 'request_id', 'metadata_sha256', 'work_identity'}
+    if not isinstance(selection, dict) or set(selection) not in (required, required | {'metadata_backend'}):
+        raise ValueError('Invalid source-selection evidence')
+    if 'metadata_backend' in selection:
+        from .metadata_cache import SELECTED_BACKEND
+        file = selection.get('file')
+        if (selection['metadata_backend'] != SELECTED_BACKEND or not isinstance(file, dict)
+                or type(file.get('id')) is not int or file['id'] < 1):
+            raise ValueError('Unknown selected file table backend')
+    work = selection['work_identity']
+    if not isinstance(work, dict):
+        raise ValueError('Invalid source work identity')
+    if 'following' in work:
+        from .episode_sequence import following
+        episode = TV_EPISODE.fullmatch(request['media_id'])
+        if (not episode or work.get('provider') != 'tmdb' or work.get('kind') != 'tv' or type(work.get('id')) is not int
+                or work.get('id') != int(episode[1])):
+            raise ValueError('Episode order belongs to another work')
+        following(int(episode[2]), int(episode[3]), work)
+    if 'release_number' in work or 'sequence_sha256' in work:
+        if ('following' not in work or type(work.get('release_number')) is not int
+                or not 1 <= work['release_number'] <= 6000
+                or not isinstance(work.get('sequence_sha256'), str)
+                or not re.fullmatch('[0-9a-f]{64}', work['sequence_sha256'])):
+            raise ValueError('Invalid numbered release order')
+    encode(selection)
+
+
+def verified_pack_origin(db, task_id, media_id, version_key):
+    """Return only the accepted source behind this exact ledger target."""
+    from .preparation_pack import pack_origin
+    try:
+        return pack_origin(db, task_id, media_id, version_key)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def check_mapping(row, item, target, evidence):
+    """Check once before registering, then against live rows at publication."""
+    required = {'source_info_hash', 'cloud_root_id', 'cloud_file_id', 'cloud_path',
+                'torrent_path', 'torrent_file_id', 'bytes'}
+    if (not isinstance(evidence, dict) or set(evidence) != required
+            or type(evidence['torrent_file_id']) is not int or evidence['torrent_file_id'] < 0):
+        raise ValueError('Exact BT/cloud file evidence required')
+    relative = evidence['torrent_path']
+    if (not isinstance(relative, str) or not relative or '\\' in relative or '\x00' in relative
+            or PurePosixPath(relative).is_absolute() or any(p in ('', '.', '..') for p in relative.split('/'))):
+        raise ValueError('Canonical torrent path required')
+    if (not finished_task(row) or item['account'] != row['account'] or item['provider'] != row['provider']
+            or any(item[key] != target[key] for key in ('account', 'provider', 'media_id', 'version_key'))
+            or target['destination'] != row['destination'] or target['bytes_required'] != row['reserved_bytes']
+            or target['source_info_hash'] != row['source_hash'] or evidence['source_info_hash'] != row['source_hash']
+            or evidence['cloud_root_id'] != row['payload']['provider_observation']['file_id']
+            or evidence['cloud_file_id'] != item['file_id'] or evidence['cloud_path'] != item['cloud_path']
+            or evidence['bytes'] != item['bytes'] or not isinstance(item['cloud_path'], str)
+            or not item['cloud_path'].startswith(row['destination'] + '/')):
+        raise ValueError('File evidence does not belong to this cloud task')
+    selection = target.get('_selection')
+    if selection is not None and selection.get('file') != dict(
+            id=evidence['torrent_file_id'], path=relative, length=evidence['bytes']):
+        raise ValueError('Published evidence differs from the selected torrent file')
+
+
 class PreparationQueue:
-    def __init__(self, ledger):
+    def __init__(self, ledger, *, account=None, destination=None):
+        from .preparation_pack import install
         self.ledger = ledger
         self.db = ledger.db
         self.now = ledger.now
+        self.account, self.destination = account, destination
+        install(ledger)
 
     def status(self, task):
         row = self.db.execute('SELECT * FROM tasks WHERE id=? AND provider!=?', (task, 'legacy')).fetchone()
@@ -144,8 +222,37 @@ class PreparationQueue:
             result['priority'] = PRIORITY['manual']
         return result
 
-    def request(self, request, selection=None):
+    def _check_member(self, row, task, request, selection):
+        # Harvest and advance have no permission to submit. Even if the hash
+        # was later selected again, the old task must still own this table.
+        if (row is None or row['id'] != task or not finished_task(row)
+                or row['account'] != request['account'] or row['destination'] != request['destination']
+                or row['source_hash'] != request['source_info_hash'] or selection is None):
+            raise ValueError('Completed source task changed')
+        file = selection['file']
+        if not self.db.execute('''SELECT 1 FROM preparation_targets WHERE task=?
+                AND json_extract(payload,'$._selection.metadata_sha256')=? LIMIT 1''',
+                (task, selection['metadata_sha256'])).fetchone():
+            raise ValueError('Unrelated torrent file table')
+        if self.db.execute('''SELECT 1 FROM preparation_targets WHERE task=?
+                AND (media_id,version_key)!=(?,?) AND (media_id=? OR
+                json_extract(payload,'$._selection.file.id')=? OR json_extract(payload,'$._selection.file.path')=?)
+                LIMIT 1''', (task, request['media_id'], request['version_key'],
+                             request['media_id'], file['id'], file['path'])).fetchone():
+            raise ValueError('Ambiguous file or episode in the completed task')
+
+    def request(self, request, selection=None, *, existing_task=None, origin_id=None, target_rank=None):
         request = checked_request(request)
+        if ((self.account is not None and request['account'] != self.account)
+                or (self.destination is not None and request['destination'] != self.destination)):
+            raise ValueError('Request outside active preparation scope')
+        if target_rank is None:
+            target_rank = max(0, PRIORITY[request['purpose']])
+        if type(target_rank) is not int or not 0 <= target_rank <= IDLE_TARGET:
+            raise ValueError('Invalid target rank')
+        if origin_id is not None and (existing_task is None or not isinstance(origin_id, str)
+                                     or not re.fullmatch('[0-9a-f]{32}', origin_id)):
+            raise ValueError('Invalid pack origin')
         # A click temporarily promotes one file. The stored rank belongs to
         # the transfer, including any other episodes sharing the same hash.
         rank = BACKGROUND_TRANSFER if request['purpose'] == 'manual' else PRIORITY[request['purpose']]
@@ -153,15 +260,14 @@ class PreparationQueue:
         if selection is not None:
             # Service-private output from verified_intents; never accepted as
             # a ready/verified flag through the IPC request schema.
-            if (not isinstance(selection, dict) or set(selection) !=
-                    {'file', 'title', 'release_title', 'anime', 'request_id', 'metadata_sha256', 'work_identity'}):
-                raise ValueError('Invalid source-selection evidence')
-            encode(selection)
+            _check_selection(request, selection)
             payload['_selection'] = selection
         key = hashlib.sha256(encode([request[k] for k in
             ('provider', 'account', 'destination', 'source_info_hash')]).encode()).hexdigest()
         with self.ledger.transaction():
-            row = self.db.execute('SELECT id,reserved_bytes,state,payload FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+            row = self.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+            if existing_task is not None:
+                self._check_member(row, existing_task, request, selection)
             if (row and row['state'] == 'suppressed' and request['purpose'] == 'manual'
                     and json.loads(row['payload']).get('_removed_from_cloud')):
                 # A new explicit selection may start fresh. Replies addressed to
@@ -171,11 +277,12 @@ class PreparationQueue:
             if row is not None:
                 if row['reserved_bytes'] != request['bytes_required']:
                     raise ValueError('Same torrent changed size; reconcile metadata first')
-                if row['state'] == 'suppressed':
+                if row['state'] == 'suppressed' or json.loads(row['payload']).get('_removed_from_cloud'):
                     raise ValueError('Cleaned resource requires an explicit user re-prepare')
                 task, existing = row['id'], True
-                self.db.execute('UPDATE tasks SET priority=MIN(priority,?) WHERE id=?',
-                                (rank, task))
+                if target_rank < IDLE_TARGET:
+                    self.db.execute('UPDATE tasks SET priority=MIN(priority,?) WHERE id=?',
+                                    (rank, task))
             else:
                 if self.db.execute("SELECT COUNT(*) FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')").fetchone()[0] >= 256:
                     raise ValueError('Bounded task queue is full')
@@ -191,7 +298,8 @@ class PreparationQueue:
                 old_payload = json.loads(self.db.execute('SELECT payload FROM preparation_targets WHERE task=? AND media_id=? AND version_key=?',
                     (task, request['media_id'], request['version_key'])).fetchone()[0])
                 old = old_payload.get('_selection')
-                if old and any(old.get(key) != selection.get(key) for key in ('file', 'metadata_sha256', 'release_title')):
+                if old and (any(old.get(key) != selection.get(key) for key in ('file', 'metadata_sha256', 'release_title'))
+                            or ('metadata_backend' in old and old['metadata_backend'] != selection.get('metadata_backend'))):
                     raise ValueError('Prepared target metadata changed; reconcile before replacing')
                 self.db.execute('UPDATE preparation_targets SET payload=? WHERE task=? AND media_id=? AND version_key=?',
                     (encode(payload), task, request['media_id'], request['version_key']))
@@ -206,10 +314,27 @@ class PreparationQueue:
                     self.db.execute("INSERT INTO settings VALUES('prepared_generation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                     (str(generation),))
                     self.ledger._audit('prepared_target_changed', None, {'task': task, 'generation': generation})
+            # The origin is separate from selection.request_id, which follows
+            # the latest intake. A rolling window must retain its original
+            # manual receipt, including the precise MatriX file-ID namespace.
+            if selection is not None:
+                self.db.execute('''INSERT INTO preparation_target_schedule
+                    (task,media_id,version_key,origin_id,priority) VALUES(?,?,?,?,?)
+                    ON CONFLICT(task,media_id,version_key) DO UPDATE SET
+                    origin_id=excluded.origin_id,priority=excluded.priority''',
+                    (task, request['media_id'], request['version_key'], origin_id, target_rank))
             new_target = inserted and existing and row['state'] == 'ready'
-            if new_target:
-                self.db.execute("UPDATE tasks SET state='mapping',next_poll=0 WHERE id=?", (task,))
-            if request['purpose'] == 'manual' and (not existing or new_target or row['state'] not in TERMINAL):
+            if existing and (new_target or (inserted and row['state'] == 'mapping')):
+                # A completed transfer reopened solely for distant episodes
+                # must yield to foreground and near-term work on other tasks.
+                idle = new_target and target_rank == IDLE_TARGET
+                self.db.execute('''UPDATE tasks SET state='mapping',next_poll=0,
+                    priority=CASE WHEN ? THEN ? ELSE priority END WHERE id=?''', (idle, IDLE_TARGET, task))
+            if (request['purpose'] == 'manual' and existing_task is None
+                    and (not existing or new_target or row['state'] not in TERMINAL)
+                    and not self.db.execute('''SELECT 1 FROM prepared_bindings
+                        WHERE task=? AND media_id=? AND version_key=? LIMIT 1''',
+                        (task, request['media_id'], request['version_key'])).fetchone()):
                 # Promote the exact target of this click, including another episode
                 # in a completed pack. Keep submission state and IO error backoff.
                 now = self.now()
@@ -227,15 +352,22 @@ class PreparationQueue:
         # A deleted remote job must not poll forever as 'uncertain' and
         # reserve a download slot. Never infer a deletion from a missing row.
         with self.ledger.transaction():
+            if self.account == account and self.destination == destination:
+                # A click already queued before this acknowledgement must not
+                # open a fresh task when its metadata reply arrives late.
+                self.db.execute('''UPDATE preparation_intents SET state='failed',result=?,updated=?
+                    WHERE state IN ('queued','validating') AND json_extract(payload,'$.selected.source_info_hash')=?''',
+                    (encode(dict(stage='publication', reason='source_removed')), self.now(), source_hash))
             rows = self.db.execute('''SELECT id,state,payload FROM tasks WHERE provider='115'
                 AND account=? AND destination=? AND source_hash=? AND state!='suppressed' ''',
                 (account, destination, source_hash)).fetchall()
             for task, state, raw in rows:
-                if state == 'ready' and not files:
-                    continue
                 payload = dict(json.loads(raw), _removed_from_cloud=True)
-                self.db.execute("UPDATE tasks SET state='suppressed',updated=?,payload=? WHERE id=?",
-                                (self.now(), encode(payload), task))
+                # A retained file remains playable after task-only deletion.
+                # Revoke further harvesting even for a previously ready pack.
+                target = 'ready' if state == 'ready' and not files else 'suppressed'
+                self.db.execute("UPDATE tasks SET state=?,updated=?,payload=? WHERE id=?",
+                                (target, self.now(), encode(payload), task))
                 if files:
                     self.db.execute('DELETE FROM prepared_bindings WHERE task=?', (task,))
                     self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
@@ -249,7 +381,7 @@ class PreparationQueue:
             if row['state'] not in ('queued', 'space_blocked'):
                 raise ValueError('Cannot resubmit a possibly submitted task')
             active = self.db.execute("SELECT provider,account,destination,source_hash,state,payload FROM tasks WHERE state IN ('reserved','submitting','submitted','uncertain','downloading','mapping','checking')").fetchall()
-            if sum(not _download_finished(item) for item in active) >= 2:
+            if sum(not finished_task(item) for item in active) >= 2:
                 return False
             if type(total) is not int or type(free) is not int or not 0 <= free <= total or total <= 0:
                 raise ValueError('Fresh provider capacity required')
@@ -275,8 +407,11 @@ class PreparationQueue:
 
     def recover(self):
         with self.ledger.transaction():
-            self.db.execute("UPDATE tasks SET state='uncertain',next_poll=?,updated=? WHERE state='submitting'", (self.now(), self.now()))
-            self.db.execute("UPDATE tasks SET state='mapping',next_poll=? WHERE state='checking'", (self.now(),))
+            scope = (self.account, self.account, self.destination, self.destination)
+            self.db.execute('''UPDATE tasks SET state='uncertain',next_poll=?,updated=? WHERE state='submitting'
+                AND (? IS NULL OR account=?) AND (? IS NULL OR destination=?)''', (self.now(), self.now(), *scope))
+            self.db.execute('''UPDATE tasks SET state='mapping',next_poll=? WHERE state='checking'
+                AND (? IS NULL OR account=?) AND (? IS NULL OR destination=?)''', (self.now(), *scope))
 
     def observe(self, task, observation, *, progress_percent=None, total_bytes=None, existing=False):
         # Provider responses enter only through the service's reviewed decoder.
@@ -286,8 +421,8 @@ class PreparationQueue:
         with self.ledger.transaction():
             row = self.status(task)
             queued = row['state'] in ('queued', 'space_blocked')
-            if existing and ('_manual_until' not in row['payload'] or observation['state'] == 'missing'):
-                raise ValueError('No matching manual task')
+            if existing and (not lookup_existing(row['payload']) or observation['state'] == 'missing'):
+                raise ValueError('No matching existing transfer')
             if row['state'] in TERMINAL or queued != existing:
                 raise ValueError('Unsolicited/stale provider observation')
             for key, column in (('account', 'account'), ('destination', 'destination'), ('source_info_hash', 'source_hash')):
@@ -309,8 +444,8 @@ class PreparationQueue:
                     delay = 2
                 if _valid_percent(progress_percent):
                     payload['_download'] = _download_sample(row, now, progress_percent, total_bytes)
-            if state == 'mapping' and (payload.get('purpose') == 'manual' or in_manual_window(payload, now)):
-                delay = 0  # A foreground viewer can verify a finished task immediately.
+            if state == 'mapping' and (existing or payload.get('purpose') == 'manual' or in_manual_window(payload, now)):
+                delay = 0  # An existing transfer or foreground selection can qualify immediately.
             self.db.execute('UPDATE tasks SET state=?,payload=?,next_poll=?,updated=? WHERE id=?',
                             (state, encode(payload), now + delay, now, task))
             self.ledger._audit('preparation_observed', None, {'task': task, 'state': state})
@@ -322,8 +457,10 @@ class PreparationQueue:
         poll = self.db.execute('''SELECT MIN(next_poll) FROM tasks
             WHERE provider='115' AND state IN ('queued','space_blocked','submitting',
                 'submitted','uncertain','downloading','mapping')
+            AND (? IS NULL OR account=?) AND (? IS NULL OR destination=?)
             AND json_extract(payload,'$._manual_until')>?
-            AND json_extract(payload,'$._manual_until')<=?''', (now, now + MANUAL_WINDOW)).fetchone()[0]
+            AND json_extract(payload,'$._manual_until')<=?''', (self.account, self.account,
+                self.destination, self.destination, now, now + MANUAL_WINDOW)).fetchone()[0]
         return None if poll is None else max(0, poll - now)
 
     def due(self, playing=False, limit=16):
@@ -333,41 +470,33 @@ class PreparationQueue:
         # then the persisted priority resumes even across an owner restart.
         now = self.now()
         rows = self.db.execute('''SELECT * FROM tasks WHERE provider!='legacy'
+            AND (? IS NULL OR account=?) AND (? IS NULL OR destination=?)
             AND state NOT IN ('ready','failed','suppressed') AND next_poll<=? AND (?=0 OR priority<=?)
+            AND (state!='mapping' OR EXISTS (
+                SELECT 1 FROM preparation_targets p LEFT JOIN preparation_target_schedule s
+                  USING(task,media_id,version_key)
+                WHERE p.task=tasks.id AND COALESCE(s.retry_at,0)<=?
+                  AND (?=0 OR COALESCE(s.priority,0)<?)
+                  AND NOT EXISTS (SELECT 1 FROM prepared_bindings b
+                      WHERE b.task=p.task AND b.media_id=p.media_id AND b.version_key=p.version_key)))
             ORDER BY CASE WHEN json_extract(payload,'$._manual_until')>?
                 AND json_extract(payload,'$._manual_until')<=? THEN json_extract(payload,'$._manual_until') END DESC,
                 priority,updated,id LIMIT ?''',
-            (now, int(bool(playing)), BACKGROUND_TRANSFER, now, now + MANUAL_WINDOW, limit)).fetchall()
+            (self.account, self.account, self.destination, self.destination,
+             now, int(bool(playing)), BACKGROUND_TRANSFER, now, int(bool(playing)), IDLE_TARGET,
+             now, now + MANUAL_WINDOW, limit)).fetchall()
         return [self._decode_task(row, now) for row in rows]
 
     def publish(self, task, resource, evidence):
-        required = {'source_info_hash', 'cloud_root_id', 'cloud_file_id', 'cloud_path',
-                    'torrent_path', 'torrent_file_id', 'bytes'}
-        if set(evidence) != required or type(evidence['torrent_file_id']) is not int or evidence['torrent_file_id'] < 0:
-            raise ValueError('Exact BT/cloud file evidence required')
-        relative = evidence['torrent_path']
-        if (not isinstance(relative, str) or not relative or '\\' in relative
-                or PurePosixPath(relative).is_absolute() or any(p in ('', '.', '..') for p in relative.split('/'))):
-            raise ValueError('Canonical torrent path required')
         with self.ledger.transaction():
             row, item = self.status(task), self.ledger.get(resource)
-            observation = row['payload'].get('provider_observation', {})
-            if row['state'] not in ('mapping', 'checking', 'ready') or item['state'] != 'ready':
+            if item['state'] != 'ready':
                 raise ValueError('Only qualified media can be published')
-            if (item['account'] != row['account'] or item['provider'] != row['provider']
-                    or evidence['source_info_hash'] != row['source_hash']
-                    or evidence['cloud_root_id'] != observation.get('file_id')
-                    or observation.get('state') != 'finished'
-                    or not evidence['cloud_root_id']
-                    or evidence['cloud_file_id'] != item['file_id']
-                    or evidence['cloud_path'] != item['cloud_path']
-                    or evidence['bytes'] != item['bytes']
-                    or not item['cloud_path'].startswith(row['destination'] + '/')):
-                raise ValueError('File evidence does not belong to this cloud task')
-            target = self.db.execute('SELECT 1 FROM preparation_targets WHERE task=? AND media_id=? AND version_key=?',
+            target = self.db.execute('SELECT payload FROM preparation_targets WHERE task=? AND media_id=? AND version_key=?',
                                      (task, item['media_id'], item['version_key'])).fetchone()
             if not target:
                 raise ValueError('Unrequested media or release')
+            check_mapping(row, item, json.loads(target['payload']), evidence)
             previous = self.db.execute('SELECT evidence FROM prepared_bindings WHERE task=? AND resource=?', (task, resource)).fetchone()
             if previous:
                 if previous[0] != encode(evidence):

@@ -121,6 +121,22 @@ def test_real_mapping_and_parser_preserve_database_and_emit_no_private_values(sc
     with sqlite3.connect(scene.path,timeout=0) as db: db.execute('BEGIN EXCLUSIVE')
 
 
+@pytest.mark.parametrize('backend,file_id,valid', [
+    ('MatriX.147', 1, True), ('MatriX.147', 0, False),
+    ('MatriX.147', True, False), ('unknown', 1, False)])
+def test_selected_backend_keeps_its_one_based_ids_on_read_only_legacy_databases(scene, backend, file_id, valid):
+    target = deepcopy(scene.target)
+    target['_selection']['metadata_backend'] = backend
+    target['_selection']['file']['id'] = file_id
+    with sqlite3.connect(scene.path) as db:
+        db.execute('UPDATE preparation_targets SET payload=?', (json.dumps(target),))
+    before = scene.path.read_bytes()
+    result = run(scene)
+    assert result['ok'] is valid and scene.path.read_bytes() == before
+    if not valid:
+        assert result['media_reads']['requests'] == 0
+
+
 @pytest.mark.parametrize('change',['source','account','destination','state','media','request','observation','bound'])
 def test_exact_task_mismatch_rejects_before_media_reads(scene,change):
     with sqlite3.connect(scene.path) as db:
