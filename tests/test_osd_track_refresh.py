@@ -212,22 +212,25 @@ def test_native_arrows_and_ok_reach_the_footer_from_the_displayed_page(pad, kind
         assert pad.actions == [f'Dialog.Close({expected[0]},true)', f'ActivateWindow(OSD{expected[1]}Settings)']
 
 
-def test_native_list_indices_and_rapid_stop_do_not_replay_before_kodi_unloads(pad):
+def test_native_transport_has_no_late_script_or_tap_replay_while_kodi_unloads(pad):
     osd = ET.parse(SKIN / 'VideoOSD.xml')
     assert osd.findtext('onload') == 'Control.SetFocus(600,2)'
     top = osd.findall(".//control[@type='list'][@id='700']/content/item")
     assert [item.findtext('onclick') for item in top] == ['ActivateWindow(1144)', 'ActivateWindow(1145)']
     bottom = osd.findall(".//control[@type='list'][@id='600']/content/item")
-    actions = [item.findtext('onclick').split('BobbiTap.')[1].split('.')[0] for item in bottom]
-    assert actions == ['chapter_previous', 'seek_back', 'toggle_pause', 'seek_forward', 'chapter_next', 'stop']
+    assert [bottom[i].findtext('onclick') for i in (1, 2, 3, 5)] == [
+        'Seek(-10)', 'PlayerControl(Play)', 'Seek(30)', 'PlayerControl(Stop)']
     scope = pad.open()
-    for index in (5, 5, 5, 2, 3):
-        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.' + actions[index] + '.' + scope)
+    # A stale notification must not repeat a native control even while
+    # its original visit token is still present.
+    for action in ('stop', 'stop', 'stop', 'toggle_pause', 'seek_back', 'step_forward', 'seek_forward'):
+        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.' + action + '.' + scope)
     pad.osd.process()
-    assert pad.actions == [('Player.Stop', dict(playerid=1))]
-    assert pad.props[K.TAP_SCOPE] == scope  # no second script during unload
+    assert pad.props[K.TAP_SCOPE] == scope and not pad.actions
+    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.chapter_next.' + scope)
     pad.notify('Player.OnStop', 'xbmc')
-    assert K.TAP_SCOPE not in pad.props
+    pad.notify('Other.BobbiTap.chapter_next.' + scope)
+    assert K.TAP_SCOPE not in pad.props and not pad.actions
 
 
 def test_backstop_setting_stops_immediately_and_consumes_one_confirmation(pad, monkeypatch):

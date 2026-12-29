@@ -1,4 +1,4 @@
-"""native native player contracts without importing newer skin services.
+"""Stock player controls and Kodi focus behavior.
 
 These are structural regression checks, not a substitute for device focus,
 decoder, PVR-backend or remote-client acceptance tests.
@@ -7,6 +7,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import pytest
+
+from test_skin_player_controls import enabled
 
 
 SKIN = Path(__file__).resolve().parents[1] / 'addons/skin.bobbi.cinema/1080p'
@@ -20,23 +22,51 @@ def control(root, cid):
     return root.find(f".//control[@id='{cid}']")
 
 
-@pytest.mark.parametrize('name', ['MusicOSD.xml'])
+@pytest.mark.parametrize('name', ['MusicOSD.xml', 'VideoOSD.xml'])
 def test_seek_sliders_bind_native_progress_and_capability(name):
     slider = control(document(name), 87)
+    assert slider.get('type') == 'slider'
     assert slider.findtext('info') == 'Player.Progress'
     assert slider.findtext('action') == 'seek'
     assert slider.findtext('enable') == 'Player.SeekEnabled'
-    # Kodi owns stepping and pending-seek state, as it does in LiquidTiles.
-    assert slider.find('onleft') is None
-    assert slider.find('onright') is None
+    assert not any(slider.findall(tag) for tag in ('onleft', 'onright', 'onclick'))
 
 
-def test_video_seek_captures_scope_before_numeric_dialog_instead_of_global_slider():
-    target = control(document('VideoOSD.xml'), 87)
-    assert target.get('type') == 'button'
-    assert target.findtext('onclick') == 'RunScript(plugin.video.bobbi,bobbi_osd=seek)'
-    assert target.findtext('enable') == 'Player.SeekEnabled'
-    assert target.find('action') is None
+def test_video_progress_is_drawn_once_and_the_slider_only_handles_input():
+    root = document('VideoOSD.xml')
+    slider = control(root, 87)
+    assert slider.findtext('orientation') == 'horizontal'
+    assert [slider.findtext('textureslider' + kind) for kind in ('bar', 'nib', 'nibfocus')] == ['', '', '']
+    [progress] = root.findall(".//include[@content='OSDProgress']")
+    assert progress.findtext("param[@name='top']") == '842'
+    focus = root.find(".//control[visible='Control.HasFocus(87)']")
+    assert focus.findtext('texture') == 'bobbi/glass/osd-scrubber-focus.png'
+    for tag in ('left', 'top', 'width', 'height'):
+        assert focus.findtext(tag) == slider.findtext(tag)
+
+
+@pytest.mark.parametrize('bound', [False, True])
+def test_numeric_seek_is_a_single_explicit_tool_for_seekable_video(bound):
+    tools = control(document('VideoOSD.xml'), 720)
+    [item] = [node for node in tools.findall('content/item') if node.findtext('label') == '$LOCALIZE[31729]']
+    assert item.findtext('visible') == 'Player.SeekEnabled'
+    actions = [a.text for a in item.findall('onclick') if enabled(a.get('condition'), {'$EXP[BoundOSD]': bound})]
+    assert actions == (['NotifyAll(bobbi.osd,BobbiTap.seek.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
+                       if bound else ['RunScript(plugin.video.bobbi,bobbi_osd=seek)'])
+
+
+@pytest.mark.parametrize('locale', ['en_gb', 'zh_cn'])
+def test_seek_hint_names_the_time_tool_and_reserves_seconds_for_shortcuts(locale):
+    source = SKIN.parent / 'language' / ('resource.language.' + locale) / 'strings.po'
+    catalog = source.read_text(encoding='utf-8')
+
+    def label(code):
+        entry = catalog.split(f'msgctxt "#{code}"\n')[1].splitlines()
+        return entry[locale == 'zh_cn'].split('"')[1]
+
+    assert label(31729) and label(31729) in label(31734)
+    assert '1%' in label(31734) and '10' not in label(31734)
+    assert '10' in label(31809) and '30' in label(31810)
 
 
 @pytest.mark.parametrize('cid', [600, 720])
@@ -55,25 +85,38 @@ def test_video_osd_top_tools_move_down_spatially_to_scrubber_or_bottom_bar(cid):
         ('Player.SeekEnabled', '87'), ('!Player.SeekEnabled', '720')]
 
 
-@pytest.mark.parametrize('action,condition,variable', [
-    ('RunScript(plugin.video.bobbi,bobbi_osd=seek_back)', 'Player.SeekEnabled', 'BobbiSeekUnavailable'),
-    ('RunScript(plugin.video.bobbi,bobbi_osd=seek_forward)', 'Player.SeekEnabled', 'BobbiSeekUnavailable'),
-    ('RunScript(plugin.video.bobbi,bobbi_osd=toggle_pause)', 'Player.PauseEnabled | Player.Forwarding | Player.Rewinding',
-     'BobbiPauseUnavailable'),
-])
-def test_fixed_transport_slots_honor_capability_without_moving_default_focus(action, condition, variable):
-    transport = control(document('VideoOSD.xml'), 600)
-    items = transport.findall('content/item')
-    assert len(items) == 6
-    assert any(node.text.endswith('bobbi_osd=toggle_pause)') for node in items[2].findall('onclick'))
-    item = next(i for i in items if any(n.text == action for n in i.findall('onclick')))
-    clicks = item.findall('onclick')
-    assert len(clicks) == 2
-    assert all(node.get('condition').startswith('[' + condition + '] + ') for node in clicks)
-    assert {node.get('condition').split('] + ', 1)[1] for node in clicks} == {
-        prefix + 'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))' for prefix in ('!', '')}
-    assert any(n.text.startswith('NotifyAll(bobbi.osd,BobbiTap.') for n in clicks)
-    assert item.findtext("property[@name='unavailable']") == f'$VAR[{variable}]'
+@pytest.mark.parametrize('seek', [False, True])
+@pytest.mark.parametrize('pause,forward,rewind', [
+    (True, False, False), (False, False, False), (False, True, False), (False, False, True)])
+def test_fixed_transport_slots_honor_live_capabilities_and_never_double_dispatch(seek, pause, forward, rewind):
+    root = document('VideoOSD.xml')
+    assert root.findtext('defaultcontrol') == '600'
+    assert root.findtext('onload') == 'Control.SetFocus(600,2)'
+    items = control(root, 600).findall('content/item')
+    assert len(items) == 6 and all(i.find('visible') is None for i in items)
+    values = {'Player.SeekEnabled': seek, 'Player.PauseEnabled': pause,
+              'Player.Forwarding': forward, 'Player.Rewinding': rewind, 'Player.HasVideo': True}
+    for slot, action, available, unavailable in (
+            (1, 'Seek(-10)', seek, '$VAR[BobbiSeekUnavailable]'),
+            (2, 'PlayerControl(Play)', pause or forward or rewind, '$VAR[BobbiPauseUnavailable]'),
+            (3, 'Seek(30)', seek, '$VAR[BobbiSeekUnavailable]'),
+            (5, 'PlayerControl(Stop)', True, None)):
+        [click] = items[slot].findall('onclick')
+        assert click.text == action
+        assert enabled(click.get('condition'), values) == available
+        assert items[slot].findtext("property[@name='unavailable']") == unavailable
+    values['Player.HasVideo'] = False
+    assert not enabled(items[5].find('onclick').get('condition'), values)
+
+
+@pytest.mark.parametrize('bound', [False, True])
+def test_previous_and_next_remain_scoped_to_chapter_or_queue(bound):
+    items = control(document('VideoOSD.xml'), 600).findall('content/item')
+    values = {'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))': not bound}
+    for index, name in [(0, 'chapter_previous'), (4, 'chapter_next')]:
+        actions = [n.text for n in items[index].findall('onclick') if enabled(n.get('condition'), values)]
+        assert actions == ([f'NotifyAll(bobbi.osd,BobbiTap.{name}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
+                           if bound else [f'RunScript(plugin.video.bobbi,bobbi_osd={name})'])
 
 
 @pytest.mark.parametrize('name,condition', [
@@ -174,18 +217,76 @@ def test_music_seek_and_transport_have_bidirectional_existing_targets():
     assert 'Dialog.Close(all)' not in ET.tostring(root, encoding='unicode')
 
 
-def test_compact_player_controls_have_no_dead_numeric_navigation_or_conflicting_enables():
+@pytest.mark.parametrize('media,active,show', [
+    (False, 'home', False), (True, 'home', True),
+    (True, 'fullscreenvideo', False), (True, 'visualisation', False)])
+def test_player_controls_close_only_themselves_and_never_toggle_out_of_playback(media, active, show):
     root = document('PlayerControls.xml')
-    ids = {n.get('id') for n in root.iter('control') if n.get('id')}
-    for node in root.iter('control'):
-        assert len(node.findall('enable')) <= 1, node.get('id')
-        for event in ('onleft', 'onright', 'onup', 'ondown'):
-            for target in node.findall(event):
-                if target.text and target.text.isdigit():
-                    assert target.text in ids, (node.get('id'), event, target.text)
-    assert control(root, 601).findtext('enable') == 'Player.SeekEnabled'
-    assert control(root, 604).findtext('enable') == 'Player.SeekEnabled'
-    assert control(root, 703).findtext('enable') == 'Player.PauseEnabled'
+    assert [n.tag for n in root] == ['onload', 'onload', 'controls']
+    assert len(root.find('controls')) == 0
+    values = {'Player.HasMedia': media, 'Window.IsActive(fullscreenvideo)': active == 'fullscreenvideo',
+              'Window.IsActive(visualisation)': active == 'visualisation'}
+    actions = [n.text for n in root.findall('onload') if not n.get('condition') or enabled(n.get('condition'), values)]
+    assert actions == ['Dialog.Close(playercontrols,true)'] + (['Action(FullScreen)'] if show else [])
+
+
+def test_music_and_compatibility_controls_keep_shuffle_repeat_and_recording():
+    for name in ('MusicOSD.xml', 'Includes_Compatibility.xml'):
+        commands = {node.text for node in document(name).iter('onclick')}
+        assert {'PlayerControl(Random)', 'PlayerControl(Repeat)', 'PVR.ToggleRecordPlayingChannel'} <= commands
+
+
+@pytest.mark.parametrize('services,results,first,right', [
+    (0, 0, '160', None), (1, 0, '150', '160'), (1, 1, '150', '120'), (2, 10, '150', '120')])
+def test_download_dialog_focus_before_and_after_kodi_binds_subtitles(services, results, first, right):
+    root = document('DialogSubtitles.xml')
+    group = control(root, root.findtext("defaultcontrol[@always='true']"))
+    assert group.get('type') == 'group' and group.get('id') == '250'
+    default = group.findtext("defaultcontrol[@always='true']")
+    assert default == '150'
+    assert not any('SetFocus' in n.text for n in root.findall('onload'))
+    # Kodi binds 150 before window init. It binds and focuses 120 in the
+    # same Process() call, before a frame can update a skin-visible flag.
+    for cid in (150, 120):
+        target = control(group, cid)
+        assert target.get('type') == 'list' and target.find('content') is None
+        assert target.find('enable') is None and target.find('visible') is None
+    pager = control(group, 121)
+    assert pager.findtext('visible') == 'Control.IsVisible(120) + Integer.IsGreater(Container(120).NumItems,0)'
+    assert pager.findtext('showonepage') == 'false'
+    manual = control(group, 160)
+    assert manual.get('type') == 'button' and manual.find('enable') is None and manual.find('visible') is None
+    # Group fallback uses document order. Even a stale page count must not
+    # make the pager a target while both lists are empty.
+    focusable = {'160'}
+    if services:
+        focusable.add('150')
+    order = [default] + [node.get('id') for node in group.findall('control')]
+    assert next(cid for cid in order if cid in focusable) == first
+    if results:
+        focusable.add('120')
+    rows = control(group, 120)
+    page_size = int(rows.findtext('height')) // int(rows.find('itemlayout').get('height'))
+    if results > page_size:
+        focusable.add('121')
+
+    def move(origin, direction):
+        # Window::OnMove follows the same direction past unfocusable nodes.
+        visited = set()
+        target = origin
+        while target not in visited:
+            visited.add(target)
+            target = control(group, target).findtext(direction)
+            if target in focusable:
+                return target
+
+    if services:
+        assert move(first, 'onright') == right
+        assert move(right, 'onleft') == first
+    if results:
+        assert move('120', 'ondown') == '160'
+        assert move('120', 'onright') == ('121' if results > page_size else '160')
+        assert move('160', 'onup') == '120'
 
 
 def test_chapter_markers_use_a_real_native_count_and_bookmarks_have_one_up_action():
@@ -263,13 +364,22 @@ def test_caption_visibility_never_moves_the_scrubber_or_panels():
         assert not document(panel + '.xml').findall(".//animation[@condition='VideoPlayer.SubtitlesEnabled']")
     seek = control(root, 87)
     assert (seek.findtext('top'), seek.findtext('height')) == ('836', '26')
-    assert seek.findtext('onleft') == 'Action(StepBack)'
-    assert seek.findtext('onright') == 'Action(StepForward)'
+    assert (seek.findtext('onup'), seek.findtext('ondown')) == ('700', '600')
     chips = control(root, 720)
-    assert int(chips.findtext('width')) == 5 * int(chips.find('itemlayout').get('width'))
+    for tag in ('itemlayout', 'focusedlayout'):
+        layout = chips.find(tag)
+        assert int(chips.findtext('width')) == 5 * int(layout.get('width'))
+        assert int(layout.findtext("include/param[@name='w']")) + 12 == int(layout.get('width'))
+    assert control(root, 600).findtext('onright') == '720' and chips.findtext('onleft') == '600'
     items = chips.findall('content/item')
-    assert len(items) == 6 and {item.findtext('visible') for item in items[:2]} == {
-        '$EXP[ShowIntroSkip]', '!$EXP[ShowIntroSkip]'}
+    assert {item.findtext('visible') for item in items[:2]} == {'$EXP[ShowIntroSkip]', '!$EXP[ShowIntroSkip]'}
+    labels = [item.findtext('label') for item in items]
+    assert {f'$LOCALIZE[{n}]' for n in (31993, 31743, 31744, 31729, 31745, 31746, 31747)} <= set(labels)
+    # One of the first two tools is always hidden, even with every other action enabled.
+    assert labels.index('$LOCALIZE[31729]') - 1 < 5
+    position = root.find(".//control[label='$INFO[Container(720).CurrentItem] / $INFO[Container(720).NumItems]']")
+    assert 'Control.HasFocus(720) + Integer.IsGreater(Container(720).NumItems,5)' in position.findtext('visible')
+    assert '!String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)' in position.findtext('visible')
 
 
 def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():

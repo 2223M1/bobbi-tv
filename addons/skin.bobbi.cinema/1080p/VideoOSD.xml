@@ -4,7 +4,6 @@
   <onload>Control.SetFocus(600,2)</onload>
   <onload>ClearProperty(Bobbi.OSD.TapScope,Home)</onload>
   <onload condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true)">NotifyAll(bobbi.osd,BobbiRefresh)</onload>
-  <onload condition="!String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true)">RunScript(plugin.video.bobbi,bobbi_osd=refresh)</onload>
   <onunload>ClearProperty(Bobbi.OSD.TapScope,Home)</onunload>
   <onunload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiHide)</onunload>
   <include>PanelOpen</include>
@@ -131,16 +130,16 @@
           <texture border="13">bobbi/glass/osd-scrubber-focus.png</texture>
           <visible>Control.HasFocus(87)</visible>
         </control>
-        <control type="button" id="87">
+        <!-- Kodi owns the seek gesture. OSDProgress draws the track and markers. -->
+        <control type="slider" id="87">
           <left>80</left><top>836</top><width>1760</width><height>26</height>
-          <label />
-          <onclick condition="!$EXP[BoundOSD]">RunScript(plugin.video.bobbi,bobbi_osd=seek)</onclick>
-          <onclick condition="$EXP[BoundOSD]">NotifyAll(bobbi.osd,BobbiTap.seek.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+          <orientation>horizontal</orientation>
+          <info>Player.Progress</info>
+          <action>seek</action>
           <enable>Player.SeekEnabled</enable>
-          <texturenofocus />
-          <texturefocus>-</texturefocus>
-          <onleft>Action(StepBack)</onleft>
-          <onright>Action(StepForward)</onright>
+          <texturesliderbar />
+          <textureslidernib />
+          <textureslidernibfocus />
           <onup>700</onup>
           <ondown>600</ondown>
         </control>
@@ -184,22 +183,19 @@
               <label>$LOCALIZE[31737]</label><icon>bobbi/glass/icons/rewind.png</icon>
               <property name="hint">$VAR[BobbiSeekBackHint]</property>
               <property name="unavailable">$VAR[BobbiSeekUnavailable]</property>
-              <onclick condition="[Player.SeekEnabled] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.seek_back.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="[Player.SeekEnabled] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=seek_back)</onclick>
+              <onclick condition="Player.SeekEnabled">Seek(-10)</onclick>
             </item>
             <item>
               <label>$VAR[PlayPauseHint]</label><icon>$VAR[PlayPauseIcon]</icon>
               <property name="hint">$VAR[BobbiPauseHint]</property>
               <property name="unavailable">$VAR[BobbiPauseUnavailable]</property>
-              <onclick condition="[Player.PauseEnabled | Player.Forwarding | Player.Rewinding] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.toggle_pause.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="[Player.PauseEnabled | Player.Forwarding | Player.Rewinding] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=toggle_pause)</onclick>
+              <onclick condition="Player.PauseEnabled | Player.Forwarding | Player.Rewinding">PlayerControl(Play)</onclick>
             </item>
             <item>
               <label>$LOCALIZE[31738]</label><icon>bobbi/glass/icons/fastforward.png</icon>
               <property name="hint">$VAR[BobbiSeekForwardHint]</property>
               <property name="unavailable">$VAR[BobbiSeekUnavailable]</property>
-              <onclick condition="[Player.SeekEnabled] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.seek_forward.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="[Player.SeekEnabled] + String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=seek_forward)</onclick>
+              <onclick condition="Player.SeekEnabled">Seek(30)</onclick>
             </item>
             <item>
               <label>$LOCALIZE[31739]</label><icon>bobbi/glass/icons/next.png</icon>
@@ -210,13 +206,18 @@
             <item>
               <label>$LOCALIZE[31741]</label><icon>bobbi/glass/icons/stop.png</icon>
               <property name="hint">$LOCALIZE[31742]</property>
-              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.stop.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=stop)</onclick>
+              <onclick condition="Player.HasVideo">PlayerControl(Stop)</onclick>
             </item>
           </content>
         </control>
 
-        <!-- Five complete actions, with the final capsule ending on the scrubber margin. -->
+        <!-- Keep five full-size tools visible. Show the position when more are available. -->
+        <control type="label">
+          <left>560</left><top>864</top><width>800</width><height>32</height>
+          <label>$INFO[Container(720).CurrentItem] / $INFO[Container(720).NumItems]</label>
+          <font>CardSub22</font><textcolor>9CEBEBF5</textcolor><align>center</align><aligny>center</aligny>
+          <visible>Control.HasFocus(720) + Integer.IsGreater(Container(720).NumItems,5) + !String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)</visible>
+        </control>
         <control type="list" id="720">
           <left>560</left><top>922</top><width>1280</width><height>66</height>
           <orientation>horizontal</orientation>
@@ -247,6 +248,12 @@
               <label>$LOCALIZE[31744]</label><icon>bobbi/glass/icons/bookmark.png</icon>
               <onclick condition="!$EXP[BoundOSD]">RunScript(plugin.video.bobbi,bobbi_osd=chapters)</onclick>
               <onclick condition="$EXP[BoundOSD]">NotifyAll(bobbi.osd,BobbiTap.chapters.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+              <visible>Player.SeekEnabled</visible>
+            </item>
+            <item>
+              <label>$LOCALIZE[31729]</label><icon>bobbi/glass/icons/clock-outline.png</icon>
+              <onclick condition="!$EXP[BoundOSD]">RunScript(plugin.video.bobbi,bobbi_osd=seek)</onclick>
+              <onclick condition="$EXP[BoundOSD]">NotifyAll(bobbi.osd,BobbiTap.seek.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
               <visible>Player.SeekEnabled</visible>
             </item>
             <item>

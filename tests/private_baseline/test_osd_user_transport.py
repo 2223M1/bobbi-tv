@@ -16,7 +16,7 @@ def sidebar(monkeypatch):
     from lib.services import osd_playback
     from bobbi_platform import kodi, playback_client
     state = SimpleNamespace(proof='a' * 64, current=True, filename='/movie-A.mkv', calls=[], notices=[],
-                            answer='62', confirm=True, paused=False, on_dialog=lambda: None)
+                            answer='62', confirm=True, paused=False, seekable=True, on_dialog=lambda: None)
     def rpc(method, body):
         if method == 'Player.GetActivePlayers':
             return [dict(type='video', playerid=1)]
@@ -36,8 +36,12 @@ def sidebar(monkeypatch):
     monkeypatch.setattr(playback_client, 'capture_transport', lambda: (binding, None, call))
     monkeypatch.setattr(kodi, 'rpc', rpc)
     monkeypatch.setattr(osd_playback, '_notice', state.notices.append)
+    def visible(name):
+        if name == 'Player.SeekEnabled':
+            return state.seekable
+        return name.startswith('Player.Paused') and state.paused
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=state.calls.append,
-        getCondVisibility=lambda name: name.startswith('Player.Paused') and state.paused))
+        Player=lambda: SimpleNamespace(getTotalTime=lambda: 600.), getCondVisibility=visible))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(
         numeric=numeric, yesno=confirm)))
     state.run = osd_playback.run
@@ -72,6 +76,34 @@ def test_seek_uses_absolute_time_and_resume_never_pauses(sidebar):
                                  dict(hours=0, minutes=1, seconds=2, milliseconds=0)}))]
 
 
+@pytest.mark.parametrize('case', ['disabled', 'lost', 'end', 'beyond'])
+def test_numeric_fallback_cannot_seek_unavailable_video_or_run_past_end(sidebar, case):
+    if case == 'disabled':
+        sidebar.seekable = False
+        sidebar.on_dialog = lambda: pytest.fail('Do not open the numeric input')
+    elif case == 'lost':
+        sidebar.on_dialog = lambda: setattr(sidebar, 'seekable', False)
+    else:
+        sidebar.answer = '600' if case == 'end' else '999999'
+    sidebar.run('seek')
+    assert not sidebar.calls
+    assert sidebar.notices == ([] if case == 'disabled' else ['rejected'])
+
+
+def test_saved_remote_scripts_still_apply_to_the_observed_video(sidebar):
+    for name in ('toggle_pause', 'seek_back', 'step_forward', 'seek_forward'):
+        sidebar.run(name)
+    sidebar.paused = True
+    sidebar.run('toggle_pause')
+    sidebar.run('stop')
+    assert sidebar.calls == [
+        ('Player.PlayPause', dict(playerid=1, play=False)),
+        *[('Player.Seek', dict(playerid=1, value={'seconds': value})) for value in (-10, 10, 30)],
+        ('Player.PlayPause', dict(playerid=1, play=True)),
+        ('Player.Stop', dict(playerid=1))]
+    assert not sidebar.notices
+
+
 def test_saved_action_and_resident_paths_are_exclusive():
     root = ET.parse(SKIN / 'custom_1126_Confirm.xml').getroot()
     actions = root.findall('onload')
@@ -79,14 +111,14 @@ def test_saved_action_and_resident_paths_are_exclusive():
     assert actions[1].get('condition') == '$EXP[StockOSD] + Player.HasVideo'
     assert 'BobbiConfirm' in actions[1].text
     assert 'Skin.ResetSettings' not in ET.tostring(root, encoding='unicode')
-    for name in ('PlayerControls.xml', 'Includes_Compatibility.xml'):
-        nodes = list(ET.parse(SKIN / name).iter('onclick'))
-        for action in ('stop', 'toggle_pause'):
-            assert any(n.text == 'RunScript(plugin.video.bobbi,bobbi_osd=' + action + ')'
-                       and n.get('condition') == 'Player.HasVideo' for n in nodes)
-        for builtin in ('PlayerControl(Play)', 'PlayerControl(Stop)'):
-            assert any(n.text == builtin and n.get('condition') == '!Player.HasVideo' for n in nodes)
-            assert any(n.text == builtin and n.get('condition') is None for n in nodes)
+    assert not list(ET.parse(SKIN / 'PlayerControls.xml').iter('onclick'))
+    nodes = list(ET.parse(SKIN / 'Includes_Compatibility.xml').iter('onclick'))
+    for action in ('stop', 'toggle_pause'):
+        assert any(n.text == 'RunScript(plugin.video.bobbi,bobbi_osd=' + action + ')'
+                   and n.get('condition') == 'Player.HasVideo' for n in nodes)
+    for builtin in ('PlayerControl(Play)', 'PlayerControl(Stop)'):
+        assert any(n.text == builtin and n.get('condition') == '!Player.HasVideo' for n in nodes)
+        assert any(n.text == builtin and n.get('condition') is None for n in nodes)
 
 
 @pytest.mark.parametrize('multi,boundaries,expected', [

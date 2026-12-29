@@ -1,4 +1,4 @@
-"""Stock Kodi's resident OSD. Only the playback thread sends player commands.
+"""Stock Kodi's resident OSD for commands that depend on the current visit.
 
 NotifyAll carries an action and an opaque visit token, never media, indices
 from a provider, or an executable string. Input and completed dialogs share
@@ -15,7 +15,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
-from lib.services.osd_playback import SEEK_SECONDS, confirm_stop, numeric_target, seek_value, step_chapter, transport
+from lib.services.osd_playback import can_seek, confirm_stop, numeric_target, play_pause, seek_value, step_chapter
 from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 
 _CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
@@ -401,26 +401,20 @@ class StockOSD:
 
         def send(method, **kwargs):
             require()
-            if method == 'Stop':
-                # Keep the skin's token until unload so repeated presses can't
-                # fall through to a second script while Kodi is stopping.
-                self.scope = ''
             self.rpc('Player.' + method, dict(playerid=player_id, **kwargs))
 
         def jump(ms):
             if ms == 'bookmarks':
                 require()
                 self.kodi.executebuiltin('ActivateWindow(videobookmarks)')
-            elif type(ms) is int and 0 <= ms < self.owner.player.getTotalTime() * 1000:
+            elif can_seek(self.owner.player, self.kodi, ms):
                 send('Seek', value=seek_value(ms))
             else:
                 raise ValueError('OSD_SEEK_RANGE')
 
-        if action in SEEK_SECONDS and not self.kodi.getCondVisibility('Player.SeekEnabled'):
-            return
-        if transport(action, self.kodi, send):
-            return
-        if action in ('audio_delay', 'subtitle_delay'):
+        if action == 'resume':
+            play_pause(self.kodi, send, toggle=False)
+        elif action in ('audio_delay', 'subtitle_delay'):
             require()
             self.kodi.executebuiltin(_DELAY[action.split('_')[0]])
         elif action == 'find_subtitles':

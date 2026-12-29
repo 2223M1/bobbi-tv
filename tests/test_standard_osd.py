@@ -51,7 +51,7 @@ def pad(product, monkeypatch):
     handoff(product, data)
     view = SimpleNamespace(actor=p, state=state, data=data, detail=detail, active=set(), reads=[], actions=[],
         notices=[], waits=[], profile=True, changed=False, pending=False, revoked=[], tempo='1.00', visible=True,
-        sub=0, audio=0, choices=[], dialog=SimpleNamespace(), gui=current_thread())
+        sub=0, audio=0, choices=[], dialog=SimpleNamespace(), gui=current_thread(), seekable=True)
     p.host.check_profile = lambda: view.profile
     p.host.owner_work_pending = lambda: view.pending
     p.host._owner_wake = Event()
@@ -94,7 +94,7 @@ def pad(product, monkeypatch):
         if name.startswith('Window.IsActive('):
             return name[16:-1] in view.active
         if name == 'Player.SeekEnabled':
-            return True
+            return view.seekable
         if name.startswith('Player.Paused'):
             return state.paused
         if name.startswith('Player.TempoEnabled'):
@@ -253,24 +253,44 @@ def test_missing_or_retired_cast_evidence_keeps_the_text_view_without_a_notice(p
     assert not cast.published() and not pad.actions and not pad.notices
 
 
-def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
+def test_speed_resume_cannot_pause_and_supported_tempo_cycle_is_unchanged(pad):
     pad.open()
-    for action in ('toggle_pause', 'seek_back', 'step_forward', 'seek_forward', 'audio_delay', 'subtitle_delay',
-                   'tempo', 'tempo', 'tempo'):
+    for action in ('resume', 'audio_delay', 'subtitle_delay', 'tempo', 'tempo', 'tempo'):
         pad.tap(action)
     pad.state.paused = True
     pad.tap('tempo')
-    pad.tap('toggle_pause')
-    pad.tap('stop')
+    pad.tap('resume')
     assert pad.actions == [
-        ('Player.PlayPause', dict(playerid=1, play=False)),
-        ('Player.Seek', dict(playerid=1, value={'seconds': -10})),
-        ('Player.Seek', dict(playerid=1, value={'seconds': 10})),
-        ('Player.Seek', dict(playerid=1, value={'seconds': 30})),
         'Action(AudioDelay)', 'Action(SubtitleDelay)',
         *[('Player.SetTempo', dict(playerid=1, tempo=v)) for v in (1.25, 1.5, 1.)],
-        ('Player.PlayPause', dict(playerid=1, play=True)),
-        ('Player.Stop', dict(playerid=1))]
+        ('Player.PlayPause', dict(playerid=1, play=True))]
+
+
+@pytest.mark.parametrize('answer', ['0', '151', '599', '600', '999999', '', '-1', '1.2', '０'])
+def test_time_tool_seeks_once_only_for_a_valid_absolute_second(pad, answer):
+    pad.open()
+    pad.dialog.numeric = lambda *_: answer
+    pad.tap('seek')
+    pad.drain()
+    if answer in ('0', '151', '599'):
+        minutes, seconds = divmod(int(answer), 60)
+        target = dict(hours=0, minutes=minutes, seconds=seconds, milliseconds=0)
+        assert pad.actions == [('Player.Seek', dict(playerid=1, value={'time': target}))]
+    else:
+        assert not pad.actions
+
+
+def test_time_tool_rechecks_seek_capability_after_input(pad):
+    pad.open()
+    def numeric(*_):
+        pad.seekable = False
+        return '123'
+    pad.dialog.numeric = numeric
+    pad.tap('seek')
+    pad.drain()
+    assert not pad.actions
+    pad.tap('seek')
+    assert not pad.osd.worker
 
 
 @pytest.mark.parametrize('change', ['account', 'file', 'tag', 'profile', 'replacement', 'retired',
@@ -296,7 +316,7 @@ def test_old_transport_cannot_control_new_scope(pad, change):
         assert pad.open() != token
     if change == 'hidden':
         pad.active.clear()
-    for action in ('stop', 'seek_forward', 'toggle_pause', 'tempo', 'subtitle_delay', 'audio_delay'):
+    for action in ('stop', 'seek_forward', 'toggle_pause', 'tempo', 'subtitle_delay', 'audio_delay', 'chapter_next'):
         pad.notify('Other.BobbiTap.' + action + '.' + token)
     assert not pad.actions
     if change == 'replacement':
@@ -569,6 +589,9 @@ def test_skin_hot_path_and_native_modal_controls_are_exclusive():
     onloads = [item.text for item in root.findall('onload')]
     assert not any('SetProperty(Bobbi.OSD.TapScope' in s for s in onloads)
     assert 'NotifyAll(bobbi.osd,BobbiRefresh)' in onloads
+    assert not any('RunScript' in s for s in onloads)
+    assert [node.text for node in root.findall('onunload')] == [
+        'ClearProperty(Bobbi.OSD.TapScope,Home)', 'NotifyAll(bobbi.osd,BobbiHide)']
     for name in ('custom_OptionsDialog', 'custom_PlaySpeed', 'VideoOSD'):
         panel = ET.parse(SKIN / (name + '.xml'))
         assert all('$EXP[StockOSD]' not in item.get('condition', '') for item in panel.iter('onclick'))
@@ -777,9 +800,9 @@ def test_actual_stock_fallback_confirmation_does_not_stop_a_replacement(pad, mon
 def test_one_stale_or_overflowing_notification_cannot_create_background_work(pad):
     pad.open()
     for sender in ('xbmc', 'forged'):
-        pad.notify('Other.BobbiTap.stop.' + pad.props[K.TAP_SCOPE], sender)
+        pad.notify('Other.BobbiTap.chapter_next.' + pad.props[K.TAP_SCOPE], sender)
     for _ in range(40):
-        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.stop.' + '0' * 32)
+        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.chapter_next.' + '0' * 32)
     assert len(pad.osd.events) == 12
     pad.osd.process()
     assert not pad.osd.events and not pad.actions and not pad.osd.worker
@@ -876,7 +899,7 @@ def test_wait_uses_host_event_and_loses_no_tap_before_or_during_wait(pad):
     host._owner_wake = Probe()
     host.wake_owner = Host.wake_owner.__get__(host)
     def send():
-        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.seek_back.' + token)
+        pad.osd.notify('bobbi.osd', 'Other.BobbiTap.chapter_next.' + token)
     send()
     assert not pad.osd.wait() and not waits
     pad.osd.process()
@@ -885,7 +908,8 @@ def test_wait_uses_host_event_and_loses_no_tap_before_or_during_wait(pad):
     try:
         assert not pad.osd.wait() and waits == [.099]
         pad.osd.process()
-        assert pad.actions == [('Player.Seek', dict(playerid=1, value={'seconds': -10}))] * 2
+        target = dict(hours=0, minutes=3, seconds=20, milliseconds=0)
+        assert pad.actions == [('Player.Seek', dict(playerid=1, value={'time': target}))] * 2
         assert pad.waits == [.001, .001]
     finally:
         entered.set()
@@ -899,9 +923,10 @@ def test_external_video_allows_native_taps_but_cannot_borrow_a_servers_versions(
     pad.state.url = '/media/external.mkv'
     pad.open()
     assert K.VERSIONS not in pad.props and K.CHAPTERS not in pad.props
-    pad.tap('toggle_pause')
+    pad.state.paused = True
+    pad.tap('resume')
     pad.tap('versions')
-    assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=False))]
+    assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=True))]
     assert pad.osd.worker is None
 
 
@@ -926,10 +951,11 @@ def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
     pad.osd.notify('xbmc', 'Player.OnAVStart')
     pad.props.pop(K.TAP_SCOPE, None)
     pad.osd.notify('bobbi.osd', 'Other.BobbiRefresh')
-    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.stop.' + previous)
-    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.toggle_pause.' + first)
+    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.chapter_previous.' + previous)
+    pad.osd.notify('bobbi.osd', 'Other.BobbiTap.chapter_next.' + first)
     pad.osd.process()
-    assert pad.actions == [('Player.PlayPause', dict(playerid=1, play=False))]
+    target = dict(hours=0, minutes=3, seconds=20, milliseconds=0)
+    assert pad.actions == [('Player.Seek', dict(playerid=1, value={'time': target}))]
     assert pad.props[K.NEXT_SCOPE] not in (previous, first)
 
 
@@ -1190,7 +1216,7 @@ def test_handoff_during_final_chapter_read_cannot_rearm_the_old_command(paused_l
 
 def test_a_second_key_waiting_in_the_same_input_batch_retires_the_first_check(paused_local):
     p = paused_local
-    for action in ('chapter_next', 'step_forward'):
+    for action in ('chapter_next', 'resume'):
         p.osd.notify('bobbi.osd', 'Other.BobbiTap.' + action + '.' + p.props[K.TAP_SCOPE])
     p.osd.process()
     p.actor.player.onPlayBackSeek(10500, 0)

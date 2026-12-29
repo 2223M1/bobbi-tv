@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window type="dialog">
-  <defaultcontrol always="true">120</defaultcontrol>
+  <defaultcontrol always="true">250</defaultcontrol>
   <coordinates>
     <left>0</left>
     <top>0</top>
@@ -12,6 +12,8 @@
 
     <!-- on-device Centered 1520x840 Liquid Glass Subtitles Search Modal -->
     <control type="group" id="250">
+      <!-- Kodi binds services before opening, then focuses 120 when results arrive. -->
+      <defaultcontrol always="true">150</defaultcontrol>
       <left>200</left>
       <top>120</top>
       <width>1520</width>
@@ -263,7 +265,7 @@
         <textureupfocus colordiffuse="FFFFFFFF">bobbi/icons/chevron-up.png</textureupfocus>
         <texturedownfocus colordiffuse="FFFFFFFF">bobbi/icons/chevron-down.png</texturedownfocus>
         <showonepage>false</showonepage>
-        <visible>Control.IsVisible(120)</visible>
+        <visible>Control.IsVisible(120) + Integer.IsGreater(Container(120).NumItems,0)</visible>
       </control>
 
       <control type="button" id="160">

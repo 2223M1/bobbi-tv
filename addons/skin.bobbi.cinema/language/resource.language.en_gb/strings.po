@@ -1511,6 +1511,10 @@ msgctxt "#31725"
 msgid "Catalog temporarily failed to load — select a card below to retry"
 msgstr ""
 
+msgctxt "#31729"
+msgid "Jump to time"
+msgstr ""
+
 msgctxt "#31730"
 msgid "Subtitles"
 msgstr ""
@@ -1528,7 +1532,7 @@ msgid "More"
 msgstr ""
 
 msgctxt "#31734"
-msgid "Left −10 s   ·   OK Jump to time   ·   Right +10 s"
+msgid "Left / Right seek by 1%   ·   Select Jump to time to enter seconds"
 msgstr ""
 
 msgctxt "#31735"

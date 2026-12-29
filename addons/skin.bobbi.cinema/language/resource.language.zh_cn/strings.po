@@ -1512,6 +1512,10 @@ msgctxt "#31725"
 msgid "Catalog temporarily failed to load — select a card below to retry"
 msgstr "片单暂时未能读取，选中下方卡片按确认即可重新加载"
 
+msgctxt "#31729"
+msgid "Jump to time"
+msgstr "跳转到时间"
+
 msgctxt "#31730"
 msgid "Subtitles"
 msgstr "字幕"
@@ -1529,8 +1533,8 @@ msgid "More"
 msgstr "更多"
 
 msgctxt "#31734"
-msgid "Left −10 s   ·   OK Jump to time   ·   Right +10 s"
-msgstr "左退 10 秒   ·   确定输入时间   ·   右进 10 秒"
+msgid "Left / Right seek by 1%   ·   Select Jump to time to enter seconds"
+msgstr "左右键调整 1%   ·   选中下方“跳转到时间”，按确定输入秒数"
 
 msgctxt "#31735"
 msgid "Previous"

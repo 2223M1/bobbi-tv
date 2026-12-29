@@ -1,35 +1,27 @@
-"""Direct Kodi controls used by the compact sidebar and saved remote actions.
-
-VideoOSD and the track popovers normally use the resident input path. Never
-keep a directory of pending actions, a player shell or a replayable command.
-"""
+"""Bound dialogs, compatibility sidebar and previously saved remote actions."""
 import re
 from types import MappingProxyType
 
-# Left and Right on the scrubber are symmetric. Keep the dedicated +30s
-# transport shortcut and previously saved remote commands working.
+# Saved RunScript shortcuts keep their fixed offsets. VideoOSD seeks natively.
 SEEK_SECONDS = MappingProxyType({'seek_back': -10, 'step_forward': 10, 'seek_forward': 30})
 
 
-def transport(action, kodi, send):
-    """Route a native transport key after its caller admits this exact video."""
-    if action == 'stop':
-        send('Stop')
-    elif action in ('toggle_pause', 'resume'):
-        resume = kodi.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
-        if resume or action == 'toggle_pause':
-            send('PlayPause', play=resume)
-    elif action in SEEK_SECONDS:
-        send('Seek', value={'seconds': SEEK_SECONDS[action]})
-    else:
-        return False
-    return True
+def play_pause(kodi, send, *, toggle):
+    """The speed dialog can only resume. A saved toggle may also pause."""
+    resume = kodi.getCondVisibility('Player.Paused | Player.Forwarding | Player.Rewinding')
+    if resume or toggle:
+        send('PlayPause', play=resume)
 
 
 def numeric_target(dialog):
     seconds = dialog.numeric(0, _tr(91210, '跳转到第几秒'))
     if seconds and seconds.isascii() and seconds.isdecimal() and len(seconds) <= 6:
         return int(seconds) * 1000
+
+
+def can_seek(player, kodi, ms):
+    return (type(ms) is int and kodi.getCondVisibility('Player.SeekEnabled')
+            and 0 <= ms < player.getTotalTime() * 1000)
 
 
 def seek_value(ms):
@@ -111,8 +103,6 @@ def run(bobbi_osd):
     from bobbi_platform.playback_client import capture_transport
     from lib.services.native_streams import current_video
 
-    if bobbi_osd == 'refresh':
-        return
     if bobbi_osd == 'confirm_stop':
         xbmc.executebuiltin('Dialog.Close(1126,true)')
         if xbmc.getCondVisibility('Player.HasAudio + !Player.HasVideo'):
@@ -141,17 +131,25 @@ def run(bobbi_osd):
         if bobbi_osd == 'confirm_stop' and not _confirm(xbmc, Dialog()):
             return
         if bobbi_osd == 'seek':
+            if not xbmc.getCondVisibility('Player.SeekEnabled'):
+                return
             target = numeric_target(Dialog())
             if target is None:
                 return
+            if not can_seek(xbmc.Player(), xbmc, target):
+                return _notice('rejected')
         if before != capture() or not binding.is_current():
             return _notice('rejected')
 
         def send(method, **params):
             return rpc('Player.' + method, dict(playerid=player_id, **params))
 
-        if transport('stop' if bobbi_osd == 'confirm_stop' else bobbi_osd, xbmc, send):
-            return
+        if bobbi_osd in ('stop', 'confirm_stop'):
+            return send('Stop')
+        if bobbi_osd in ('toggle_pause', 'resume'):
+            return play_pause(xbmc, send, toggle=bobbi_osd == 'toggle_pause')
+        if bobbi_osd in SEEK_SECONDS:
+            return send('Seek', value={'seconds': SEEK_SECONDS[bobbi_osd]})
         if bobbi_osd == 'seek':
             return send('Seek', value=seek_value(target))
         if bobbi_osd == 'chapters':
