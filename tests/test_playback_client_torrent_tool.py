@@ -1,9 +1,11 @@
 """Real stock selection, controlled BT resolver entry and single Kodi handoff."""
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from http.client import RemoteDisconnected
 import importlib.util
 from pathlib import Path
 import sys
+from threading import Barrier, get_ident
 from types import SimpleNamespace
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -328,19 +330,26 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
 
 
 @pytest.mark.parametrize('case, expected, attempts', [
-    ('recovered', 'TORRENT_OWNERSHIP_UNAVAILABLE', 3),
-    ('twice', 'TORRENT_OWNERSHIP_UNAVAILABLE', 2),
+    ('exhausted', 'TORRENT_OWNERSHIP_UNAVAILABLE', 3),
     ('deadline', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('late_first', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
     ('late', 'TORRENT_OWNERSHIP_UNAVAILABLE', 2),
     ('rejected', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
     ('runtime', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('profile', 'TORRENT_OWNERSHIP_UNAVAILABLE', 1),
+    ('runtime_after_reset', 'TORRENT_OWNERSHIP_UNAVAILABLE', 2),
     ('back', 'TORRENT_CANCELLED', 1),
     ('back_during_read', 'TORRENT_CANCELLED', 2),
+    ('back_during_pause', 'TORRENT_CANCELLED', 2),
     ('abort', 'TORRENT_ABORTED', 1),
     ('replaced', 'TORRENT_SUPERSEDED', 1),
     ('generation', 'TORRENT_SELECTION_CHANGED', 2),
+    ('other_account', 'TORRENT_SELECTION_CHANGED', 2),
+    ('other_request', 'TORRENT_SELECTION_CHANGED', 2),
+    ('other_source', 'TORRENT_SELECTION_CHANGED', 2),
+    ('empty', 'TORRENT_SELECTION_CHANGED', 2),
 ])
-def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, case, expected, attempts):
+def test_owner_rechecks_stop_on_expiry_revocation_and_mismatch(surface, monkeypatch, case, expected, attempts):
     clock, reads = Clock(), []
     def sleep(seconds):
         clock.now += seconds
@@ -355,6 +364,11 @@ def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, cas
                 raise ValueError('Local service rejected request')
             if case == 'runtime':
                 raise OSError('RUNTIME_INSTANCE_CHANGED')
+            if case == 'profile':
+                raise OSError('PROFILE_CHANGED')
+            if case == 'late_first':
+                clock.now += 3
+                return surface.call(action, body)
             if case == 'abort':
                 surface.monitor.abortRequested = lambda: True
             if case == 'replaced':
@@ -364,21 +378,29 @@ def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, cas
                 raise TimeoutError()
             clock.now += 1
             raise URLError(ConnectionResetError())
-        if case == 'twice' or len(reads) > 2:
+        if case == 'runtime_after_reset':
+            raise OSError('RUNTIME_INSTANCE_CHANGED')
+        if case in ('exhausted', 'back_during_pause'):
             raise OSError('Local service temporarily unavailable')
         result = surface.call(action, body)
         if case == 'generation':
             result['generation'] += 1
+        if case == 'other_account':
+            result['account']['epoch'] += 1
+        if case == 'other_request':
+            result['request_id'] = 'b' * 32
+        if case == 'other_source':
+            result['selection_identity'] = 'bt:' + 'b' * 40
+        if case == 'empty':
+            return {}
         if case == 'late':
             clock.now += 2
         return result
     selection = Selection(request(), call, prepare=True)
     owner = entry.Owner(RID, selection)
     owner.cancel_probe = lambda: (case == 'back' and bool(reads) or
+                                  case == 'back_during_pause' and clock.now > 1.05 or
                                   case == 'back_during_read' and len(reads) == 2)
-    if case == 'recovered':
-        # A second interruption later in this same selection has no retry left.
-        assert owner.active() == selection.reserved
     with pytest.raises(BackendError) as raised:
         owner.active()
     assert raised.value.code == expected
@@ -388,11 +410,13 @@ def test_only_one_owner_recheck_inside_original_budget(surface, monkeypatch, cas
     assert reads[0][1] == 3 and all(body == reads[0][0] for body, _ in reads)
     if len(reads) >= 2:
         assert 0 < reads[1][1] <= 2
+    if len(reads) == 3:
+        assert 0 < reads[2][1] < reads[1][1]
     assert surface.operations.count('torrent_reserve') == 1 and 'register' not in surface.operations
 
 
 @pytest.mark.parametrize('step', ['resolve', 'validate', 'register', 'submitted', 'cancel', 'back'])
-def test_all_reserved_reads_share_the_owners_single_retry(surface, step):
+def test_later_reserved_read_can_recover_again_without_replaying_any_write(surface, step):
     reads = []
     interrupt_at = 2 if step == 'submitted' else 1
     def call(action, body, *, timeout=3):
@@ -426,9 +450,82 @@ def test_all_reserved_reads_share_the_owners_single_retry(surface, step):
     assert sum(timeout < 3 for _, timeout in reads) == 1
     assert all(body == reads[0][0] for body, _ in reads)
     interrupt_at = len(reads) + 1
-    with pytest.raises(BackendError, match='TORRENT_OWNERSHIP_UNAVAILABLE'):
-        owner.active()
-    assert len(reads) == interrupt_at
+    if step == 'cancel':
+        with pytest.raises(BackendError, match='TORRENT_SELECTION_CHANGED'):
+            owner.active()
+    else:
+        assert owner.active() == selection.reserved
+    assert len(reads) == interrupt_at + 1
+    assert surface.operations.count('register') == int(step in ('register', 'submitted'))
+    assert surface.operations.count('cancel') == int(step == 'cancel')
+
+
+def test_concurrent_observers_retry_their_own_unchanged_read_on_their_calling_thread(surface):
+    barrier, reads = Barrier(2), {}
+    def call(action, body, *, timeout=3):
+        if body['operation'] == 'torrent_current':
+            observations = reads.setdefault(get_ident(), [])
+            observations.append((deepcopy(body), timeout))
+            if len(observations) == 1:
+                barrier.wait(2)
+                body['request_id'] = 'b' * 32
+                raise RemoteDisconnected()
+            if len(observations) == 2:
+                raise URLError(TimeoutError())
+        return surface.call(action, body)
+    selection = Selection(request(), call, prepare=True)
+    owner = entry.Owner(RID, selection)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(owner.active) for _ in range(2)]
+        assert all(job.result(3) == selection.reserved for job in jobs)
+    assert len(reads) == 2
+    for observations in reads.values():
+        assert len(observations) == 3 and 0 < observations[2][1] < observations[1][1] < observations[0][1] == 3
+        assert all(body == dict(operation='torrent_current', request_id=RID, selection_identity=selection.source)
+                   for body, _ in observations)
+    assert surface.operations == ['torrent_reserve', 'torrent_current', 'torrent_current']
+
+
+@pytest.mark.parametrize('switch', [False, True])
+def test_loopback_retry_keeps_the_original_profile_and_resident_owner_thread(product, tmp_path, switch):
+    from bobbi_platform.host import Host
+    selected(product)
+    profile, observed = ['A'], []
+    binding = paths.ProfileBinding(lambda addon: tmp_path / profile[0] / addon)
+    host = Host(binding.root(), profile_current=binding.is_current)
+    host.accounts = product.actor.session.accounts
+    def dispatch(body):
+        observed.append((body['operation'], get_ident()))
+        if len(observed) == 2:
+            if switch:
+                profile[0] = 'B'
+            raise OSError('temporary owner error')
+        return product.actor.dispatch(body)
+    host.bind_owner(dispatch)
+    host.runtime.start()
+    try:
+        call = playback_client.capture(binding=binding).host_call
+        def observe():
+            selection = Selection(request(), call, prepare=True)
+            window = SimpleNamespace(getProperty=lambda key: RID if key == 'bobbi.portable_selection' else '')
+            owner = entry.Owner(RID, selection, window, SimpleNamespace(abortRequested=lambda: False))
+            return owner.active()
+        with ThreadPoolExecutor(1) as pool:
+            result = pool.submit(observe)
+            for _ in range(2 if switch else 3):
+                assert host._owner_wake.wait(2)
+                host._owner_wake.clear()
+                host.tick()
+            if switch:
+                with pytest.raises(BackendError, match='TORRENT_OWNERSHIP_UNAVAILABLE'):
+                    result.result(2)
+                profile[0] = 'A'
+                assert not binding.is_current()
+            else:
+                assert result.result(2)['request_id'] == RID
+        assert observed == [('torrent_reserve', get_ident())] + [('torrent_current', get_ident())] * (1 if switch else 2)
+    finally:
+        host.close()
 
 
 @pytest.mark.parametrize('operation', ['torrent_reserve', 'register', 'cancel'])
@@ -450,8 +547,17 @@ def test_lost_write_reply_never_replays_the_command(surface, operation):
 
 
 def test_selection_does_not_keep_its_window_owner_alive(surface):
-    selection = Selection(request(), surface.call, prepare=True)
+    attempts = []
+    def call(action, body, **kwargs):
+        if body['operation'] == 'torrent_current':
+            attempts.append(body)
+            raise RemoteDisconnected()
+        return surface.call(action, body)
+    selection = Selection(request(), call, prepare=True)
     owner = entry.Owner(RID, selection)
     reference = ref(owner)
     del owner
     assert reference() is None
+    with pytest.raises(BackendError, match='TORRENT_OWNERSHIP_UNAVAILABLE'):
+        selection.owned_state(RID)
+    assert len(attempts) == 1

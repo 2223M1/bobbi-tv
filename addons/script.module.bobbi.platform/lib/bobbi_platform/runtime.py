@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 from socketserver import ThreadingMixIn
 import tempfile
@@ -13,6 +14,9 @@ from .direct_http import build_opener
 from .paths import profile, runtime_registration as _registration
 
 MAX_MESSAGE_BYTES = 16384
+_GENERAL_SLOTS = 4
+_OWNERSHIP_SLOTS = 2
+_PARSING_SLOTS = 4
 LOGIN_ERROR_PHASES = frozenset(('qr', 'confirm', 'exchange', 'identity'))
 LOGIN_ERROR_ACTIONS = frozenset(('pan_login_begin', 'pan_login_poll'))
 CATALOG_ERRORS = frozenset(('CATALOG_ACCOUNT_MISMATCH', 'CATALOG_ACTION_INVALID', 'CATALOG_SCAN_BUSY',
@@ -155,6 +159,30 @@ def call(action, body, timeout=3, *, path=None, expected_token=None, cancelled=N
     return result['result']
 
 
+def _ownership_request(action, body):
+    """Reserve capacity for the stock selection protocol. Only the owner grants it."""
+    if action != 'standard_playback' or not isinstance(body, dict):
+        return False
+    request = body.get('request_id')
+    if not isinstance(request, str) or not re.fullmatch('[0-9a-f]{32}', request):
+        return False
+    operation = body.get('operation')
+    if operation in ('current', 'cancel'):
+        return set(body) == {'operation', 'request_id'}
+    if operation in ('torrent_reserve', 'torrent_current'):
+        chosen = body.get('selection_identity')
+        return (set(body) == {'operation', 'request_id', 'selection_identity'} and isinstance(chosen, str)
+                and re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen) is not None)
+    if operation == 'select':
+        return set(body) == {'operation', 'request_id', 'account'} and isinstance(body.get('account'), dict)
+    if operation == 'register':
+        data = body.get('data')
+        return (set(body) == {'operation', 'request_id', 'data'} and isinstance(data, dict)
+                and data.get('request_id') == request and isinstance(data.get('_account'), dict)
+                and isinstance(data.get('url'), str) and bool(data['url']))
+    return False
+
+
 class Server(ThreadingMixIn, HTTPServer):
     # A disabled addon is not quiescent until its admitted requests finish.
     # Socket reads and dispatch IO already have finite deadlines. The installer
@@ -162,22 +190,43 @@ class Server(ThreadingMixIn, HTTPServer):
     daemon_threads = False
     block_on_close = True
     allow_reuse_address = False
+    request_queue_size = _GENERAL_SLOTS + _OWNERSHIP_SLOTS + _PARSING_SLOTS
+
+    def __init__(self, address, handler):
+        super().__init__(address, handler)
+        # Socket reads stay on bounded workers. A partial POST cannot stall
+        # accept, and slow directory calls cannot consume the playback reserve.
+        self.connections = BoundedSemaphore(self.request_queue_size)
+        self.slots = BoundedSemaphore(_GENERAL_SLOTS)
+        self.ownership = BoundedSemaphore(_OWNERSHIP_SLOTS)
 
     def process_request(self, request, address):
-        if not self.slots.acquire(False):
+        if not self.connections.acquire(False):
             request.close()
             return
         try:
             super().process_request(request, address)
         except BaseException:
-            self.slots.release()
+            self.connections.release()
             raise
 
     def process_request_thread(self, request, address):
         try:
             super().process_request_thread(request, address)
         finally:
-            self.slots.release()
+            self.connections.release()
+
+    def dispatch_request(self, action, body):
+        if _ownership_request(action, body) and self.ownership.acquire(False):
+            slots = self.ownership
+        elif self.slots.acquire(False):
+            slots = self.slots
+        else:
+            raise OSError('Local service temporarily unavailable')
+        try:
+            return self.dispatch(action, body)
+        finally:
+            slots.release()
 
     def handle_error(self, *args):
         pass
@@ -201,10 +250,13 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= MAX_MESSAGE_BYTES:
                 raise ValueError
-            request = json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError
+            request = json.loads(raw)
             if not isinstance(request, dict) or set(request) != {'action', 'body'}:
                 raise ValueError
-            response = {'ok': True, 'result': self.server.dispatch(request['action'], request['body'])}
+            response = {'ok': True, 'result': self.server.dispatch_request(request['action'], request['body'])}
         except OSError:
             # Fixed category only. Preserve unavailable vs explicit rejection
             # so read-only callers may retry; never send exception text/URLs.
@@ -252,7 +304,7 @@ class Runtime:
         self.lease = InstanceLock(str(self.path) + '.lock')
         self.server = Server(('127.0.0.1', 0), Handler)
         self.server.token = secrets.token_hex(32)
-        self.server.dispatch, self.server.slots = dispatch, BoundedSemaphore(4)
+        self.server.dispatch = dispatch
         self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .5}, daemon=True)
         self.started = False
         self.closed = False

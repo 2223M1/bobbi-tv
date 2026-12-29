@@ -1,5 +1,4 @@
 """Bind a controlled BT request to the existing stock Kodi playback selection."""
-from threading import BoundedSemaphore
 from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -9,6 +8,13 @@ import re
 from bobbi_core.playback_request import digest, torrent_file_identity
 from .backend import BackendError
 from .torrent_identity import magnet_hash
+
+
+def _transient_read_failure(error):
+    # A loopback reset may reach urllib while connecting or sending.
+    cause = error.reason if isinstance(error, URLError) else error
+    return (isinstance(cause, (ConnectionError, TimeoutError)) or
+            type(cause) is OSError and str(cause) == 'Local service temporarily unavailable')
 
 
 def selected_source(locator, expected_hash=''):
@@ -60,7 +66,6 @@ class Selection:
                 or not isinstance(reserved.get('account'), dict)):
             raise BackendError('TORRENT_NOT_SELECTED', 'superseded', dict(stage='binding'))
         self.reserved = reserved
-        self._current_retry = BoundedSemaphore(1)
 
     def bind_cancel_check(self, check):
         self._cancel_check = WeakMethod(check)
@@ -77,36 +82,38 @@ class Selection:
             raise BackendError('TORRENT_OWNERSHIP_UNAVAILABLE', diagnostic=dict(stage='binding')) from None
 
     def _read_current(self, body):
-        # One spare read for the entire reserved request, shared by the
-        # watchdog, resolver and registration checks. Never replay a write.
+        # Each observer rechecks only its own read on the original binding.
+        # Neither the watchdog nor a later check can spend another's budget.
         deadline = monotonic() + 3  # Existing playback client timeout.
         try:
-            return self.call('standard_playback', dict(body))
+            state = self.call('standard_playback', dict(body))
         except OSError as error:
-            # The local service can close a connection when all workers are
-            # occupied. urllib can wrap the reset during connect or send.
-            cause = error.reason if isinstance(error, URLError) else error
-            if not (isinstance(cause, (ConnectionError, TimeoutError)) or
-                    type(cause) is OSError and str(cause) == 'Local service temporarily unavailable'):
-                raise
             check = self._cancel_check()
-            if check is None:
+            if check is None or not _transient_read_failure(error):
                 raise
             check()
-            if deadline - monotonic() <= .05 or not self._current_retry.acquire(False):
-                raise
-            sleep(.05)
-            check()
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                raise
-            try:
-                state = self.call('standard_playback', body, timeout=remaining)
-            finally:
+            for pause in (.05, .1):
+                if deadline - monotonic() <= pause:
+                    raise
+                sleep(pause)
                 check()
-            if monotonic() >= deadline:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise
+                try:
+                    state = self.call('standard_playback', dict(body), timeout=remaining)
+                except OSError as retry:
+                    if not _transient_read_failure(retry):
+                        raise
+                else:
+                    break
+                finally:
+                    check()
+            else:
                 raise
-            return state
+        if monotonic() >= deadline:
+            raise TimeoutError()
+        return state
 
     def owned_state(self, request_id):
         if request_id != self.request_id or self._call('torrent_current', selection_identity=self.source) != self.reserved:
