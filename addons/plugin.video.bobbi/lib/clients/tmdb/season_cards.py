@@ -117,7 +117,7 @@ def _wake():
     return True
 
 
-def enqueue_directory(items, home=False):
+def enqueue_directory(items):
     """Queue only IDs already returned as TV-series cards by this directory."""
     try:
         from lib.clients.tmdb.metadata_queue import MetadataQueue

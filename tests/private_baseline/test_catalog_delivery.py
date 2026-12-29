@@ -199,7 +199,7 @@ def test_season_cover_retires_the_old_snapshot_without_refreshing_home(home, mon
     monkeypatch.setattr(season_cards, '_fetch', lambda identifier, _: dict(
         tmdb_id=identifier, season=2, poster_path='/season.jpg'))
     url = 'plugin://plugin.video.bobbi/?action=am6b_open_streaming_item&mode=tv&id=123'
-    assert season_cards.enqueue_directory([(url, None, True)], home=True)
+    assert season_cards.enqueue_directory([(url, None, True)])
     assert len(home.calls) == 1 and 'am6b_refresh_season_cards' in home.calls.pop()
     if legacy:
         queue = MetadataQueue('season-cards')
@@ -207,7 +207,7 @@ def test_season_cover_retires_the_old_snapshot_without_refreshing_home(home, mon
     assert season_cards.hydrate()
     assert home.props[Rail.PUBLIC_VISIT] != 'first' and not home.calls
     assert season_cards.season_cover(123)['poster'] == '/season.jpg'
-    assert not season_cards.enqueue_directory([(url, None, True)], home=True)
+    assert not season_cards.enqueue_directory([(url, None, True)])
     assert not home.calls
 
 

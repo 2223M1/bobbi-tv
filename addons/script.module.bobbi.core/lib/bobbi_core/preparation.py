@@ -134,9 +134,13 @@ class PreparationQueue:
         row = self.db.execute('SELECT * FROM tasks WHERE id=? AND provider!=?', (task, 'legacy')).fetchone()
         if row is None:
             raise KeyError(task)
+        return self._decode_task(row, self.now())
+
+    @staticmethod
+    def _decode_task(row, now):
         result = dict(row)
         result['payload'] = json.loads(result['payload'])
-        if in_manual_window(result['payload'], self.now()):
+        if in_manual_window(result['payload'], now):
             result['priority'] = PRIORITY['manual']
         return result
 
@@ -328,13 +332,13 @@ class PreparationQueue:
         # Rank before paging. The latest click temporarily outranks current/next,
         # then the persisted priority resumes even across an owner restart.
         now = self.now()
-        rows = self.db.execute('''SELECT id,json_extract(payload,'$._manual_until') AS deadline
-            FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')
-            AND next_poll<=? AND (?=0 OR priority<=?)
-            ORDER BY CASE WHEN deadline>? AND deadline<=? THEN deadline END DESC,
+        rows = self.db.execute('''SELECT * FROM tasks WHERE provider!='legacy'
+            AND state NOT IN ('ready','failed','suppressed') AND next_poll<=? AND (?=0 OR priority<=?)
+            ORDER BY CASE WHEN json_extract(payload,'$._manual_until')>?
+                AND json_extract(payload,'$._manual_until')<=? THEN json_extract(payload,'$._manual_until') END DESC,
                 priority,updated,id LIMIT ?''',
             (now, int(bool(playing)), BACKGROUND_TRANSFER, now, now + MANUAL_WINDOW, limit)).fetchall()
-        return [self.status(row[0]) for row in rows]
+        return [self._decode_task(row, now) for row in rows]
 
     def publish(self, task, resource, evidence):
         required = {'source_info_hash', 'cloud_root_id', 'cloud_file_id', 'cloud_path',

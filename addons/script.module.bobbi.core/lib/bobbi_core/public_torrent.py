@@ -92,9 +92,26 @@ def jackett_origin(station, endpoint, link, attrs, item):
 
 def public_tracker(value):
     """On an established public feed, reject passkeys, private paths and LAN trackers."""
-    return bool(isinstance(value, str) and re.fullmatch(
-        r'(?:udp|https?)://(?:[a-z0-9-]+\.)+(?!(?:local|lan|internal|localhost|invalid|test|onion)\b)[a-z]{2,}'
-        r'(?::[0-9]{1,5})?(?:/announce)?', value, re.I | re.ASCII))
+    if not isinstance(value, str) or len(value) > 512:
+        return False
+    # Old public DMHY magnets also contain this shared, fixed announce route.
+    # No tracker URL, public or otherwise, is ever sent to 115.
+    if value == 'https://t-115.rhcloud.com/only_for_ylbud':
+        return True
+    match = re.fullmatch(r'(?:udp|https?|wss?)://(\[[a-f0-9:]+\]|[a-z0-9.-]+)(?::[0-9]{1,5})?'
+                         r'(?:/annou?nce(?:\.php)?/?)?', value, re.I | re.ASCII)
+    if not match:
+        return False
+    host = match[1].lower()
+    if host.startswith('[') or re.fullmatch(r'[0-9.]+', host):
+        from ipaddress import ip_address
+        try:
+            address = ip_address(host.strip('[]'))
+            return address.is_global and not address.is_multicast
+        except ValueError:
+            return False
+    return bool(re.fullmatch(
+        r'(?:[a-z0-9-]+\.)+(?!(?:local|lan|internal|localhost|invalid|test|onion)\b)[a-z]{2,}', host))
 
 
 def public_magnet_fields(magnet, *, from_feed=False):

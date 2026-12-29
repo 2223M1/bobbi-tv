@@ -882,10 +882,11 @@ class Session:
             self.next_work = now + 1.0
             self._submit('direct', direct, self.direct_queue.perform, direct)
             return
-        if (self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1")
+        if (manual_delay != 0 and
+                self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1")
                 and self._start_transfer(now)):
             return
-        has_bindings = self._has_row('SELECT 1 FROM prepared_bindings LIMIT 1')
+        has_bindings = not self.playing and self._has_row('SELECT 1 FROM prepared_bindings LIMIT 1')
         if not self.playing:
             if has_bindings:
                 action = self.lease.commit(self.subtitles.next_action)
@@ -913,7 +914,7 @@ class Session:
                 self.next_work = now + 1.0
                 self._submit('discovery', action, discovery.perform, action)
                 return
-        if not self.playing and has_bindings:
+        if has_bindings:
             action = self.lease.commit(self.profile_work.next_action)
             if action:
                 self._idle_backoff = 1.0

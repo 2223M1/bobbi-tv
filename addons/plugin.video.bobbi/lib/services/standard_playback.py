@@ -666,7 +666,7 @@ class StandardPlayback:
                     and self.session.current_request(request) and self.player.isPlayingVideo()
                     and matches_path(prior['data'], self.player.getPlayingFile())
                     and request_id(self.player) == self.bound and self.host.check_profile()):
-                # Kodi 21 queues the video-only RPC. Player.stop() blocks the
+                # Kodi 21 queues this RPC. Player.stop() blocks the
                 # selection call while Kodi drains the decoder and audio sink.
                 rpc('Player.Stop', {'playerid': 1})
         except (AttributeError, RuntimeError, ValueError, OSError):

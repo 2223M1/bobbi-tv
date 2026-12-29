@@ -52,9 +52,7 @@ def test_plain_click_never_checks_or_opts_in_and_only_ready_bound_magnets_can_op
     jackett = source(type='Torrent', url='https://nyaa.si/download/123.torrent', infoHash=HASH)
     assert picker.module.offline_115_available(window, jackett)
     assert picker.module.offline_115_source(jackett) == (HASH, '', jackett.url, 'nyaasi')
-    with pytest.raises(ValueError, match='REQUIRES_VERIFICATION'):
-        picker.module.offline_115_magnet(jackett)
-    assert picker.module.offline_115_magnet(card) == (HASH, MAGNET)
+    assert picker.module.offline_115_source(card) == (HASH, MAGNET, '', '')
     checks = []
     window.prepared_session.call = lambda m, b: checks.append(m) or ping(account)
     assert picker.module.offline_115_available(window, card)

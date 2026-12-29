@@ -18,7 +18,13 @@ def test_click_leads_the_page_then_releases_priority_and_can_promote_the_same_ta
         queue.request(dict(request, purpose='current', source_info_hash=f'{n:040x}'), selection)
     task = queue.request(request, selection)['task_id']
     assert queue.status(task)['priority'] <= 0
-    assert queue.due(playing=True, limit=1)[0]['id'] == task
+    statements = []
+    queue.db.set_trace_callback(statements.append)
+    page = queue.due(playing=True, limit=16)
+    queue.db.set_trace_callback(None)
+    assert len(page) == 16 and page[0]['id'] == task
+    assert page == [queue.status(item['id']) for item in page]
+    assert len(statements) == 1
     assert queue.due(playing=False, limit=1)[0]['id'] == task
     assert queue.begin_submission(task, 1000000, 900000)
     queue.submitted(task, True)

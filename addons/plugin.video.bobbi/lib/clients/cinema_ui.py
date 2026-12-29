@@ -198,6 +198,6 @@ def handle(params):
         xbmcplugin.addDirectoryItems(handle_id, items)
         xbmcplugin.endOfDirectory(handle_id, cacheToDisc=False)
         from lib.clients.tmdb.season_cards import enqueue_directory
-        enqueue_directory(items, home=True)
+        enqueue_directory(items)
     except (OSError, ValueError, KeyError):
         xbmcplugin.endOfDirectory(handle_id, succeeded=True, cacheToDisc=False)

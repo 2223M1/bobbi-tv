@@ -192,7 +192,8 @@ def test_regular_pack_ignores_numbered_menus_in_playback_and_preparation(episode
 
 
 @pytest.mark.parametrize('pack', [False, True])
-def test_verified_resolver_handoff_and_fresh_manual_preparation_keep_the_same_tuple(pack):
+def test_verified_resolver_handoff_and_fresh_manual_preparation_keep_the_same_tuple(pack, tmp_path):
+    from bobbi_core.metadata_cache import MetadataCache, SELECTED_BACKEND
     if pack:
         details, release, info = DETAILS, PACK, pack_metadata()
         target = info['file_stats'][3]
@@ -216,13 +217,16 @@ def test_verified_resolver_handoff_and_fresh_manual_preparation_keep_the_same_tu
     body, catalog = intent(details, 1, release, result['file'])
     body['purpose'] = 'manual'
     service = SimpleNamespace(
-        lease=SimpleNamespace(check=lambda: None, valid=lambda: True), selector=select_exact_file,
+        lease=SimpleNamespace(check=lambda: None, valid=lambda: True, commit=lambda run: run()),
+        metadata_cache=MetadataCache(tmp_path), selector=select_exact_file,
         config=dict(account='fixture', destination='/fixture', torrserver_endpoint='http://127.0.0.1:8090'),
         torrent_session=SimpleNamespace(get=lambda *a, **kw: Response(b'MatriX.147'),
                                         post=lambda *a, **kw: Response(info)),
         catalog=SimpleNamespace(lookup=lambda _: catalog))
     result = Session._validate(service, body)
     assert [(job['purpose'], selection['file']) for job, selection in result] == [('manual', target)]
+    assert service.metadata_cache.load(HASH) is None
+    assert service.metadata_cache.load(HASH, backend=SELECTED_BACKEND)['file_stats'] == info['file_stats']
 
 
 @pytest.mark.parametrize('tag', ['menu', 'MENU', 'NCOP', 'NCED'])

@@ -256,14 +256,6 @@ def _login_selected_share(window, source, provider, account):
     return login_share(transport[0], transport[2], xbmcgui.Dialog(), request, account, current=current)
 
 
-def offline_115_magnet(source):
-    """A URL and an advertised BTIH alone do not make a verified magnet."""
-    info_hash, magnet, url, _ = offline_115_source(source)
-    if url:
-        raise ValueError('OFFLINE_SOURCE_REQUIRES_VERIFICATION')
-    return info_hash, magnet
-
-
 def offline_115_source(source):
     """A URL still needs its original bytes. A supplied magnet can go straight through."""
     from bobbi_core.jackett_protocol import normalize_btih
@@ -280,21 +272,21 @@ def offline_115_source(source):
     info_hash = normalize_btih(source.infoHash)
     if source.infoHash and not info_hash:
         raise ValueError('OFFLINE_SOURCE_INVALID')
-    magnets = [link for link in reversed(locators) if isinstance(link, str) and link.lower().startswith('magnet:')]
+    url = locators[0] or locators[1]
+    if not isinstance(url, str):
+        raise ValueError('OFFLINE_SOURCE_INVALID')
+    magnets = [link for link in locators if isinstance(link, str) and link.lower().startswith('magnet:')]
     if magnets:
         from bobbi_torrent.torrent_identity import magnet_hash
-        if (not origin and isinstance(locators[0], str) and locators[0].startswith(('http:', 'https:'))
-                and not download_origin(locators[0])):
-            raise ValueError('OFFLINE_ORIGIN_UNKNOWN')
         if not all(public_magnet_fields(magnet, from_feed=bool(origin)) for magnet in magnets):
             raise ValueError('OFFLINE_TRACKER_UNKNOWN')
         info_hash = info_hash or magnet_hash(magnets[0])
         for magnet in magnets:
             selected_magnet(info_hash, magnet)
-        return info_hash, magnets[0], '', origin
-    url = locators[0] or locators[1]
-    if not isinstance(url, str):
-        raise ValueError('OFFLINE_SOURCE_INVALID')
+        if url.lower().startswith('magnet:'):
+            return info_hash, url, '', origin
+    # A magnet GUID can constrain the expected hash of a download. It cannot
+    # replace the selected URL or bypass its private flag and file table.
     if url.startswith(('https://', 'http://')):
         station = origin if indexer == 'Jackett' else download_origin(url)
         if not station:
@@ -357,10 +349,12 @@ def _playing_request():
 
 
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
-                   local_subtitle_origin='local', *, offline_115=False, local_bt=False):
+                   local_subtitle_origin='local', *, offline_115=False, local_bt=False, replace_request=None):
     if window._selection_locked or not selection_current(window):
         return
     window._selection_locked = True
+    if replace_request is None and getattr(window, '_source_interacted', False):
+        replace_request = _playing_request()
     window.item_information.pop('episode_binding', None)
     window.item_information.update(selection_policy='exact', request_id=uuid4().hex)
     try:
@@ -406,10 +400,8 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
             from bobbi_platform.standard_subtitle_ui import SelectedSubtitle
             manual = SelectedSubtitle(local_subtitle, local_subtitle_origin,
                                       window.item_information['request_id'], account)
-        if getattr(window, '_source_interacted', False):
-            playing = _playing_request()
-            if playing:
-                selection_args['replace_request'] = playing
+        if replace_request:
+            selection_args['replace_request'] = replace_request
         selection = _control(window, 'standard_playback', dict(operation='select',
             request_id=window.item_information['request_id'], account=account, **selection_args))
         if not isinstance(selection, dict) or selection.get('request_id') != window.item_information['request_id']:

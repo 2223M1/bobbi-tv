@@ -947,13 +947,13 @@ class SourceSelect(BaseWindow):
         # Only an actual selection can start an offline job. Autoplay, scrolling
         # and opening the context menu never exercise this branch.
         offline = False
+        playback = {}
         if getattr(self, 'prepared_session', None):
-            from lib.portable import offline_115_available
+            from lib.portable import offline_115_available, _playing_request
+            # Pin the old video before the account and 115 readiness calls.
+            playback['replace_request'] = _playing_request() or ''
             offline = offline_115_available(self, selected_source)
-        if offline:
-            self._resolve_item(selected_source, offline_115=True)
-        else:
-            self._resolve_item(selected_source, pack_select=False)
+        self._resolve_item(selected_source, offline_115=offline, **playback)
         # The enclosing search still owns its original deadline and cancellation
         # on exit. An early manual click must not close the retry list's providers.
         if getattr(self, 'source_session', None) and not self._selection_locked:
@@ -1350,6 +1350,7 @@ class SourceSelect(BaseWindow):
         local_subtitle_origin: str = "local",
         offline_115: bool = False,
         local_bt: bool = False,
+        replace_request: Optional[str] = None,
     ) -> None:
         from lib.clients.owned_sources import OwnedFile
         from lib.portable import queue_selected, selection_current
@@ -1383,7 +1384,8 @@ class SourceSelect(BaseWindow):
             subtitle['local_bt'] = True
         if local_subtitle_path:
             subtitle = dict(local_subtitle=local_subtitle_path, local_subtitle_origin=local_subtitle_origin)
-        queue_selected(self, selected_source, pack_select, is_subtitle_download, **subtitle)
+        queue_selected(self, selected_source, pack_select, is_subtitle_download,
+                       replace_request=replace_request, **subtitle)
         if inspected and not self._selection_locked:
             session.reopen()
 

@@ -7,10 +7,10 @@ from .backend import BackendError
 
 def prepared_media(owner, ready):
     _, entry, ticket = ready
-    if owner.protocol.owned_state(owner.request_id) != ticket:
+    if owner.active() != ticket:
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
     choice = entry['video_context']['selected']
-    owner.active()
+    owner.check_cancelled()
     return dict(prepared_resource_id=entry['key'], prepared_source_info_hash=choice['source_info_hash'],
                 prepared_version_key=entry['prepared_version_key'], file_evidence='AUTO_VERIFIED_FILE',
                 _torrent=dict(info_hash=choice['source_info_hash'], file=dict(id=choice['torrent_file_id'],
@@ -37,8 +37,10 @@ def cached_media(owner):
         raise
     except (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
         ready = None
+    if ready:
+        return prepared_media(owner, ready)
     owner.active()
-    return prepared_media(owner, ready) if ready else None
+    return None
 
 
 def _receipt(reply, request_id):

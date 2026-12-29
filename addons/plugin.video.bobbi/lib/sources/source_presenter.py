@@ -643,10 +643,6 @@ def format_source_card(
     return values
 
 
-def count_chinese_candidates(sources: Iterable[TorrentStream]) -> int:
-    return sum(1 for source in sources if has_chinese_candidate(source))
-
-
 def chinese_candidate_keys(rows, unchanged, previous):
     """Reuse only display copies checked field-for-field by the session."""
     marked = previous.intersection(unchanged)

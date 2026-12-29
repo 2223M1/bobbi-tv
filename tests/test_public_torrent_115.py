@@ -88,6 +88,36 @@ def test_real_jackett_feed_identity_is_distinct_from_public_display_labels(chain
             picker.module.offline_115_source(card)
 
 
+@pytest.mark.parametrize('link', [DIRECT, RELAY])
+def test_magnet_guid_only_pins_a_download_hash_and_cannot_skip_the_body(picker, link):
+    from bobbi_platform.torrserver import TorrServerError
+    _, btih = metainfo(b'7:privatei1e')
+    card = source(type='Torrent', url=link, guid='magnet:?xt=urn:btih:' + btih,
+                  indexer='Jackett', publicBtOrigin=source_origin('acgrip', link))
+    assert picker.module.offline_115_source(card) == (btih, '', link, 'acgrip')
+    card.infoHash = 'f' * 40
+    with pytest.raises(TorrServerError, match='MAGNET_HASH_MISMATCH'):
+        picker.module.offline_115_source(card)
+
+
+def test_known_public_feed_allows_mixed_announce_formats_but_never_credentials(picker):
+    from urllib.parse import quote
+    _, btih = metainfo()
+    urls = ['https://t-115.rhcloud.com/only_for_ylbud', 'wss://open.example.org/announce',
+            'http://open.example.org/annonce', 'http://open.example.org/announce.php',
+            'udp://1.1.1.1:80/announce', 'http://[2606:4700:4700::1111]:2710/announce']
+    def card(trackers):
+        magnet = 'magnet:?xt=urn:btih:' + btih + ''.join('&tr=' + quote(url, safe='') for url in trackers)
+        return source(type='Torrent', url=magnet, guid='', infoHash=btih, indexer='Jackett',
+                      publicBtOrigin=source_origin('dmhy', magnet))
+    assert picker.module.offline_115_source(card(urls))[0] == btih
+    for invalid in ('http://127.0.0.1:80/announce', 'http://[::1]:80/announce', 'https://host.invalid/announce',
+                    'http://private.example.org/announce.php?passkey=hidden',
+                    'https://other.example.org/only_for_ylbud'):
+        with pytest.raises(ValueError):
+            picker.module.offline_115_source(card(urls + [invalid]))
+
+
 def test_private_garden_rows_stay_local_even_after_removing_all_tracker_fields(garden, picker):
     direct = garden_row(garden)
     assert picker.module.offline_115_source(direct)[:2] == (direct.infoHash, direct.url)
