@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="plugin.video.bobbi.torrent" name="bobbi · 受控 BT 解析" version="0.1.29" provider-name="bobbi TV">
+<addon id="plugin.video.bobbi.torrent" name="bobbi · 受控 BT 解析" version="0.1.30" provider-name="bobbi TV">
   <requires>
     <import addon="xbmc.python" version="3.00.0"/>
     <import addon="script.module.requests" version="2.25.1"/>
-    <import addon="script.module.bobbi.core" version="0.1.119"/>
-    <import addon="script.module.bobbi.platform" version="0.1.152"/>
+    <import addon="script.module.bobbi.core" version="0.1.120"/>
+    <import addon="script.module.bobbi.platform" version="0.1.154"/>
   </requires>
   <extension point="xbmc.python.pluginsource" library="default.py"><provides>video</provides></extension>
   <extension point="xbmc.python.module" library="lib"/>
