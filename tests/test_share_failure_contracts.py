@@ -300,7 +300,7 @@ def test_maximum_batch_fits_actual_runtime_request_and_reply_wrappers(tmp_path, 
         handler.path = '/control'
         handler.headers = {'Authorization': 'Bearer ' + config['token'],
                            'Content-Length': str(len(request.data))}
-        handler.server = SimpleNamespace(token=config['token'], dispatch=host.dispatch)
+        handler.server = SimpleNamespace(token=config['token'], dispatch_request=host.dispatch)
         handler.rfile, handler.wfile = io.BytesIO(request.data), io.BytesIO()
         handler.send_response = lambda *args: None
         handler.send_header = lambda *args: None
