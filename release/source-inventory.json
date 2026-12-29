@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "3b0b6abf67dacc47862886ca90936cd2cd77079923995ad7b9c5cc7b552ae5fd",
+      "addon.xml": "5fc805863cb8fec435671385aada8dbc519de7ad92ff94e9ef52f4055345b94a",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "f0c358f4ef677e82af1117b753e04e39e6f337d4cee95842f1c58f73c019e3cd",
+      "CHANGELOG.md": "2790ef1ae55e60ec90dd4b0f5df1ef86a5d435651a50a45e4d92e860fb658300",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -221,7 +221,7 @@
       "lib/playback/__init__.py": "f6ea32b419b9de8d000c4d3affd14357d50ff360ffcf0a7aef350ec940035272",
       "lib/playback/watch_sync.py": "505fa1611ea33a48f0850f843b0ed31c4e55587b2aa6344e165e2032e06928d1",
       "lib/player.py": "f42b5114959c700bf81803bcb86de02ce4182c56e6713ae74aaebf326978b680",
-      "lib/portable.py": "8d9c83ef826593411711fd6f647f7d8bc9bb72f8c2a12f4a80dfd4e09a32d8b7",
+      "lib/portable.py": "4e53ec79a998f71d4a312776ede2ea7c0775a55c505e327944d0f55e850b2993",
       "lib/portable_runtime.py": "c934ebaf5d84df458d1662967f8c83f7753bdf8360544c05495ee24d36f9c877",
       "lib/public_page.py": "fb0422f9a935ad664f076b6651447388723b42ff48a6630e0dba57260aaebf16",
       "lib/router.py": "b06353bd55b79471cc6ef1de50c375134eb7374d950d48417f8bde9783c5b81d",
@@ -467,7 +467,7 @@
       "resources/tmdb-logo.svg": "9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648"
     },
     "script.bobbi.start": {
-      "addon.xml": "59295140a95a80348e1544fe3e2c49902eb93b7e02e9902d5bee0aea40174c2a",
+      "addon.xml": "9ea8b639fbb4a13cc4058ce1828cf582df0f908b13e908339d5f09987de4a047",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",

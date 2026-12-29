@@ -1,4 +1,4 @@
-<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.186" provider-name="bobbi TV">
+<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.187" provider-name="bobbi TV">
   <requires>
     <import addon="script.module.bobbi.core" version="0.1.126" />
     <import addon="script.module.bobbi.mdsub" version="0.1.3" />
