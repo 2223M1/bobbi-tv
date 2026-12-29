@@ -117,3 +117,11 @@ msgstr ""
 msgctxt "#32029"
 msgid "Load subtitle"
 msgstr ""
+
+msgctxt "#32030"
+msgid "Download this subtitle using your personal OpenSubtitles quota?"
+msgstr ""
+
+msgctxt "#32031"
+msgid "Subtitle found for the current video · Sync unverified"
+msgstr ""

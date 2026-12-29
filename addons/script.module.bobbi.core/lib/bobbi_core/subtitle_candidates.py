@@ -48,6 +48,7 @@ _STOP_REASONS = frozenset({
     'ASSRT_QUOTA_STATE_INVALID', 'ASSRT_RATE_LIMIT', 'ASSRT_TOKEN_NOT_CONFIGURED',
     'ASSRT_RESPONSE_INVALID', 'MATCHED_SUBTITLE_UNAVAILABLE', 'NO_MATCHED_CHINESE_TEXT',
     'ASSRT_API_20900', 'ASSRT_API_30002',
+    'OPENSUBTITLES_UNAVAILABLE', 'OPENSUBTITLES_RATE_LIMIT',
 # Preserve any bounded HTTP error status, including nonstandard provider/CDN
 # responses. This records evidence only; it does not widen candidate retries.
 } | {'ASSRT_HTTP_' + str(code) for code in range(400, 600)})
@@ -500,7 +501,10 @@ class AssrtCandidates:
             raise LookupStopped('ASSRT_TOKEN_NOT_CONFIGURED')
         from bobbi_core.runtime_paths import _no_links
         _no_links(self.token_file)
-        token = self.token_file.read_text().strip()
+        try:
+            token = self.token_file.read_text().strip()
+        except FileNotFoundError as error:
+            raise LookupStopped('ASSRT_TOKEN_NOT_CONFIGURED') from error
         if not re.fullmatch(r'[A-Za-z0-9]{32}', token):
             raise LookupStopped('ASSRT_TOKEN_NOT_CONFIGURED')
         self.quota()

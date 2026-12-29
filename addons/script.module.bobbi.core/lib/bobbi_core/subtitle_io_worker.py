@@ -39,6 +39,7 @@ if __name__ == '__main__':
 
 import base64
 import ipaddress
+import re
 import socket
 import time
 from urllib.error import HTTPError
@@ -48,6 +49,13 @@ from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Requ
 
 OPENSUBTITLES_DOWNLOAD_HOSTS = frozenset((
     'www.opensubtitles.com', 'dl.opensubtitles.com', 'dl.opensubtitles.org'))
+PUBLIC_SUBTITLES = {
+    'opensubtitles_index': re.compile(
+        r'https://opensubtitles-v3\.strem\.io/subtitles/'
+        r'(?:movie/tt[0-9]{5,12}|series/tt[0-9]{5,12}:[0-9]{1,3}:[1-9][0-9]{0,4})\.json'),
+    'opensubtitles_file': re.compile(
+        r'https://subs5\.strem\.io/en/download/subencoding-stremio-utf8/src-api/file/[1-9][0-9]{0,17}'),
+}
 
 
 def command_guard(command):
@@ -78,6 +86,10 @@ def opensubtitles_url(url, mode):
     """The same exact HTTPS origins apply to direct and trusted tunnel IO."""
     if not isinstance(url, str) or len(url) > 8192:
         raise ValueError('SUBTITLE_IO_ORIGIN')
+    if mode in PUBLIC_SUBTITLES:
+        if not PUBLIC_SUBTITLES[mode].fullmatch(url):
+            raise ValueError('SUBTITLE_IO_ORIGIN')
+        return urlsplit(url)
     parts = urlsplit(url)
     allowed = ({'api.opensubtitles.com'} if mode == 'opensubtitles_api'
                else OPENSUBTITLES_DOWNLOAD_HOSTS)
@@ -204,6 +216,8 @@ def fetch_opensubtitles(command):
     if command.get('auth') or method not in ('GET', 'POST'):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     headers = command.get('headers') or {}
+    if mode in PUBLIC_SUBTITLES and headers:
+        raise ValueError('SUBTITLE_IO_ORIGIN')
     allowed_headers = ({'api-key', 'user-agent', 'accept'} if mode == 'opensubtitles_api'
                        else {'user-agent', 'accept'})
     if (not isinstance(headers, dict) or len(headers) > 3
@@ -215,7 +229,7 @@ def fetch_opensubtitles(command):
     if len({key.lower() for key in headers}) != len(headers):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     headers = dict(headers, **{'Accept-Encoding': 'identity'})
-    if mode == 'opensubtitles_download' and (method != 'GET' or body is not None):
+    if mode != 'opensubtitles_api' and (method != 'GET' or body is not None):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     raw_body = None
     if method == 'POST':
@@ -246,6 +260,8 @@ def fetch_opensubtitles(command):
             connection.request(method, target, body=raw_body, headers=headers)
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308):
+                if mode in PUBLIC_SUBTITLES:
+                    raise ValueError('SUBTITLE_IO_ORIGIN')
                 next_url = urljoin(url, response.getheader('Location') or '')
                 following = urlsplit(next_url)
                 if (method != 'GET' or next_url == url or (mode == 'opensubtitles_api'
@@ -311,7 +327,7 @@ def fetch(command):
     if command.get('trusted_proxy') is not None and command.get('mode') not in (
             'opensubtitles_api', 'opensubtitles_download'):
         raise ValueError('SUBTITLE_IO_ORIGIN')
-    if command.get('mode') in ('opensubtitles_api', 'opensubtitles_download'):
+    if command.get('mode') in PUBLIC_SUBTITLES or command.get('mode') in ('opensubtitles_api', 'opensubtitles_download'):
         return fetch_opensubtitles(command)
     url, mode, limit = command['url'], command['mode'], command['limit']
     if type(limit) is not int or not 0 < limit <= 8 * 1024 * 1024:

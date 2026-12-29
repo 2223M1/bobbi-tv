@@ -117,3 +117,11 @@ msgstr "加载这份字幕吗？时间可能需要调整。"
 msgctxt "#32029"
 msgid "Load subtitle"
 msgstr "加载字幕"
+
+msgctxt "#32030"
+msgid "Download this subtitle using your personal OpenSubtitles quota?"
+msgstr "使用个人 OpenSubtitles 下载额度获取这份字幕吗？"
+
+msgctxt "#32031"
+msgid "Subtitle found for the current video · Sync unverified"
+msgstr "当前影片已找到的字幕 · 待校准"

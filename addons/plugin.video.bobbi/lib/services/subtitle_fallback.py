@@ -35,12 +35,14 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
     context.pop('_movie_years', None)
     context.pop('_subtitle_single_season', None)
     context.pop('_subtitle_titles', None)
+    imdb_hint = None
     try:
         if context.get('mode') == 'series':
             from lib.clients.tmdb.subtitle_scope import cached_identity
             evidence = cached_identity(context.get('tmdb'))
             if evidence is not None:
                 context.update(_subtitle_titles=evidence['titles'], _subtitle_single_season=evidence['scope'])
+                imdb_hint = evidence.get('imdb_id')
         if context.get('mode') == 'movie':
             from lib.clients.tmdb.movie_years import cached_movie_identity
             from bobbi_core.subtitle_candidates import titles_from_catalog
@@ -49,6 +51,7 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
                 evidence = catalog['evidence']
                 context.update(year=evidence.primary_year, _movie_years=evidence,
                                _subtitle_titles=titles_from_catalog('movie', catalog))
+                imdb_hint = catalog.get('imdb_id')
     except (ImportError, OSError, ValueError, TypeError, AttributeError):
         pass  # Optional local cache never fetches TMDb or holds up playback.
     candidate = None
@@ -81,7 +84,9 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
                 pass
     if candidate is None:
         try:
-            candidate = provider.candidates(context, deadline, cancelled, **({'root': root} if root is not None else {}))
+            from bobbi_platform.online_subtitles import find_chinese
+            candidate = find_chinese(provider, context, deadline, cancelled, root=root, automatic=True,
+                                     clock=clock, imdb_hint=imdb_hint)
         finally:
             # A bounded observation of the query.
             # Hashes/counts only: no titles, response bodies, URLs or credentials.

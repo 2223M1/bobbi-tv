@@ -103,7 +103,7 @@ def _entrypoints(meta, hashes):
         if any(name.startswith('library_') for name in extension.attrib):
             raise ValueError('Binary Kodi extension')
         library = extension.get('library')
-        if point in ('xbmc.python.pluginsource', 'xbmc.python.script', 'xbmc.service'):
+        if point in ('xbmc.python.pluginsource', 'xbmc.python.script', 'xbmc.subtitle.module', 'xbmc.service'):
             if not library or not library.endswith('.py') or library not in hashes:
                 raise ValueError('Non-local Kodi entrypoint')
         elif point == 'xbmc.python.module':

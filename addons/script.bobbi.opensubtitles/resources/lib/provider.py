@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import stat
 import time
@@ -221,6 +222,32 @@ class Provider:
         db.execute('INSERT OR REPLACE INTO records VALUES (?,?,?,?)', (kind, key, body, self.wall()))
         db.execute('DELETE FROM records WHERE rowid IN (SELECT rowid FROM records WHERE kind=? ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 128)', (kind,))
 
+    def issue_choices(self, selectors, proof, deadline, cancelled):
+        """Bridge Kodi's independent search/download interpreters without URL state."""
+        tokens = []
+        with self._operation(deadline, cancelled) as db:
+            db.execute("DELETE FROM records WHERE kind='selection'")
+            for selector in selectors:
+                token = secrets.token_hex(16)
+                self._put(db, 'selection', _digest((token, proof, self.api_key)), selector)
+                tokens.append(token)
+        return tokens
+
+    def take_choice(self, token, proof, deadline, cancelled):
+        """Consume before any quota-bearing operation, including uncertain replies."""
+        key = _digest((token, proof, self.api_key))
+        with self._operation(deadline, cancelled) as db:
+            selector = self._get(db, 'selection', key, 600)
+            if not isinstance(selector, dict):
+                raise ProviderError('IDENTITY_REJECTED')
+            db.execute("DELETE FROM records WHERE kind='selection' AND key=?", (key,))
+            if 'candidate' in selector:
+                candidate = self._get(db, 'candidate', selector['candidate'], 3600)
+                if not isinstance(candidate, dict) or candidate.get('key') != selector['candidate']:
+                    raise ProviderError('IDENTITY_REJECTED')
+                return {'candidate': candidate}
+            return selector
+
     def _quota(self, db, download=False):
         state = self._get(db, 'quota', 'shared', 172800) or {}
         until = state.get('cooldown_until', 0)
@@ -275,6 +302,8 @@ class Provider:
             # Independently reject every returned machine/AI/forced candidate.
             params = dict(languages='zh-cn,zh-tw,ze', type=identity['kind'],
                           foreign_parts_only='exclude', ai_translated='exclude')
+            if context.get('_manual_query'):
+                params['query'] = context['_manual_query']
             prefix = 'parent_' if identity['kind'] == 'episode' else ''
             for field in ('tmdb', 'imdb'):
                 if identity[field]:

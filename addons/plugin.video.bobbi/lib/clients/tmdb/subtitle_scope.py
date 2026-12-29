@@ -1,5 +1,6 @@
 """Read title and single-season evidence from one ID-checked cached TV detail."""
 import json
+import re
 import time
 
 
@@ -48,8 +49,10 @@ def cached_identity(identifier):
         if scope is not None and any(row[1] >= records[0][1]
                 and from_details(row[2], identifier) != scope for row in records[1:]):
             scope = None
+        external = details.get('external_ids')
+        imdb = external.get('imdb_id') if isinstance(external, dict) else None
         return dict(titles=titles_from_catalog('tv', catalog_identity(details, identifier)),
-                    scope=scope)
+                    scope=scope, imdb_id=imdb if isinstance(imdb, str) and re.fullmatch(r'tt[0-9]{5,12}', imdb) else None)
     except (ImportError,OSError,ValueError,TypeError,AttributeError):
         return None
 

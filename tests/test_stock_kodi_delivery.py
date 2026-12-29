@@ -138,13 +138,27 @@ def test_wrong_identity_or_version_is_rejected(meta):
     ('xbmc.service', 'library="../startup.py"'),
     ('xbmc.python.script', 'library="special://xbmc/system/patch.py"'),
     ('xbmc.python.script', 'library_linux="libnative.so"'),
+    ('xbmc.subtitle.module', 'library="special://xbmc/system/patch.py"'),
+    ('xbmc.subtitle.module', 'library="missing.py"'),
+    ('xbmc.python.subtitles', 'library="code.py"'),
     ('xbmc.playercorefactory', 'library="libkodi.so"'),
 ])
 def test_no_host_or_native_entrypoint_declared_in_metadata(point, attrs):
     meta = f'<addon id="{ADDON}" version="1.0.0"><extension point="{point}" {attrs}/></addon>'
-    with ZipFile(BytesIO(package({'addon.xml': meta}))) as archive:
+    with ZipFile(BytesIO(package({**FILES, 'addon.xml': meta}))) as archive:
         with pytest.raises(ValueError):
             gate.check_component(archive, ADDON, '1.0.0')
+
+
+def test_stock_subtitle_service_uses_the_checked_local_script():
+    name = 'script.bobbi.opensubtitles'
+    path = ROOT / 'addons' / name
+    import xml.etree.ElementTree as ET
+    meta = ET.parse(path / 'addon.xml').getroot()
+    assert meta.find("./extension[@point='xbmc.subtitle.module']").get('library') == 'script.py'
+    files = {filename: (path / filename).read_bytes() for filename in ('addon.xml', 'script.py')}
+    with ZipFile(BytesIO(package(files, addon=name))) as archive:
+        gate.check_component(archive, name, meta.get('version'))
 
 
 def test_only_the_reviewed_armhf_renderer_and_language_archive_are_accepted():

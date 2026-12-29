@@ -1,5 +1,6 @@
 """Reuse the player's inspected Chinese subtitles in the existing manual picker."""
 from bobbi_core.subtitle_candidates import AssrtCandidates, LookupStopped
+from bobbi_platform.online_subtitles import find_chinese
 
 
 class SharedSearch:
@@ -14,8 +15,10 @@ class SharedSearch:
     def search(self, context, deadline, cancelled):
         self.match = None
         query = dict(context, mode='series' if context['mode'] == 'tv' else 'movie')
+        if context.get('_manual_query'):
+            query['title'] = context['_manual_query']
         try:
-            found = self.source.candidates(query, deadline, cancelled, root=self.root)
+            found = find_chinese(self.source, query, deadline, cancelled, root=self.root)
         except LookupStopped as error:
             if str(error) in {'NO_MATCHED_CHINESE_TEXT', 'MATCHED_SUBTITLE_UNAVAILABLE'}:
                 return []

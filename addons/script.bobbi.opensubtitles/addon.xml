@@ -6,6 +6,7 @@
     <import addon="script.module.bobbi.platform" version="0.1.147" />
   </requires>
   <extension point="xbmc.python.script" library="script.py"><provides>executable</provides></extension>
+  <extension point="xbmc.subtitle.module" library="script.py" />
   <extension point="xbmc.addon.metadata">
     <assets><icon>resources/bobbi-play.png</icon></assets>
     <summary lang="zh_CN">为正在播放的影片查找中文字幕，确认后加载。</summary>

@@ -40,7 +40,8 @@ class SubtitleVisit:
         return (self.player.isPlayingVideo() and request_id(self.player) == self.request
                 and self.path == self.player.getPlayingFile())
 
-    def load(self, file):
+    def claim(self):
+        """Consume this exact observation before a script or Kodi loads the file."""
         if self.request:
             try:
                 if not self._same_item():
@@ -53,6 +54,11 @@ class SubtitleVisit:
             except (AttributeError, RuntimeError, ValueError, TypeError, OSError):
                 return False  # Never replay an uncertain handoff.
         elif not self.current():
+            return False
+        return True
+
+    def load(self, file):
+        if not self.claim():
             return False
         self.player.setSubtitles(str(file))
         return True
