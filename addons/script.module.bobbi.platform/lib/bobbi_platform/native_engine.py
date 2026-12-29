@@ -20,8 +20,11 @@ BINARIES = {
     'arm7': (62259360, '2c70daa57ebbc390024ef5276bdf2dda905ea1cb6e61eb791ba2c706b1505f16'),
     'arm64': (60948640, 'fbe0f668a2a22801db891afb52e1b96e4ec762dcbf979bec2a45917848456a1c'),
 }
-SETTINGS = {'BitTorr': dict(CacheSize=67108864, PreloadCache=50, ConnectionsLimit=25,
-    TorrentDisconnectTimeout=30, ReaderReadAHead=95, ResponsiveMode=True, ShowFSActiveTorr=True,
+# MatriX.147 server/torr/torrent.go adds retrackers to every spec in mode 1,
+# before private metadata is known. Even an empty TrackersListURL uses mirrors.
+# Only the public source adapter may add trackers to its own selected magnet.
+SETTINGS = {'BitTorr': dict(CacheSize=128 * 1024 ** 2, PreloadCache=50, ConnectionsLimit=48,
+    TorrentDisconnectTimeout=30, ReaderReadAHead=80, ResponsiveMode=True, ShowFSActiveTorr=True,
     StoreSettingsInJson=True, StoreViewedInJson=False, RetrackersMode=0, TrackersListURL='',
     DefaultTrackers='', UseDisk=False, TorrentsSavePath='', EnableBonjour=False, EnableLPD=False,
     EnableDLNA=False, EnableRutorSearch=False, EnableTorznabSearch=False, DisableUPNP=True,
@@ -50,12 +53,31 @@ class Redirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _existing_settings(path):
+    # An unreadable document would make MatriX fall back to its own defaults,
+    # including global retrackers. Leave it intact and stop this installation.
+    if path.is_symlink():
+        raise ValueError('Invalid engine settings path')
+    if not path.exists():
+        return False
+    if not path.is_file() or path.stat().st_size > 1024 ** 2:
+        raise ValueError('Invalid engine settings path')
+    try:
+        document = json.loads(path.read_bytes())
+    except (ValueError, RecursionError):
+        raise ValueError('Invalid engine settings') from None
+    if not isinstance(document, dict) or not isinstance(document.get('BitTorr'), dict):
+        raise ValueError('Invalid engine settings')
+    return True
+
+
 def install(cancelled=lambda: False, progress=lambda value: None):
     arch = architecture()
     root = profile(name='engine')
     root.mkdir(exist_ok=True)
     if any(p.is_symlink() for p in (root, *root.parents)):
         raise ValueError('Invalid engine path')
+    _existing_settings(root / 'settings.json')
     target = root / ('TorrServer-' + VERSION + '-' + arch)
     size, digest = BINARIES[arch]
     if not target.exists() or target.stat().st_size != size or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
@@ -87,6 +109,8 @@ def install(cancelled=lambda: False, progress=lambda value: None):
             if os.path.exists(temporary):
                 os.unlink(temporary)
     pair_path = profile(name='helper-pairing.json')
+    if pair_path.parent != root.parent or cancelled():
+        raise ValueError('Installation cancelled')
     pairing = load(pair_path)
     if pairing is None:
         pairing = Pairing('http://127.0.0.1:8090', 'bobbi_' + secrets.token_hex(6), secrets.token_hex(24))
@@ -99,7 +123,16 @@ def install(cancelled=lambda: False, progress=lambda value: None):
         try:
             with os.fdopen(fd, 'w') as output:
                 json.dump(value, output)
-            os.replace(temp, root / name)
+            if name == 'settings.json':
+                # Atomic create only. A reinstall or a concurrent settings save
+                # must keep the whole existing document, including unknown keys.
+                try:
+                    os.link(temp, root / name)
+                except FileExistsError:
+                    if not _existing_settings(root / name):
+                        raise ValueError('Engine settings changed during installation') from None
+            else:
+                os.replace(temp, root / name)
         finally:
             if os.path.exists(temp):
                 os.unlink(temp)
