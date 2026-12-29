@@ -36,9 +36,9 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
     request.addfinalizer(bridge.runtime.close)
     bridge.accounts = ready.accounts
     bridge.bind_owner(actor.dispatch)
-    state = SimpleNamespace(enabled=True, calls=[], actor=actor, bridge=bridge, playback=playback,
-                            intake=Intake(queue.ledger), queue=queue, product=product)
-    actor.session.next_policy = lambda prefetch: state.enabled if prefetch else not state.enabled
+    state = SimpleNamespace(enabled=True, continuity=False, calls=[], actor=actor, bridge=bridge,
+                            playback=playback, intake=Intake(queue.ledger), queue=queue, product=product)
+    actor.session.next_policy = lambda prefetch: state.enabled if prefetch else state.continuity
 
     def accept(method, message, scope):
         ready.accounts.require_current(scope)
@@ -56,7 +56,11 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
 
     def start(route='replay', *, other_file=False):
         if route == 'successor':
+            # The handoff itself requires continuity. Disable it afterwards
+            # to verify that post-start preparation has its own permission.
+            state.continuity = True
             actor.open_next(playback)
+            state.continuity = False
             product.state.url, product.state.item = product.state.opened[-1]
             product.state.playing = True
             actor.tick()
@@ -196,7 +200,7 @@ def test_no_background_authority_from_a_click_or_unconfirmed_playback(rolling, r
     elif fault == 'account_return':
         ready.accounts.install(credentials(), ready.accounts.logout(ready.account))
     elif fault in ('off', 'manual_off', 'cached_off'):
-        p.enabled = False
+        p.enabled, p.continuity = False, True
     p.sample(position={'stalled': p.product.state.position, 'seek': 600.}.get(fault))
     assert not p.actor.prepare_worker and not p.calls and 'advance_request_id' not in p.row
     assert p.intake.take() is None
@@ -257,7 +261,7 @@ def test_rolling_from_local_bt_needs_separate_opt_in_and_verified_playback(rolli
         p.playback.update(video_context=video, _next_transport='bt', _bt_next_selected=video['selected'],
                           size=file['length'], torrent_file_bytes=file['length'], verified_bt_successor=True)
     if route == 'disabled':
-        p.enabled = False
+        p.enabled, p.continuity = False, True
     p.start('replay' if route in ('unreserved', 'forged_successor')
             else route if route in ('successor', 'local') else 'bt')
     if route != 'no_av':
