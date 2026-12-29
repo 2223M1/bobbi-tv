@@ -304,13 +304,14 @@ class Catalog:
                     break
             pages[season] = _season_page(page)
         sequence = build_sequence(details, pages, absolute=absolute)
-        current = dict(result, episode_sequence=sequence)
+        current = dict(result, episode_sequence=sequence, episode_sequence_pending=True)
         # Retain only the requested horizon. A timeout must not freeze missing
         # neighbours in the hour-long work cache or alter a prior projection.
         if sequence is not None:
             counts = {row['season_number']: row['episode_count'] for row in details['seasons']}
             context['pages'] = {s: pages[s] for s in sequence.seasons if len(pages[s]['episodes']) == counts[s]}
             if not context.get('group') and len(context['pages']) == len(wanted):
+                current['episode_sequence_pending'] = False
                 context.update(scope=wanted, catalog=current)
         return current
 
