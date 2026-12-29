@@ -202,10 +202,12 @@ def resolve_selected(data, cancelled, *, session=None):
         if not verified:
             raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
         entry = verified['entry']
-        if (data.get('prepared_source_info_hash') != entry.get('prepared_source_info_hash')
-                or data.get('prepared_version_key') != entry.get('prepared_version_key')):
-            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+        # Older mounted records may carry only the original resource proof.
+        # Never fabricate a torrent tuple or opt them into direct HTTP input.
         if entry.get('video_context'):
+            if (data.get('prepared_source_info_hash') != entry.get('prepared_source_info_hash')
+                    or data.get('prepared_version_key') != entry.get('prepared_version_key')):
+                raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
             from bobbi_core.video_context import checked_video
             context = checked_video(entry['video_context'])
             selected = context['selected']
