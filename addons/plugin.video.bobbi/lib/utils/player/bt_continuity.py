@@ -118,6 +118,9 @@ def _bt_data(data, proof, target, *, same_pack_only):
         same = compatible_pair(PurePosixPath(anchor['selected']['torrent_path']).name,
             PurePosixPath(context['selected']['torrent_path']).name, int(tv['season']), int(tv['episode']),
             anchor['release_key'], context['release_key'])
+        if not same:
+            from bobbi_core.pack_media_equivalence import web_successor
+            same = web_successor(anchor, context)
     if not same:
         return None
     if selected['torrent_file_id'] < 1:

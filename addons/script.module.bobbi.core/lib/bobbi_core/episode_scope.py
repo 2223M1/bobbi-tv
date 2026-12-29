@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 
 from .catalog_identity import normalized
-from .filename_semantics import PACK_RANGE_SEPARATOR, WEB_PROVIDER, parse_filename
+from .filename_semantics import PACK_RANGE_SEPARATOR, STRONG, WEB_PROVIDER, parse_filename
 from .pack_parser import detect_pack_scope, release_season_markers
 from .torrent_episode_matching import _release_season_contexts
 
@@ -26,11 +26,18 @@ _PACK = re.compile(r'(?i)\b(?:complete(?:\s+(?:tv\s+)?series|\s+collection)?|bat
 _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms|evo|f4v|'
     r'fli|flv|h264|m2t|m2ts|m2v|m4v|mk3d|mkv|mov|mp4|mpeg|mpg|mts|nuv|ogm|ogv|pva|qt|'
     r'rcv|rec|rmvb|svq3|tp|trp|ts|ty|vc1|vdr|viv|vob|vp3|webm|wmv|xvid)$')
+_WEB_SPEC = (rf"(?:2160|1080|720|576|480)[pi][ .]+(?:(?:8|10|12)-?bits?[ .]+)?(?:{WEB_PROVIDER}[ .]+)?"
+             r"(?P<tech>web(?:[ .-]?dl|rip)(?:[ .][a-z0-9. +-]{1,256})?)")
+_WEB_SEASON = re.compile(_WEB_SPEC, re.I)
+# A clock title needs both a real twelve-hour time and AM/PM. Bare numbers
+# cannot disappear between an episode and its resolution.
+_CLOCK_TITLE = r"(?:0?[1-9]|1[0-2])[: .][0-5][0-9][ .]+[ap][ .]?m[ .]+"
 _WEB_EPISODE = re.compile(
-    r"(?i)\.(?P<name>(?:[a-z][a-z'’-]{0,31}\.){0,16})"
-    rf"(?:2160|1080|720|576|480)[pi]\.(?:{WEB_PROVIDER}\.)?"
-    r"(?P<tech>web(?:-?dl|rip)"
-    r"(?:\.[a-z0-9.+-]{1,256})?)(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
+    r"(?i)[ .]+(?P<name>(?:[a-z][a-z'’-]{0,31}[ .]+){0,16}|" + _CLOCK_TITLE + r")"
+    r"(?P<spec>" + _WEB_SPEC + r")(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
+_WEB_PREFIX = re.compile(r'(?i)^www\.[a-z][a-z0-9-]{0,61}\.[a-z]{2,12} +- +')
+_SUFFIX_GROUP = re.compile(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|hevc|avc|av1|'
+                           r'flac|aac|e?ac3|dts|truehd|[1-8][ .][01])-([a-z0-9][a-z0-9_.-]{1,63})$')
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
                             r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
                             r'remake|remastered|repack|proper|cut|preview|featurette|interview)\b')
@@ -81,25 +88,71 @@ def _consume_aliases(text, aliases):
     return text, found
 
 
-def _web_episode(text, marker, original, aliases):
-    """A dotted episode title can only occupy the gap from SxxEyy to quality.
-
-    Require the work before that marker and a complete technical WEB suffix.
-    Keep the original basename for selection, file handoff and version keys.
-    """
+def _web_technical(match):
+    """Some listings replace all dots, including those in DDP5.1 and H.265."""
     from .anime_range_candidates import _technical
-    if not marker[0].lower().startswith('s') or text[:marker.start()].strip(' ._-'):
+    if not match:
         return False
+    tech = match['tech']
+    return _technical('.'.join(tech.split()) if ' ' in tech else tech, None, web=True)
+
+
+def _web_tail(text, marker):
+    """Only recognize episode prose between SxxEyy and a complete WEB specification."""
     tail = _WEB_EPISODE.fullmatch(text, marker.end())
     if not tail or _WEB_QUALIFIER.search(tail['name']):
-        return False
+        return None
     # A group directly attached to HDR10+ is distinct from an arbitrary
     # bracketed title, season, episode or bonus block elsewhere in the name.
     if tail['group'] and (not tail['tech'].lower().endswith('hdr10+')
                           or _WEB_QUALIFIER.search(tail['group'])):
+        return None
+    return tail if _web_technical(tail) else None
+
+
+def _web_episode(text, marker, original, aliases):
+    if not marker[0].lower().startswith('s') or text[:marker.start()].strip(' ._-'):
         return False
-    _, named = _consume_aliases(original.partition(marker[0])[0], aliases)
-    return named and _technical(tail['tech'], None, web=True)
+    return bool(_web_tail(text, marker) and _consume_aliases(original.partition(marker[0])[0], aliases)[1])
+
+
+def _web_container(text, basename):
+    """Remove a packaging label only when the selected file corroborates it."""
+    stem = basename.rsplit('.', 1)[0]
+    prefix = _WEB_PREFIX.match(text)
+    if prefix and text[prefix.end():] == stem and 'web' in stem.lower():
+        return stem
+    if text.endswith(')'):
+        # A technical directory can repeat the file's explicit -Group as the
+        # last word in parentheses. Do not discard an unrelated trailing word.
+        head, _, tag = text[:-1].rpartition(' ')
+        group = _SUFFIX_GROUP.search(stem)
+        if (group and tag == group[2] and not _WEB_QUALIFIER.search(tag)
+                and _WEB_SEASON.fullmatch(head.rpartition('(')[2])):
+            return head + ')'
+
+
+def _web_edition(path, season, episode):
+    """Compare already proved pack files without changing either release key."""
+    stem = path.stem
+    group = _SUFFIX_GROUP.search(stem)
+    if not group or _WEB_QUALIFIER.search(group[2]):
+        return None
+    marker = STRONG[0].search(stem)
+    if not marker or not marker.start() or (int(marker['season']), int(marker['episode'])) != (season, episode):
+        return None
+    tail = _web_tail(stem[:group.end(1)], marker)
+    if not tail or not tail['name'] or _BONUS.search(stem, marker.end()):
+        return None
+    return stem[:marker.start()].casefold(), path.name[tail.start('spec'):].casefold()
+
+
+def same_web_edition(first, following, season, episode, target):
+    """Only within one verified torrent and directory, with matching technical suffix and group."""
+    if not season or first.parent != following.parent or 'web' not in first.name.lower():
+        return False
+    original = _web_edition(first, season, episode)
+    return original is not None and original == _web_edition(following, season, target)
 
 
 def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=False):
@@ -158,8 +211,7 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     # Conventional suffix groups follow an explicit technical token. This is
     # packaging syntax only, never an alias or a season source. Unknown words
     # before the episode/technical boundary still remain unresolved.
-    text = re.sub(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|hevc|avc|av1|'
-                  r'flac|aac|e?ac3|dts|truehd|[1-8]\.[01])-[a-z0-9][a-z0-9_.-]{1,63}$', r'\1', text)
+    text = _SUFFIX_GROUP.sub(r'\1', text)
     # A localized label (e.g. Saison 2) can survive the generic season check.
     # Preserve covering ranges above, but never downgrade a mismatch to unknown.
     season_spans = release_season_markers(text)
@@ -206,6 +258,9 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
         token = re.sub(r'(?i)\b(dual|multi)[ ._-]+audio\b', r'\1-audio', token)
         token = re.sub(r'(?i)(?<![a-z0-9])(?:repack|proper|rerip)(?![a-z0-9])', ' ', token).strip(' ._-')
         if not token:
+            continue
+        if (allow_pack and named and season_spans and not parsed.markers
+                and _web_technical(_WEB_SEASON.fullmatch(token))):
             continue
         if not _technical(token, years[0] if years else None):
             return 'unknown'
@@ -308,6 +363,10 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         if not isinstance(text, str) or not text:
             continue
         context = release_scope(text, aliases, season, year)
+        if context == 'unknown' and status == 'matched':
+            label = _web_container(text, parts[-1])
+            if label:
+                context = release_scope(label, aliases, season, year)
         normalized_text = unicodedata.normalize('NFKC', text)
         residual, named = _consume_aliases(normalized_text, aliases)
         # A directory like "Series 01-16 Fin" declares a pack, even without

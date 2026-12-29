@@ -290,6 +290,9 @@ def _compatible(media, current, candidate, following, catalog, adjacent):
         if compatible_pair(a.name, b.name, media['season'], media['episode'], _version(original), _version(release)):
             return True
     if a.parent == b.parent:
+        from .episode_scope import same_web_edition
+        if same_web_edition(a, b, media['season'], media['episode'], candidate['episode']):
+            return True
         # Preparing an additional-track candidate is not autoplay permission.
         from .release_identity import audio_capsule_candidate
         return (mapped_family(media, audio_capsule_candidate(a.name), catalog)

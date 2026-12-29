@@ -112,6 +112,10 @@ def _adjacent(db, body, current, selection, task, target, tasks):
         return None
     if same_release(body, target, current['video_context']['release_key'], version, selected['torrent_path']):
         return candidate
+    if same_pack:
+        from .pack_media_equivalence import web_successor
+        if web_successor(current['video_context'], candidate['video_context']):
+            return candidate
 
 
 def project(db, body, accepted):

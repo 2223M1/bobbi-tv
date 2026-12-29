@@ -39,8 +39,9 @@ _TECH = re.compile(
     r'hdr(?:10\+?)?|dv|dovi|chs|cht|sc|tc|gb|gbk|big5|zh(?:-cn|-tw|-hk)?|'
     r'jpn|jp|eng|en|chinese|japanese|english|dual-audio|multi-audio|'
     r'mp4|mkv|avi|ts|m2ts|fin|end|[a-f0-9]{8})')
-# Only audio and language tags here. Provider names have a fixed slot before WEB.
-_WEB_TECH = re.compile(rf'(?i)(?:{AUDIO_WITH_CHANNELS}|ita|atmos|dd[p+]?|e-?ac-?3)')
+# WEB-only labels. A listing may replace a codec dot or the WEB-DL dash with a space.
+_WEB_TECH = re.compile(rf'(?i)(?:{AUDIO_WITH_CHANNELS}|ita|atmos|dd[p+]?|e-?ac-?3|'
+                       r'(?:[1-9]|1[0-6])ch|web\.dl|x\.26[45])')
 _SUBTITLE = re.compile(
     r'(?:(?:简|簡|繁|简繁|簡繁)(?:体|體)?)?'
     r'(?:(?:内封|內封|内嵌|內嵌|外挂|外掛))?'
