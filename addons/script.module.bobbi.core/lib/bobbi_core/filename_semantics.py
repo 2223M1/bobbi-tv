@@ -11,6 +11,9 @@ import re
 # Release cards and selected directories must recognize the same pack ranges.
 # A covering pack is separate from an individual multi-episode file (MULTI).
 PACK_RANGE_SEPARATOR = r'\s*[-–—~～至]\s*'
+# Whole labels only. Callers constrain provider placement and token boundaries.
+WEB_PROVIDER = r'(?:hmax|amzn|nf|atvp|dsnp|hulu|max|cr)'
+AUDIO_WITH_CHANNELS = r'(?:dd[p+]?|e-?ac-?3|aac)[1257]\.[01]'
 STRONG = (
     re.compile(r'(?<![a-z0-9])s(?P<season>\d+)[ ._-]*e(?P<episode>\d+)(?!\d)', re.I),
     # Conventional NxM is contiguous with a short season. DD2.0.x264 and

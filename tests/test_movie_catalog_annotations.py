@@ -1,5 +1,6 @@
 """Catalogue-checked library tags keep the actual media tuple unchanged."""
 from copy import deepcopy
+import json
 from pathlib import Path
 import sys
 
@@ -7,6 +8,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
 from bobbi_core.catalog_identity import Catalog, prove_work
+from bobbi_core.movie_identity import make_binding
+from bobbi_core.movie_years import MovieYears
 from bobbi_core.source_intent import verified_intents
 from bobbi_core.torrent_selection import select_exact_file
 
@@ -16,6 +19,58 @@ MEDIA = dict(tmdb_id=242582, kind='movie', season=0, episode=0, anime=False,
              title='Nightcrawler', release_title='Nightcrawler (2014) 2160p Bluray Remux h265 DV HDR10 Atmos 7.1')
 CATALOG = dict(provider='tmdb', id=242582, kind='movie', aliases=['Nightcrawler'],
                year=2014, ambiguous=False, response_sha256='c' * 64, imdb_id='tt2872718')
+
+
+@pytest.mark.parametrize('title, year, name', [
+    ('The Menu', 2022, 'The.Menu.2022.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.AMZN.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.BluRay.x264.AAC5.1-GROUP.mp4'),
+    ('Dune Part Two', 2024, 'Dune.Part.Two.2024.2160p.MAX.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.mkv'),
+    ('1917', 2019, '1917.2019.1080p.BluRay.x264-GROUP.mkv'),
+    ('2001: A Space Odyssey', 1968, '2001.A.Space.Odyssey.1968.1080p.BluRay.x264-GROUP.mkv'),
+    ('Your Name', 2016, '[Group] Your Name (2016) [1080p][BDRip][HEVC-10bit][FLAC].mkv'),
+])
+def test_movie_resolver_and_fresh_preparation_agree_on_title_year_and_exact_file(title, year, name):
+    from bobbi_core.candidate_titles import matches
+    from bobbi_core.catalog_identity import normalized
+    from test_bobbi_torrent_adapter import Clock, FakeOwner, HASH, RID, select_file
+
+    catalog = dict(provider='tmdb', id=7777, kind='movie', aliases=[title], year=year,
+                   response_sha256='c' * 64, ambiguous=False)
+    media = dict(MEDIA, title=title, release_title=name, tmdb_id=7777)
+    source = 'transport:' + 'e' * 64
+    binding = make_binding(MovieYears(7777, year, (year,)), 7777, [title], RID, source)
+    request = dict(request_id=RID, release_title=name, movie_binding=json.dumps(binding))
+    row = dict(id=7, path=name, length=1234567)
+    info = dict(hash=HASH, title=name, name=name, file_stats=[row])
+    assert matches(name, [title], 'movies')
+    assert select_file(info, request, HASH, {}, FakeOwner(Clock(), selected=source).protocol) == row
+    body = dict(request_id=RID, purpose='manual', media=media, selected=dict(
+        source_info_hash=HASH, torrent_file_id=7, torrent_path=name, torrent_file_bytes=row['length']))
+    (_, selection), = verified_intents(body, info, 'fixture', '/fixture', select_exact_file, catalog)
+    assert selection['file'] == row
+    assert selection['work_identity']['matched_title'] == normalized(title)
+    assert selection['work_identity']['release_year'] == year
+
+
+@pytest.mark.parametrize('title, year, name', [
+    ('The Menu', 2022, 'The.Menu.2021.1080p.AMZN.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.AMZN.WEB-DL.DDP5.1.H.264-2021.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.Unknown.WEB-DL.DDP5.1.H.264-GROUP.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.MAX.BluRay.x264.AAC5.1-GROUP.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.WEB-DL.DDP5.1.Other.Title.H.264.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.WEB-DL.DDP5.1E02.H.264.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.WEB-DL.DDP5.1.H.264-S01E02.mkv'),
+    ('The Menu', 2022, 'The.Menu.2022.1080p.WEB-DL.AAC5.9.H.264.mkv'),
+    ('1917', 2019, '1917.1080p.WEB-DL.DDP5.1.mkv'),
+    ('1917', 2019, '1917.1917.1080p.BluRay.x264.mkv'),
+    ('1917', 2019, '1917.2018.2019.1080p.BluRay.x264.mkv'),
+    ('A Space Odyssey', 1968, '2001.A.Space.Odyssey.1968.1080p.BluRay.x264.mkv'),
+    ('2001: A Space Odyssey', 1968, '2001.A.Space.Odyssey.2001.1080p.BluRay.x264.mkv'),
+])
+def test_movie_technical_labels_do_not_override_an_unknown_word_or_conflicting_year(title, year, name):
+    with pytest.raises(ValueError):
+        prove_work(dict(MEDIA, title=title, release_title=name), name, dict(CATALOG, aliases=[title], year=year))
 
 
 def test_actual_basename_annotation_does_not_block_verified_preparation():

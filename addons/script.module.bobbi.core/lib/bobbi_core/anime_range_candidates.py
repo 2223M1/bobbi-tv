@@ -9,7 +9,7 @@ import unicodedata
 
 from .candidate_titles import normalized
 from .episode_identity import catalog_identity, load_mappings, mapped_episode
-from .filename_semantics import PACK_RANGE_SEPARATOR, parse_filename
+from .filename_semantics import AUDIO_WITH_CHANNELS, PACK_RANGE_SEPARATOR, parse_filename
 from .pack_parser import release_season_markers
 from .torrent_episode_matching import _season_contexts
 
@@ -40,7 +40,7 @@ _TECH = re.compile(
     r'jpn|jp|eng|en|chinese|japanese|english|dual-audio|multi-audio|'
     r'mp4|mkv|avi|ts|m2ts|fin|end|[a-f0-9]{8})')
 # Only audio and language tags here. Provider names have a fixed slot before WEB.
-_WEB_TECH = re.compile(r'(?i)(?:ita|atmos|(?:dd[p+]?|e-?ac-?3)(?:[1257]\.[01])?)')
+_WEB_TECH = re.compile(rf'(?i)(?:{AUDIO_WITH_CHANNELS}|ita|atmos|dd[p+]?|e-?ac-?3)')
 _SUBTITLE = re.compile(
     r'(?:(?:简|簡|繁|简繁|簡繁)(?:体|體)?)?'
     r'(?:(?:内封|內封|内嵌|內嵌|外挂|外掛))?'

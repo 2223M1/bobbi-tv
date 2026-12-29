@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 
 from .catalog_identity import normalized
-from .filename_semantics import PACK_RANGE_SEPARATOR, parse_filename
+from .filename_semantics import PACK_RANGE_SEPARATOR, WEB_PROVIDER, parse_filename
 from .pack_parser import detect_pack_scope, release_season_markers
 from .torrent_episode_matching import _release_season_contexts
 
@@ -28,7 +28,7 @@ _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms
     r'rcv|rec|rmvb|svq3|tp|trp|ts|ty|vc1|vdr|viv|vob|vp3|webm|wmv|xvid)$')
 _WEB_EPISODE = re.compile(
     r"(?i)\.(?P<name>(?:[a-z][a-z'’-]{0,31}\.){0,16})"
-    r"(?:2160|1080|720|576|480)[pi]\.(?:(?:hmax|amzn|nf|atvp|dsnp|hulu|max|cr)\.)?"
+    rf"(?:2160|1080|720|576|480)[pi]\.(?:{WEB_PROVIDER}\.)?"
     r"(?P<tech>web(?:-?dl|rip)"
     r"(?:\.[a-z0-9.+-]{1,256})?)(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'

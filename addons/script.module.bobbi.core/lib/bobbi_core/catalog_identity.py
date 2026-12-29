@@ -7,6 +7,12 @@ import re
 import time
 import unicodedata
 
+from .filename_semantics import AUDIO_WITH_CHANNELS, WEB_PROVIDER, parse_filename
+
+_RELEASE_YEAR = re.compile(r'(?:^|[ ._(\[])((?:19|20)\d{2})(?=$|[ ._)\]])')
+_MOVIE_LABEL = re.compile(
+    rf'(?i)(?<![^\W_])(?:{AUDIO_WITH_CHANNELS}|{WEB_PROVIDER}[ ._-]+web(?:-?dl|rip))(?![^\W_])')
+
 
 def normalized(title):
     return ' '.join(re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', title).casefold()))
@@ -43,13 +49,14 @@ def release_title(path, kind):
     # numbers and Movie/OVA/Part suffixes, is preserved for exact token matching.
     name = re.sub(r'^\[[^\[\]]{1,80}\][ ._-]*', '', name, count=1)
     if kind == 'tv':
-        from bobbi_core.filename_semantics import parse_filename
         parsed = parse_filename(name)
         marker = min(parsed.markers, key=lambda match: match.start(), default=None)
         if not marker:
             raise ValueError('No exact episode marker separates work and release metadata')
         name = name[:marker.start()].strip(' ._-')
-    year_match = re.search(r'(?:^|[ ._(\[])((?:19|20)\d{2})(?=$|[ ._)\]])', name)
+    # A movie year needs a title before it. Preserve leading digits in titles
+    # such as 1917 and 2001: A Space Odyssey and still require a separate year.
+    year_match = _RELEASE_YEAR.search(name, 1 if kind == 'movie' else 0)
     year = int(year_match[1]) if year_match else None
     if year_match:
         before, after = name[:year_match.start()], name[year_match.end():]
@@ -58,7 +65,15 @@ def release_title(path, kind):
             # Part or another title between the year and episode marker.
             name = before + ' ' + after
         else:
+            from .movie_identity import YEAR
             suffix = after.strip(' ._)]')
+            # Check contradictions before a trailing -group can hide them.
+            parsed = parse_filename(suffix)
+            if YEAR.search(suffix) or parsed.strong or parsed.explicit:
+                raise ValueError('Conflicting year or episode after movie title')
+            # Keep DDP5.1/AAC5.1 and provider + WEB as complete technical
+            # labels before normalization splits them into loose tokens.
+            suffix = _MOVIE_LABEL.sub(' ', suffix)
             suffix = re.sub(r'-[A-Za-z0-9][A-Za-z0-9_-]{1,64}$', '', suffix)
             tokens = normalized(suffix).split()
             technical = re.compile(r'(?:\d{1,3}|(?:2160|1080|720|480)p|[48]k|uhd|bluray|blu|ray|bdrip|brrip|web|dl|webrip|'
