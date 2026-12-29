@@ -191,6 +191,43 @@ def test_real_session_client_lane_resolver_delivers_only_ephemeral_http_url(flow
     assert len(calls) == 1 and flow.addresses == ['cloud-file']
 
 
+@pytest.mark.parametrize('defer', [True, False])
+@pytest.mark.parametrize('restricted', [True, False])
+def test_prepared_episode_from_a_season_pack_registers_only_the_verified_file(flow, defer, restricted):
+    from bobbi_platform.standard_session import StandardSession
+    from lib.domain.torrent import TorrentStream
+    from lib.gui.base_window import BaseWindow
+    from lib.services.standard_playback import resolve_selected
+
+    session, data, snapshot, entry, _, calls = session_flow(flow)
+    session.load_index = lambda: deepcopy(snapshot)
+    session.prepare_fonts = lambda *_: {}
+    window = BaseWindow('source_select.xml', '', playback_client=None)
+    window.item_information = dict(data, selection_policy='exact')
+    window.prepared_session = session
+    digest = entry['prepared_source_info_hash']
+    source = TorrentStream(type='Torrent', title='Series S01', infoHash=digest,
+        url='magnet:?xt=urn:btih:' + digest, isPack=True, requiresCatalogEpisodeProof=restricted)
+
+    # The same card still needs its pack/episode checks on the local path.
+    raw = window.prepare_source_data(source, '', source.url, True, offline_115=True)
+    assert raw['is_pack'] and bool(raw.get('require_catalog_episode_binding')) is restricted
+    assert not calls
+
+    result = window._ensure_playback_info(source, defer_prepared=defer)
+    result.update(window.item_information)
+    if defer:
+        assert calls[0]['probe_only'] and not flow.addresses and not result['url']
+        result = resolve_selected(result, lambda: False, session=session)
+    resident = StandardSession(SimpleNamespace(require_current=lambda *a, **k: None,
+                                               is_current=lambda account: account == ACCOUNT))
+    resident.select(data['request_id'], ACCOUNT)
+    assert resident.register(data['request_id'], result)['accepted']
+    assert result['url'] == URL and flow.addresses == ['cloud-file']
+    assert result['_torrent']['file'] == dict(id=7, path='Series S01E01.mkv', length=1000)
+    assert result['prepared_resource_id'] == entry['key']
+
+
 @pytest.mark.parametrize('source_kind', ['prepared', 'magnet', 'deferred', 'deferred_magnet', 'legacy'])
 def test_picker_and_magnet_keep_the_same_verified_file_for_subtitles(flow, source_kind):
     from lib.clients.bobbi_library import to_source

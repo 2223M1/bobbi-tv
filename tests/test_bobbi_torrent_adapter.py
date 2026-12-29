@@ -551,6 +551,22 @@ def test_entry_only_exact_current_plugin_actions():
             '?' + urlencode(q) + '&request_id=' + RID])
 
 
+@pytest.mark.parametrize('key,limit', [('episode_binding', 2048), ('movie_binding', 8192)])
+def test_entry_keeps_separate_utf8_binding_limits_and_total_query_limit(key, limit):
+    def parse(**fields):
+        query = urlencode(dict(magnet=MAGNET, selection_policy='exact', request_id=RID, **fields))
+        return parse_request(['plugin://plugin.video.bobbi.torrent/play_magnet', '-1', '?' + query])
+
+    value = '片' * (limit // 3) + 'x' * (limit % 3)
+    assert parse(**{key: value})[key] == value
+    with pytest.raises(BackendError, match='TORRENT_REQUEST_INVALID'):
+        parse(**{key: value + 'x'})
+    with pytest.raises(BackendError, match='TORRENT_REQUEST_INVALID'):
+        parse(description='x' * 4097)
+    with pytest.raises(BackendError, match='TORRENT_REQUEST_INVALID'):
+        parse(movie_binding='片' * 2700, description='片' * 1000)
+
+
 def test_package_is_optional_module_without_engine_or_old_owner():
     xml = ET.parse(ADDON / 'addon.xml').getroot()
     assert xml.find("extension[@point='xbmc.service']") is None
@@ -632,16 +648,18 @@ def producer(monkeypatch, available=True):
     from typing import Optional, Dict, Any
     source = ROOT / 'addons/plugin.video.bobbi/lib/utils/player/utils.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))
-    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_jacktorr_url')
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name in ('get_jacktorr_url', '_jacktorr_movie_binding')]
     namespace = dict(Optional=Optional, Dict=Dict, Any=Any, json=json, quote=quote,
         kodilog=lambda *args, **kwargs: None, LOGDEBUG=0,
         summarize_locator_for_log=lambda value: '[locator]',
         is_bobbi_torrent_addon=lambda: available,
-        _jacktorr_movie_binding=lambda data, *, playback_client=None: '',
         _save_jacktorr_playback_metadata=lambda *args: None,
         _get_jacktorr_category=lambda value: 'movie', TorrentException=RuntimeError)
-    exec(compile(ast.Module(body=[function], type_ignores=[]), str(source), 'exec'), namespace)
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(source), 'exec'), namespace)
     monkeypatch.setattr('bobbi_torrent.backend.load_config', lambda: config())
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.movie_years',
+        SimpleNamespace(cached_movie_identity=lambda _: None))
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.episode_order',
         SimpleNamespace(selected_release_binding=lambda *args: None))
     return namespace['get_jacktorr_url']
@@ -653,6 +671,33 @@ def test_actual_producer_emits_current_adapter_and_no_old_handle(monkeypatch):
     result = make(MAGNET, '', data)
     assert result.startswith('plugin://plugin.video.bobbi.torrent/play_magnet?')
     assert parse_request([result.split('?', 1)[0], '5', '?' + result.split('?', 1)[1]])['request_id'] == RID
+
+
+@pytest.mark.parametrize('alias', ['a' * 240, '影' * 80], ids=['ascii', 'cjk'])
+@pytest.mark.parametrize('magnet,locator', [(MAGNET, ''), ('', 'https://example.test/movie.torrent')],
+                         ids=['magnet', 'url'])
+def test_movie_catalog_aliases_reach_the_file_resolver_intact(monkeypatch, alias, magnet, locator):
+    from bobbi_core.movie_identity import load_binding, MAX_BINDING_BYTES
+    from bobbi_core.movie_years import MovieYears
+    from bobbi_torrent.stock import selected_source
+
+    make = producer(monkeypatch)
+    aliases = ['Feature'] + [alias + str(i) for i in range(31)]
+    catalog = dict(aliases=aliases, evidence=MovieYears(123, 2021, (2021,)), tmdb_id=123)
+    monkeypatch.setattr(sys.modules['lib.clients.tmdb.movie_years'], 'cached_movie_identity', lambda _: catalog)
+    data = dict(selection_policy='exact', request_id=RID, mode='movies', ids={'tmdb_id': 123},
+                title='Feature', source_title='Feature.2021.1080p', info_hash=HASH)
+    url = make(magnet, locator, data, require_backend=False)
+    query = '?' + urlsplit(url).query
+    assert len(query) <= 32768
+    parsed = parse_request([url, '-1', query])
+    raw = parsed['movie_binding']
+    assert 4096 < len(raw.encode('utf-8')) <= MAX_BINDING_BYTES
+    identity = selected_source(magnet or locator, HASH)
+    assert load_binding(raw, RID, identity)['aliases'] == aliases
+    file = dict(FILE, path='Feature.2021.1080p.mkv')
+    info = dict(status(file), name=data['source_title'])
+    assert select_file(info, parsed, HASH, {}, FakeOwner(Clock(), identity).protocol) == file
 
 
 def test_producer_uninstalled_or_disabled_adapter_fails_before_launch(monkeypatch):

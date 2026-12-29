@@ -5,6 +5,8 @@ import re
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
+from bobbi_core.movie_identity import MAX_BINDING_BYTES as MAX_MOVIE_BINDING_BYTES
+
 from .backend import Backend, BackendError, playback_config
 from .stock import OfflineChoice, Selection, media
 from .owner import Owner
@@ -95,10 +97,10 @@ def parse_request(argv):
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     if action == 'play_url' and urlsplit(request[locator]).scheme not in ('http', 'https'):
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
-    for key in ('episode_binding', 'movie_binding'):
-        if len(request.get(key, '').encode('utf-8')) > 2048:
+    for key, limit in (('episode_binding', 2048), ('movie_binding', MAX_MOVIE_BINDING_BYTES)):
+        if len(request.get(key, '').encode('utf-8')) > limit:
             raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
-    for key in fields - {'magnet', 'url', 'expected_file'}:
+    for key in fields - {'magnet', 'url', 'expected_file', 'episode_binding', 'movie_binding'}:
         if len(request.get(key, '')) > 4096:
             raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request')
     if 'expected_file' in request:

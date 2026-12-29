@@ -443,9 +443,10 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                         cloud.update(url='', _probe_qualification=entry['prepared_qualification'])
                     else:
                         project_verified(cloud, prepared['mount_root'], entry)
+                    # The verified episode is a single file even when its release is a pack.
+                    for field in ('episode_binding', 'info_hash', 'is_pack', 'require_catalog_episode_binding'):
+                        cloud.pop(field, None)
                     playback_data = cloud
-                    playback_data.pop('episode_binding', None)
-                    playback_data.pop('info_hash', None)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError):
                 # Missing/invalid prepared state preserves the user's exact BT
                 # selection. It must never silently choose another release.
