@@ -7,7 +7,7 @@
     <!-- Backdrop only: classic softens the live GUI in its own half-resolution
          slot, never enabling the liquid foreground. Without GLES the tint remains. -->
     <control type="group">
-      <include>PageOpen</include>
+      <include>DialogBackdropOpen</include>
       <control type="image">
         <left>0</left><top>0</top><width>1</width><height>1</height>
         <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-cc-backdrop.png</texture>

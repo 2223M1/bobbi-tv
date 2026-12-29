@@ -426,6 +426,50 @@ def home_condition_sizes(rails, hero):
     return result
 
 
+def _source_capsule_errors(name: str, window: ET.Element) -> list[str]:
+    """Keep the visible 54 px pill centred within a full 66 px input target."""
+    errors = []
+    base = 'special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56'
+
+    def capsule(texture, rim=False):
+        return (texture is not None and texture.get('border') == '28,0,28,0'
+                and texture.text == base + ('-rim.png' if rim else '.png'))
+
+    def face(control, top='6'):
+        return control.findtext('top') == top and control.findtext('height') == '54'
+
+    quality = window.find(".//control[@type='list'][@id='1300']")
+    if quality is None or quality.findtext('top') != '161' or quality.findtext('height') != '66':
+        errors.append(f'{name}: quality list 1300 must retain its 66 px target')
+    else:
+        for kind, fills, texts in (('itemlayout', 3, 1), ('focusedlayout', 2, 2)):
+            layout = quality.find(kind)
+            images = quality.findall(f"{kind}/control[@type='image']")
+            labels = quality.findall(f"{kind}/control[@type='label']")
+            if (layout is None or layout.get('height') != '66' or len(images) != fills or len(labels) != texts
+                    or not all(face(c) for c in images + labels)
+                    or not all(capsule(c.find('texture'), rim=i == 2) for i, c in enumerate(images))):
+                errors.append(f'{name}: quality list 1300 {kind} must use centred 54 px capsules and labels')
+
+    filters = window.find(".//control[@type='group']/control[@id='1400']/..")
+    if (filters is None or filters.findtext('top') != '161' or filters.findtext('height') != '66'
+            or len(filters.findall("control[@type='label']")) != 2
+            or not all(face(c) for c in filters.findall("control[@type='label']"))):
+        errors.append(f'{name}: align both filter labels with the 54 px capsule')
+    buttons = [('1400', '6', '0')]  # Local to the filter group.
+    if name == 'source_select.xml':
+        buttons.append(('1500', '167', '161'))
+    for control_id, top, hit_top in buttons:
+        button = window.find(f".//control[@type='button'][@id='{control_id}']")
+        hit = button.find('hitrect') if button is not None else None
+        if (button is None or not face(button, top) or hit is None
+                or (hit.get('y'), hit.get('h')) != (hit_top, '66')
+                or (hit.get('x'), hit.get('w')) != (button.findtext('left'), button.findtext('width'))
+                or not all(capsule(button.find(tag)) for tag in ('texturefocus', 'texturenofocus'))):
+            errors.append(f'{name}: button {control_id} needs a 54 px capsule and a 66 px target')
+    return errors
+
+
 def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
     """Verify key visual layout geometry, typography, and dialog contracts."""
     root = Path(root)
@@ -524,6 +568,8 @@ def validate_layout_and_typography_contracts(root: Path = ROOT) -> list[str]:
     # 6. Plugin dialog geometry contracts
     plugin_1080i = root / 'addons/plugin.video.bobbi/resources/skins/Default/1080i'
     ssd = _parse_xml(plugin_1080i / 'source_select_direct.xml')
+    errors.extend(_source_capsule_errors('source_select_direct.xml', ssd))
+    errors.extend(_source_capsule_errors('source_select.xml', _parse_xml(plugin_1080i / 'source_select.xml')))
     ssd_list = ssd.find(".//control[@id='1000']")
     ssd_w764 = [
         lbl for lbl in (ssd_list.iter('control') if ssd_list is not None else ())
@@ -564,20 +610,32 @@ def validate_motion(root: Path = ROOT) -> list[str]:
     def event(animation):
         return animation.get('type') or (animation.text or '').strip()
 
-    for name, animations, durations, delay in (
-        ('PageOpen', includes.findall("include[@name='PageOpen']/animation"), ('96', '150'), '0'),
-        ('DialogBusy', _parse_xml(skin / 'DialogBusy.xml').findall('animation'), ('96', '200'), '350'),
+    for name, animations, entrance, delay, exit_time in (
+        ('PageOpen', includes.findall("include[@name='PageOpen']/animation"), '150', '0', '100'),
+        ('DialogBusy', _parse_xml(skin / 'DialogBusy.xml').findall('animation'), '200', '350', '120'),
     ):
-        opens = [a for a in animations if event(a) == 'WindowOpen']
-        if (len(opens) != 1 or opens[0].get('effect') != 'fade' or opens[0].get('condition') != normal
-                or opens[0].get('reversible') != 'false' or opens[0].get('time') not in durations
-                or opens[0].get('delay', '0') != delay or any(event(a) == 'WindowClose' for a in animations)):
-            errors.append(f'{name}: expected a motion-aware entrance {durations} ms, delay {delay} ms and immediate Back')
-    for name in ('Home.xml', 'MyVideoNav.xml', 'Settings.xml'):
+        for kind, start, end, duration, wait, ease in (
+            ('WindowOpen', '0', '100', entrance, delay, 'out'),
+            ('WindowClose', '100', '0', exit_time, '0', 'in'),
+        ):
+            fades = [a for a in animations if event(a) == kind]
+            if len(fades) != 1:
+                errors.append(f'{name}: expected one {kind} animation, found {len(fades)}')
+                continue
+            fade = fades[0]
+            if (fade.get('effect') != 'fade' or fade.get('condition') != normal
+                    or (fade.get('start'), fade.get('end')) != (start, end)
+                    or (fade.get('time'), fade.get('delay', '0')) != (duration, wait)
+                    or fade.get('reversible', 'true') != 'true'
+                    or (name == 'PageOpen' and (fade.get('tween'), fade.get('easing')) != ('cubic', ease))):
+                errors.append(f'{name}: expected one motion-aware {kind} fade of {duration} ms, delay {wait} ms')
+    for name in ('Home.xml', 'MyVideoNav.xml', 'Settings.xml', 'DialogVideoInfo.xml', 'Custom_1196_BobbiSearch.xml',
+                 'Custom_1197_BobbiPersonal.xml', 'Custom_1198_BobbiAnime.xml', 'Custom_1199_HomeSection.xml'):
         page = _parse_xml(skin / name)
-        if not any((inc.text or '').strip() == 'PageOpen' for inc in page.findall('include')) or any(
-                event(a) == 'WindowClose' for a in page.findall('animation')):
-            errors.append(f'{name}: keep PageOpen and immediate Back')
+        refs = [inc for inc in page.iter('include') if (inc.get('content') or inc.text or '').strip() == 'PageOpen']
+        if (len(refs) != 1 or refs[0] not in page or refs[0].get('condition')
+                or any(event(a) in ('WindowOpen', 'WindowClose') for a in page.iter('animation'))):
+            errors.append(f'{name}: apply PageOpen once to the entire window without extra transitions')
 
     for name, tag, moving, still, durations in (
         ('ListMotion', 'scrolltime', 'MotionListTravel', 'MotionListStill', ('88', '145')),
@@ -593,6 +651,31 @@ def validate_motion(root: Path = ROOT) -> list[str]:
     def conditional(nodes, *terms):
         return next((node for node in nodes if event(node) == 'Conditional'
                      and {part.strip() for part in node.get('condition', '').split('+')} == set(terms)), ET.Element('missing'))
+
+    offsets = home.findall("include[@name='HomeStageOffset']/definition/animation")
+    moving = conditional(offsets, '$EXP[HomeStageOpen]', normal)
+    still = conditional(offsets, '$EXP[HomeStageOpen]', reduced)
+    if (len(offsets) != 2 or any(a.get('effect') != 'slide' or a.get('start') != '0,0'
+                                 or a.get('end') != '0,$PARAM[y]' or a.get('delay', '0') != '0'
+                                 for a in (moving, still))
+            or (moving.get('time'), moving.get('tween'), moving.get('easing')) != ('180', 'cubic', 'out')
+            or moving.get('reversible') != 'true' or still.get('time') != '0'):
+        errors.append('HomeStageOffset: use a reversible 180 ms slide and the same instant reduced-motion offset')
+
+    page = _parse_xml(skin / 'Home.xml')
+    stage = "include[@name='HomeStage']/control[@id='9600']"
+    if page.find("controls/include[.='HomeStage']") is None:
+        errors.append('Home.xml: missing HomeStage')
+    for group, y in (
+        (page.find("controls/control[@id='9000']"), '137'),
+        (home.find(stage + "/control/control[label='$VAR[StageTitlePrimary]']/.."), '80'),
+        (home.find(stage + "/control/control[label='$VAR[StagePlot]']/.."), '52'),
+        (home.find(stage + "/control[@id='9680']"), '132'),
+        (home.find(stage + "/control/include[.='HomeDotsIndicator']/.."), '166'),
+    ):
+        shifts = group.findall("include[@content='HomeStageOffset']") if group is not None else []
+        if len(shifts) != 1 or shifts[0].get('condition') or shifts[0].findtext("param[@name='y']") != y:
+            errors.append(f'HomeStageOffset: missing or incorrect placement of the {y} px group')
 
     sidebar = includes.findall("include[@name='SideNav']//control[@id='9700']/animation")
     inset = home.findall("include[@name='HomeSidebarInset']/animation")

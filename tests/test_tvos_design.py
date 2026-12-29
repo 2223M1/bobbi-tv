@@ -92,9 +92,26 @@ def test_source_controls_have_room_for_focus_without_a_clock(name):
         return
     filters = control(root, 1400)
     owner = next(p for p in root.iter('control') if filters in list(p))
-    rectangles = [bounds(control(root,1300)), bounds(filters, bounds(owner)[:2])]
+    quality = control(root,1300)
+    rectangles = [bounds(quality)]
+    for kind in ('itemlayout', 'focusedlayout'):
+        layout = quality.find(kind)
+        assert int(layout.get('height')) == 66
+        for part in layout.findall('control'):
+            _, top, _, bottom = bounds(part, bounds(quality)[:2])
+            assert (top, bottom) == (167, 221)
+    for part in owner.findall('control'):
+        _, top, _, bottom = bounds(part, bounds(owner)[:2])
+        assert top + bottom == 2 * 194
+    buttons = [(filters, bounds(owner)[:2])]
     if name == 'source_select.xml':
-        rectangles.append(bounds(control(root,1500)))
+        buttons.append((control(root,1500), (0,0)))
+    for button, origin in buttons:
+        target = bounds(button, origin, target=True)
+        left, top, right, bottom = target
+        assert (top, bottom) == (161, 227)
+        assert bounds(button, origin) == (left, top + 6, right, bottom - 6)
+        rectangles.append(target)
     for r in rectangles:
         within(r, 66)
     separate([*rectangles, bounds(grid)])

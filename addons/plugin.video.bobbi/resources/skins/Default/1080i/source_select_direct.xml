@@ -152,21 +152,21 @@
         <scrolltime tween="cubic" easing="out">160</scrolltime>
         <itemlayout width="146" height="66">
           <control type="image">
-            <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="1FFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>136</width><height>54</height>
+            <texture colordiffuse="1FFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>!String.IsEqual(ListItem.Property(quality),Window().Property(selected_quality))</visible>
           </control>
           <control type="image">
-            <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>136</width><height>54</height>
+            <texture colordiffuse="3BFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>String.IsEqual(ListItem.Property(quality),Window().Property(selected_quality))</visible>
           </control>
           <control type="image">
-            <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="glass_rim" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66-rim.png</texture>
+            <left>0</left><top>6</top><width>136</width><height>54</height>
+            <texture colordiffuse="glass_rim" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56-rim.png</texture>
           </control>
           <control type="label">
-            <left>10</left><top>0</top><width>116</width><height>66</height>
+            <left>10</left><top>6</top><width>116</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card24</font><textcolor>D9EBEBF5</textcolor>
             <align>center</align><aligny>center</aligny>
@@ -174,24 +174,24 @@
         </itemlayout>
         <focusedlayout width="146" height="66">
           <control type="image">
-            <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>136</width><height>54</height>
+            <texture colordiffuse="FFFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>Control.HasFocus(1300)</visible>
           </control>
           <control type="image">
-            <left>0</left><top>0</top><width>136</width><height>66</height>
-            <texture colordiffuse="3BFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texture>
+            <left>0</left><top>6</top><width>136</width><height>54</height>
+            <texture colordiffuse="3BFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texture>
             <visible>!Control.HasFocus(1300)</visible>
           </control>
           <control type="label">
-            <left>10</left><top>0</top><width>116</width><height>66</height>
+            <left>10</left><top>6</top><width>116</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card24</font><textcolor>FF1D1D1F</textcolor>
             <align>center</align><aligny>center</aligny>
             <visible>Control.HasFocus(1300)</visible>
           </control>
           <control type="label">
-            <left>10</left><top>0</top><width>116</width><height>66</height>
+            <left>10</left><top>6</top><width>116</width><height>54</height>
             <label>$INFO[ListItem.Label]</label>
             <font>Card24</font><textcolor>FFF5F5F7</textcolor>
             <align>center</align><aligny>center</aligny>
@@ -203,10 +203,11 @@
       <control type="group">
         <left>1572</left><top>161</top><width>188</width><height>66</height>
         <control type="button" id="1400">
-          <left>0</left><top>0</top><width>188</width><height>66</height>
+          <left>0</left><top>6</top><width>188</width><height>54</height>
+          <hitrect x="0" y="0" w="188" h="66" />
           <label />
-          <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
-          <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturenofocus>
+          <texturefocus colordiffuse="FFFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texturefocus>
+          <texturenofocus colordiffuse="1CFFFFFF" border="28,0,28,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-56.png</texturenofocus>
           <onleft>1300</onleft><onright>1111</onright>
           <onup>1400</onup><ondown>1000</ondown>
         </control>
@@ -221,19 +222,19 @@
           <visible>Control.HasFocus(1400)</visible>
         </control>
         <control type="label">
-          <left>72</left><top>0</top><width>92</width><height>66</height>
+          <left>72</left><top>6</top><width>92</width><height>54</height>
           <label>$INFO[Window().Property(filter_button_label)]</label>
           <font>Card24</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
           <visible>!Control.HasFocus(1400)</visible>
         </control>
         <control type="label">
-          <left>72</left><top>0</top><width>92</width><height>66</height>
+          <left>72</left><top>6</top><width>92</width><height>54</height>
           <label>$INFO[Window().Property(filter_button_label)]</label>
           <font>Card24</font><textcolor>FF1D1D1F</textcolor><aligny>center</aligny>
           <visible>Control.HasFocus(1400)</visible>
         </control>
         <control type="image">
-          <left>156</left><top>22</top><width>10</width><height>10</height>
+          <left>156</left><top>28</top><width>10</width><height>10</height>
           <texture colordiffuse="FF0A84FF">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/circle-128.png</texture>
           <visible>String.IsEqual(Window().Property(filter_applied),true)</visible>
         </control>

@@ -56,14 +56,26 @@ def test_all_reachable_effects_and_list_artwork_timings_share_motion_policy():
     assert not missed, missed
 
 
-def test_page_and_busy_transitions_do_not_hold_back_or_replay_a_half_open_window():
+def test_page_and_busy_dismissal_respect_reduced_motion_and_keep_the_busy_debounce():
     includes = ET.parse(SKIN / 'Includes.xml')
-    for scope in (includes.find("include[@name='PageOpen']"), ET.parse(SKIN / 'DialogBusy.xml').getroot()):
-        entrances = [n for n in scope.findall('animation') if (n.text or '').strip() == 'WindowOpen']
-        assert len(entrances) == 1
-        assert entrances[0].get('reversible') == 'false'
-        assert 'BobbiReduceMotion' in entrances[0].get('condition')
-        assert not any((n.get('type') or (n.text or '').strip()) == 'WindowClose' for n in scope.iter('animation'))
+    for scope, opening, delay, closing in (
+        (includes.find("include[@name='PageOpen']"), '150', '0', '100'),
+        (ET.parse(SKIN / 'DialogBusy.xml').getroot(), '200', '350', '120'),
+    ):
+        assert {(n.text, n.get('time'), n.get('delay', '0')) for n in scope.findall('animation')} == {
+            ('WindowOpen', opening, delay), ('WindowClose', closing, '0')}
+        assert all(n.get('condition') == '!Skin.HasSetting(BobbiReduceMotion)' for n in scope.findall('animation'))
+
+
+def test_dialog_backdrops_do_not_extend_the_foreground_dismissal():
+    includes = ET.parse(SKIN / 'Includes.xml')
+    entrance, = includes.findall("include[@name='DialogBackdropOpen']/animation")
+    assert entrance.text == 'WindowOpen' and entrance.get('reversible') == 'false'
+    assert entrance.get('condition') == '!Skin.HasSetting(BobbiReduceMotion)'
+    for owner, count in ((includes.find("include[@name='DialogScrim']"), 2),
+                         (ET.parse(SKIN / 'DialogButtonMenu.xml').getroot(), 1)):
+        assert len(owner.findall(".//include[.='DialogBackdropOpen']")) == count
+        assert owner.find(".//include[.='PageOpen']") is None
 
 
 def test_sidebar_and_home_content_slide_together_and_reduce_motion_is_instant():

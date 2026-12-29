@@ -826,7 +826,7 @@
   <include name="HomeStageOffset">
     <param name="y" />
     <definition>
-      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="125" tween="cubic" easing="out" reversible="true" condition="$EXP[HomeStageOpen] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
+      <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="180" tween="cubic" easing="out" reversible="true" condition="$EXP[HomeStageOpen] + !Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
       <animation effect="slide" start="0,0" end="0,$PARAM[y]" time="0" reversible="false" condition="$EXP[HomeStageOpen] + Skin.HasSetting(BobbiReduceMotion)">Conditional</animation>
     </definition>
   </include>

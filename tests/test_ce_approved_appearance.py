@@ -53,12 +53,19 @@ def xml_tree(monkeypatch):
         return documents[path.name]
 
     monkeypatch.setattr(snapshot, '_parse_xml', read)
-    return lambda name: read(ROOT / snapshot.SKIN_REL / '1080p' / name)
+    return lambda name, folder=snapshot.SKIN_REL / '1080p': read(ROOT / folder / name)
 
 
 @pytest.mark.parametrize('filename,selector,key,value,role', [
     ('Includes.xml', "include[@name='PageOpen']/animation", 'time', '500', 'PageOpen'),
+    ('Includes.xml', "include[@name='PageOpen']/animation[.='WindowClose']", 'time', '0', 'WindowClose'),
+    ('Includes.xml', "include[@name='PageOpen']/animation[.='WindowClose']", 'condition', 'true', 'WindowClose'),
     ('DialogBusy.xml', 'animation', 'delay', '0', 'DialogBusy'),
+    ('DialogBusy.xml', "animation[.='WindowClose']", 'delay', '350', 'DialogBusy'),
+    ('Includes_Home.xml', "include[@name='HomeStageOffset']/definition/animation", 'time', '125', 'HomeStageOffset'),
+    ('Includes_Home.xml', "include[@name='HomeStageOffset']//animation[@time='0']", 'end', '0,0', 'HomeStageOffset'),
+    ('Home.xml', ".//control[@id='9000']/include[@content='HomeStageOffset']/param", None, '132', 'HomeStageOffset'),
+    ('Includes_Home.xml', ".//control[@id='9680']/include[@content='HomeStageOffset']", 'condition', 'false', 'HomeStageOffset'),
     ('Includes.xml', "include[@name='ListMotion']/include", 'condition', 'true', 'ListMotion'),
     ('Includes.xml', "include[@name='MotionArtStill']/fadetime", None, '110', 'ArtFade'),
     ('Includes.xml', "include[@name='MotionListTravel']/scrolltime", None, '500', 'ListMotion'),
@@ -78,7 +85,7 @@ def test_motion_catches_unpaired_slow_or_unreachable_transitions(xml_tree, filen
 
 
 @pytest.mark.parametrize('fade', ['150', '180'])
-def test_synchronised_sidebar_trials_still_allow_instant_back(xml_tree, fade):
+def test_synchronised_sidebar_trials_keep_a_single_page_transition(xml_tree, fade):
     includes = xml_tree('Includes.xml')
     hide = includes.find(".//control[@id='9700']/animation")
     hide.find("effect[@type='slide']").set('time', '180')
@@ -95,6 +102,35 @@ def test_synchronised_sidebar_trials_still_allow_instant_back(xml_tree, fade):
     hide.find("effect[@type='slide']").set('easing', 'in')
     ET.SubElement(xml_tree('Home.xml'), 'animation', type='WindowClose', time='160')
     assert any('Home.xml' in error for error in snapshot.validate_motion())
+
+
+def test_window_fade_must_cover_the_entire_page_and_have_a_matching_exit(xml_tree):
+    page = xml_tree('MyVideoNav.xml')
+    include = page.find("include[.='PageOpen']")
+    page.remove(include)
+    page.find('controls/control').append(include)
+    busy = xml_tree('DialogBusy.xml')
+    busy.remove(busy.find("animation[.='WindowClose']"))
+    errors = snapshot.validate_motion()
+    assert any('MyVideoNav.xml' in error for error in errors)
+    assert any('DialogBusy' in error and 'WindowClose' in error for error in errors)
+
+
+@pytest.mark.parametrize('name,selector,attribute,value,role', [
+    ('source_select.xml', ".//control[@id='1500']/hitrect", 'h', '54', '1500'),
+    ('source_select.xml', ".//control[@id='1500']/hitrect", 'x', '0', '1500'),
+    ('source_select.xml', ".//control[@id='1300']/itemlayout/control/texture", 'border', '33,0,33,0', 'itemlayout'),
+    ('source_select_direct.xml', ".//control[@id='1400']/height", None, '66', '1400'),
+    ('source_select_direct.xml', ".//control[@id='1300']/focusedlayout/control[@type='label']/top", None, '0', 'focusedlayout'),
+])
+def test_source_capsule_checks_follow_the_controls_in_both_pickers(xml_tree, name, selector, attribute, value, role):
+    node = xml_tree(name, snapshot.PLUGIN_SKIN_DIRS[0]).find(selector)
+    if attribute:
+        node.set(attribute, value)
+    else:
+        node.text = value
+    errors = snapshot.validate_layout_and_typography_contracts()
+    assert any(name in error and role in error for error in errors)
 
 
 def test_font_roles_follow_controls_and_numeric_sizes_even_when_font_names_disagree(xml_tree):
