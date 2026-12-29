@@ -83,11 +83,13 @@ def test_no_unearned_video_advantage(a, b):
     assert source_preference(left,ctx)['key'] == source_preference(right,ctx)['key']
 
 
-def test_same_film_language_and_seeders_only_break_picture_ties():
+def test_same_film_language_breaks_picture_ties_within_live_swarm_tier():
     ctx = {'mode':'movies'}
     plain = row('2160p.WEB-DL.HDR10',seeders=300)
-    localized = row('2160p.WEB-DL.HDR10.[简中外挂]',seeders=1)
+    localized = row('2160p.WEB-DL.HDR10.[简中外挂]',seeders=3)
     assert order([plain,localized],ctx)[0] == localized.title
+    localized.seeders = 1
+    assert order([localized,plain],ctx) == [plain.title,localized.title]
     name = row('2160p.WEB-DL.HDR10.mkv'); name.title='Cam.2018.2160p.WEB-DL.HDR10.mkv'
     assert not source_preference(name,{'mode':'movies','title':'Cam'})['caution']
 

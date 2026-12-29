@@ -42,6 +42,28 @@ def test_active_swarm_beats_small_encode_differences_but_preserves_preferences()
     assert rank_sources([replace(regular, seeders=4), replace(scarce, seeders=3)], ANIME)[0].guid == 'a'
 
 
+@pytest.mark.parametrize('context', [dict(mode='movies'), dict(mode='tv'), ANIME])
+@pytest.mark.parametrize('spec', ['2160p.BluRay.REMUX.DV', '1080p.BluRay.REMUX.HDR10'])
+def test_three_seed_boundary_precedes_resolution_and_origin_with_manual_filter_intact(context, spec):
+    from lib.sources.source_presenter import filter_sources
+    scarce = release('scarce', 2, spec + '.[简中外挂].[VCB-Studio]')
+    viable = release('viable', 3, '1080p.WEBRip')
+    ranked = rank_sources([scarce, viable], context)
+    assert ranked == [viable, scarce]
+    assert rank_sources([viable, replace(scarce, seeders=3)], context)[0].guid == 'scarce'
+    if spec.startswith('2160p'):
+        filtered, _ = filter_sources(ranked, {'quality': ('quality_tab', '4k', '4K')}, context)
+        assert filtered == [scarce]
+
+
+def test_seed_count_never_overrides_work_identity_or_decode_safety():
+    context = dict(mode='movies', title='Example')
+    scarce = release('scarce', 1, '2020.720p.WEBRip')
+    wrong = release('wrong', 80, '2.2020.2160p.BluRay')
+    risky = release('risky', 80, '2020.2160p.AV1')
+    assert rank_sources([wrong, risky, scarce], context)[0] is scarce
+
+
 @pytest.mark.parametrize('tags', [
     'S01E02-E12.1080p', 'S01-S04.1080p', 'S01.Complete.1080p', '[01～12].1080p',
     '全24集.1080p', 'Batch.1080p', '合集.1080p', 'Season.1.1080p',

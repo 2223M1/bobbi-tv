@@ -99,13 +99,13 @@ def _episode_collection(source, release):
 
 
 def _startup_preference(source, context, release, bt, seeders):
-    # A couple of peers disappearing can strand a small swarm. Beyond ten
-    # seeds, prioritize release preferences over small differences in counts.
+    # Within an availability tier, prefer individual episodes and then a
+    # larger swarm before comparing minor encoding differences.
     if not bt:
-        return (True, True, True)
+        return (True, True)
     series = context.get('mode') in ('tv', 'anime') and context.get('media_kind') != 'anime_movie'
     collection = series and _episode_collection(source, release)
-    return (seeders >= 3, not collection, seeders >= 10)
+    return (not collection, seeders >= 10)
 
 
 _MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|uhd|fhd|full hd|'
@@ -296,9 +296,10 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     verified_hash = raw_bt_hash(source) if raw and raw_hash is None else raw_hash
     bt = raw and (source.type == 'Torrent' or bool(verified_hash))
     seeders = _number(getattr(source, "seeders", 0)) if bt else 0
-    # No seed count is not proof of failure, but cannot outrank a plausible
-    # live alternative solely on filename quality. Keep it visible below.
-    availability = int(not bt or seeders > 0)
+    # Losing one or two peers can strand a small swarm. Compare this risk
+    # before resolution, release group and origin. Missing counts remain
+    # selectable; non-BT transports never depend on tracker statistics.
+    availability = 2 if not bt or seeders >= 3 else int(seeders > 0)
     group_score = 0
     known_cloud_anime = (getattr(source, 'bobbiAnimeRelease', False) is True
                          and getattr(source, 'type', '') == 'Direct'
