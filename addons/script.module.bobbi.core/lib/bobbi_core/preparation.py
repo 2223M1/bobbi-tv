@@ -241,6 +241,24 @@ class PreparationQueue:
                              request['media_id'], file['id'], file['path'])).fetchone():
             raise ValueError('Ambiguous file or episode in the completed task')
 
+    def _release_retired_key(self, row, request, selection):
+        # Keep the old task ID inert and its files playable. The new click
+        # must acquire its own cloud observation and qualify each file.
+        digest, click = selection['metadata_sha256'], selection['request_id']
+        if (row['reserved_bytes'] != request['bytes_required']
+                or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
+                or not isinstance(click, str) or not re.fullmatch('[0-9a-f]{32}', click)
+                or self.db.execute('''SELECT 1 FROM preparation_targets WHERE task=?
+                    AND json_extract(payload,'$._selection.request_id')=? LIMIT 1''', (row['id'], click)).fetchone()):
+            raise ValueError('Fresh selection of the same torrent required')
+        if self.db.execute('''SELECT 1 FROM tasks t JOIN prepared_bindings b ON b.task=t.id
+                LEFT JOIN preparation_targets p USING(task,media_id,version_key)
+                WHERE t.provider='115' AND t.account=? AND t.destination=? AND t.source_hash=?
+                AND json_extract(p.payload,'$._selection.metadata_sha256') IS NOT ? LIMIT 1''',
+                (request['account'], request['destination'], request['source_info_hash'], digest)).fetchone():
+            raise ValueError('Retained task file table changed')
+        self.db.execute("UPDATE tasks SET state='suppressed',dedup_key='removed:' || id WHERE id=?", (row['id'],))
+
     def request(self, request, selection=None, *, existing_task=None, origin_id=None, target_rank=None):
         request = checked_request(request)
         if ((self.account is not None and request['account'] != self.account)
@@ -268,11 +286,10 @@ class PreparationQueue:
             row = self.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
             if existing_task is not None:
                 self._check_member(row, existing_task, request, selection)
-            if (row and row['state'] == 'suppressed' and request['purpose'] == 'manual'
-                    and json.loads(row['payload']).get('_removed_from_cloud')):
-                # A new explicit selection may start fresh. Replies addressed to
-                # the removed task keep its tombstone and cannot open a new job.
-                self.db.execute("UPDATE tasks SET dedup_key='removed:' || id WHERE id=?", (row['id'],))
+            if (row and row['state'] in ('ready', 'suppressed') and existing_task is None and target_rank == 0
+                    and request['purpose'] == 'manual' and selection is not None
+                    and json.loads(row['payload']).get('_removed_from_cloud') is True):
+                self._release_retired_key(row, request, selection)
                 row = None
             if row is not None:
                 if row['reserved_bytes'] != request['bytes_required']:
@@ -355,6 +372,11 @@ class PreparationQueue:
     def retire_offline(self, account, destination, source_hash, files):
         # A deleted remote job must not poll forever as 'uncertain' and
         # reserve a download slot. Never infer a deletion from a missing row.
+        if type(files) is not bool:
+            raise ValueError('Explicit file deletion flag required')
+        if ((self.account is not None and self.account != account)
+                or (self.destination is not None and self.destination != destination)):
+            return
         with self.ledger.transaction():
             if self.account == account and self.destination == destination:
                 # A click already queued before this acknowledgement must not
@@ -362,9 +384,13 @@ class PreparationQueue:
                 self.db.execute('''UPDATE preparation_intents SET state='failed',result=?,updated=?
                     WHERE state IN ('queued','validating') AND json_extract(payload,'$.selected.source_info_hash')=?''',
                     (encode(dict(stage='publication', reason='source_removed')), self.now(), source_hash))
-            rows = self.db.execute('''SELECT id,state,payload FROM tasks WHERE provider='115'
-                AND account=? AND destination=? AND source_hash=? AND state!='suppressed' ''',
-                (account, destination, source_hash)).fetchall()
+            # Task-only deletion can leave published files on several retired
+            # generations. A later file deletion must also revoke those grants.
+            rows = self.db.execute('''SELECT id,state,payload FROM tasks t WHERE provider='115'
+                AND account=? AND destination=? AND source_hash=? AND (state!='suppressed'
+                    OR (? AND json_extract(payload,'$._removed_from_cloud')=1
+                        AND EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.id)))''',
+                (account, destination, source_hash, files)).fetchall()
             for task, state, raw in rows:
                 payload = dict(json.loads(raw), _removed_from_cloud=True)
                 # A retained file remains playable after task-only deletion.
@@ -374,9 +400,10 @@ class PreparationQueue:
                                 (target, self.now(), encode(payload), task))
                 if files:
                     self.db.execute('DELETE FROM prepared_bindings WHERE task=?', (task,))
-                    self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
-                                    (str(self.generation() + 1),))
                 self.ledger._audit('preparation_task_removed', None, {'task': task, 'files': files})
+            if files and rows:
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
+                                (str(self.generation() + 1),))
 
     def begin_submission(self, task, total, free):
         # Persist the uncertainty boundary BEFORE calling AddOfflineFiles.
@@ -509,6 +536,12 @@ class PreparationQueue:
                 if previous[0] != encode(evidence):
                     raise ValueError('Published binding changed')
                 return self.generation()
+            # Transfer only this requalified file from a retired task, in
+            # the same transaction as publication. Unrelated episodes stay.
+            self.db.execute('''DELETE FROM prepared_bindings WHERE resource=? AND media_id=? AND version_key=?
+                AND task IN (SELECT id FROM tasks WHERE provider='115' AND account=? AND destination=?
+                    AND source_hash=? AND state='suppressed' AND json_extract(payload,'$._removed_from_cloud')=1)''',
+                (resource, item['media_id'], item['version_key'], row['account'], row['destination'], row['source_hash']))
             self.db.execute('INSERT INTO prepared_bindings VALUES(?,?,?,?,?)',
                             (task, resource, item['media_id'], item['version_key'], encode(evidence)))
             generation = self.generation() + 1
