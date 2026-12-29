@@ -365,22 +365,7 @@ class Resolver:
             raise BackendError('TORRENT_METADATA_TIMEOUT', 'metadata_timeout')
         owner.active()
         self.phase('selector')
-        if getattr(owner, 'offline_data', None) is not None:
-            from .offline_115 import wait_for_ready
-            try:
-                file = select_file(info, request, info_hash, resolution, owner.protocol)
-            except BackendError as error:
-                # A unique episode can lack a complete cached catalogue alias.
-                # Only propose the exact tuple. The resident independently checks
-                # fresh metadata, episode and work before submitting anything.
-                if error.code != 'TORRENT_EPISODE_FILE_IDENTITY_UNRESOLVED':
-                    raise
-                candidates = manual_candidates(info, request, info_hash, resolution, owner.protocol)
-                if len(candidates) != 1:
-                    raise
-                file = candidates[0]
-            wait_for_ready(owner, info_hash, file, self.clock)
-            raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
+        offline = getattr(owner, 'offline_data', None) is not None
         evidence = 'AUTO_VERIFIED_FILE'
         choose = getattr(owner, 'choose_file', None)
         file = None
@@ -400,6 +385,10 @@ class Resolver:
             action = PlayOnceAction.for_candidates(candidates)
             if action is PlayOnceAction.NO_MATCH:
                 raise unresolved
+            # Only a single, episode-matched proposal can enter cloud revalidation.
+            # Ambiguous packs keep the original Kodi handle until the user picks.
+            if offline and action is PlayOnceAction.USE_SOLE and unresolved.code != 'TORRENT_EPISODE_FILE_IDENTITY_UNRESOLVED':
+                raise unresolved
             file = (candidates[0] if action is PlayOnceAction.USE_SOLE
                     else self.choose_with_status(choose, candidates, info_hash))
             owner.active()
@@ -412,9 +401,31 @@ class Resolver:
             self.substage = 'sole_recheck' if evidence == 'SOLE_ELIGIBLE_FILE' else 'manual_recheck'
             info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
+        if offline and evidence != 'USER_CONFIRMED_FILE':
+            from .offline_115 import wait_for_ready
+            def keep_alive(limit):
+                backend.status(info_hash, min(limit, self.clock() + CONTROL_SECONDS), owner.active)
+            try:
+                wait_for_ready(owner, info_hash, file, self.clock, keep_alive)
+            except BackendError as error:
+                if error.category not in ('offline_timeout', 'offline_unavailable'):
+                    raise
+                owner.active()
+                # A late cloud result must not take over a local fallback. Recheck
+                # the same hash/file after the wait without a second add or click.
+                owner.prepared_session = None
+                owner.ready_probe = None
+                info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
+                if evidence == 'AUTO_VERIFIED_FILE':
+                    if select_file(info, request, info_hash, resolution, owner.protocol) != file:
+                        raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing')
+                else:
+                    recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
+            else:
+                raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
         if evidence == 'AUTO_VERIFIED_FILE':
             owner.selected(info_hash, file)  # Only automatic identity can seed cloud preparation.
-        owner.progress('buffering')
+        owner.progress('local' if offline else 'buffering')
         self.phase('buffering')
         deadline = self.clock() + backend.config['buffering_seconds']
         def prefer_ready(limit=None):

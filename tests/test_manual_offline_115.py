@@ -49,7 +49,11 @@ def test_plain_click_never_checks_or_opts_in_and_only_ready_bound_magnets_can_op
     jackett = source(type='Torrent', url='https://host/x.torrent', infoHash=HASH)
     assert picker.module.offline_115_available(window, jackett)
     assert picker.module.offline_115_magnet(jackett) == (HASH, MAGNET)
+    checks = []
+    window.prepared_session.call = lambda m, b: checks.append(m) or ping(account)
+    assert picker.module.offline_115_available(window, card)
     picker.module.queue_selected(window, card, offline_115=True)
+    assert checks == ['ping']
     assert actions[1]['offline_115'] is True and window._standard_options['offline_115'] is True
 
 
@@ -125,7 +129,11 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
     modal, actions, notices = [], [], []
     prepared = owner.prepared_session
     prepared.account = ready.account
-    prepared.load_index = lambda: deepcopy(ready.projection)
+    def load_index():
+        if mode in ('prepare', 'unverified', 'cancel') and not calls:
+            return dict(ready.projection, titles=[])
+        return deepcopy(ready.projection)
+    prepared.load_index = load_index
     prepared.prepare_fonts = lambda *args: {}
     prepared.resolve_entry = preparation_client.resolve_entry
     def verify(*args, **kwargs):
@@ -164,7 +172,10 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
     # This backend has no stream or preload capability. Only metadata is required.
     backend = SimpleNamespace(config=dict(metadata_seconds=5), ready=lambda *_: None, add=lambda *_: None,
                               status=lambda *_: status(row), close=lambda: None)
-    monkeypatch.setattr(entry, 'playback_config', lambda **kwargs: {})
+    def configuration(**kwargs):
+        assert mode not in ('already_ready', 'changed'), 'A verified cache hit must not touch TorrServer'
+        return {}
+    monkeypatch.setattr(entry, 'playback_config', configuration)
     monkeypatch.setattr(entry, 'Backend', lambda *_: backend)
     resolver = entry.Resolver
     monkeypatch.setattr(entry, 'Resolver', lambda *args: resolver(*args, clock=clock))
@@ -200,3 +211,52 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
         assert intent['request_id'] == RID and intent['selected'] == ready.intent['selected']
     else:
         assert not calls
+
+
+@pytest.mark.parametrize('failure', ['offline_timeout', 'offline_unavailable', 'cancelled', 'superseded', 'changed'])
+def test_only_unavailable_cloud_can_fall_back_on_same_live_file(monkeypatch, failure):
+    from test_bobbi_torrent_adapter import FakeOwner, Resolver, config
+    from bobbi_torrent import offline_115
+    calls = []
+    clock = Clock()
+    owner = FakeOwner(clock)
+    owner.offline_data = {'target': RID}
+    def wait(*args):
+        calls.append('wait')
+        raise BackendError('TORRENT_OFFLINE_TIMEOUT', failure if failure != 'changed' else 'offline_timeout')
+    monkeypatch.setattr(offline_115, 'wait_for_ready', wait)
+    def read(*args):
+        if failure == 'changed' and 'wait' in calls:
+            return status(dict(FILE, id=9))
+        return status()
+    backend = SimpleNamespace(config=config(), ready=lambda *_: None, add=lambda *_: calls.append('add'),
+        status=read, preload=lambda *_: calls.append('local'), opening_readable=lambda *_: True,
+        stream_url=lambda *_: 'http://127.0.0.1:18090/stream/selected')
+    resolver = Resolver(backend, owner, SimpleNamespace(), clock=clock)
+    if failure in ('cancelled', 'superseded', 'changed'):
+        with pytest.raises(BackendError):
+            resolver.resolve(request())
+        assert calls == ['add', 'wait']
+    else:
+        result = resolver.resolve(request())
+        assert result['file'] == FILE and result['info_hash'] == HASH
+        assert calls == ['add', 'wait', 'local']
+
+
+def test_progress_uses_measurements_instead_of_elapsed_seconds():
+    from bobbi_torrent.owner import _offline_status
+    pct, text = _offline_status(dict(progress_percent=12.5, download_bps=2097152))
+    assert pct == 12 and '12.5%' in text and '2.00 MiB/s' in text
+    pct, text = _offline_status({})
+    assert pct == 0 and '%' not in text and '/s' not in text
+    assert _offline_status(dict(state='mapping'))[0] == 100
+
+
+def test_unsaved_torrent_kept_alive_on_slow_cloud(offline):
+    owner, clock, calls = offline
+    owner.prepared_session.verified_entry = lambda *args, **kwargs: None
+    ticks = []
+    with pytest.raises(BackendError, match='OFFLINE_TIMEOUT'):
+        wait_for_ready(owner, HASH, FILE, clock, lambda deadline: ticks.append(clock.now))
+    assert ticks == list(range(10, 100, 10))
+    assert sum(method == 'prepare_selected' for method, _ in calls) == 1

@@ -166,6 +166,8 @@ class StandardSession:
                 # This one explicit transfer never authorizes rolling preparation
                 # of other episodes when playback subsequently starts.
                 self.current.update(offline_115=True, prepare_checked=True)
+            elif body.get('local_bt') is True:
+                self.current['prepare_checked'] = True
             return result
         if operation == 'register':
             return self.register(body['request_id'], body['data'])

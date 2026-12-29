@@ -177,6 +177,8 @@ def _ownership_request(action, body):
         fields = {'operation', 'request_id', 'account'}
         if body.get('offline_115') is True:
             fields.add('offline_115')
+        elif body.get('local_bt') is True:
+            fields.add('local_bt')
         return set(body) == fields and isinstance(body.get('account'), dict)
     if operation == 'register':
         data = body.get('data')

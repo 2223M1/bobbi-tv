@@ -270,7 +270,7 @@ def offline_115_magnet(source):
     return selected_magnet(info_hash, magnets[0] if magnets else None)
 
 
-def offline_115_available(window, source):
+def _offline_candidate(window, source):
     prepared = getattr(window, 'prepared_session', None)
     if (prepared is None or getattr(source, 'type', None) != 'Torrent'
             or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
@@ -278,8 +278,17 @@ def offline_115_available(window, source):
     try:
         offline_115_magnet(source)
         account = prepared.account
-        if account.get('authenticated') is not True or account != getattr(window, '_picker_account', None):
-            return False
+        return account.get('authenticated') is True and account == getattr(window, '_picker_account', None)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
+        return False
+
+
+def offline_115_available(window, source):
+    if not _offline_candidate(window, source):
+        return False
+    try:
+        prepared = window.prepared_session
+        account = prepared.account
         status = prepared.call('ping', {})
         return (status.get('state') == 'RUNNING' and status.get('account') == account
                 and (status.get('dependency') or {}).get('ready') is True)
@@ -301,9 +310,11 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
             raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
         selection_args = {}
         if offline_115:
-            if pack_select or subtitle_download or local_subtitle or not offline_115_available(window, source):
+            if pack_select or subtitle_download or local_subtitle or not _offline_candidate(window, source):
                 raise ValueError('OFFLINE_PLAYBACK_UNAVAILABLE')
             selection_args['offline_115'] = True
+        if local_bt:
+            selection_args['local_bt'] = True
         if (account.get('authenticated') is False and getattr(window, '_source_interacted', False)
                 and getattr(window, 'source_session', None) and not (pack_select or subtitle_download or local_subtitle)
                 and str(getattr(source, 'guid', '')).startswith(('qqdocs:', 'sharelib:'))):

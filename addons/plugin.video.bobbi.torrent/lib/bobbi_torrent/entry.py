@@ -234,12 +234,16 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
         if ready:
             request['ready_context'] = ready[0]
     owner = Owner(request['request_id'], protocol=selection, window=window, prepared_session=prepared_session)
-    if offline_115:
-        # Only the in-process menu choice can request a write. Never read this from a plugin URL.
-        owner.offline_data = dict(data, info_hash=selection.source[3:])
     owner.cancel_probe = cancelled
     owner.force_picker = choose_file
     owner.active()
+    if offline_115:
+        from .offline_115 import cached_media
+        # Only the current picker may opt in, never the plugin URL.
+        owner.offline_data = dict(data, info_hash=selection.source[3:])
+        hit = cached_media(owner)
+        if hit is not None:
+            return hit
     backend = Backend(playback_config(cancelled=cancelled))
     try:
         with owner.show_progress(), requests.Session() as session:
@@ -252,15 +256,8 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
                     raise
                 # The same exact file is already available in the user's
                 # prepared library. The final stock resolver verifies it again.
-                _, entry, ticket = ready
-                if selection.owned_state(request['request_id']) != ticket:
-                    raise BackendError('TORRENT_SUPERSEDED', 'superseded') from None
-                choice = entry['video_context']['selected']
-                owner.active()
-                return dict(prepared_resource_id=entry['key'], prepared_source_info_hash=choice['source_info_hash'],
-                            prepared_version_key=entry['prepared_version_key'], file_evidence='AUTO_VERIFIED_FILE',
-                            _torrent=dict(info_hash=choice['source_info_hash'], file=dict(id=choice['torrent_file_id'],
-                                path=choice['torrent_path'], length=choice['torrent_file_bytes'])))
+                from .offline_115 import prepared_media
+                return prepared_media(owner, ready)
             selection.validate_torrent_resolution(request['request_id'], result['resolution'], result['info_hash'])
             owner.active()
             return media(result)

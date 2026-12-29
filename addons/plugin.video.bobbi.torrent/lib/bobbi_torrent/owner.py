@@ -106,7 +106,7 @@ class Owner:
         if dialog is not None:
             dialog.close()
 
-    def _paint(self, phase, percent):
+    def _paint(self, phase, percent, message=None):
         if not self._show_dialog:
             return
         import xbmcgui
@@ -114,12 +114,9 @@ class Owner:
             'download': (32006, '正在连接 BT 后台', 'Connecting to BT backend'),
             'metadata': (32007, '正在读取文件列表', 'Reading file list'),
             'buffering': (32008, '正在缓冲所选文件', 'Buffering selected file'),
-            'offline': (None, '等待 115 核验所选文件（%d/100 秒），取消会保留已提交的任务。',
-                        'Waiting for 115 to verify this file (%d/100 s). Canceling keeps submitted tasks.'),
+            'local': (None, '正在用本机 BT 缓冲所选文件', 'Buffering the selected file via local BitTorrent'),
         }
-        message = _tr(*messages[phase])
-        if phase == 'offline':
-            message = message % percent
+        message = message or _tr(*messages[phase])
         if self._dialog is None:
             self._dialog = xbmcgui.DialogProgress()
             self._dialog.create(_tr(32009, '正在准备片源', 'Preparing source'), message)
@@ -127,7 +124,10 @@ class Owner:
 
     def progress(self, phase, percent=0):
         self.active()
-        self._paint(phase, percent)
+        message = None
+        if phase == 'offline':
+            percent, message = _offline_status(percent)
+        self._paint(phase, percent, message)
         self.window.setProperty('bobbi_cinema_progress', json.dumps(dict(
             session=self.request_id, request_id=self.request_id,
             phase=phase, percent=max(0, min(100, int(percent))))))
@@ -248,6 +248,22 @@ class Owner:
             return self.protocol.cancel()
         except (OSError, RuntimeError, ValueError):
             return False  # An old result cannot retire a new request.
+
+
+def _offline_status(task):
+    state = task.get('state')
+    if state in ('mapping', 'checking', 'ready'):
+        return 100, _tr(None, '115 下载完成，正在核验文件', '115 download complete, checking the file')
+    label = _tr(None, '等待 115 离线下载', 'Waiting for 115 offline download')
+    progress, rate = task.get('progress_percent'), task.get('download_bps')
+    if type(progress) in (float, int) and 0 <= progress <= 100:
+        label += f'  {progress:.1f}%'
+    else:
+        progress = 0
+    if type(rate) is int and rate >= 0:
+        speed = f'{rate/1048576:.2f} MiB/s' if rate >= 1048576 else f'{rate/1024:.1f} KiB/s'
+        label += _tr(None, '  约 ', '  ~') + speed
+    return int(progress), label + _tr(None, ' · 取消等待后已提交的任务会继续', ' · Cancel keeps submitted tasks')
 
 
 def _tr(msg_id, zh_text, en_text):

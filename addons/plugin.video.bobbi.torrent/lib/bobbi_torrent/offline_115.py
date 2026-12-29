@@ -4,15 +4,53 @@ from bobbi_core.prepared_retry import ReadyProbe, eligible
 from .backend import BackendError
 
 
+def prepared_media(owner, ready):
+    _, entry, ticket = ready
+    if owner.protocol.owned_state(owner.request_id) != ticket:
+        raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+    choice = entry['video_context']['selected']
+    owner.active()
+    return dict(prepared_resource_id=entry['key'], prepared_source_info_hash=choice['source_info_hash'],
+                prepared_version_key=entry['prepared_version_key'], file_evidence='AUTO_VERIFIED_FILE',
+                _torrent=dict(info_hash=choice['source_info_hash'], file=dict(id=choice['torrent_file_id'],
+                    path=choice['torrent_path'], length=choice['torrent_file_bytes'])))
+
+
+def cached_media(owner):
+    """Check the exact indexed episode before even configuring the local engine."""
+    from bobbi_core.prepared_index import selected_cloud
+    data, session = owner.offline_data, owner.prepared_session
+    if any(data.get(key) is not None for key in ('fileIdx', 'file_idx', 'expected_file', 'filename')):
+        return None
+    try:
+        snapshot = session.load_index()
+        entry = selected_cloud(data, snapshot)
+        if not entry or snapshot.get('account_scope') != data['_account']:
+            return None
+        selected = entry['video_context']['selected']
+        if selected['source_info_hash'] != data['info_hash']:
+            return None
+        intent = dict(request_id=owner.request_id, selected=selected)
+        ready = session.verified_entry(data, None, intent, owner.cancelled)
+    except BackendError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        ready = None
+    owner.active()
+    return prepared_media(owner, ready) if ready else None
+
+
 def _receipt(reply, request_id):
     if (not isinstance(reply, dict) or reply.get('request_id') != request_id
             or reply.get('state') not in ('queued', 'validating', 'accepted')
             or any(task.get('state') in ('failed', 'suppressed', 'space_blocked')
                    for task in reply.get('result', {}).get('tasks', []))):
         raise BackendError('TORRENT_OFFLINE_REJECTED', 'offline_unavailable')
+    tasks = reply.get('result', {}).get('tasks', [])
+    return tasks[0] if len(tasks) == 1 else {}
 
 
-def wait_for_ready(owner, info_hash, file, clock):
+def wait_for_ready(owner, info_hash, file, clock, keep_alive=None):
     data, session = owner.offline_data, owner.prepared_session
     request = owner.request_id
     target = dict(session=request, request_id=request, source_info_hash=info_hash,
@@ -26,13 +64,25 @@ def wait_for_ready(owner, info_hash, file, clock):
     deadline = started + 100
     submitted = existing = False
     next_status = started
+    next_refresh = started + 10
+    task = {}
     while clock() < deadline:
-        owner.progress('offline', int(clock() - started))
+        owner.progress('offline', task)
         try:
             if probe.poll(info_hash, file, owner.cancelled, deadline):
                 owner.active()
                 return
             owner.active()
+            if keep_alive and next_refresh <= clock() < deadline:
+                # An unsaved torrent without readers may expire while 115 works.
+                # Refresh metadata only. Never re-add or start reading the movie.
+                next_refresh = clock() + 10
+                try:
+                    keep_alive(deadline)
+                except BackendError as error:
+                    if error.category in ('cancelled', 'superseded', 'aborted'):
+                        raise
+                    owner.active()  # Local fallback will recheck the file itself.
             # A bound verification (including a pending one) already found
             # this exact file. Never turn a slow read into another upload.
             existing = existing or bool(probe.binding)
@@ -42,10 +92,10 @@ def wait_for_ready(owner, info_hash, file, clock):
                 owner.active()
                 submitted = True
                 next_status = clock() + 2
-                _receipt(session.call('prepare_selected', intent), request)
+                task = _receipt(session.call('prepare_selected', intent), request)
             elif submitted and next_status <= clock() < deadline:
                 next_status = clock() + 2
-                _receipt(session.call('status', dict(request_id=request)), request)
+                task = _receipt(session.call('status', dict(request_id=request)), request)
         except BackendError:
             raise
         except OSError:
