@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.module.bobbi.platform" version="0.1.164" name="bobbi Platform" provider-name="bobbi TV contributors">
+<addon id="script.module.bobbi.platform" version="0.1.165" name="bobbi Platform" provider-name="bobbi TV contributors">
   <requires>
-    <import addon="script.module.bobbi.core" version="0.1.125"/>
+    <import addon="script.module.bobbi.core" version="0.1.126"/>
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.requests" version="2.31.0"/>
     <import addon="script.module.urllib3" version="2.2.3"/>
