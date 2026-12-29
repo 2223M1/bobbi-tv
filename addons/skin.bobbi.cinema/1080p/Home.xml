@@ -13,6 +13,7 @@
     <!-- One visible rail slot. Providers stay alive offscreen; an empty leading
          group must not make Kodi's first-focusable ScrollTo(0) show a blank. -->
     <control type="group" id="9000">
+      <include>HomeBehindDetail</include>
       <left>0</left><top>580</top><width>1920</width><height>420</height>
       <onup>9701</onup>
       <include condition="!Skin.HasSetting(BobbiCompactHome)">HomeRails</include>

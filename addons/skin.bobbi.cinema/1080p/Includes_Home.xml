@@ -882,8 +882,16 @@
       </control>
     </definition>
   </include>
+  <!-- The full-screen detail and Home share the same glass capture slot.
+       Cull Home only after the 150 ms opening fade. Kodi keeps processing
+       the focused list at alpha zero. Restore before the first close frame. -->
+  <include name="HomeBehindDetail">
+    <animation effect="fade" start="100" end="0" delay="180" time="1" condition="Window.IsActive(movieinformation) + !Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
+    <animation effect="fade" start="100" end="0" time="0" condition="Window.IsActive(movieinformation) + Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
+  </include>
   <include name="HomeStage">
     <control type="group" id="9600">
+      <include>HomeBehindDetail</include>
       <!-- Use the Settings backdrop until the selected title supplies its artwork. -->
       <control type="image">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
