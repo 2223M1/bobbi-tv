@@ -20,8 +20,9 @@ from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 from lib.services.osd_signal import FIELDS as SIGNAL_FIELDS, ProcessInfo
 
 _CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
-_PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
+_PUBLISHED = (Keys.DECISION_SCOPE, Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
               Keys.INTRO_START, Keys.INTRO_END, *_CAST)
+_DECISIONS = {'continue_next': 'confirmed', 'stop_after': 'stop'}
 _ROWS = tuple(key for fields in ROW_KEYS for key in fields)
 _TRACK = (Keys.STREAM_VIEW, Keys.STREAM_PANEL_READ, Keys.FAILED_STREAM_PANEL,
           Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
@@ -83,6 +84,7 @@ class StockOSD:
         self.track_due = self.track_revision = 0
         self.chapter = None
         self.scope = ''
+        self.decision_scope, self.next_seek = '', None
         self.closed = False
 
     def start(self):
@@ -154,6 +156,11 @@ class StockOSD:
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
+        if self.video and self.scope and self.next_seek != self.owner.last_seek[0]:
+            try:
+                self._refresh_decision()
+            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                pass  # A changing player or window cannot renew a decision.
         if self.info.finished:
             self.info.publish(self)
         if self.chapter and self.chapter.due(time.monotonic()):
@@ -301,8 +308,11 @@ class StockOSD:
             self._pick(name, token)
         elif action == 'Cast' and self.video and args and args == self.scope:
             self._cast(args)
-        elif action == 'Tap' and self.video and token and token == self.scope:
-            self._tap(name, token)
+        elif action == 'Tap' and self.video and token:
+            if name in _DECISIONS:
+                self._decide(name, token)
+            elif token == self.scope:
+                self._tap(name, token)
 
     def _cast(self, scope):
         video = self.video
@@ -373,6 +383,31 @@ class StockOSD:
             raise ValueError('OSD_VISIT_RETIRED')
         return video.require(self.owner, self.generation)
 
+    def _refresh_decision(self):
+        """Renew only the episode buttons after the seek has a matched video clock."""
+        row, seek = self.owner.session.current, self.owner.last_seek[0]
+        if self.decision_scope:
+            self.decision_scope = ''
+            if self._ours():
+                self._clear(Keys.DECISION_SCOPE)
+        if (not row or not row.get('prompt') or row['state'] != 'playing' or row.get('inactive')
+                or self.video.request != row['request_id'] or row.get('end_observed') is None
+                or row.get('clock_revision') != (self.owner.stream_revision, seek)):
+            return
+        self._require(self.video, self.scope)
+        token = uuid4().hex
+        self.window.setProperty(Keys.DECISION_SCOPE, token)
+        self.decision_scope, self.next_seek = token, seek
+
+    def _decide(self, name, token):
+        # An active VideoOSD can still be covered by the signal or track panel.
+        if not self.scope or token != self.decision_scope or self.gui.getCurrentWindowDialogId() != 12901:
+            return
+        self._require(self.video, self.scope)
+        if (self.window.getProperty(Keys.DECISION_SCOPE) == token and self.next_seek == self.owner.last_seek[0]
+                and self.gui.getCurrentWindowDialogId() == 12901):
+            self.owner.decide_next(self.video.request, _DECISIONS[name])
+
     def _open(self, token):
         self.next_scope = uuid4().hex
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
@@ -383,7 +418,7 @@ class StockOSD:
         if not self._ours() or not self._visible('videoosd'):
             return
         self.video, self.scope = video, token
-        self.next_seek = self.owner.last_seek[0]
+        self.decision_scope, self.next_seek = '', None
         self.window.setProperty(Keys.TAP_SCOPE, token)
         hints = data.get('_osd') or {}
         count = version_count(data)
@@ -403,6 +438,7 @@ class StockOSD:
             self.window.setProperty(Keys.CHAPTERS, points)
             self.window.setProperty(Keys.MARKERS, spans)
         self._signal(self.video)
+        self._refresh_decision()
 
     def _signal(self, video):
         props = self.rpc('Player.GetProperties', dict(playerid=video.player_id, properties=['currentaudiostream']))
@@ -437,10 +473,6 @@ class StockOSD:
             self.kodi.executebuiltin(_DELAY[action.split('_')[0]])
         elif action == 'find_subtitles':
             self._find_subtitles(require)
-        elif action in ('continue_next', 'stop_after'):
-            if not video.request or not self._visible('videoosd') or self.next_seek != self.owner.last_seek[0]:
-                raise ValueError('NEXT_DECISION_STALE')
-            self.owner.decide_next(video.request, 'confirmed' if action == 'continue_next' else 'stop')
         elif action == 'tempo':
             if self.kodi.getCondVisibility('Player.TempoEnabled + !Player.Paused + !Player.Forwarding + !Player.Rewinding'):
                 current = float(self.kodi.getInfoLabel('Player.PlaySpeed'))

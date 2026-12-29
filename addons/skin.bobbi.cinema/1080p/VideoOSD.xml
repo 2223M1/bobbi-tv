@@ -246,13 +246,13 @@
             </item>
             <item>
               <label>$VAR[BobbiNextStopLabel]</label><icon>bobbi/glass/icons/xmark.png</icon>
-              <onclick condition="$EXP[BoundOSD] + !$EXP[BobbiNextStop]">NotifyAll(bobbi.osd,BobbiTap.stop_after.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <visible>$EXP[BoundOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.Next.Choice))</visible>
+              <onclick condition="$EXP[BoundOSD] + !$EXP[BobbiNextStop]">NotifyAll(bobbi.osd,BobbiTap.stop_after.$INFO[Window(Home).Property(Bobbi.OSD.DecisionScope)])</onclick>
+              <visible>$EXP[BoundOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.DecisionScope)) + !String.IsEmpty(Window(Home).Property(Bobbi.Next.Choice))</visible>
             </item>
             <item>
               <label>$VAR[BobbiNextContinueLabel]</label><icon>bobbi/glass/icons/next.png</icon>
-              <onclick condition="$EXP[BoundOSD] + $EXP[BobbiNextAsk]">NotifyAll(bobbi.osd,BobbiTap.continue_next.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <visible>$EXP[BoundOSD] + [$EXP[BobbiNextAsk] | $EXP[BobbiNextConfirmed]]</visible>
+              <onclick condition="$EXP[BoundOSD] + $EXP[BobbiNextAsk]">NotifyAll(bobbi.osd,BobbiTap.continue_next.$INFO[Window(Home).Property(Bobbi.OSD.DecisionScope)])</onclick>
+              <visible>$EXP[BoundOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.DecisionScope)) + [$EXP[BobbiNextAsk] | $EXP[BobbiNextConfirmed]]</visible>
             </item>
             <item>
               <label>$LOCALIZE[31744]</label><icon>bobbi/glass/icons/bookmark.png</icon>

@@ -28,6 +28,8 @@ def episodes(product, pad, monkeypatch):
     # start. Keep the remote command log exclusive to the tested interaction.
     monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: None)
     monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId',
+                        lambda: 12901 if 'videoosd' in pad.active else 0, raising=False)
     actor, state, session = product.actor, product.state, product.actor.session
     settings = dict(cinema_continuity_enabled=True, autoscrape_next_episode=False,
                     playnext_threshold='1')
@@ -187,7 +189,8 @@ def test_queued_confirm_is_lost_with_its_scope(episodes, loss):
     e.child(1)
     e.move(995)
     row = e.session.current
-    token = e.view.open()
+    e.view.open()
+    token = e.props[K.DECISION_SCOPE]
     if loss == 'pause':
         e.state.paused = True
         e.actor.tick()
@@ -195,7 +198,8 @@ def test_queued_confirm_is_lost_with_its_scope(episodes, loss):
         e.actor.player.onPlayBackSeek(10000, -985000)
         e.move(10)
     elif loss == 'visit':
-        assert token != e.view.open()
+        e.view.open()
+        assert token != e.props[K.DECISION_SCOPE]
     elif loss == 'profile':
         e.view.profile = False
     elif loss == 'selection':
@@ -212,6 +216,60 @@ def test_queued_confirm_is_lost_with_its_scope(episodes, loss):
     assert 'next_choice' not in row and not e.view.actions
     if loss in ('pause', 'seek', 'selection', 'account', 'video'):
         assert K.NEXT_CARD not in e.props
+
+
+@pytest.mark.parametrize('action,choice', [('stop_after', 'stop'), ('continue_next', 'confirmed')])
+def test_seek_inside_osd_renews_only_the_episode_buttons_after_a_matching_clock(episodes, action, choice):
+    e = episodes
+    if action == 'continue_next':
+        e.finish()
+        e.child(1)
+    e.move(949)
+    row = e.session.current
+    visit = e.view.open()
+    before = len(e.state.opened)
+    previous = e.props[K.DECISION_SCOPE]
+    e.view.osd.monitor.on_input('bobbi.osd', 'Other.BobbiTap.' + action + '.' + previous)
+    e.actor.player.onPlayBackSeek(979000, 30000)
+    e.view.osd.process()
+    assert K.DECISION_SCOPE not in e.props and 'next_choice' not in row
+    e.state.total = 0
+    e.move(979)
+    e.view.osd.process()
+    assert K.DECISION_SCOPE not in e.props
+    e.state.total = 1000
+    e.move(979)
+    e.view.osd.process()
+    renewed = e.props[K.DECISION_SCOPE]
+    assert renewed != previous and e.props[K.TAP_SCOPE] == visit
+    e.clock[0] += 5
+    e.move(984)
+    e.view.notify('Other.BobbiTap.' + action + '.' + previous)
+    e.view.notify('Other.BobbiTap.' + action + '.' + visit)
+    assert 'next_choice' not in row and e.props[K.DECISION_SCOPE] == renewed
+    e.view.tap(action)
+    assert row['next_choice'] == choice and not e.view.notices and not e.view.actions
+    e.view.notify('Other.BobbiHide')
+    assert K.DECISION_SCOPE not in e.props
+    e.finish()
+    assert len(e.state.opened) == before + int(action == 'continue_next')
+
+
+@pytest.mark.parametrize('top', [10116, 11144, 11145, 0])
+@pytest.mark.parametrize('action', ['stop_after', 'continue_next'])
+def test_episode_choice_requires_the_actual_topmost_video_osd(episodes, monkeypatch, top, action):
+    e = episodes
+    e.finish()
+    e.child(1)
+    e.move(995)
+    e.view.open()
+    token = e.props[K.DECISION_SCOPE]
+    e.view.osd.monitor.on_input('bobbi.osd', 'Other.BobbiTap.' + action + '.' + token)
+    monkeypatch.setattr(e.view.osd.gui, 'getCurrentWindowDialogId', lambda: top)
+    assert e.view.osd._visible('videoosd')  # Kodi can report the covered OSD as active.
+    e.view.osd.process()
+    assert 'next_choice' not in e.session.current and e.props[K.NEXT_CHOICE] == 'ask'
+    assert not e.view.notices and not e.view.actions
 
 
 @pytest.mark.parametrize('limit', ['0', '3', None])
@@ -585,5 +643,6 @@ def test_choices_are_scoped_native_osd_tools_on_the_existing_five_chip_row():
         item, = [i for i in tools.findall('content/item')
                  if any('BobbiTap.' + action + '.' in n.text for n in i.findall('onclick'))]
         tap, = item.findall('onclick')
-        assert tap.text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])'
+        assert tap.text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.DecisionScope)])'
+        assert 'Bobbi.OSD.DecisionScope' in item.findtext('visible')
         assert '$EXP[BoundOSD]' in item.findtext('visible') and '$EXP[BoundOSD]' in tap.get('condition')

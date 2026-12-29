@@ -151,7 +151,10 @@ def pad(product, monkeypatch):
         assert not view.osd.worker.is_alive()
         view.osd.process()
     view.drain = drain
-    view.tap = lambda action: notify('Other.BobbiTap.' + action + '.' + view.props[K.TAP_SCOPE])
+    def tap(action):
+        key = K.DECISION_SCOPE if action in ('stop_after', 'continue_next') else K.TAP_SCOPE
+        notify('Other.BobbiTap.' + action + '.' + view.props[key])
+    view.tap = tap
     view.pick = lambda action: notify('Other.BobbiPick.' + action + '.' + view.props[K.STREAM_VIEW])
     view.dialog.select = lambda *a: view.choices.pop(0)
     yield view
