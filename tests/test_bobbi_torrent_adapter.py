@@ -933,8 +933,8 @@ def test_only_a_measured_slow_file_reads_an_adjacent_runway(consented,fast,expec
             v=Chunk(b'',206);v.headers={'Content-Range':f'bytes {start}-{end}/{length}'}
             return v
     media=Media([])
-    opening=SelectedOpening('http://127.0.0.1:8090/stream/selected.mkv',length,524288,390,lambda:media,clock)
-    if consented:opening.continued(630)
+    opening=SelectedOpening('http://127.0.0.1:8090/stream/selected.mkv',length,524288,90,lambda:media,clock)
+    if consented:opening.continued(20)
     with opening:
         if consented or fast:
             assert opening.done.wait(2)
@@ -943,7 +943,7 @@ def test_only_a_measured_slow_file_reads_an_adjacent_runway(consented,fast,expec
         else:
             assert opening.ask.wait(2) and not opening.base_ready
     assert media.closed
-    assert len(calls) >= 3 if expect_extra else len(calls) == 2
+    assert len(calls) == (3 if expect_extra else 2)
     if expect_extra:
         assert calls[2][0]==2*MIB and calls[0][1]+1==calls[2][0]
         assert calls[2][1]<calls[1][0] and calls[2][1] < 24*MIB

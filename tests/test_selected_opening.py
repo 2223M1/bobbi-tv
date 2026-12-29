@@ -59,16 +59,18 @@ def test_selected_underfeed_stops_for_one_decision_without_replaying_ranges(cons
     opening, media = make_opening(clock, 1255184472, .22 * MIB)
     with opening:
         assert opening.ask.wait(2) and not opening.done.is_set()
-        assert 5 <= clock() - opening.reads['adjacent'].start < 5.5
+        assert 20 <= clock() < 20.5 and clock() - opening.reads['adjacent'].start >= 5
         assert opening.detail()['slow_source']
         if consent:
-            opening.continued(630)
+            confirmed = clock()
+            opening.continued(confirmed + 20)
             assert opening.done.wait(2) and opening.snapshot()[3]
+            assert 5 <= clock() - confirmed < 5.5
     head, tail, *extra = media.calls
     assert head == (0, 2*MIB-1) and tail[0] == media.length-MIB
     assert all(b[0] == a[1]+1 and b[1] < tail[0] for a,b in zip([head]+extra, extra))
-    assert all(b-a+1 <= SHORT_LIMIT for a,b in extra)
-    assert opening.received < (82*MIB if consent else 16*MIB)
+    assert extra == [(2*MIB, SHORT_LIMIT-1)]
+    assert opening.received <= SHORT_LIMIT+MIB
     assert bool(opening.error) is not consent
     assert media.closed and not opening.thread.is_alive()
 
@@ -82,7 +84,7 @@ def test_no_tail_request_or_completion_crosses_an_unanswered_deadline(answer):
         assert not opening.done.wait(.08)
         assert len(media.calls) == 1
         if answer == 'continue':
-            opening.continued(361)
+            opening.continued(clock() + 20)
             assert opening.done.wait(2) and opening.snapshot()[0]
     assert media.closed and len(media.calls) == (2 if answer == 'continue' else 1)
     assert not opening.thread.is_alive()
@@ -102,13 +104,13 @@ def test_no_seed_preload_can_be_declined_early_without_a_second_preload():
     clock, prompts = Clock(), []
     owner = FakeOwner(clock)
     owner.wait_for_buffer = lambda detail: prompts.append((clock(), detail)) or False
-    control = Session([Response(b'')] + [Response(status(ready=False)) for _ in range(30)])
+    control = Session([Response(b'')] + [Response(status(ready=False)) for _ in range(40)])
     backend = Backend(config(buffering_seconds=90), control, clock)
     resolver = Resolver(backend, owner, Session([]), clock)
     with pytest.raises(BackendError, match='TORRENT_BUFFER_TIMEOUT'):
         resolver._small_file(HASH, FILE, 90, lambda *_: None)
     (at, detail), = prompts
-    assert at == 15 and detail['wait_reason'] == 'stalled'
+    assert at == 20 and detail['wait_reason'] == 'stalled'
     assert not detail.get('ranges') and sum('/stream?' in call[1] for call in control.calls) == 1
 
 
@@ -259,10 +261,10 @@ def test_one_prompt_uses_selected_file_stall_even_if_swarm_reports_speed(mode):
         assert opening.extended is None
     else:
         resolver._seekable_opening(HASH, row, 90, lambda *_: None)
-        assert opening.extended == pytest.approx(384.5 if mode == 'moving' else 360)
+        assert opening.extended == pytest.approx(prompts[0][0] + 24.5 + 20)
     (at, detail), = prompts
     assert detail['wait_reason'] == ('deadline' if mode == 'moving' else 'stalled')
-    assert 89.99 <= at <= 90 if mode == 'moving' else 29.99 <= at <= 30.5
+    assert 89.99 <= at <= 90 if mode == 'moving' else 19.99 <= at <= 20.5
     assert resolver.buffer_snapshot['prompt_ms'] == 24500
     assert opening.closed
 
@@ -276,7 +278,7 @@ def test_slow_dialog_continues_only_on_explicit_yes_and_cancels_once(monkeypatch
     owner.active = lambda: None
     owner.diagnostic = lambda _: None
     detail = dict(wait_reason='stalled', download_bps=999999999,
-                  ranges={'tail': {'idle_ms': 15400, 'bytes': 0}})
+                  ranges={'tail': {'idle_ms': 20400, 'bytes': 0}})
     if answer == 1:
         assert owner.wait_for_buffer(detail) is True
     else:
@@ -284,7 +286,7 @@ def test_slow_dialog_continues_only_on_explicit_yes_and_cancels_once(monkeypatch
             owner.wait_for_buffer(detail)
         assert failure.value.category == 'cancelled'
     assert len(cancelled) == int(answer == 2)
-    assert '15' in shown[0][0][1] and '999' not in shown[0][0][1]
+    assert '20' in shown[0][0][1] and '999' not in shown[0][0][1]
     assert shown[0][1]['autoclose'] == 30000
 
 
@@ -306,9 +308,9 @@ def test_warm_recovery_releases_in_one_rolling_window_after_consent():
     with opened:
         assert opened.ask.wait(2)
         at = clock()
-        assert 5 <= at - opened.reads['adjacent'].start < 5.5
+        assert 20 <= at < 20.5 and at - opened.reads['adjacent'].start >= 5
         media.rate = 950000
-        opened.continued(630)
+        opened.continued(at + 20)
         assert opened.done.wait(2) and opened.snapshot()[0]
         assert 0 < clock()-at < 5.6
     assert opened.received < 10*MIB and media.closed
@@ -336,7 +338,8 @@ def test_rolling_rate_forgets_an_initial_burst_and_bounds_memory():
         # 3 MiB arrive in an early burst; ten seconds later only 200 kB/s remain.
         assert d.observe(n/1000, 3*MIB + 200*n, False) == 'probe'
     assert len(d.samples) < 30 and d.rate == pytest.approx(200000)
-    assert d.observe(16, 3*MIB + 3200000, False) == 'slow'
+    assert d.observe(16, 3*MIB + 3200000, False) == 'probe'
+    assert d.observe(20.1, 3*MIB + 4020000, False) == 'slow'
 
 
 def test_early_cancellation_leaves_no_pending_request():
@@ -422,23 +425,22 @@ def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypa
             service.join()
 
 
-def test_reserve_consent_is_explicit_and_does_not_extend_a_stalled_head(monkeypatch):
-    from bobbi_core.torrent_startup import continued_buffer_seconds as allowance
-    assert allowance(90) == 270
-    assert allowance(90, reserve=True) == 540
-    assert allowance(300, reserve=True) == 600
+def test_native_dialog_offers_one_short_window(monkeypatch):
+    from bobbi_core.torrent_startup import CONTINUE_SECONDS, budgets
+    assert CONTINUE_SECONDS == 20
+    assert budgets()['total'] == 30 + 30 + 2*30 + 90 + 20 + 30 + 60 + 45
     shown = []
     dialog = SimpleNamespace(yesnocustom=lambda *a, **kw: shown.append((a, kw)) or 1)
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: dialog))
     owner = Owner(RID, SimpleNamespace(), SimpleNamespace(), SimpleNamespace())
     owner.active = lambda: None
     owner.diagnostic = lambda _: None
-    assert owner.wait_for_buffer(dict(reserve_seconds=540, selected_opening_bytes=14*MIB))
-    assert '540' in shown[0][0][1] and '14.0' in shown[0][0][1]
+    assert owner.wait_for_buffer(dict(reserve_seconds=5, selected_opening_bytes=14*MIB))
+    assert '5' in shown[0][0][1] and '14.0' in shown[0][0][1]
     assert shown[0][1]['autoclose'] == 30000
 
 
-def test_early_prompt_only_unlocks_longer_limit_for_the_verified_reserve():
+def test_early_prompt_cannot_extend_the_deadline_again():
     clock = Clock()
     owner = FakeOwner(clock)
     calls = []
@@ -447,8 +449,8 @@ def test_early_prompt_only_unlocks_longer_limit_for_the_verified_reserve():
         deadlines = []
         def detail(self):
             key = 'adjacent' if self.deadlines else 'head'
-            return {'underfed': bool(self.deadlines), 'ranges': {key: {'bytes': MIB, 'idle_ms': 16000}}}
-        def snapshot(self): return len(self.deadlines) == 2, MIB, 2*MIB, False
+            return {'ranges': {key: {'bytes': MIB, 'idle_ms': 20000}}}
+        def snapshot(self): return clock() > 0, MIB, 2*MIB, False
         def wait(self, seconds):
             assert clock() < 3
             owner.wait(seconds)
@@ -456,8 +458,8 @@ def test_early_prompt_only_unlocks_longer_limit_for_the_verified_reserve():
     backend = SimpleNamespace(config=config(buffering_seconds=90))
     opening = Opening()
     Resolver(backend, owner, Session([]), clock)._wait_opening(opening, HASH, FILE, 90, lambda *_: None)
-    assert len(calls) == 1 and calls[0]['slow_limit'] == 540
-    assert opening.deadlines == [360, 540]
+    assert len(calls) == 1 and 'slow_limit' not in calls[0]
+    assert opening.deadlines == [20]
 
 
 def test_probe_crossing_idle_gap_counts_only_recent_bytes():
@@ -475,11 +477,11 @@ def test_reaching_byte_limit_does_not_authorize_read_or_prompt_before_underfeed(
     d = Delivery(10*MIB, 0, MIB)
     for step in range(1, 47):
         assert d.observe(step/10, step*MIB//2, False) == 'probe'
-    assert d.observe(14.9, 23*MIB, False) == 'probe'
-    assert d.observe(15, 23*MIB, False) == 'slow'
+    assert d.observe(19.9, 23*MIB, False) == 'probe'
+    assert d.observe(20, 23*MIB, False) == 'slow'
     assert d.rate == pytest.approx(5*MIB)
     d.resume(25)
-    assert d.observe(26, 28*MIB, True) == 'probe'
+    assert d.observe(25, 23*MIB, True) == 'ready'
     assert d.rate == pytest.approx(5*MIB)
 
 
@@ -506,7 +508,7 @@ def test_trickle_does_not_defer_adjacent_prompt_even_without_more_socket_data():
     clock.now = 14
     opened.reads['adjacent'].record(65536)
     assert not opened.snapshot()[0] and not opened.ask.is_set()
-    clock.now = 15.1
+    clock.now = 20.1
     assert not opened.snapshot()[0] and opened.detail()['slow_source']
     assert not opened.base_ready
 
@@ -514,14 +516,16 @@ def test_trickle_does_not_defer_adjacent_prompt_even_without_more_socket_data():
 def test_confirmed_slow_source_needs_a_real_window_after_a_hot_first_piece():
     flow = Delivery(MIB, 40, MIB, slow_since=0)
     assert flow.observe(40.001, MIB, True) == 'probe'
-    assert flow.observe(45, MIB, True) == 'probe'
-    assert flow.observe(50, 7*MIB, True) == 'ready'
+    assert flow.observe(44.99, MIB, True) == 'probe'
+    assert flow.observe(45, MIB, True) == 'ready'
 
 
-def test_no_adjacent_byte_cannot_unlock_longer_consent():
+def test_no_adjacent_byte_uses_the_stall_timer():
     flow = Delivery(MIB, 0, MIB)
-    assert flow.observe(19, 0, True) == 'probe'
-    assert not flow.underfed
+    assert flow.observe(20, 0, False) == 'probe'
+    flow.resume(20)
+    assert flow.observe(24.9, 0, True) == 'probe'
+    assert flow.observe(25, 0, True) == 'ready'
 
 
 @pytest.mark.parametrize('accept', [True, False])
@@ -549,7 +553,9 @@ def test_weak_selection_returns_to_owner_once_without_reopening_or_reselecting(a
         with pytest.raises(BackendError, match='TORRENT_BUFFER_TIMEOUT'):
             resolver._seekable_opening(HASH, row, 90, lambda *_: None)
     (at, prompt), = events
-    assert 5 <= at - 3*MIB/182000 <= 5.5 and prompt['wait_reason'] == 'underfed'
+    assert 20 <= at <= 25 and prompt['wait_reason'] == 'underfed'
+    assert 5 <= at - 3*MIB/182000 <= 5.5
+    assert prompt['reserve_seconds'] == 5
     assert media.closed and len(media.calls) == 3 and not owner.bindings
 
 
@@ -561,7 +567,6 @@ def test_long_mandatory_reads_do_not_spend_adjacent_recovery_window(demand, head
     flow = Delivery.for_file(demand, cold(0, 8), cold(8, head_tail))
     for tick in (.02, .25, 1, 2, 3, 4, 4.99):
         assert flow.observe(head_tail + tick, int(tick*recovered), False) == 'probe'
-        assert not flow.underfed
     assert flow.observe(head_tail + 5, 5*recovered, False) == 'ready'
 
 
@@ -576,25 +581,48 @@ def test_mandatory_reads_cannot_trigger_rate_prompt_or_authorize_handoff():
     assert not opened.snapshot()[0] and not opened.ask.is_set()
 
 
-def test_confirmed_shortfall_cannot_spend_elapsed_short_budget_on_partial_recovery():
-    # Measured on the box: 6,094,849 adjacent bytes after 21.45 s,
-    # five-second delivery 327,680 B/s. Kodi ran out at 37.861 s.
-    flow = Delivery(459571, 0, MIB, slow_since=-10)
+@pytest.mark.parametrize('rate', [120000, 327680])
+def test_confirmed_shortfall_can_try_playback_after_one_more_window(rate):
+    flow = Delivery(459571, 0, MIB, slow_since=-15)
     assert flow.observe(5, 1310000, False) == 'slow'
-    for tick in range(6, 17):
-        assert flow.observe(tick, 1310000 + int((tick-5)*3146449/11.45), True) == 'probe'
-    assert flow.observe(16.45, 4456449, True) == 'probe'
-    for tick in range(1, 6):
-        assert flow.observe(16.45 + tick, 4456449 + tick*327680, True) == 'probe'
-    assert flow.rate == pytest.approx(327680)
-    assert flow.observe(26.45, 6094849 + 5*772000, True) == 'ready'
+    flow.resume(30)
+    for second in range(1, 5):
+        assert flow.observe(30+second, 1310000 + second*rate, True) == 'probe'
+    assert flow.observe(35, 1310000 + 5*rate, True) == 'ready'
+    assert flow.rate == pytest.approx(rate)
 
 
-def test_steady_marginal_after_consent_can_use_contiguous_coverage():
-    flow = Delivery(500000, 0, MIB, slow_since=-10)
-    assert flow.observe(5, 1200000, False) == 'slow'
-    for second in range(6, 121):
-        state = flow.observe(second, 1200000 + (second-5)*405000, True)
-        if state == 'ready':
-            break
-    assert state == 'ready' and 65 < second < 120
+@pytest.mark.parametrize('accept', [False, True])
+def test_finished_slow_response_at_cap_waits_for_choice_without_new_get(monkeypatch, accept):
+    from bobbi_torrent import opening
+    clock, calls, complete = Clock(), [], Event()
+    opened, _ = make_opening(clock, 600*MIB, 5*MIB)
+
+    def counts(session, url, length, start, end, timeout, check, record, **kwargs):
+        calls.append((start, end))
+        for _ in range((end + 1 - start) // 65536):
+            clock.now += 65536 / (5*MIB)
+            check()
+            assert record(65536)
+        if start == MIB:
+            complete.set()
+        return b''
+
+    monkeypatch.setattr(opening, 'read_range', counts)
+    monkeypatch.setattr(opening, 'duration_hint', lambda _: 60)
+    with opened:
+        assert complete.wait(1)
+        clock.now = 19.9
+        assert not opened.snapshot()[0] and not opened.ask.is_set()
+        clock.now = 20.1
+        assert not opened.snapshot()[0] and opened.ask.is_set()
+        measured = opened.detail()['recent_bps']
+        assert measured == pytest.approx(5*MIB, abs=1)
+        if accept:
+            clock.now += 25
+            opened.continued(clock()+20)
+            assert opened.done.wait(1) and opened.snapshot()[3]
+            assert opened.detail()['recent_bps'] == measured
+    assert bool(opened.error) is not accept
+    assert calls == [(0, MIB-1), (599*MIB, 600*MIB-1), (MIB, SHORT_LIMIT-1)]
+    assert opened.received == SHORT_LIMIT + MIB
