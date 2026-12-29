@@ -425,6 +425,8 @@ class Session:
         self.playing, self.next_work, self.next_fonts, self.next_publish = True, 0, 0, 0
         self.next_font_prune = 0
         self._published_changes = None
+        self._projection_limited = self._projection_dirty = False
+        self._projected_playback = None
         self._idle_backoff = 1.0
         try:
             self._initialize(Path(root))
@@ -692,6 +694,10 @@ class Session:
         self._advance = None
         if not self.intake.finish(value['request_id'], {'tasks': accepted}, True):
             return
+        if getattr(self, '_projection_limited', False) and value['purpose'] in ('manual', 'current'):
+            # Reopening an already-qualified selection need not change its token
+            # or ledger generation. It must still re-enter a bounded snapshot.
+            self._projection_dirty = True
         packs = getattr(self, 'packs', None)
         if packs is not None:
             try:
@@ -826,15 +832,20 @@ class Session:
         self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
         ledger = getattr(self, 'ledger', None)
         changes = ledger.db.total_changes if ledger is not None else None
-        if changes is not None and self.generation >= 0 and getattr(self, '_published_changes', None) == changes:
+        active = getattr(getattr(self, 'protection_lane', None), 'active_file', lambda: None)()
+        refocus = getattr(self, '_projection_limited', False) and (
+            self._projection_dirty or (active and active != self._projected_playback))
+        if not refocus and changes is not None and self.generation >= 0 and getattr(self, '_published_changes', None) == changes:
             return
         self.lease.check()
         from .prepared_index import publish
         from .subtitle_projection import generation
         revision = generation(self.queue.db)
-        if self.queue.generation() != self.generation or revision != self.subtitle_revision:
-            self.generation = publish(self.queue, self.snapshot_path, self.config['account'],
-                                      account_scope=self.lease.scope, commit=self.lease.commit)
+        if refocus or self.queue.generation() != self.generation or revision != self.subtitle_revision:
+            self.generation, self._projection_limited = publish(
+                self.queue, self.snapshot_path, self.config['account'], account_scope=self.lease.scope,
+                commit=self.lease.commit, active=active[1] if active else None, with_status=True)
+            self._projected_playback, self._projection_dirty = active, False
             self.subtitle_revision = revision
         if ledger is not None:
             self._published_changes = ledger.db.total_changes

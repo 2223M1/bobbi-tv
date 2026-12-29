@@ -176,7 +176,9 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
         if (entry.get('season'), entry.get('episode')) != target:
             continue
         same_pack = entry.get('prepared_source_info_hash') == source
-        if same_pack_only and not same_pack:
+        # An exceptionally crowded snapshot may contain only the selected
+        # packs. It cannot establish uniqueness among unlisted alternatives.
+        if (same_pack_only or index.get('same_pack_only')) and not same_pack:
             continue
         if not _qualified(entry, next_id, index.get('account')):
             continue
