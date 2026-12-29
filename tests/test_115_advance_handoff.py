@@ -1,4 +1,4 @@
-"""A single registered handoff across the playback owner, service and next resolver."""
+"""Registered playback through the owner, service, preview and EOF handoff."""
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from threading import Event, Lock
@@ -13,9 +13,12 @@ from test_same_pack_preparation import ACCOUNT, DESTINATION, edition, rig
 from test_standard_product import handoff, product
 
 
-def test_original_manual_receipt_and_continuation_use_distinct_qualified_requests(rig, product, request):
+@pytest.mark.parametrize('mounted', [False, True])
+def test_original_manual_receipt_and_continuation_use_distinct_qualified_requests(
+        rig, product, request, monkeypatch, mounted):
     from lib.services.standard_playback import resolve_selected
-    from lib.utils.player.bt_continuity import _service_proof
+    from lib.utils.player import bt_continuity, continuity
+    monkeypatch.setattr(continuity, 'specials_visible', lambda: True)
 
     manual, table, videos, rig.catalog = edition('kamigami', 13)
     source, selected = table['hash'], manual['request_id']
@@ -23,7 +26,16 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     rig.cloud.add(table)
     session = rig.service
     session.resolve_lane.resolver.provider = rig.cloud
-    session.resolve_lane.resolver.address = lambda *_: 'http://127.0.0.1:19798/verified'
+    issued = []
+
+    def address(_, file):
+        issued.append(file['file_id'])
+        return 'http://127.0.0.1:19798/verified/' + str(len(issued))
+
+    def protected():
+        return {r[0] for r in rig.db.execute('SELECT request FROM prepared_playback_protection')}
+
+    session.resolve_lane.resolver.address = None if mounted else address
     # Pump both real owner queues from this thread so the test owns SQLite.
     # Neither the host HTTP server nor a second lease is started.
     service = PreparationHost.__new__(PreparationHost)
@@ -84,13 +96,19 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert session.intake.status(advance)['state'] == 'accepted'
 
     proofs = []
-    def load(current, cancelled):
-        proofs.append((current, _service_proof(current, cancelled, client)))
-    actor.session.next_loader = load
+    read = bt_continuity._service_proof
+
+    def observe(current, cancelled, session):
+        proof = read(current, cancelled, session)
+        proofs.append((current, proof))
+        return proof
+
+    monkeypatch.setattr(bt_continuity, '_service_proof', observe)
     product.state.position = 1400.
     product.clock[0] += 10
     actor.tick()
     pump(lambda: not actor.session.worker.is_alive())
+    actor.tick()
     (checked, proof), = proofs
     assert checked['request_id'] == selected
     assert proof['request_id'] == checked['_continuation_request_id'] == advance
@@ -98,6 +116,33 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert proof['next']['video_context']['media_id'] == 'tmdb:tv:34121:s0:e1'
     assert proof['next']['video_context']['selected']['torrent_file_id'] == videos[13]['id'] == 42
     assert not rig.cloud.adds and not rig.reports and len(product.state.opened) == 1
+    # Automatic preparation is active. A preview still owns no playback lease.
+    preview = row['next_data']
+    assert preview['_next_recheck'] and preview['video_context'] == proof['next']['video_context']
+    assert not preview.get('direct_playback_handoff') and not preview.get('_next_cloud_verified')
+    assert actor.session.next_summary()['reason_code'] == 'FINAL_CHECK_REQUIRED'
+    assert protected() == {selected}
+    assert issued == ([] if mounted else [entry['prepared_file_id']])
+
+    product.state.position = 1499.
+    product.clock[0] += 99
+    actor.tick()
+    product.state.playing = False
+    actor.player.onPlayBackEnded()
+    actor.tick()
+    pump(lambda: not actor.session.worker.is_alive())
+    product.clock[0] += .3
+    actor.tick()
+    child = actor.session.current
+    assert len(product.state.opened) == 2 and child['state'] == 'submitted' and verified_playback(child)
+    assert child['data']['video_context'] == preview['video_context']
+    assert child['request_id'] != preview['request_id'] and protected() == {selected, child['request_id']}
+    assert issued == ([] if mounted else [entry['prepared_file_id'], source + '-42'])
+    product.state.url, product.state.item = product.state.opened[-1]
+    product.state.playing, product.state.position = True, .5
+    actor.player.onAVStarted()
+    actor.tick()
+    assert child['state'] == 'playing' and child['auto_count'] == 1
 
 
 @pytest.mark.parametrize('late', ['delete', 'changed_binding', 'wrong_origin', 'withdrawn'])

@@ -361,6 +361,11 @@ def next_data(current, cancelled, *, session=None, host=None):
                 if applies(current) else next_cloud_data(current, index))
     if not data or cancelled():
         return None
+    if (not current.get('_continuation_final') and data.get('_next_transport') == '115'
+            and data.get('_next_recheck') and data.get('video_context')):
+        # The preview already has a bound file. Even with prefetch enabled,
+        # leave the fresh address, playback lease and captions to EOF.
+        return data
     # A completed cloud resolve already armed protection for this request.
     request = data['request_id'] if data.get('_next_cloud_verified') else uuid4().hex
     data.update(request_id=request, selection_policy='exact',
