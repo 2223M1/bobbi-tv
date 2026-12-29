@@ -209,12 +209,13 @@ def release_binding(media, catalog, source_hash):
         provenance=('tmdb-continuous-order:' if pair['absolute_episode'] else 'tmdb-production-order:') + pair['provider_group'])
 
 
-def _season_page(page):
+def _season_page(page, *, embedded):
     """Do not pin cast, images or translated text in the preparation cache."""
     if not isinstance(page, dict) or not isinstance(page.get('episodes'), list) or len(page['episodes']) > 3000:
         return None
     keys = ('show_id', 'season_number', 'episode_number', 'id', 'air_date')
     compact = {k: page[k] for k in ('id', 'season_number', 'show_id') if k in page}
+    compact['_embedded'] = embedded  # Set by this request, never copied from the response body.
     compact['episodes'] = [{key: row.get(key) for key in keys} if isinstance(row, dict) else None
                            for row in page['episodes']]
     return compact
@@ -295,14 +296,15 @@ class Catalog:
                 pages[season] = context['pages'][season]
                 continue
             key = 'season/{}'.format(season)
-            if appended is not None and key in appended:
+            embedded = appended is not None and key in appended
+            if embedded:
                 page = appended[key]
             else:
                 try:
                     page, _ = self._get('tv/{}/{}'.format(details['id'], key), {'language': 'en-US'})
                 except (OSError, ValueError, MetadataError):
                     break
-            pages[season] = _season_page(page)
+            pages[season] = _season_page(page, embedded=embedded)
         sequence = build_sequence(details, pages, absolute=absolute)
         current = dict(result, episode_sequence=sequence, episode_sequence_pending=True)
         # Retain only the requested horizon. A timeout must not freeze missing

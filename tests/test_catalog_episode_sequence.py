@@ -105,6 +105,75 @@ def test_embedded_pages_cover_edition_and_never_refetch_per_episode():
         'alternative_titles', 'translations', 'episode_groups', 'season/1', 'season/0'}
 
 
+def test_embedded_season_without_numeric_id_and_independent_absolute_order():
+    # TMDb's show details include numeric IDs on the summaries and only a
+    # string _id on the appended pages. The absolute group numbers from zero.
+    source = Source(numbered_edition())
+    for row, identifier in zip(source.details['seasons'], (100156, 44921)):
+        row['id'] = identifier
+        source.pages[row['season_number']]['_id'] = 'unrelated-document-id'
+    source.add_absolute()
+    checked = source.lookup(1, 1, True)
+    assert not checked['episode_sequence_pending']
+    assert len(catalog_coordinates(checked)) == 16
+    media = dict(kind='tv', tmdb_id=34121, season=1, episode=1)
+    assert prove_work(media, 'Example.S01E01.mkv', checked)['following'] == [[1, 2], [1, 3]]
+    assert catalog_following(checked, 1, 13) == [[0, 1], [0, 2]]
+    assert release_coordinate(source.lookup(0, 3, True), 16) == (0, 3)
+    assert catalog_following(checked, 0, 3) == []
+    assert source.paths() == ['tv/34121', 'search/tv', 'tv/episode_group/' + 'a' * 24]
+
+
+@pytest.mark.parametrize('identifier,counts,anime', [
+    (220542, (24, 24), True), (250307, (15,), False), (224377, (8,), False),
+])
+def test_embedded_regular_season_keeps_its_binding_when_the_next_page_is_fetched(identifier, counts, anime):
+    source = Source(series(identifier, counts))
+    for summary in source.details['seasons']:
+        season = summary['season_number']
+        summary['id'] = 100 + season
+        if season > 1:  # Standalone page returned later at the boundary.
+            source.pages[season]['id'] = summary['id']
+    first = source.lookup(1, 1, anime)
+    assert not first['episode_sequence_pending']
+    assert len(catalog_coordinates(first)) == counts[0]
+    assert catalog_following(first, 1, 1) == [[1, 2], [1, 3]]
+    last = source.lookup(1, counts[0], anime)
+    assert catalog_following(last, 1, counts[0]) == ([[2, 1], [2, 2]] if len(counts) > 1 else [])
+    requests = ['tv/' + str(identifier), 'search/tv']
+    if len(counts) > 1:
+        requests.append('tv/{}/season/2'.format(identifier))
+    assert source.paths() == requests
+
+
+@pytest.mark.parametrize('damage', [
+    lambda page: page.update(id=78), lambda page: page.update(id='77'),
+    lambda page: page.update(id=True), lambda page: page.update(id=None),
+    lambda page: page.update(season_number=0), lambda page: page.update(show_id=99),
+    lambda page: page['episodes'].pop(), lambda page: page['episodes'][0].pop('show_id'),
+    lambda page: page['episodes'][1].update(show_id=95),
+    lambda page: page['episodes'][1].update(season_number=0),
+    lambda page: page['episodes'][1].update(id=1101),
+])
+def test_same_response_never_repairs_a_conflict_or_unbound_page(damage):
+    source = Source(series(counts=(3,)))
+    source.details['seasons'][0]['id'] = 77
+    damage(source.pages[1])
+    checked = source.lookup(1, 1)
+    assert checked['episode_sequence_pending']
+    assert catalog_coordinates(checked) == ()
+    assert source.paths() == ['tv/84', 'search/tv']
+
+
+def test_standalone_page_cannot_claim_to_be_embedded():
+    source = Source(series(counts=(3,)), embedded=False)
+    source.details['seasons'][0]['id'] = 77
+    source.pages[1].update(_embedded=True, _id='77')
+    assert source.lookup(1, 1)['episode_sequence_pending']
+    source.pages[1]['id'] = 77
+    assert catalog_following(source.lookup(1, 1), 1, 1) == [[1, 2], [1, 3]]
+
+
 def test_missing_appends_use_the_same_read_only_lane_and_exact_paths():
     source = Source(numbered_edition(), embedded=False)
     assert release_coordinate(source.lookup(0, 2, True), 15) == (0, 2)

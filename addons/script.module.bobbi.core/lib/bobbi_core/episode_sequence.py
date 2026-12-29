@@ -171,9 +171,18 @@ def _season_rows(identifier, summary, page, today, seen):
             or not isinstance(page.get('episodes'), list)
             or not 1 <= len(page['episodes']) <= count):
         return None
-    if 'id' in summary and (not _integer(summary['id'], high=999999999)
-                            or not _matches(page.get('id'), summary['id'])):
+    if 'id' in page and not _integer(page['id'], high=999999999):
         return None
+    if 'id' in summary:
+        if not _integer(summary['id'], high=999999999):
+            return None
+        if 'id' in page:
+            if page['id'] != summary['id']:
+                return None
+        elif page.get('_embedded') is not True or len(page['episodes']) != count:
+            # Embedded TMDb pages may carry only the unrelated string _id.
+            # Require the full set of show-bound rows from the same response.
+            return None
     episodes, numbers = {}, set()
     for row in page['episodes']:
         if not isinstance(row, dict):
