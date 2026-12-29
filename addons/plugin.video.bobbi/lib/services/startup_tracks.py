@@ -2,7 +2,7 @@
 import re
 from threading import Event
 from bobbi_platform.standard_session import matches_path
-from lib.services.native_streams import snapshot
+from lib.services.native_streams import LocalProjection, snapshot
 from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 
 
@@ -97,26 +97,6 @@ def _audio():
     if get_setting('auto_audio') is True:
         language = str(get_setting('auto_audio_language') or 'None')
         return 'original' if language.casefold() == 'none' else get_language_code(language)
-
-
-def _local_bt_projection(row, path):
-    """Kodi's library can return a path without TorrServer's query on replay."""
-    data = row['data']
-    if (data.get('resolved_backend') != 'local_torrserver' or data.get('selection_policy') != 'exact'
-            or any(data.get(k) for k in ('_owned_source', '_pan_file', '_mounted_path', '_share',
-                                          'prepared_resource_id', 'direct_cloud_key', 'direct_cloud_required'))
-            or data.get('_account') != row['account'] or data.get('request_id') != row['request_id']):
-        return None
-    from lib.cinema.frontend_contract import history_torrent_identity, local_stream_path
-    identity = history_torrent_identity(data)
-    selected = row.get('torrent_selection')
-    if not identity or not isinstance(selected, str) or (
-            selected != 'bt:' + data['info_hash'] and not re.fullmatch('transport:[0-9a-f]{64}', selected)):
-        return None
-    base = local_stream_path(data)
-    if base is not None and path == base:
-        return base, data['url'], identity, selected, row['request_id'], row['generation']
-    return None
 
 
 class PlaybackSubtitleController:
@@ -235,24 +215,18 @@ class PlaybackSubtitleController:
                 same = (matches_path(data, owner.player.getPlayingFile())
                         and request_id(owner.player) == row['request_id'])
             else:
-                # The bare RPC label never grants control. Require both live
-                # full paths and the actual item's request, without tag fallback.
-                item = owner.player.getPlayingItem()
-                same = (_local_bt_projection(row, projection[0]) == projection
-                        and item.getProperty('bobbi.standard.request') == row['request_id']
-                        and item.getPath() == owner.player.getPlayingFile() == projection[1])
+                same = projection.current(owner, row)
             return (same and owner.session.current is row and owner.session.current_request(row['request_id'])
                     and owner.stream_revision == self.revision and owner.host.check_profile())
 
         def path_matches(path):
             nonlocal projection
+            if projection is not None:
+                return path == projection.label
             if matches_path(data, path):
                 return True
-            value = _local_bt_projection(row, path)
-            if value is None or (projection is not None and projection != value):
-                return False
-            projection = value
-            return current()
+            projection = LocalProjection.capture(row, path)
+            return projection is not None and current()
 
         def read(kind):
             result = snapshot(rpc, kind, 'standard', path_matches=path_matches)

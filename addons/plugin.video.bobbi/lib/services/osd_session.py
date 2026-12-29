@@ -5,8 +5,7 @@ import json
 
 from bobbi_platform.standard_subtitle_ui import request_id
 from bobbi_platform.standard_session import matches_path
-from lib.services.native_streams import current_video, snapshot
-from lib.services.startup_tracks import _local_bt_projection
+from lib.services.native_streams import LocalProjection, current_video, snapshot
 
 
 @dataclass(frozen=True)
@@ -18,7 +17,7 @@ class Video:
     path: str
     request: str
     selection: int
-    projection: tuple = None
+    projection: LocalProjection = None
 
     @classmethod
     def observe(cls, owner, rpc, generation):
@@ -27,9 +26,7 @@ class Video:
         request, row = request_id(player), owner.session.current
         projection = None
         if request and row and row.get('data') and not matches_path(row['data'], key[-1]):
-            # On replay GetItem can omit TorrServer's query. Pin the complete
-            # reservation now so two different files cannot share a bare URL.
-            projection = _local_bt_projection(row, key[-1])
+            projection = LocalProjection.capture(row, key[-1])
             if projection is None:
                 raise ValueError('OSD_CHANGED')
         video = cls(generation, owner.av_generation, player_id, key, player.getPlayingFile(),
@@ -43,6 +40,8 @@ class Video:
                 or generation != self.generation or owner.av_generation != self.av_generation
                 or session.generation != self.selection):
             raise ValueError('OSD_RETIRED')
+        if not self.path or not player.isPlayingVideo():
+            raise ValueError('OSD_CHANGED')
         row = session.current
         if self.request:
             if (not session.current_request(self.request) or row['state'] not in ('submitted', 'playing')
@@ -50,16 +49,14 @@ class Video:
                     or not matches_path(row['data'], self.path)):
                 raise ValueError('OSD_CHANGED')
             if self.projection is not None:
-                item = player.getPlayingItem()
-                if (_local_bt_projection(row, self.file_key[-1]) != self.projection
-                        or item.getProperty('bobbi.standard.request') != self.request
-                        or not item.getPath() == self.path == self.projection[1]):
+                if self.path != self.projection.path or not self.projection.current(owner, row):
                     raise ValueError('OSD_CHANGED')
         elif row and row['state'] in ('selected', 'submitted', 'playing'):
             # A missing ListItem tag during takeover isn't a foreign player.
             raise ValueError('OSD_TRANSITION')
-        if (not self.path or not player.isPlayingVideo() or request_id(player) != self.request
-                or player.getPlayingFile() != self.path or not host.check_profile()):
+        if self.projection is None and (request_id(player) != self.request or player.getPlayingFile() != self.path):
+            raise ValueError('OSD_CHANGED')
+        if not host.check_profile() or session.current is not row:
             raise ValueError('OSD_CHANGED')
         return row['data'] if self.request else {}
 

@@ -604,6 +604,7 @@ class StandardPlayback:
                     body['data']['subtitles_path'] = [row['subtitle']['file']]
             result = self.session.dispatch(body)
             if result.get('accepted'):
+                self._bind_prepared()
                 if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
                     row['facts_av'] = self.av_generation + 1
                 result['subtitles_path'] = body['data'].get('subtitles_path', [])
@@ -659,6 +660,12 @@ class StandardPlayback:
             # keep observing the actual session if its projection is unavailable.
             summary = None
         self.next_display.publish(summary)
+
+    def _bind_prepared(self):
+        row = self.session.current
+        if row and row['data'].get('prepared_resource_id'):
+            from bobbi_core.prepared_transport import bind_playback
+            bind_playback(row, getattr(self.host, 'preparation', None))
 
     def _attach_seek_gate(self, row, receipt):
         if row['data'].get('selection_policy') == 'exact':
@@ -788,6 +795,7 @@ class StandardPlayback:
             receipt = self.session.register(request, data)
             if not receipt['accepted']:
                 return
+            self._bind_prepared()
             if _verified_bt_next(data):
                 self._attach_seek_gate(self.session.current, receipt)
                 data = dict(data)

@@ -1,4 +1,7 @@
 """Ephemeral verified CD2 addresses, independent of filesystem mounting."""
+from hashlib import sha256
+import re
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 
@@ -12,6 +15,103 @@ def checked_url(value, endpoint=None):
     if endpoint is not None and p.netloc != urlsplit(endpoint).netloc:
         raise ValueError('PREPARED_PLAYBACK_ENDPOINT')
     return value
+
+
+def exact_local_request(row):
+    data = row['data']
+    return (data.get('selection_policy') == 'exact' and data.get('_account') == row['account']
+            and data.get('request_id') == row['request_id']
+            and not any(data.get(k) for k in ('_owned_source', '_pan_file', '_mounted_path', '_share',
+                                               'direct_cloud_key', 'direct_cloud_required')))
+
+
+class _Binding(NamedTuple):
+    identity: tuple
+    qualification: str
+    verification_id: str
+
+
+def _identity(row):
+    """Rebuild the exact media, selected file and transport without a cloud or ledger read."""
+    from .account_scope import validate_snapshot
+    from .playback_request import torrent_file_identity
+    from .torrent_subtitles import checked_context
+    from .video_context import checked_video
+
+    data = row['data']
+    if (not exact_local_request(row) or data.get('resolved_backend')
+            or type(row['generation']) is not int or row['generation'] < 1):
+        return None
+    scope = validate_snapshot(row['account'], authenticated=True)
+    validate_snapshot(data['_account'], authenticated=True)
+    video = checked_video(data['video_context'])
+    source = video['selected']
+    tmdb = data['ids']['tmdb_id']
+    if data.get('mode') in ('tv', 'anime', 'episode'):
+        tv = data['tv_data']
+        media = 'tmdb:tv:{}:s{}:e{}'.format(tmdb, tv['season'], tv['episode'])
+    elif data.get('mode') in ('movie', 'movies'):
+        media = 'tmdb:movie:{}'.format(tmdb)
+    else:
+        return None
+    digest = source['source_info_hash']
+    if (video['media_id'] != media or video['release_key'] != data.get('prepared_version_key')
+            or digest != data.get('prepared_source_info_hash') or row.get('source_info_hash', digest) != digest
+            or (data.get('info_hash') and data['info_hash'] != digest)):
+        return None
+    checked_context(data['_torrent'], torrent_file_identity(
+        digest, source['torrent_file_id'], source['torrent_path'], source['torrent_file_bytes']))
+    url = data['url']
+    if url.startswith('/'):
+        from .prepared_index import MOUNT_ROOT
+        if not url.startswith(MOUNT_ROOT + '/115open/') or '|' in url:
+            return None
+        url = playback_path(MOUNT_ROOT, dict(path=url[len(MOUNT_ROOT):]))
+    else:
+        url = checked_url(url)
+    lookup = (row['request_id'], data['prepared_resource_id'], sha256(url.encode()).hexdigest())
+    return lookup, video['key'], row['generation'], scope['account_id'], scope['epoch'], row.get('torrent_selection')
+
+
+def bind_playback(row, preparation):
+    """Consume the host's completed resolve only after this registration was accepted."""
+    try:
+        if row['state'] != 'submitted' or row['cancel'].is_set() or 'prepared_binding' in row:
+            return
+        data = row['data']
+        data.pop('prepared_binding', None)
+        # A client-supplied HTTP status cannot replace the request's host receipt.
+        if data.get('file_evidence') == 'AUTO_VERIFIED_FILE' and data['url'].lower().startswith(('http:', 'https:')):
+            data.pop('file_evidence')
+        if preparation is None:
+            return
+        identity = _identity(row)
+        if not identity:
+            return
+        lookup, video_key = identity[:2]
+        proof = preparation.claim_video(row['account'], lookup, video_key)
+        if not proof:
+            return
+        qualification, verification_id = proof
+        if not re.fullmatch('[a-f0-9]{64}', qualification) or not re.fullmatch('[a-f0-9]{32}', verification_id):
+            return
+        row['prepared_binding'] = _Binding(identity, qualification, verification_id)
+        if data.get('file_evidence') in (None, 'UNVERIFIED'):
+            data['file_evidence'] = 'AUTO_VERIFIED_FILE'
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return  # A missing or stale optional receipt never grants playback authority.
+
+
+def verified_playback(row):
+    """The resident row owns the receipt. Client data cannot supply it."""
+    try:
+        proof = row.get('prepared_binding')
+        # A natural end retains the binding for the final continuation check.
+        return (isinstance(proof, _Binding) and row['state'] in ('submitted', 'playing', 'ended')
+                and not row['cancel'].is_set() and row['data'].get('file_evidence') == 'AUTO_VERIFIED_FILE'
+                and _identity(row) == proof.identity)
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+        return False
 
 
 def resolve_address(provider, item, qualifier):
@@ -32,6 +132,10 @@ def playback_path(root, entry):
 def project_verified(data, root, entry):
     """Carry the exact selected file through picker, replay and continuation."""
     context = entry.get('video_context')
+    if data.get('_next_recheck') is True and data.get('video_context') is not None:
+        from .video_context import checked_video
+        if checked_video(data['video_context']) != context:
+            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
     if context:
         from .video_context import checked_video
         context = checked_video(context)

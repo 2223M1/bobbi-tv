@@ -126,20 +126,40 @@ class PreparedSubtitles:
         from .prepared_index import MOUNT_ROOT
         url = result.get('playback_url') or MOUNT_ROOT + result['path']
         key = (result['request_id'], result['resource_id'], hashlib.sha256(url.encode()).hexdigest())
+        # Keep the completed file verification on this lease even when Kodi
+        # will use embedded tracks. No address or credential enters the key.
+        verification = None
+        if result.get('state') == 'ready' and result.get('qualification'):
+            verification = (result['video_context']['key'], result['qualification'], result['verification_id'])
         now = time.monotonic()
         with self.lock:
             self.pending = {k: v for k, v in self.pending.items() if v[0] > now and k != key}
-            if siblings or result.get('caption'):
+            if verification or siblings or result.get('caption'):
                 if len(self.pending) >= 32:
                     self.pending.pop(next(iter(self.pending)))
-                self.pending[key] = (now + 90, result['account'], result.get('caption'), siblings)
+                self.pending[key] = (now + 90, result['account'], result.get('caption'), siblings, verification)
+
+    def claim_video(self, key, video_key):
+        """Registration consumes the video proof, leaving the sidecars for their worker."""
+        with self.lock:
+            plan = self.pending.get(key)
+            if not plan:
+                return None
+            expires, account, caption, siblings, verification = plan
+            if expires <= time.monotonic() or not verification or verification[0] != video_key:
+                return None
+            if caption or siblings:
+                self.pending[key] = (expires, account, caption, siblings, None)
+            else:
+                del self.pending[key]
+            return verification[1:]
 
     def read(self, key, root, deadline, cancelled):
         with self.lock:
             plan = self.pending.pop(key, None)
         if not plan:
             return None
-        expires, account, caption, choices = plan
+        expires, account, caption, choices, _ = plan
         deadline = min(deadline, expires)
         current = lambda: not cancelled() and time.monotonic() < deadline
         if not current():

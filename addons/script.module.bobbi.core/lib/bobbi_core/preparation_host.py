@@ -221,17 +221,30 @@ class PreparationHost:
     def retire_offline(self, scope, source_hash, files):
         return self.request(_RETIRE_OFFLINE, (source_hash, files), scope)
 
+    def _playback_lease(self, scope):
+        with self.lock:
+            lease = self.lease
+            if (self.state == 'RUNNING' and not self.stop.is_set() and lease is not None
+                    and lease.scope == scope and lease.playback_subtitles is not None):
+                return lease
+
+    def claim_video(self, scope, key, video_key):
+        """Resident registration only. No database, network or IPC on the player thread."""
+        lease = self._playback_lease(scope)
+        if lease is None or not lease.valid():
+            return None
+        proof = lease.playback_subtitles.claim_video(key, video_key)
+        return proof if proof and lease.valid() and not self.stop.is_set() else None
+
     def playback_subtitle(self, scope, key, deadline, cancelled):
         """Resident subtitle worker only. No URL or path comes from the caller."""
         from .runtime_paths import ProfilePath
-        with self.lock:
-            lease = self.lease
-            if self.state != 'RUNNING' or lease is None or lease.scope != scope or lease.playback_subtitles is None:
-                return None
-            reader = lease.playback_subtitles
+        lease = self._playback_lease(scope)
+        if lease is None:
+            return None
         stopped = lambda: self.stop.is_set() or cancelled() or not lease.valid()
         root = ProfilePath('subtitle-browser', profile=self.root)
-        result = reader.read(key, root, deadline, stopped)
+        result = lease.playback_subtitles.read(key, root, deadline, stopped)
         return result if result and not stopped() else None
 
     def request(self, method, body, scope):
