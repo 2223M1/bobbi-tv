@@ -194,6 +194,7 @@ class SourceSelect(BaseWindow):
         self._rendered_keys = []
         self._cursor_after_bind = None
         self._pressed_source = None
+        self._revoked_key = None
         self._quality_items = {}
         self._quality_keys = []
         self.setProperty("playback_error", self.last_error)
@@ -894,6 +895,38 @@ class SourceSelect(BaseWindow):
         if getattr(self, 'source_session', None) and not self._selection_locked:
             self.source_session.reopen()
 
+    def _share_alternative(self, rows, incremental):
+        """Never restore a known broken link ahead of a manual alternative."""
+        session = self.source_session
+        cards = getattr(self, '_display_rows', {})
+        account = getattr(self, '_picker_account', None) or self.item_information.get('_account')
+        restored = getattr(self, '_restore_key', None)
+        if restored and not (incremental and self._source_interacted):
+            old = cards.get(restored)
+            if old and old.shareFailure:
+                self._restore_key = self._restore_position = None
+                self._auto_select_pending = False
+                self._revoked_key = restored if old.shareFailure == 'share_revoked' else None
+        hint = getattr(session, 'revoked_hint', None)
+        if hint and not getattr(self, '_revoked_key', None) and not self._source_interacted:
+            # A fresh search may know fewer external IDs than the first visit.
+            # Require independent current catalogue evidence of the revocation.
+            from bobbi_core.share_failure import recovery_hint
+            self._revoked_key = next((key for key, row in cards.items()
+                if row.shareFailure == 'share_revoked' and row.shareState
+                and recovery_hint(account, row.shareState.get('tuple')) == hint), None)
+        failed = cards.get(getattr(self, '_revoked_key', None))
+        if not failed or failed.shareFailure != 'share_revoked':
+            return None
+        alternate = source_presenter.alternate_share(failed, rows, self.item_information, account)
+        if alternate is None:
+            return None
+        from bobbi_core.share_failure import account_scope
+        from lib.portable import selection_current
+        if account_scope(reader=session.share_reader, timeout=.1) == account and selection_current(self):
+            return alternate
+        return None
+
     def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
         previous_keys = getattr(self, '_rendered_keys', ()) if incremental else ()
         session = getattr(self, 'source_session', None)
@@ -910,6 +943,14 @@ class SourceSelect(BaseWindow):
         if not incremental:
             self._cursor_after_bind = None
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
+        alternate = self._share_alternative(self.list_sources, incremental) if session else None
+        if alternate and (not incremental or not self._source_interacted):
+            # Work on the filtered view before its cap. Only the viewer can
+            # capture this distinct card; a later navigation always wins.
+            self.list_sources = [alternate] + [row for row in self.list_sources if row is not alternate]
+            if not incremental or session.focus_key != key_for(alternate):
+                self._restore_key = key_for(alternate)
+            self._auto_select_pending = False
         selected_key = self._source_cursor()[0] if incremental else getattr(self, '_restore_key', None)
         selected_position = list(previous_keys).index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
@@ -938,7 +979,7 @@ class SourceSelect(BaseWindow):
             hold_order=hold_order,
             pinned_key=pinned_key,
             filter_change=filter_change,
-            recommended_key=getattr(self, '_recommended_key', None),
+            recommended_key=key_for(alternate) if alternate else getattr(self, '_recommended_key', None),
             filter_applied=self.filter_applied,
             filtered_sources=self.filtered_sources,
         )
@@ -992,6 +1033,7 @@ class SourceSelect(BaseWindow):
                 context=context,
                 film_quality=film_quality,
                 recommended=recommended,
+                alternate=source is alternate,
                 aliases=aliases,
                 fields=card_fields,
                 source_key=key if session else None,

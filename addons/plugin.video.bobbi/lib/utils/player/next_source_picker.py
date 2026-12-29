@@ -160,6 +160,9 @@ def picker_request(owner, body):
         reply = dict(media=picker['media'], reason=picker['reason'])
         if row.get('start_failure'):
             reply['failure'] = row['start_failure']
+            if reply['failure'] == 'share_revoked':
+                from bobbi_core.share_failure import recovery_hint
+                reply['revoked_hint'] = recovery_hint(row['account'], row['data'].get('_share_selection'))
         return reply
     if picker['step'] == 'show':
         picker['step'] = 'confirm'
@@ -261,6 +264,9 @@ def open_picker(params):
     except (AttributeError, OSError, KeyError, ValueError, TypeError, RuntimeError):
         return False
     from lib.search import run_search_entry
-    return run_search_entry(dict(mode=media['mode'], ids=json.dumps(media['ids']),
-                                 tv_data=json.dumps(media['tv_data']), query=media['query'],
-                                 force_select=True, skip_cancel_on_back=True), playback_client=client)
+    params = dict(mode=media['mode'], ids=json.dumps(media['ids']),
+                  tv_data=json.dumps(media['tv_data']), query=media['query'],
+                  force_select=True, skip_cancel_on_back=True)
+    if reply.get('revoked_hint'):
+        params['_revoked_hint'] = reply['revoked_hint']
+    return run_search_entry(params, playback_client=client)

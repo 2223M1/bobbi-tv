@@ -23,7 +23,7 @@ from lib.cinema.source_facets import (
 )
 from lib.cinema.source_presentation import source_site_label, source_status
 from lib.domain.source_types import IndexerType
-from lib.domain.torrent import OwnedFile, TorrentStream
+from lib.domain.torrent import OwnedFile, TorrentStream, catalog_identity_matches
 from lib.utils.general.cinema_source_rank import (
     automatic_filename_matches,
     chinese_subtitle_preference,
@@ -131,6 +131,39 @@ def plain_source_badges(value: str) -> str:
 def manual_source_limit(sources: Sequence[TorrentStream], limit: int) -> List[TorrentStream]:
     """Apply one display budget after the complete, provider-neutral ranking."""
     return list(sources[:limit])
+
+
+def alternate_share(revoked, rows, context, scope):
+    """Suggest another link only for the same catalogue work, episode, filename and byte count."""
+    from bobbi_catalog.identity import media_key
+    from bobbi_core.share_failure import matches_card
+    if not isinstance(scope, dict) or not catalog_identity_matches(revoked, context):
+        return None
+    tv = context.get('tv_data') or {}
+    try:
+        media = media_key(context['ids']['tmdb_id'], context.get('mode'), tv.get('season'), tv.get('episode'))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+    def eligible(row, code):
+        return (row.type == 'Direct' and not row.isPack and isinstance(row.guid, str) and isinstance(row.url, str)
+                and type(row.size) is int and row.size > 0 and row.title
+                and ((row.guid.startswith('sharelib:') and row.url.startswith('am6bsharelib://'))
+                     or (row.guid.startswith('qqdocs:') and row.url.startswith('am6bqqdocs://')))
+                and catalog_identity_matches(row, context) and matches_card(row, media, scope, code))
+
+    if not eligible(revoked, 'share_revoked'):
+        return None
+    fallback = None
+    for row in rows:
+        if (row.guid == revoked.guid or row.url == revoked.url or row.title != revoked.title
+                or row.size != revoked.size or not eligible(row, '')):
+            continue
+        if getattr(row, 'verifiedShareFile', False) is True:
+            return row
+        if fallback is None:
+            fallback = row
+    return fallback
 
 
 def apply_display_budget(
@@ -482,6 +515,7 @@ def format_source_card(
     context: Optional[Dict] = None,
     film_quality: bool = False,
     recommended: bool = False,
+    alternate: bool = False,
     aliases: Optional[Dict] = None,
     fields=None,
     source_key: Optional[str] = None,
@@ -600,7 +634,7 @@ def format_source_card(
         if note:
             hint.append(translate(91878, "来源备注：") + note)
     put("version_hint", " · ".join(hint))
-    put("recommendation_status", status or recommendation)
+    put("recommendation_status", status or ("同版备选" if alternate else recommendation))
     put("isPack", str(source.isPack))
     return values
 

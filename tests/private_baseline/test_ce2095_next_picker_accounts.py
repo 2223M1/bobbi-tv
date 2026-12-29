@@ -217,6 +217,14 @@ def test_confirmed_local_share_failure_immediately_offers_a_fresh_manual_search(
     assert scene.clock == 10 and len(scene.commands) == 1
     assert seen == [(scene.active, 'e' * 64, scene.data['url'])]
     assert scene.open() and len(scene.searches) == 1
+    if code == 'share_revoked':
+        from bobbi_core.share_failure import recovery_hint
+        hint = scene.searches[0]['_revoked_hint']
+        assert hint == recovery_hint(scene.active, 'e' * 64)
+        assert hint != recovery_hint(dict(scene.active, epoch=2), 'e' * 64)
+    else:
+        assert '_revoked_hint' not in scene.searches[0]
+    assert scene.searches[0]['force_select'] is True
     assert all('private' not in prompt for prompt in scene.prompts)
     assert '未确认影片' not in scene.prompts[0]
 

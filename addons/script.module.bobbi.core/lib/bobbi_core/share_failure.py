@@ -107,6 +107,26 @@ def card_tuple(card, media):
     return dict(locator=card['url'], guid=card['guid'], title=card['title'], size=card['size'], media=media)
 
 
+def matches_card(row, media, scope, code):
+    """Match a display receipt to one authenticated catalogue file and generation."""
+    state = getattr(row, 'shareState', None)
+    if (not valid_card_state(state) or not scope or scope.get('authenticated') is not True
+            or state['epoch'] != scope.get('epoch') or not scope.get('account_id')
+            or state['account'] != _scope_key(scope) or state['code'] != code
+            or getattr(row, 'shareFailure', '') != code):
+        return False
+    return state['tuple'] == tuple_hash(card_tuple(vars(row), media))
+
+
+def recovery_hint(scope, selection):
+    """Opaque cursor for a confirmed manual re-search. Never a failure receipt."""
+    if (not scope or scope.get('authenticated') is not True or not scope.get('account_id')
+            or type(scope.get('epoch')) is not int or not isinstance(selection, str)
+            or not re.fullmatch('[a-f0-9]{64}', selection)):
+        return ''
+    return hashlib.sha256((_scope_key(scope) + selection).encode('ascii')).hexdigest()
+
+
 def tuple_hash(selected):
     return hashlib.sha256(json.dumps([selected[key] for key in TUPLE_FIELDS],
         ensure_ascii=True, separators=(',', ':'), allow_nan=False).encode('ascii')).hexdigest()

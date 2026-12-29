@@ -1104,6 +1104,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
         share_reader=catalog_context.reader if catalog_context is not None else None)
     # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
     session.movie_years = identity_state.movie_years
+    session.revoked_hint = params.get('_revoked_hint')
     from bobbi_core.search_trace import configure, observe
     if binding is not None and current():
         configure(binding.root('script.module.bobbi.core'), session.epoch)
