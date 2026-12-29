@@ -19,7 +19,9 @@ from test_ce2096_pan_adapters import Transport, png, baidu_saved, baidu_exchange
 @pytest.mark.parametrize('early_controls', [True, False])
 def test_delayed_oninit_keeps_latest_qr_and_status(monkeypatch, early_controls):
     class Control:
-        def setImage(self, value): self.image = value
+        def setImage(self, value, use_cache=True):
+            assert not use_cache
+            self.image = value
         def setLabel(self, value, **kwargs): self.label = value
     class Window:
         def __init__(self, *args):

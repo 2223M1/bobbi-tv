@@ -1,6 +1,7 @@
 """Shared login presentation; protocols and account authority stay separate."""
 from contextlib import contextmanager
 from functools import partial
+from uuid import uuid4
 
 
 def _tr(msg_id, zh_text, en_text):
@@ -79,7 +80,8 @@ def login_dialog(root, prefix, title=None, instruction=None, monitor=None):
     Path(root).mkdir(parents=True, exist_ok=True)
     monitor = monitor or xbmc.Monitor()
     with tempfile.TemporaryDirectory(prefix=prefix, dir=str(root)) as directory:
-        image = Path(directory) / 'login.png'
+        # Kodi may keep a texture after the previous login dialog closes.
+        image = Path(directory) / ('login-' + uuid4().hex + '.png')
         window = None
         try:
             window = create('', title, instruction)
@@ -154,7 +156,7 @@ def create(image, title=None, instruction=None):
             self.getControl(102).setLabel(resolved_instruction, font='Head34' if cinema else 'font24')
             # Kodi may deliver onInit after the asynchronous QR request has
             # already published its image. Never restore the initial blank.
-            self.getControl(101).setImage(self.image)
+            self.getControl(101).setImage(self.image, False)
             self.getControl(103).setLabel(self.message, font='Body26' if cinema else 'font20')
             self.getControl(9001).setLabel(_tr(32003, '取消', 'Cancel'), font='Button28' if cinema else 'font20')
             self.setFocusId(9001)
@@ -169,7 +171,7 @@ def create(image, title=None, instruction=None):
         def set_image(self, value):
             self.image = str(value)
             try:
-                self.getControl(101).setImage(self.image)
+                self.getControl(101).setImage(self.image, False)
             except RuntimeError:
                 pass
 

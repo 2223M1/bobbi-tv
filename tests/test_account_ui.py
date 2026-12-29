@@ -1,4 +1,4 @@
-"""Account UI contract only: mocked Kodi/QR/runtime, no cloud or device I/O."""
+"""Account UI contract with local QR images and mocked Kodi and runtime."""
 from copy import deepcopy
 from pathlib import Path
 import sys
@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_platform import account_manager, cloud115, cloud_ui as ui, runtime
-from bobbi_platform._vendor import segno
 
 
 OLD = {'app': 'os_linux', 'cookies': {'UID': '501_old', 'CID': 'fixture-old', 'SEID': 'fixture-old'}}
@@ -114,7 +113,13 @@ def context(monkeypatch, tmp_path):
         def setLabel(self, label, **kwargs):
             state.labels.append(label)
 
-        def setImage(self, image): pass
+        def setImage(self, image, use_cache=True):
+            assert not use_cache
+            if image:
+                path = Path(image)
+                assert path.parent.parent == tmp_path
+                assert path.read_bytes()[24:26] == b'\x08\x02'
+                state.qr_images.append(path)
 
     class Monitor:
         def abortRequested(self):
@@ -152,16 +157,6 @@ def context(monkeypatch, tmp_path):
         def cancel(self):
             self.cancelled += 1
 
-    def make_qr(value, micro):
-        assert value == 'https://example.invalid/local-qr-fixture' and micro is False
-
-        def save(path, scale, border):
-            state.qr_images.append(Path(path))
-            assert Path(path).parent.parent == tmp_path
-            assert scale == 10 and border == 4
-
-        return SimpleNamespace(save=save)
-
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Monitor=Monitor, executebuiltin=builtin, getSkinDir=lambda: 'skin.bobbi.cinema'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
@@ -172,7 +167,6 @@ def context(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
     monkeypatch.setattr(ui, 'call', call)
     monkeypatch.setattr(ui, 'Login', Login)
-    monkeypatch.setattr(segno, 'make', make_qr)
     monkeypatch.setattr(cloud115, 'save', forbidden)
     monkeypatch.setattr(account_manager, '_write', forbidden)
     monkeypatch.setattr(account_manager.AccountManager, '__init__', forbidden)
@@ -264,6 +258,8 @@ def test_cancel_while_poll_confirms_does_not_commit_late_credentials(context):
     assert ui.login() is False
     assert context.current == OLD
     assert context.flows[0].polled == 1
+    image, = context.qr_images
+    assert not image.exists()
     assert not mutations(context) and not context.builtins
 
 
@@ -273,6 +269,16 @@ def test_kodi_abort_during_wait_does_not_commit(context):
     assert context.current == OLD
     assert context.flows[0].polled == 0
     assert not mutations(context) and not context.builtins
+
+
+def test_115_refresh_uses_a_fresh_texture_and_cleans_up_both_images(context):
+    context.confirmations = [True]
+    context.polls = [cloud115.CloudError('QR_EXPIRED'), ('confirmed', deepcopy(NEW))]
+    assert ui.login() is True
+    first, second = context.qr_images
+    assert first.name != second.name and first.parent != second.parent
+    assert not first.exists() and not second.exists()
+    assert len(mutations(context)) == 1
 
 
 @pytest.mark.parametrize('phase', ['begin', 'poll'])
