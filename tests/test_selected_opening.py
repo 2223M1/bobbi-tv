@@ -18,6 +18,58 @@ from bobbi_torrent.resolver import Resolver
 from bobbi_torrent.stock import Selection
 
 
+@pytest.mark.parametrize('target,bps', [(13, 24772), (9, 88955)])
+def test_initial_trickle_offers_a_choice_before_waiting_the_entire_deadline(target, bps):
+    clock = Clock()
+    owner = FakeOwner(clock)
+    prompts = []
+    owner.wait_for_buffer = lambda detail: prompts.append((clock(), detail)) or False
+
+    class Trickle:
+        def snapshot(self):
+            return False, round(clock() * bps), target * MIB, False
+
+        def detail(self):
+            head = dict(first_byte_ms=500, idle_ms=100, elapsed_ms=round(clock() * 1000),
+                        bytes=self.snapshot()[1], delivery_bps=bps)
+            return dict(ranges=dict(head=head), selected_opening_target=target*MIB)
+
+        wait = staticmethod(owner.wait)
+
+    backend = SimpleNamespace(status=lambda *_: dict(status(FILE), download_speed=20*MIB))
+    with pytest.raises(BackendError) as failure:
+        Resolver(backend, owner, Session([]), clock)._wait_opening(Trickle(), HASH, FILE, 90, lambda *_: None)
+    assert failure.value.code == 'TORRENT_BUFFER_TIMEOUT'
+    (at, detail), = prompts
+    assert 20000 <= round(at * 1000) <= 20500 and detail['wait_reason'] == 'underfed'
+    assert 'reserve_seconds' not in detail
+
+
+def test_head_choice_keeps_cold_start_and_credits_recovery_without_affecting_tail():
+    from collections import deque
+    from bobbi_torrent.resolver import _head_behind
+    samples = deque()
+    head = dict(first_byte_ms=21000, delivery_bps=6000)
+    detail = dict(ranges=dict(head=head), selected_opening_target=13*MIB)
+    for sec in range(21, 26):
+        head.update(elapsed_ms=sec*1000, bytes=1+(sec-21)*6000)
+        assert not _head_behind(samples, detail, 90-sec)
+    head.update(elapsed_ms=26000, bytes=3*MIB)
+    assert not _head_behind(samples, detail, 64)
+    detail['ranges']['tail'] = dict(bytes=0)
+    assert not _head_behind(samples, detail, 1)
+
+
+def test_visible_progress_is_the_selected_file_not_the_swarm_speed():
+    from bobbi_torrent.owner import _buffer_status
+    value = dict(percent=23, received=MIB//2, span=dict(bytes=MIB//2, elapsed_ms=2000, idle_ms=0))
+    pct, text = _buffer_status(value)
+    assert pct == 23 and '0.5 MiB' in text and '256.0 KiB/s' in text
+    value['span']['idle_ms'] = 5200
+    pct, text = _buffer_status(value)
+    assert pct == 23 and '5' in text and '/s' not in text
+
+
 class PacedMedia(Session):
     def __init__(self, clock, length, rate, header_wait=0):
         super().__init__([])

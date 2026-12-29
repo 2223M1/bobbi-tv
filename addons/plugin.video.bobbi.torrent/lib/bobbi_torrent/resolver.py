@@ -1,4 +1,5 @@
 """A bounded exact selection pipeline; no fallback release and no player monitor."""
+from collections import deque
 import json
 from pathlib import PurePosixPath
 import re
@@ -188,6 +189,31 @@ def recheck_play_once(info, file, evidence, request, info_hash, resolution, prot
     rows = manual_candidates(info, request, info_hash, resolution, protocol)
     if file not in rows or (evidence == 'SOLE_ELIGIBLE_FILE' and rows != [file]):
         raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing')
+
+
+def _head_behind(samples, detail, remaining):
+    """Offer a choice for a trickling first read, without changing the read.
+
+    Neither peers nor whole-torrent speed describe this file. Give cold starts
+    a full window after the first byte. Credit a recovering burst immediately.
+    """
+    from .delivery import SLOW_WAIT, WINDOW
+    spans = detail.get('ranges', {})
+    if len(spans) != 1 or 'head' not in spans:
+        return False
+    span = spans['head']
+    if 'first_byte_ms' not in span:
+        return False
+    now, count = span['elapsed_ms'] / 1000, span['bytes']
+    samples.append((now, count))
+    while len(samples) > 1 and samples[1][0] <= now - WINDOW:
+        samples.popleft()
+    age = now - samples[0][0]
+    if now < SLOW_WAIT or age < WINDOW:
+        return False
+    recent = (count - samples[0][1]) / age
+    fastest = max(recent, span.get('delivery_bps', 0))
+    return fastest * remaining < detail['selected_opening_target'] - count
 
 
 class Resolver:
@@ -503,6 +529,7 @@ class Resolver:
         # cadence. Fast reads go straight to the mandatory final identity check.
         poll = self.clock() + 3
         visible_percent = 0
+        head_samples = deque()
         while True:
             owner.active()
             prefer_ready(deadline)
@@ -511,15 +538,18 @@ class Resolver:
                 return
             observation = opening.detail()
             self.buffer_snapshot.update(observation)
-            expired = self.clock() >= deadline
+            remaining = deadline - self.clock()
+            expired = remaining <= 0
             stalled = current_span(observation).get('idle_ms', 0) >= STALL_MS
             slow = observation.get('slow_source') is True
-            if expired or ((slow or stalled) and not extended):
+            if expired or (not extended and (slow or stalled or _head_behind(head_samples, observation, remaining))):
                 if base_ready:
                     return
                 if slow:
                     self.buffer_snapshot['reserve_seconds'] = WINDOW  # existing native dialog
-                reason = 'deadline' if expired else 'underfed' if slow else 'stalled'
+                reason = 'stalled' if stalled and not slow else 'underfed'
+                if expired:
+                    reason = 'deadline'
                 deadline = self._extend_buffer(reason, extended)
                 extended = True
                 opening.continued(deadline)
@@ -542,7 +572,8 @@ class Resolver:
                         resume.set()
                 poll = self.clock() + 3
             visible_percent = max(visible_percent, progress_percent(self.buffer_snapshot, received, target))
-            owner.progress('buffering', visible_percent)
+            owner.progress('buffering', dict(percent=visible_percent, received=received,
+                                             span=current_span(observation)))
             opening.wait(min(.4, max(0, deadline - self.clock())))
 
     def _small_file(self, info_hash, file, deadline, prefer_ready):

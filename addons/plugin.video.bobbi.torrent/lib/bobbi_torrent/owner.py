@@ -141,6 +141,8 @@ class Owner:
         message = None
         if phase == 'offline':
             percent, message = _offline_status(percent)
+        elif phase == 'buffering' and isinstance(percent, dict):
+            percent, message = _buffer_status(percent)
         self._paint(phase, percent, message)
         self.window.setProperty('bobbi_cinema_progress', json.dumps(dict(
             session=self.request_id, request_id=self.request_id,
@@ -184,6 +186,12 @@ class Owner:
                 '当前片源的下载跟不上播放。已缓冲 %.1f MiB，继续等待最多再缓冲 %d 秒。也可返回换源。',
                 'This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source.'
             ) % (detail['selected_opening_bytes'] / 1048576, detail['reserve_seconds'])
+        elif span and detail.get('wait_reason') == 'underfed':
+            from bobbi_core.torrent_startup import CONTINUE_SECONDS
+            message = _tr(None,
+                '片头下载较慢，已读取 %.1f MiB。可返回换源，或再等待 %d 秒。',
+                'Slow start. Read %.1f MiB. Choose another source or wait %d more seconds.'
+            ) % (span['bytes'] / 1048576, CONTINUE_SECONDS)
         elif span and detail.get('wait_reason') == 'stalled':
             message = _tr(32014,
                 '所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。',
@@ -264,6 +272,21 @@ class Owner:
             return False  # An old result cannot retire a new request.
 
 
+def _speed(rate):
+    return f'{rate/1048576:.2f} MiB/s' if rate >= 1048576 else f'{rate/1024:.1f} KiB/s'
+
+
+def _buffer_status(update):
+    span = update['span']
+    label = _tr(None, '本机 BT · 已读取 %.1f MiB', 'Local BT · Read %.1f MiB') % (update['received'] / 1048576)
+    elapsed = span.get('elapsed_ms', 0)
+    if span.get('idle_ms', 0) >= 2000:
+        label += _tr(None, ' · 等待数据 %d 秒', ' · Waiting %d s') % (span['idle_ms'] // 1000)
+    elif elapsed >= 1000 and span.get('bytes'):
+        label += _tr(None, ' · 平均 ', ' · Avg ') + _speed(span['bytes'] * 1000 / elapsed)
+    return update['percent'], label
+
+
 def _offline_status(task):
     state = task.get('state')
     if state in ('mapping', 'checking', 'ready'):
@@ -275,8 +298,7 @@ def _offline_status(task):
     else:
         progress = 0
     if type(rate) is int and rate >= 0:
-        speed = f'{rate/1048576:.2f} MiB/s' if rate >= 1048576 else f'{rate/1024:.1f} KiB/s'
-        label += _tr(None, '  约 ', '  ~') + speed
+        label += _tr(None, '  约 ', '  ~') + _speed(rate)
     return int(progress), label + _tr(None, ' · 取消等待后已提交的任务会继续', ' · Cancel keeps submitted tasks')
 
 
