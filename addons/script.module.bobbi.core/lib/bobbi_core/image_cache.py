@@ -1,8 +1,10 @@
-"""Asynchronous Kodi artwork listener, with a bounded disk cache for public TMDb art only.
+"""Asynchronous Kodi artwork listener, with bounded caches for public TMDb art only.
 
 No API key, cloud credential, arbitrary URL relay, or GUI-thread download.
 The read-only image server is separate from authenticated player control.
 """
+from collections import OrderedDict
+from contextlib import contextmanager
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
@@ -13,10 +15,11 @@ import re
 import secrets
 import socket
 from socketserver import ThreadingMixIn
+import stat
 import tempfile
 from threading import BoundedSemaphore, Event, Lock, Thread
 import time
-from weakref import WeakSet
+from weakref import WeakSet, WeakValueDictionary
 
 from bobbi_core.artwork import ART, _configuration, cache_path, cached_public_file, image_kind, image_path, image_url
 from bobbi_core.metadata_transport import fetch, MetadataError, MAX_BYTES
@@ -24,7 +27,9 @@ from bobbi_core.metadata_transport import fetch, MetadataError, MAX_BYTES
 CACHE_NAME = re.compile(r'[a-f0-9]{64}\.(?:jpg|jpeg|png|webp)')
 MAX_CACHE = 128 * 1024 * 1024
 MAX_FILES = 2048
+HOT_BYTES = 8 * 1024 * 1024
 _services = WeakSet()
+_directories = WeakValueDictionary()
 _services_lock = Lock()
 _registration_lock = Lock()
 
@@ -49,20 +54,33 @@ class _Flight:
         self.done, self.result = Event(), None
 
 
+class _Directory:
+    """One lazy quota index per live artwork directory, including listener handoff."""
+    def __init__(self):
+        self.storage_lock, self.state_lock = Lock(), Lock()
+        self.files, self.size, self.stamp = OrderedDict(), 0, None
+        self.dirty = True
+
+
 class ImageCache:
     def __init__(self, root, stopped=None, transport=fetch, report=lambda code: None,
                  max_bytes=MAX_CACHE, max_files=MAX_FILES):
-        self.root, self.stopped = Path(root), stopped or Event()
+        self.root, self.stopped = Path(root).absolute(), stopped or Event()
         self.transport, self.report = transport, report
         self.max_bytes, self.max_files = max_bytes, max_files
         if any(p.is_symlink() for p in (self.root, *self.root.parents)):
             raise ValueError('IMAGE_CACHE_PATH')
         self.root.mkdir(parents=True, exist_ok=True)
         self._root_info = self.root.stat()
-        self.lock, self.inflight, self.failures = Lock(), {}, {}
+        self.inflight, self.failures = {}, {}
         self._last_report = {}
         # The Kodi owner calls busy(). Never hold its state lock across file IO.
-        self.storage_lock = Lock()
+        # A closing listener and its replacement can briefly own the same root.
+        with _services_lock:
+            key = self.root, self._root_info.st_dev, self._root_info.st_ino
+            self._disk = _directories.setdefault(key, _Directory())
+        self.lock, self.storage_lock = self._disk.state_lock, self._disk.storage_lock
+        self._hot, self._hot_bytes = OrderedDict(), 0
         self.downloads = BoundedSemaphore(6)
         self.last_activity = 0
 
@@ -80,19 +98,77 @@ class ImageCache:
         target = cached_public_file(self.root, self._root_info, path, min(self.max_bytes, MAX_BYTES))
         return None if self.stopped.is_set() else target
 
+    def _directory(self):
+        info = self.root.lstat()
+        if not os.path.samestat(self._root_info, info) or not stat.S_ISDIR(info.st_mode):
+            raise OSError('IMAGE_CACHE_PATH')
+        return info.st_mtime_ns, info.st_ctime_ns
+
+    @staticmethod
+    def _stamp(info):
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+    def _drop_hot(self, target):
+        old = self._hot.pop(target, None)
+        if old:
+            self._hot_bytes -= len(old[1][0])
+
+    def _remember(self, target, stamp, result):
+        with self.lock:
+            self._drop_hot(target)
+            self._hot[target] = stamp, result
+            self._hot_bytes += len(result[0])
+            while self._hot and (self._hot_bytes > HOT_BYTES or len(self._hot) > self.max_files):
+                self._drop_hot(next(iter(self._hot)))
+            if target in self._disk.files:
+                self._disk.files.move_to_end(target)
+
+    def _existing(self, target):
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError('IMAGE_CACHE_PATH')
+        return info
+
     def _cached(self, target):
         try:
-            if target.is_symlink() or not 0 < target.stat().st_size <= MAX_BYTES:
+            self._directory()
+            info = self._existing(target)
+            with self.lock:
+                # In-place edits can change size without changing directory time.
+                if self._disk.files.get(target) != (info.st_size if info else None):
+                    self._disk.dirty = True
+                if not info or not 0 < info.st_size <= min(MAX_BYTES, self.max_bytes):
+                    return None
+                stamp = self._stamp(info)
+                hot = self._hot.get(target)
+                if hot and hot[0] == stamp:
+                    self._hot.move_to_end(target)
+                    if target in self._disk.files:
+                        self._disk.files.move_to_end(target)
+                    return hot[1]
+            with target.open('rb') as stream:
+                if not os.path.samestat(info, os.fstat(stream.fileno())):
+                    return None
+                raw = stream.read(info.st_size + 1)
+            if len(raw) != info.st_size or self._stamp(target.lstat()) != stamp:
                 return None
-            raw = target.read_bytes()
-            kind = media_type(raw)
+            result = raw, media_type(raw)
         except (OSError, MetadataError):
             return None
+        # Never recreate an empty file if a concurrent eviction won.
         try:
-            target.touch()
-        except OSError:
+            os.utime(target, follow_symlinks=False)
+            touched = target.lstat()
+            if not os.path.samestat(info, touched):
+                return result
+            stamp = self._stamp(touched)
+        except (OSError, NotImplementedError):
             pass  # Valid bytes remain readable even on a read-only cache.
-        return raw, kind
+        self._remember(target, stamp, result)
+        return result
 
     def _guard(self, deadline):
         if self.stopped.is_set():
@@ -113,22 +189,15 @@ class ImageCache:
             pass  # Diagnostics must not interrupt a local response.
 
     def get(self, path, deadline):
-        if not ART.fullmatch(path):
+        if not isinstance(path, str) or not ART.fullmatch(path):
             raise MetadataError('ORIGIN')
         self._guard(deadline)
         target = self._file(path)
-        cached = self._cached(target)
-        self._guard(deadline)
-        if cached:
-            return cached
         with self.lock:
-            if self.failures.get(path, 0) > time.monotonic():
-                raise MetadataError('IMAGE_COOLDOWN')
             wait = self.inflight.get(path)
             owner = wait is None
             if owner:
                 wait = self.inflight[path] = _Flight()
-                self.last_activity = time.monotonic()
         if not owner:
             while not wait.done.wait(.05):
                 self._guard(deadline)
@@ -141,8 +210,20 @@ class ImageCache:
                 return cached
             raise MetadataError('IMAGE_UNAVAILABLE')
         downloading = False
-        phase = 'QUEUE'
+        phase = 'CACHE'
         try:
+            # Register the flight before lookup so overlapping misses cannot
+            # start a second download just after a successful publication.
+            cached = self._cached(target)
+            self._guard(deadline)
+            if cached:
+                wait.result = cached
+                return cached
+            with self.lock:
+                self._drop_hot(target)
+                if self.failures.get(path, 0) > time.monotonic():
+                    raise MetadataError('IMAGE_COOLDOWN')
+            phase = 'QUEUE'
             while not self.downloads.acquire(timeout=.05):
                 self._guard(deadline)
             downloading = True
@@ -169,6 +250,8 @@ class ImageCache:
                 wait.result = (raw, kind)
             return wait.result
         except (OSError, ValueError, RuntimeError) as error:
+            if phase == 'CACHE':
+                raise
             stage = error.stage if isinstance(error, MetadataError) else 'IO'
             # A local queue or disk deadline says nothing about the origin.
             if phase == 'FETCH' and stage != 'CANCELLED':
@@ -185,53 +268,89 @@ class ImageCache:
                 self.downloads.release()
             with self.lock:
                 self.inflight.pop(path, None)
-                self.last_activity = time.monotonic()
+                if phase != 'CACHE':
+                    self.last_activity = time.monotonic()
                 wait.done.set()
 
-    def _store(self, target, raw, deadline):
-        temporary, acquired = None, False
+    @contextmanager
+    def _writing(self, deadline):
+        while not self.storage_lock.acquire(timeout=.05):
+            self._guard(deadline)
         try:
-            fd, temporary = tempfile.mkstemp(dir=str(self.root), prefix='.image-')
+            self._guard(deadline)
+            if self._directory() != self._disk.stamp:
+                self._disk.dirty = True
+            yield
+            try:
+                self._disk.stamp = self._directory()
+            except OSError:
+                self._disk.stamp = None
+        finally:
+            self.storage_lock.release()
+
+    def _store(self, target, raw, deadline):
+        if self.max_files < 1 or not 0 < len(raw) <= min(MAX_BYTES, self.max_bytes):
+            return
+        temporary = None
+        try:
+            # Track our own directory changes. Slow writes and fsyncs can still
+            # proceed in parallel without invalidating the quota snapshot.
+            with self._writing(deadline):
+                fd, temporary = tempfile.mkstemp(dir=str(self.root), prefix='.image-')
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            while not self.storage_lock.acquire(timeout=.05):
+            with self._writing(deadline):
+                self._existing(target)  # Do not replace a link or a foreign directory.
+                self._prune(target, deadline, len(raw))
                 self._guard(deadline)
-            acquired = True
-            self._guard(deadline)
-            # Make room before publication: a failed eviction must not admit
-            # another persistent file above quota. Only rebuildable art moves.
-            self._prune(target, deadline, len(raw))
-            self._guard(deadline)
-            os.replace(temporary, target)
-            temporary = None
+                os.replace(temporary, target)
+                temporary = None
+                with self.lock:
+                    self._disk.size += len(raw) - self._disk.files.pop(target, 0)
+                    self._disk.files[target] = len(raw)
+                self._remember(target, self._stamp(target.lstat()), (raw, media_type(raw)))
         finally:
-            if acquired:
-                self.storage_lock.release()
             if temporary is not None:
                 try:
                     Path(temporary).unlink(missing_ok=True)
                 except OSError:
                     pass  # Never delete unknown paths to compensate for IO failure.
 
-    def _prune(self, preserve, deadline, incoming_bytes):
+    def _scan(self, deadline):
         files = []
         with os.scandir(self.root) as entries:
             for entry in entries:
                 self._guard(deadline)
-                item = Path(entry.path)
-                if (item != preserve and CACHE_NAME.fullmatch(entry.name)
-                        and entry.is_file(follow_symlinks=False)):
-                    info = entry.stat(follow_symlinks=False)
-                    files.append((info.st_mtime, item, info.st_size))
-        total, count = incoming_bytes+sum(row[2] for row in files), len(files)+1
-        for _, item, size in sorted(files):
-            if total <= self.max_bytes and count <= self.max_files:
-                break
+                if CACHE_NAME.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                    item = Path(entry.path)
+                    info = item.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                        files.append((info.st_mtime_ns, item, info.st_size))
+        index = OrderedDict((item, size) for _, item, size in sorted(files))
+        self._disk.size = sum(index.values())
+        with self.lock:
+            for item in self._hot:
+                if item in index:
+                    index.move_to_end(item)
+            self._disk.files = index
+            self._disk.dirty = False
+
+    def _prune(self, preserve, deadline, incoming_bytes):
+        if self._disk.dirty:
+            self._scan(deadline)
+        added = incoming_bytes - self._disk.files.get(preserve, 0)
+        count = int(preserve not in self._disk.files)
+        while self._disk.size + added > self.max_bytes or len(self._disk.files) + count > self.max_files:
             self._guard(deadline)
-            item.unlink(missing_ok=True)
-            total, count = total-size, count-1
+            with self.lock:
+                item = next(item for item in self._disk.files if item != preserve)
+            if self._existing(item):
+                item.unlink(missing_ok=True)
+            with self.lock:
+                self._disk.size -= self._disk.files.pop(item)
+                self._drop_hot(item)
 
 
 class _Server(ThreadingMixIn, HTTPServer):
