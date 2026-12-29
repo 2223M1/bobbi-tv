@@ -139,8 +139,12 @@ def test_finished_empty_table_lookup_is_rechecked_before_the_owner_publishes_it(
     assert not p.actor.session.current.get('subtitle') and not p.state.subtitles
 
 
-def test_a_slow_previous_episode_lookup_cannot_supply_a_replay_with_a_reused_request(
-        tracks, product, tmp_path, monkeypatch):
+@pytest.mark.parametrize('elapsed,outcome', [
+    (.5, 'reused_request'), (7.9, 'attach'), (8.1, 'attach'), (11.1, 'attach'),
+    (11.1, 'manual'), (11.1, 'phone'), (32.1, 'timeout'),
+])
+def test_a_slow_previous_episode_lookup_cannot_supply_or_starve_the_next_episode(
+        tracks, product, tmp_path, monkeypatch, elapsed, outcome):
     from bobbi_core.subtitle_candidates import publish
     p = tracks
     p.settings['auto_audio'] = False
@@ -165,16 +169,24 @@ def test_a_slow_previous_episode_lookup_cannot_supply_a_replay_with_a_reused_req
     old_worker = p.actor.subtitle_worker
     try:
         assert started.wait(1)
-        data = selected(product)
-        assert data['request_id'] == p.row['request_id']
+        data = selected(product, 'a' if outcome == 'reused_request' else 'b')
         data.update(url='https://media.example/episode2.mkv', tv_data=dict(season=1, episode=2),
                     _resume_offset_seconds=55)
         handoff(product, data)
+        product.clock[0] += elapsed
     finally:
         release.set()
         old_worker.join(1)
-    product.clock[0] += .5
+    if outcome == 'manual':
+        p.actor.session.current['manual_subtitle'] = True
+    if outcome == 'phone':
+        p.sub_rows, p.sub, p.visible = [dict(index=0, language='eng', isdefault=True),
+                                      dict(index=1, language='jpn')], 1, True
     p.start()
+    if outcome in ('manual', 'phone', 'timeout'):
+        assert p.actor.subtitle_worker is None and episodes == [1]
+        assert not p.state.subtitles and not p.changes()
+        return
     p.actor.subtitle_worker.join(1)
     product.clock[0] += 1.5
     p.actor.tick()
@@ -523,6 +535,50 @@ def test_empty_audio_table_does_not_keep_polling_after_startup(tracks, monkeypat
     assert len(calls) == 1 and not p.changes()
 
 
+@pytest.mark.parametrize('case', ['default', 'no_event', 'stale_index', 'phone', 'osd', 'expired', 'slow', 'settings'])
+def test_audio_table_can_precede_its_cached_current_index(tracks, product, monkeypatch, case):
+    p = tracks
+    p.settings['subtitle_automation'] = False
+    original = kodi.rpc
+    samples = []
+    start = product.clock[0]
+
+    def rpc(method, params):
+        result = original(method, params)
+        if method == 'Player.GetProperties' and 'audiostreams' in params['properties']:
+            elapsed = product.clock[0] - start
+            samples.append(elapsed)
+            if elapsed < 1 or case == 'expired':
+                result['currentaudiostream'] = {'index': 99} if case == 'stale_index' else {}
+            elif case == 'slow':
+                product.clock[0] = start + 2.1
+        return result
+
+    monkeypatch.setattr(kodi, 'rpc', rpc)
+    p.start()
+    for milliseconds in range(50, 1000, 50):
+        product.clock[0] = start + milliseconds / 1000
+        p.actor.tick()
+    assert not p.changes() and 1 <= len(samples) <= 3
+    if case == 'phone':
+        p.audio = 3
+    if case == 'osd':
+        p.row['manual_audio'] = True
+    if case == 'settings':
+        p.settings['auto_audio'] = False
+    product.clock[0] = start + 1.2
+    if case != 'no_event':
+        p.actor.player.onAVChange()
+    p.actor.tick()
+    assert p.changes() == ([AUDIO] if case in ('default', 'no_event', 'stale_index') else [])
+    reads = list(samples)
+    p.audio = 0
+    product.clock[0] = start + (2.1 if case in ('expired', 'slow') else 1.6)
+    for _ in range(5):
+        p.start()
+    assert samples == reads
+
+
 @pytest.mark.parametrize('case', ['settings', 'profile', 'table', 'foreign_file', 'lost_reply', 'late'])
 def test_late_audio_initialization_is_bounded_and_never_replays_an_uncertain_choice(tracks, monkeypatch, case):
     p = tracks
@@ -679,7 +735,7 @@ def test_full_chinese_is_not_replaced_by_another_chinese_track(tracks, language,
     assert not p.changes() and p.actor.subtitle_worker is None
 
 
-@pytest.mark.parametrize('case', ['missing', 'manual', 'attached', 'sc'])
+@pytest.mark.parametrize('case', ['missing', 'manual', 'attached', 'sc', 'hidden', 'gb', 'remembered_off', 'other'])
 def test_an_automatic_listitem_attachment_is_confirmed_against_the_actual_table(tracks, case):
     p = tracks
     p.settings['auto_audio'] = False
@@ -691,11 +747,21 @@ def test_an_automatic_listitem_attachment_is_confirmed_against_the_actual_table(
         p.sub_rows, p.sub, p.visible = [], None, False
     elif case == 'sc':
         p.sub_rows[10].update(name='(External)', language='srd')
+    elif case == 'gb':
+        p.row['data']['subtitles_path'] = ['/profile/Series.GB.ass']
+        p.sub_rows[10].update(name='GB (External)', language='')
+        p.sub, p.visible = 10, False
+    elif case in ('hidden', 'remembered_off', 'other'):
+        p.row['data']['subtitles_path'] = ['/profile/' + name + '.zh.srt']
+        p.sub_rows[10].update(name=name + ' (External)', language='chi')
+        p.sub, p.visible = (3 if case == 'other' else 10), False
+        if case == 'remembered_off':
+            p.row['data']['_resume_offset_seconds'] = 200
     else:
         p.sub_rows[10].update(name=name + ' (External)', language='und')
     p.start()
     assert bool(p.actor.subtitle_worker) == (case == 'missing')
-    assert p.changes() == ([SUBTITLE] if case in ('attached', 'sc') else [])
+    assert p.changes() == ([SUBTITLE] if case in ('attached', 'sc', 'hidden', 'gb') else [])
 
 
 @pytest.mark.parametrize('visible', [True, False])
@@ -734,7 +800,8 @@ def test_observed_phone_change_during_external_file_verification_wins(repeated_b
     assert not p.state.subtitles and not p.changes() and p.row['tracks'].stop.is_set()
 
 
-def test_phone_off_while_the_table_is_still_empty_cancels_the_ready_attachment(repeated_bt, tmp_path):
+@pytest.mark.parametrize('populated', [False, True])
+def test_phone_off_during_an_empty_table_lookup_cancels_the_ready_attachment(repeated_bt, tmp_path, populated):
     from bobbi_core.subtitle_candidates import publish
     p = repeated_bt
     p.sub_rows, p.sub, p.visible = [], None, True
@@ -743,9 +810,12 @@ def test_phone_off_while_the_table_is_still_empty_cancels_the_ready_attachment(r
     saved = publish(b'fixture', '.ass', tmp_path)
     p.row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
     p.visible = False
+    if populated:
+        p.sub_rows = [dict(index=0, language='eng', isdefault=True), dict(index=1, language='zho')]
+        p.sub = 0
     p.advance(2)
     p.actor.tick()
-    assert not p.state.subtitles and p.row['tracks'].stop.is_set()
+    assert not p.changes() and not p.state.subtitles and p.row['tracks'].stop.is_set()
 
 
 @pytest.mark.parametrize('fault', ['account', 'candidate'])
