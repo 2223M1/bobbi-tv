@@ -506,8 +506,6 @@ class Session:
         self.ledger = self.resources.enter_context(Ledger(state / 'resources.sqlite'))
         self.queue = PreparationQueue(self.ledger, account=c['account'], destination=c['destination'])
         self.intake = Intake(self.ledger)
-        self.packs = PackHarvest(self.queue, self.provider, self.catalog, self.selector,
-                                 self.metadata_cache, self._recover_subtitle_metadata, self.lease)
         from .media_probe import qualification_probe
         binary = _optional_ffprobe(c.get('ffprobe'))
         qualifier = CloudQualifier(binary, c['cd2_endpoint'], c['download_capability'], cancelled,
@@ -552,6 +550,9 @@ class Session:
         self.protection_lane = ProtectionLane(protection,
             read=lambda: self._owner_read({'operation': 'resource_snapshot'}))
         self.resources.callback(self.protection_lane.close)
+        self.packs = PackHarvest(self.queue, self.provider, self.catalog, self.selector,
+                                 self.metadata_cache, self._recover_subtitle_metadata, self.lease,
+                                 self.protection_lane.active_file)
         address = None
         if c.get('playback_transport') == 'http':
             from .prepared_transport import resolve_address

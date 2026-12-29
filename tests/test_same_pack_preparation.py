@@ -1,5 +1,6 @@
 """Real Session/SQLite/qualification/atomic projection, with local provider replies."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import PurePosixPath
 
@@ -615,3 +616,120 @@ def test_failed_existing_task_check_cannot_fall_through_to_submit(rig, fault, mo
     rig.drain()
     assert rig.count() == 0 and not rig.cloud.adds
     assert rig.db.execute('SELECT attempts FROM tasks').fetchone()[0] == 0
+
+
+def protect_playback(rig, index, fault=None):
+    """The ordinary resident resource sample, never an advance IPC message."""
+    entry, = [row for row in rig.published() if (row['season'], row['episode']) == COORDINATES[index - 1]]
+    s = rig.service
+    lane = s.protection_lane
+    resource = entry['key']
+    request = format(index, '032x')
+    url = 'http://127.0.0.1:19798/session-' + request
+    if fault != 'unarmed':
+        lane.protection.arm(dict(
+            body=dict(request_id=request, source_info_hash=entry['prepared_source_info_hash']),
+            file=s.ledger.get(resource)), playback_url=url)
+    snapshot = dict(state='playing', request_id=request, resource_id=resource,
+                    url_sha256=sha256(url.encode()).hexdigest())
+    if fault == 'unknown':
+        snapshot = dict(state='unknown')
+    elif fault in ('request_id', 'resource_id', 'url_sha256'):
+        snapshot[fault] = 'other'
+    def owner(operation):
+        assert operation == {'operation': 'resource_snapshot'}
+        return snapshot
+    if lane.future:
+        lane.future.result(timeout=5)
+        lane.tick()
+    s.owner_call = owner
+    lane.due = 0
+    lane.tick()
+    lane.future.result(timeout=5)
+    lane.tick()
+    if fault == 'expired':
+        now = lane.clock()
+        lane.clock = lambda: now + 11
+        lane.due = now + 16
+    return request, resource
+
+
+@pytest.mark.parametrize('group', ['kamigami', 'dbd'])
+def test_continuous_opt_out_playback_rolls_only_the_existing_pack_through_all_specials(rig, group):
+    task, source, videos, body = rig.select(group)
+    rig.drain()
+    for n in range(1, 17):
+        if n in (7, 14):
+            rig.restart()
+            rig.drain()
+        active = protect_playback(rig, n)
+        assert rig.service.protection_lane.active_file() == active
+        rig.drain()
+        assert rig.count() == min(n + 2, 16)
+        assert rig.db.execute('SELECT COUNT(*) FROM preparation_intents').fetchone()[0] == 1
+        assert rig.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 1
+    assert rig.cloud.probes == [source + '-' + str(row['id']) for row in videos]
+    assert len(rig.service.intake.status(body['request_id'])['result']['tasks']) == 1
+    assert not rig.cloud.adds and not rig.queue.status(task)['attempts'] and not rig.reports
+    assert rig.lookups == [(source, True)] and rig.playing
+    lookups, generation = rig.cloud.lookups, rig.queue.generation()
+    rig.playing = False
+    rig.drain()
+    assert rig.cloud.lookups == lookups and rig.queue.generation() == generation
+
+
+@pytest.mark.parametrize('fault', ['unknown', 'unarmed', 'request_id', 'resource_id', 'url_sha256', 'expired'])
+def test_unconfirmed_player_never_advances_an_opt_out_pack(rig, fault):
+    rig.select()
+    rig.drain()
+    before = rig.cloud.lookups
+    protect_playback(rig, 2, fault)
+    rig.drain()
+    assert rig.service.protection_lane.active_file() is None
+    assert rig.count() == 3 and rig.cloud.lookups == before and not rig.cloud.adds
+
+
+def test_replaced_playback_rejects_a_late_opt_out_window(rig):
+    rig.select()
+    rig.drain()
+    protect_playback(rig, 2)
+    rig.tick()
+    assert rig.service.owner[0] == 'pack' and rig.service.future.result(timeout=5)['targets']
+    protect_playback(rig, 1)
+    rig.drain()
+    assert rig.count() == 3 and not rig.cloud.adds
+
+
+def test_transient_failure_rechecks_only_the_still_playing_window_after_backoff(rig):
+    rig.select()
+    rig.drain()
+    protect_playback(rig, 2)
+    row = rig.cloud.jobs.pop()
+    rig.drain()
+    assert rig.count() == 3
+    rig.cloud.jobs.append(row)
+    rig.drain()
+    assert rig.count() == 3
+    rig.now += 60
+    protect_playback(rig, 2)
+    rig.drain()
+    assert rig.count() == 4 and not rig.cloud.adds
+
+
+def test_a_real_in_pack_handoff_can_promote_an_idle_member_without_advancing_the_cursor(rig):
+    rig.select()
+    rig.drain()
+    rig.playing = False
+    rig.tick()
+    rig.tick()
+    assert rig.service.owner[0] == 'worker'
+    rig.playing = True
+    rig.drain()
+    assert rig.count() == 4
+    position = rig.db.execute('SELECT position FROM preparation_pack_jobs').fetchone()[0]
+    assert position == 4
+    protect_playback(rig, 3)
+    rig.drain()
+    assert rig.count() == 5 and rig.db.execute('SELECT position FROM preparation_pack_jobs').fetchone()[0] == position
+    assert rig.db.execute('SELECT COUNT(*) FROM preparation_intents').fetchone()[0] == 1
+    assert not rig.cloud.adds

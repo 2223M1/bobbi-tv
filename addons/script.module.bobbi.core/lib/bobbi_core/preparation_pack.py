@@ -10,7 +10,7 @@ import re
 
 from .ledger_extension import install_extension
 from .metadata_cache import BACKEND, SELECTED_BACKEND, file_table_digest
-from .preparation import IDLE_TARGET, TV_EPISODE, checked_request, finished_task
+from .preparation import IDLE_TARGET, TV_EPISODE, check_mapping, checked_request, finished_task, in_manual_window
 from .source_intent import VIDEO_SUFFIXES, checked_body
 
 
@@ -132,10 +132,12 @@ def bound_metadata(cache, source, context, recover, retained=None):
 class PackHarvest:
     """One page at a time on Session's existing single-owner IO lane."""
 
-    def __init__(self, queue, provider, catalog, selector, cache, recover, lease):
+    def __init__(self, queue, provider, catalog, selector, cache, recover, lease, playback):
         self.queue, self.db = queue, queue.db
         self.provider, self.catalog, self.selector = provider, catalog, selector
         self.cache, self.recover, self.lease = cache, recover, lease
+        self.playback, self.last_playback = playback, None
+        self.playback_retry, self.playback_failures = None, 0
         self.pending = None
         self.retained = None
         # Also closes a crash between acknowledging an intent and scheduling
@@ -222,12 +224,82 @@ class PackHarvest:
         if not origin:
             raise ValueError('Unproved pack origin')
         body['media']['release_title'] = origin['media']['release_title']
-        return dict(body=body, anchor=anchor, proof=proof, origin_id=origin['request_id'],
+        # Playback may already have gathered later members. Never repeat a
+        # provider lookup just to move the independent idle cursor past them.
+        known = set()
+        if job['position'] != _WINDOW:
+            known.update(row[0] for row in self.db.execute('''SELECT media_id FROM preparation_target_schedule
+                WHERE task=? AND origin_id=? LIMIT 4096''', (job['task'], origin['request_id'])))
+        return dict(body=body, anchor=anchor, proof=proof, origin_id=origin['request_id'], known=known,
                     manual=origin['purpose'] == 'manual', observation=task['payload']['provider_observation'])
+
+    def _playing_member(self, resource):
+        """A rolling priority inside this pack, independent of opt-in discovery."""
+        from .episode_sequence import following
+        bindings = self.db.execute('''SELECT b.task,b.media_id,b.version_key,b.evidence FROM prepared_bindings b
+            JOIN tasks t ON t.id=b.task WHERE b.resource=? AND t.provider='115' AND t.account=?
+            AND t.destination=? AND t.state IN ('mapping','ready') LIMIT 2''',
+            (resource, self.queue.account, self.queue.destination)).fetchall()
+        if len(bindings) != 1:
+            return None
+        row = bindings[0]
+        key, media_id, version = row['task'], row['media_id'], row['version_key']
+        pair = TV_EPISODE.fullmatch(media_id)
+        if not pair:
+            return None
+        task, item = self.queue.status(key), self.queue.ledger.get(resource)
+        if (not finished_task(task) or in_manual_window(task['payload'], self.queue.now())
+                or item['state'] != 'ready' or item['suppressed'] or not item['identity_verified']):
+            return None
+        if self.db.execute('''SELECT 1 FROM preparation_pack_jobs WHERE task=? AND media_id=?
+                AND version_key=? AND position=? AND retry_at>=0''',
+                (key, media_id, version, _WINDOW)).fetchone():
+            return None  # The original admission already owns this window.
+        anchor, proof, _ = _target(self.db, task, media_id, version)
+        check_mapping(task, item, dict(anchor, _selection=proof), json.loads(row['evidence']))
+        origin = pack_origin(self.db, key, media_id, version)
+        work = proof['work_identity']
+        if not origin or 'following' not in work:
+            return None
+        season, episode = int(pair[2]), int(pair[3])
+        window = [_media_id(int(pair[1]), *coord) for coord in following(season, episode, work)]
+        known = {candidate for candidate in window if self.db.execute('''SELECT 1 FROM preparation_targets p
+                LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
+                WHERE p.task=? AND p.media_id=? AND (s.priority<? OR EXISTS(
+                    SELECT 1 FROM prepared_bindings b WHERE b.task=p.task AND b.media_id=p.media_id
+                    AND b.version_key=p.version_key)) LIMIT 1''',
+                (key, candidate, IDLE_TARGET)).fetchone()}
+        if len(known) == len(window):
+            return None
+        # Re-prove this member against the original table and release label.
+        # The original receipt stays immutable and no new intent is submitted.
+        file = proof['file']
+        body = dict(origin, media=dict(origin['media'], season=season, episode=episode),
+            selected=dict(source_info_hash=task['source_hash'], torrent_file_id=file['id'],
+                          torrent_path=file['path'], torrent_file_bytes=file['length']))
+        anchor['purpose'] = origin['purpose']
+        state = dict(body=body, anchor=anchor, proof=proof, origin_id=origin['request_id'], known=known,
+                     manual=origin['purpose'] == 'manual', observation=task['payload']['provider_observation'])
+        return dict(job=dict(task=key, position=_WINDOW), snapshot=state)
 
     def next_action(self, playing, *, window=True):
         if self.pending is not None or (playing and not window):
             return None
+        active = self.playback() if playing else None
+        if window and (active != self.last_playback
+                       or (self.playback_retry is not None and self.playback_retry <= self.queue.now())):
+            if active != self.last_playback:
+                self.playback_failures = 0
+            self.last_playback = active
+            self.playback_retry = None
+            if active:
+                try:
+                    rolling = self._playing_member(active[1])
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    rolling = None
+                if rolling:
+                    self.pending = dict(rolling, playback=active)
+                    return self.pending
         # A foreground attempt gets the first turn, including after a restart.
         # Once attempted, even a failed episode must not block its siblings.
         row = self.db.execute('''SELECT j.* FROM preparation_pack_jobs j JOIN tasks t ON t.id=j.task
@@ -298,6 +370,10 @@ class PackHarvest:
             # bounded scan does not imply one provider request per missing file.
             batch, end = remaining[position:position + _PAGE], position + _PAGE
         wanted = {_media_id(media['tmdb_id'], *p): i for i, p in enumerate(batch, 1)}
+        for media_id in state['known']:
+            wanted.pop(media_id, None)
+        if not wanted and position != _WINDOW:
+            return dict(targets=[], position=end, done=end >= len(remaining))
         skip = {_media_id(media['tmdb_id'], *p) for p in coordinates} - wanted.keys()
         proposals = iter_pack_intents(body, metadata, request['account'], request['destination'],
                                      self.selector, catalog, skip_media_ids=skip, include_current=True)
@@ -308,7 +384,10 @@ class PackHarvest:
         if live:
             self.lease.commit(lambda: self.cache.store(metadata))
         targets = []
-        if position == _WINDOW:
+        if 'playback' in plan:
+            if proof['work_identity'].get('following') != verified['work_identity'].get('following'):
+                raise ValueError('Playing episode order changed')
+        elif position == _WINDOW:
             # Old ready rows have no order proof. Refresh only a changed proof
             # on the exact same file, never replace or relabel another version.
             if any(proof['work_identity'].get(key) != verified['work_identity'].get(key)
@@ -340,6 +419,11 @@ class PackHarvest:
         if plan != self.pending:
             return
         self.pending = None
+        if 'playback' in plan:
+            self.playback_failures += 1
+            if self.playback_failures < 3:
+                self.playback_retry = self.queue.now() + self.playback_failures * 60
+            return  # Never advance or consume the durable idle cursor here.
         job = plan['job']
         attempts = job['attempts'] + 1
         retry_at = self.queue.now() + 60 * attempts if attempts < 3 else -1
@@ -354,8 +438,16 @@ class PackHarvest:
         if playing and job['position'] != _WINDOW:
             self.pending = None  # Resume this page only when idle again.
             return False
-        row = self.db.execute('SELECT * FROM preparation_pack_jobs WHERE task=?', (job['task'],)).fetchone()
-        if not row or dict(row) != job or self._snapshot(job) != state:
+        if 'playback' in plan:
+            active = plan['playback']
+            valid = (playing and self.playback() == active and
+                     self._playing_member(active[1]) == dict(job=job, snapshot=state))
+        else:
+            row = self.db.execute('SELECT * FROM preparation_pack_jobs WHERE task=?', (job['task'],)).fetchone()
+            valid = row and dict(row) == job and self._snapshot(job) == state
+        if not valid:
+            if 'playback' in plan:
+                self.last_playback = None
             self.pending = None
             return False
         for request, selection, rank in result['targets']:
@@ -377,6 +469,7 @@ class PackHarvest:
                                    origin_id=state['origin_id'], target_rank=rank)
             except (KeyError, ValueError, TypeError):
                 continue  # A conflicting member cannot displace or block another.
-        self._save(job, result['position'], -1 if result['done'] else self.queue.now() + 1, 0)
+        if 'playback' not in plan:
+            self._save(job, result['position'], -1 if result['done'] else self.queue.now() + 1, 0)
         self.pending = None
         return True

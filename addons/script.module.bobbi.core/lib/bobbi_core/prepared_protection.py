@@ -135,6 +135,10 @@ class PreparedProtection:
                     db.execute('DELETE FROM prepared_playback_protection WHERE request=?', (row['request'],))
         # Slow IO does not extend the observation's freshness window.
         self._gate(True, at=now-age)
+        if not idle:
+            # A scheduling hint for this already-playing, already-protected
+            # resource only. It grants no playback or transfer permission.
+            return snapshot['request_id'], snapshot['resource_id']
 
 
 class ProtectionLane:
@@ -145,6 +149,11 @@ class ProtectionLane:
         self.protection, self.read, self.clock = protection, read, clock
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='cinema-resource-observation')
         self.future, self.due = None, 0.0
+        self._confirmed = None
+
+    def active_file(self):
+        if self._confirmed and 0 <= self.clock() - self._confirmed[0] <= 10:
+            return self._confirmed[1]
 
     def _sample(self):
         began = self.clock()
@@ -158,11 +167,13 @@ class ProtectionLane:
             except Exception:
                 result = None
                 age = 0
-            self.protection.observe(result, age=age)
+            confirmed = self.protection.observe(result, age=age)
+            self._confirmed = (sampled, confirmed) if confirmed else None
             self.future, self.due = None, self.clock() + 5
         if self.future is None and self.clock() >= self.due:
             self.future = self.executor.submit(self._sample)
 
     def close(self):
         self.executor.shutdown(wait=True)  # Python 3.8; at most one IO future.
+        self._confirmed = None
         self.protection.observe(None)
