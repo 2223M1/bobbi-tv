@@ -21,7 +21,13 @@ SKIN = ROOT / 'addons/skin.bobbi.cinema/1080p'
 
 @pytest.fixture
 def episodes(product, pad, monkeypatch):
-    """Use the real resident OSD. Only the prepared-index lookup returns fixture episodes."""
+    """Use the real resident OSD and a fixed sequence of prepared episodes."""
+    from lib.services import startup_tracks
+
+    # Startup preferences can independently send Player.SetSubtitle on AV
+    # start. Keep the remote command log exclusive to the tested interaction.
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: None)
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
     actor, state, session = product.actor, product.state, product.actor.session
     settings = dict(cinema_continuity_enabled=True, autoscrape_next_episode=False,
                     playnext_threshold='1')
