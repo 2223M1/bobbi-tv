@@ -353,7 +353,7 @@ def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypa
     from bobbi_torrent import opening
     # Force this IO edge independently of the measured-rate policy above.
     monkeypatch.setattr(opening, 'duration_hint', lambda _: 1500)
-    monkeypatch.setattr(Delivery, 'for_file', lambda _, head, tail, piece: Delivery(MIB, time.monotonic(), head.received))
+    monkeypatch.setattr(Delivery, 'for_file', lambda _, head, tail: Delivery(MIB, time.monotonic(), head.received))
     monkeypatch.setattr(opening, 'STALL_MS', 250)
     length = 600*MIB if case == 'adjacent_body' else GIB+1
     row = dict(FILE, length=length)

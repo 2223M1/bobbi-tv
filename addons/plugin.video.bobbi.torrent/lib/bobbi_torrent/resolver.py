@@ -411,7 +411,7 @@ class Resolver:
         if file['length'] <= SMALL_FILE:
             info = self._small_file(info_hash, file, deadline, prefer_ready)
         else:
-            info = self._seekable_opening(info_hash, file, deadline, prefer_ready, info.get('torrent_size'))
+            info = self._seekable_opening(info_hash, file, deadline, prefer_ready)
         owner.active()
         self.phase('final_selection')
         owner.protocol.validate_torrent_resolution(owner.request_id, resolution, info_hash)
@@ -428,19 +428,13 @@ class Resolver:
         return dict(info_hash=info_hash, file=file, resolution=resolution, file_evidence=evidence,
                     url=backend.stream_url(info_hash, file))
 
-    def _seekable_opening(self, info_hash, file, deadline, prefer_ready, torrent_size=None):
-        from .delivery import SHORT_LIMIT
+    def _seekable_opening(self, info_hash, file, deadline, prefer_ready):
         backend, owner = self.backend, self.owner
         chunk = getattr(owner, 'cache_chunk_size', lambda: None)()
         opening = backend.selected_opening(info_hash, file, chunk, deadline)
-        lookup = (type(torrent_size) is int and torrent_size >= file['length'] > SHORT_LIMIT
-                  and deadline - self.clock() >= 1)
-        if lookup:
-            opening.piece_ready.clear()
         try:
             with opening:
-                self._wait_opening(opening, info_hash, file, deadline, prefer_ready,
-                                   torrent_size if lookup else None)
+                self._wait_opening(opening, info_hash, file, deadline, prefer_ready)
         finally:
             # Include the final blocked or cancelled span, after the worker joins.
             self.buffer_snapshot.update(opening.detail())
@@ -455,7 +449,7 @@ class Resolver:
         selected_file_unchanged(info, file)
         return info
 
-    def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready, torrent_size=None):
+    def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready):
         from bobbi_core.torrent_startup import continued_buffer_seconds
         from .opening import STALL_MS, current_span, progress_percent
         backend, owner = self.backend, self.owner
@@ -471,19 +465,6 @@ class Resolver:
             finished, received, target, base_ready = opening.snapshot()
             if finished:
                 return
-            if torrent_size is not None and received:
-                # MatriX may publish the file list before attaching the cache.
-                # Its first successful read proves that the cache now exists.
-                local = getattr(owner, 'check_cancelled', owner.active)
-                def active():
-                    local()
-                    if opening.done.is_set():
-                        opening.snapshot()  # A failed reader interrupts this optional request.
-                if deadline - self.clock() >= .25:
-                    opening.piece_bytes = backend.large_piece_bytes(info_hash, torrent_size, deadline, active)
-                opening.piece_ready.set()
-                torrent_size = None
-                continue
             observation = opening.detail()
             self.buffer_snapshot.update(observation)
             reserve = self.buffer_snapshot.get('underfed') is True
