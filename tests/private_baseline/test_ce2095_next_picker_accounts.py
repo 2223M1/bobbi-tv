@@ -234,3 +234,29 @@ def test_transient_or_unrelated_share_failure_never_opens_a_picker_early(scene):
     scene.owner.host.streams = NS(failed_start=lambda *args: None)
     scene.owner.tick()
     assert not scene.commands and scene.owner.session.current['state'] == 'submitted'
+
+
+@pytest.mark.parametrize('decision', ['accept', 'hidden', 'end', 'foreign', 'invalidated'])
+def test_only_resident_order_can_route_an_eof_offer_to_a_special(scene, metadata, monkeypatch, decision):
+    row = scene.owner.session.current
+    metadata.rows[0] = [NS(episode_number=1, name='Special', air_date='2010-01-01')]
+    metadata.rows[1].pop()
+    row['data'].update(following=[[1, 2]], _continuation_order=[[1, 2]])
+    row.update(state='ended', next_final_checked=True, terminal=scene.clock - 1,
+               _continuation_order=[] if decision == 'end' else [[0, 1]])
+    if decision == 'foreign':
+        row['data']['tv_data']['season'] = 2
+    if decision == 'hidden':
+        monkeypatch.setattr(utils, 'get_setting', lambda key, *_: key != 'include_tvshow_specials')
+    picker.offer(scene.owner, row)
+    if decision in ('hidden', 'end', 'foreign'):
+        assert not scene.commands and not scene.searches and not metadata.calls
+        return
+    if decision == 'invalidated':
+        scene.on_answer = lambda: scene.active.update(epoch=scene.active['epoch'] + 2)
+        assert not scene.open() and not scene.searches
+        return
+    assert scene.open()
+    selected, = scene.searches
+    assert json.loads(selected['tv_data']) == dict(season=0, episode=1, name='Special')
+    assert selected['force_select'] and 'following' not in selected and not scene.open()

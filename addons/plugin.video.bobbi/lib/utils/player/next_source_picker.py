@@ -11,61 +11,79 @@ from uuid import uuid4
 
 
 def _position(data):
-    if data.get('mode') not in ('tv', 'anime', 'episode'):
-        return None
-    try:
-        values = ((data.get('ids') or {})['tmdb_id'], (data.get('tv_data') or {})['season'],
-                  (data.get('tv_data') or {})['episode'])
-        if all(type(v) in (str, int) and re.fullmatch('[1-9][0-9]{0,8}', str(v)) for v in values):
-            return tuple(map(int, values))
-    except (KeyError, TypeError, ValueError):
-        return None
+    from bobbi_core.prepared_continuity import position
+    return position(data)
 
 
-def target_episode(current, cancelled):
-    """Prove the adjacent aired catalogue episode, including a season boundary."""
+def target_episode(current, cancelled, *, evidence=None):
+    """Confirm the first aired target, using only the resident's order if present."""
     position = _position(current)
     if not position or cancelled():
         return None
+    from bobbi_core.episode_sequence import following
     from lib.clients.tmdb.detail_cache import season_page_params, value
     from lib.clients.tmdb.utils.utils import tmdb_get
     tmdb, season, episode = position
-    # The directory already warms this precise lean page. The unqualified
-    # request has a different cache key and appends trailers/images/credits.
-    def page(number):
-        return tmdb_get('season_details', season_page_params(tmdb, number, 'en-US'))
-    details = page(season)
-    if cancelled():
+    try:
+        window = following(season, episode, evidence)
+    except ValueError:
         return None
-    episodes = value(details, 'episodes') or []
-    numbers = [value(row, 'episode_number') for row in episodes]
-    # A stale/out-of-range current episode is not a season-ending receipt.
-    if any(type(n) is not int for n in numbers) or numbers.count(episode) != 1:
+    if not window:
         return None
-    next_season, next_episode = season, episode + 1
-    if next_episode not in numbers:
-        if any(type(number) is int and number > episode for number in numbers):
-            return None  # A gap is not permission to skip an episode.
-        show = tmdb_get('tv_details', tmdb)
-        if cancelled():
+    next_season, next_episode = window[0]
+    if next_season == 0:
+        from .continuity import specials_visible
+        if not specials_visible():
             return None
-        seasons = [value(row, 'season_number') for row in value(show, 'seasons') or []]
-        if season + 1 not in seasons:
+
+    # The directory already warms this precise lean page. Do not refetch
+    # artwork, credits or a different release's episode order.
+    def page(number):
+        details = tmdb_get('season_details', season_page_params(tmdb, number, 'en-US'))
+        declared = value(details, 'season_number', number)
+        if cancelled() or type(declared) is not int or declared != number:
+            return {}
+        rows = {}
+        for row in value(details, 'episodes') or []:
+            n = value(row, 'episode_number')
+            row_season, show = value(row, 'season_number', number), value(row, 'show_id', tmdb)
+            if (type(n) is not int or n <= 0 or n in rows
+                    or type(row_season) is not int or row_season != number
+                    or type(show) is not int or show != tmdb):
+                return {}
+            rows[n] = row
+        return rows
+
+    rows = page(season)
+    if episode not in rows:
+        return None
+    if next_season != season and (len(rows) != episode or max(rows) != episode):
+        return None  # A conflicting browser page cannot redirect an explicit boundary.
+    if next_season == season and next_episode not in rows:
+        # Older manual recovery can still confirm a complete regular season
+        # from the browser. Never replace a missing explicit first target.
+        if (evidence and 'following' in evidence) or not season or len(rows) != episode or max(rows) != episode:
+            return None
+        show = tmdb_get('tv_details', tmdb)
+        if cancelled() or value(show, 'id', tmdb) != tmdb:
+            return None
+        summaries = value(show, 'seasons') or []
+        seasons = [value(row, 'season_number') for row in summaries]
+        if (any(type(n) is not int for n in seasons)
+                or seasons.count(season) != 1 or seasons.count(season + 1) != 1):
+            return None
+        count = value(summaries[seasons.index(season)], 'episode_count', episode)
+        if type(count) is not int or count != episode:
             return None
         next_season, next_episode = season + 1, 1
-        details = page(next_season)
-        if cancelled():
-            return None
-        episodes = value(details, 'episodes') or []
-    matches = [row for row in episodes if value(row, 'episode_number') == next_episode]
-    if len(matches) != 1 or type(value(matches[0], 'episode_number')) is not int:
-        return None
-    target = matches[0]
+    if next_season != season:
+        rows = page(next_season)
+    target = rows.get(next_episode)
     try:
-        if date.fromisoformat(value(target, 'air_date')) > date.today():
+        if not target or date.fromisoformat(value(target, 'air_date')) > date.today() or cancelled():
             return None
     except (AttributeError, TypeError, ValueError):
-        return None  # Unknown/future release dates must not advance unattended.
+        return None  # Unknown/future release dates cannot authorize a prompt.
     from lib.utils.player.direct_continuity import episode_data
     data = episode_data(current, next_season, next_episode)
     data.update(mode='tv', autoplay=False, query=current.get('query') or current.get('title', ''))
@@ -145,7 +163,7 @@ def picker_request(owner, body):
         if (media and isinstance(view, str) and re.fullmatch('[0-9a-f]{64}', view)
                 and row['state'] in ('submitted', 'playing') and not row.get('picker')
                 and session.current_request(body.get('request_id'))):
-            row['picker'] = dict(media=media, view=view)
+            row['picker'] = dict(media=observed or media, view=view)
         return {}
 
     picker = row.get('picker')
@@ -158,6 +176,8 @@ def picker_request(owner, body):
     if picker['step'] == 'read':
         picker['step'] = 'show'
         reply = dict(media=picker['media'], reason=picker['reason'])
+        if picker['reason'] == 'next' and 'following' in picker:
+            reply['following'] = picker['following']
         if row.get('start_failure'):
             reply['failure'] = row['start_failure']
             if reply['failure'] == 'share_revoked':
@@ -193,6 +213,21 @@ def offer(owner, row):
           and (row.get('data') or {}).get('file_evidence') not in PLAY_ONCE_EVIDENCE):
         if owner.session.clock() - row['terminal'] < .25:
             return
+        position = _position(picker['media'])
+        if not position or position != _position(row.get('data') or {}):
+            row.pop('picker', None)
+            return
+        if '_continuation_order' in row:
+            from bobbi_core.episode_sequence import following
+            picker['following'] = following(*position[1:], {'following': row['_continuation_order']})
+        if picker.get('following') == [] or (position[1] == 0 and 'following' not in picker):
+            row.pop('picker', None)
+            return
+        if picker.get('following') and picker['following'][0][0] == 0:
+            from .continuity import specials_visible
+            if not specials_visible():
+                row.pop('picker', None)
+                return
         reason = 'next'
     else:
         return
@@ -239,7 +274,7 @@ def open_picker(params):
                 return False
             from bobbi_core.metadata_transport import request_budget
             with request_budget(monotonic() + 3, cancelled=cancelled, quiet=True):
-                media = target_episode(media, cancelled)
+                media = target_episode(media, cancelled, evidence=reply)
             if not media:
                 return False
             episode = media['tv_data']

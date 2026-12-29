@@ -218,3 +218,175 @@ def test_stock_observed_torrent_tuple_is_scoped_to_this_episode(proved, change):
         assert outcome['_bt_next_selected']['torrent_file_id'] != current['file_id']
     else:
         assert outcome is None
+
+
+def _episode(season, episode, file_id, *, source='c', version='b', directory='Series'):
+    name = 'Series.S%02dE%02d.%d.mkv' % (season, episode, file_id)
+    file = dict(source_info_hash=source * 40, torrent_file_id=file_id, torrent_path=directory + '/' + name,
+                torrent_file_bytes=1000 + file_id)
+    context = video_identity('tmdb:tv:1:s%d:e%d' % (season, episode), version * 64, file)
+    return dict(key='%064x' % file_id, title=name, path='/115open/inbox/' + file['torrent_path'],
+                prepared_file_id='file-%d' % file_id, prepared_source_info_hash=source * 40,
+                prepared_account='legacy', prepared_version_key=version * 64, prepared_qualification='d' * 64,
+                video_context=context, state='qualified', season=season, episode=episode, bytes=file['torrent_file_bytes'])
+
+
+def _pair(proved, current, target):
+    first, other = _episode(*current, 1), _episode(*target, 2)
+    first['following'] = [list(target)]
+    proved.index.update(prepared_schema=2, account_scope=deepcopy(proved.current['_account']))
+    proved.index['titles'][0]['sources'] = [other, first]
+    proved.current.pop('_bt_current_selected')
+    proved.current.update(tv_data=dict(season=current[0], episode=current[1]), is_torrent=False,
+        video_context=deepcopy(first['video_context']), prepared_resource_id=first['key'],
+        prepared_source_info_hash=first['prepared_source_info_hash'], prepared_version_key=first['prepared_version_key'],
+        url='http://127.0.0.1:19798/static/selected', file_evidence='AUTO_VERIFIED_FILE')
+    proved.proof.update(anchor=deepcopy(first['video_context']), following=deepcopy(first['following']),
+        next=dict(video_context=deepcopy(other['video_context']), source_title=other['title'], account='legacy'))
+    return first, other
+
+
+@pytest.mark.parametrize('start,target', [((1, 13), (0, 1)), ((0, 1), (0, 2)), ((2, 8), (3, 1))])
+@pytest.mark.parametrize('transport', ['bt', '115'])
+def test_one_verified_boundary_for_both_transports(proved, monkeypatch, start, target, transport):
+    from lib.utils.kodi import utils
+    monkeypatch.setattr(utils, 'get_setting', lambda key, _: key == 'include_tvshow_specials')
+    first, other = _pair(proved, start, target)
+    if transport == '115':
+        proved.status['result'].clear()
+    else:
+        proved.index['titles'].clear()
+    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    assert result['tv_data'] == {'season': target[0], 'episode': target[1]}
+    assert result['_next_transport'] == transport and result['_next_recheck']
+    assert result['video_context'] == other['video_context']
+    assert proved.current['_continuation_order'] == first['following']
+    assert '_continuation_order' not in result
+
+
+@pytest.mark.parametrize('change', ['hidden', 'legacy-special', 'missing-first', 'ended', 'bad-order',
+    'disagree', 'wrong-episode', 'once', 'sole', 'account', 'duplicate', 'foreign-version', 'same-file'])
+def test_no_fabricated_adjacency_or_automatic_version_switch(proved, monkeypatch, change):
+    from lib.utils.kodi import utils
+    monkeypatch.setattr(utils, 'get_setting', lambda *_: change != 'hidden')
+    first, other = _pair(proved, (0, 1), (0, 2))
+    rows = proved.index['titles'][0]['sources']
+    rows.append(_episode(0, 3, 3))  # A later ready episode is not a substitute.
+    proved.current.update(following=[[0, 2]], work_identity={'following': [[0, 2]]})
+    if change == 'legacy-special':
+        first.pop('following')
+        proved.proof.pop('following')
+    elif change == 'missing-first':
+        first['following'].append([0, 3])
+        proved.proof['following'].append([0, 3])
+        rows.remove(other)
+        proved.proof['next'] = None
+    elif change in ('ended', 'bad-order'):
+        first['following'] = proved.proof['following'] = [] if change == 'ended' else [[0, 3]]
+    elif change == 'disagree':
+        proved.proof['following'] = []
+    elif change == 'wrong-episode':
+        proved.current['video_context'] = _episode(1, 1, 1)['video_context']
+    elif change in ('once', 'sole'):
+        proved.current['file_evidence'] = 'USER_CONFIRMED_FILE' if change == 'once' else 'SOLE_ELIGIBLE_FILE'
+    elif change == 'account':
+        proved.index['account_scope']['epoch'] += 2
+    elif change == 'duplicate':
+        rows.append(_episode(0, 2, 4))
+    elif change in ('foreign-version', 'same-file'):
+        if change == 'foreign-version':
+            other.update(_episode(0, 2, 2, version='f'))
+        else:
+            video = other['video_context']
+            other['video_context'] = video_identity(video['media_id'], video['release_key'],
+                dict(video['selected'], torrent_file_id=1))
+        proved.proof['next']['video_context'] = other['video_context']
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session) is None
+    if change == 'ended':
+        assert proved.current['_continuation_order'] == []
+    if change == 'missing-first':
+        assert proved.current['_continuation_order'] == [[0, 2], [0, 3]]
+    if change in ('bad-order', 'disagree', 'legacy-special'):
+        assert '_continuation_order' not in proved.current
+
+
+@pytest.mark.parametrize('damage', ['resource', 'path', 'tuple', 'source', 'token', 'unqualified', 'account'])
+def test_current_entry_is_rechecked_before_using_its_order(proved, damage):
+    first, other = _pair(proved, (1, 12), (2, 1))
+    proved.status['result'].clear()
+    if damage == 'resource':
+        proved.current['prepared_resource_id'] = other['key']
+    elif damage == 'path':
+        proved.current['url'] = proved.index['mount_root'] + other['path']
+    elif damage == 'tuple':
+        proved.current['video_context'] = _episode(1, 12, 7)['video_context']
+    elif damage == 'source':
+        proved.current['prepared_source_info_hash'] = 'f' * 40
+    elif damage == 'token':
+        first.pop('prepared_qualification')
+    elif damage == 'unqualified':
+        first['state'] = 'checking'
+    else:
+        first['prepared_account'] = 'other'
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session) is None
+
+
+def test_http_picks_the_same_pack_then_its_real_directory_and_never_preview_replacement(proved):
+    first, other = _pair(proved, (1, 3), (2, 1))
+    proved.status['result'].clear()
+    rows = proved.index['titles'][0]['sources']
+    mirror = _episode(2, 1, 4, source='a')
+    distant = _episode(2, 1, 5, directory='Other')
+    rows[:] = [mirror, first, distant, other]
+    chosen = bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True)
+    assert chosen['video_context'] == other['video_context']
+    rows.remove(other)
+    proved.current['_continuation_video_context'] = chosen['video_context']
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session, fresh=True) is None
+    assert all(method == 'status' for method, _, _ in proved.calls)
+    rows.remove(distant)
+    proved.current.pop('_continuation_video_context')
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True) is None
+    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    assert result['video_context'] == mirror['video_context']
+
+
+def test_advance_receipt_uses_its_own_request_but_must_still_match_current_episode(proved):
+    first, other = _pair(proved, (1, 4), (2, 1))
+    proved.index['titles'][0]['sources'].remove(other)
+    request = '9' * 32
+    proved.current['_continuation_request_id'] = proved.status['request_id'] = proved.proof['request_id'] = request
+    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    assert result['_next_transport'] == 'bt' and result['video_context'] == other['video_context']
+    assert proved.calls[0][1] == {'request_id': request}
+    assert result['request_id'] not in (request, proved.current['request_id'])
+    proved.proof['anchor'] = other['video_context']
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session) is None
+
+
+@pytest.mark.parametrize('change', ['none', 'manual', 'id', 'path', 'unscoped', 'stale'])
+def test_local_bt_without_intake_only_matches_its_verified_cloud_tuple(proved, change):
+    first, other = _pair(proved, (1, 8), (2, 1))
+    proved.status['result'].clear()
+    selected = first['video_context']['selected']
+    for key in ('prepared_version_key', 'prepared_resource_id', 'prepared_source_info_hash', 'video_context'):
+        proved.current.pop(key)
+    file = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])
+    proved.current.update(resolved_backend='local_torrserver', file_id=file['id'], torrent_path=file['path'],
+                          _torrent=dict(info_hash=selected['source_info_hash'], file=file))
+    if change == 'manual':
+        proved.current['file_evidence'] = 'USER_CONFIRMED_FILE'
+    elif change == 'id':
+        proved.current['file_id'] = file['id'] = 7
+    elif change == 'path':
+        proved.current['torrent_path'] = file['path'] = 'Other/Series.mkv'
+    elif change == 'unscoped':
+        proved.index.pop('account_scope')
+    elif change == 'stale':
+        proved.session.account_current = lambda _: False
+    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True)
+    if change == 'none':
+        assert result['video_context'] == other['video_context'] and result['_next_transport'] == '115'
+        assert 'prepared_resource_id' not in proved.current
+    else:
+        assert result is None

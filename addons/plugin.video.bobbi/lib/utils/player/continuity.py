@@ -3,113 +3,51 @@
 Exact autoplay requires a qualified prepared binding and the verified current
 release key. Filename-family matching is legacy compatibility, never its proof.
 """
-import re
-from uuid import uuid4
 from urllib.parse import quote
 
 from lib.cinema import _shared  # dependency bootstrap
-from bobbi_core.release_names import family, specifications
+from bobbi_core.prepared_continuity import same_version
 
 CLOUD_ROOT = '/storage/videos/Clouddrive/CloudDrive'
 HEAD_BYTES = 8 * 1024 * 1024
 
 
-
-
-
-
-def same_version(current, candidate):
-    # Exact normalized release family preserves episode-independent group,
-    # edition, audio and subtitle tags. Do not equate just "1080p" with a release.
-    a, b = family(current), family(candidate)
-    return bool(a and a == b and specifications(current) == specifications(candidate))
-
-
-def next_cloud_data(current, index):
-    if current.get('mode') not in ('tv', 'anime', 'episode'):
-        return None
-    if current.get('selection_policy') == 'exact' and not re.fullmatch(
-            '[0-9a-f]{64}', str(current.get('prepared_version_key', ''))):
-        return None  # Retry when the current-source preparation proves its family.
-    ids, tv = current.get('ids') or {}, current.get('tv_data') or {}
+def specials_visible():
     try:
-        season, episode = int(tv['season']), int(tv['episode'])
-    except (KeyError, TypeError, ValueError):
-        return None
-    if season < 1 or episode < 1 or not ids.get('tmdb_id'):
+        from lib.utils.kodi.utils import get_setting
+        return get_setting('include_tvshow_specials', False) is True
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return False
+
+
+def next_cloud_data(current, index, *, step=None):
+    from bobbi_core.prepared_continuity import episode_step
+    if step is None:
+        try:
+            step = episode_step(current, index)
+            if step and step.target and step.target[0] == 0 and not specials_visible():
+                return None
+        except (KeyError, TypeError, ValueError):
+            return None
+    if not step or not step.cloud:
         return None
     from lib.clients.bobbi_library import local_path
-    target = (season, episode + 1)
-    # No season skipping, no missing-episode skipping, no near-title lookup.
-    eligible = []
-    for title in index.get('titles', []):
-        if title.get('kind') != 'tv' or str(title.get('tmdb_id')) != str(ids['tmdb_id']):
-            continue
-        # Additional-track variants require both exact current/next records,
-        # same-pack provenance and actual primary audio/video demux evidence.
-        # Legacy or unprepared titles keep the existing strict family policy.
-        anchors = []
-        if current.get('selection_policy') == 'exact':
-            from lib.utils.general.cinema_source_dedupe import _normalized_btih
-            source_hash = _normalized_btih(current.get('prepared_source_info_hash') or current.get('info_hash'))
-            for candidate in title.get('sources', []):
-                if (source_hash and (candidate.get('season'), candidate.get('episode')) == (season, episode)
-                        and candidate.get('prepared_version_key') == current.get('prepared_version_key')
-                        and candidate.get('prepared_source_info_hash') == source_hash
-                        and (not current.get('prepared_resource_id')
-                             or candidate.get('key') == current['prepared_resource_id'])):
-                    anchors.append(candidate)
-        for entry in title.get('sources', []):
-            if (entry.get('season'), entry.get('episode')) != target:
-                continue
-            # Exact automatic playback must pass through the prepared-resource
-            # revalidation in player.run(), never a filename-only legacy entry.
-            if current.get('selection_policy') == 'exact' and (
-                    entry.get('state') != 'qualified'
-                    or not all(isinstance(entry.get(key), str) and entry[key] for key in
-                               ('key', 'prepared_version_key', 'prepared_source_info_hash'))):
-                continue
-            version = current.get('prepared_version_key')
-            compatible_variant = False
-            if version and entry.get('prepared_version_key') != version and len(anchors) == 1:
-                from bobbi_core.pack_media_equivalence import compatible_next
-                from bobbi_core.episode_revision import qualified_next
-                compatible_variant = qualified_next(anchors[0], entry) or compatible_next(anchors[0], entry)
-            if ((version and entry.get('state') == 'qualified' and entry.get('prepared_version_key') == version)
-                    or compatible_variant
-                    or (not version and same_version(current.get('source_title', ''), entry.get('title', '')))):
-                eligible.append(entry)
-    if not eligible:
-        return None
-    # Multiple mirrors of the same release: stay in the current parent first.
-    current_parent = str(current.get('url', '')).rsplit('/', 1)[0]
-    eligible.sort(key=lambda e: local_path(index['mount_root'], e['path']).rsplit('/', 1)[0] != current_parent)
-    entry = eligible[0]
     from lib.utils.player.direct_continuity import episode_data
-    result = episode_data(current, season, episode + 1)
-    for field in ('progress', 'current_time', 'total_time', 'resume', 'next_tv_data',
-                  'playback_session_id', 'stream_subtitles', 'subtitles_path', 'simkl_resume_progress',
-                  'trakt_resume_progress', 'magnet', 'info_hash', 'is_pack', 'pack_type', 'pack_seasons',
-                  'episode_binding', 'request_id'):
-        result.pop(field, None)
+    entry = step.cloud
+    result = episode_data(current, *step.target)
     result.update(url=local_path(index['mount_root'], entry['path']), source_title=entry['title'],
-                  type='Direct', indexer='115 · CD2', is_torrent=False,
-                  tv_data={'season': season, 'episode': episode + 1},
-                  autoplay=True, playnext_context=True, cinema_continuity=True)
-    for key in ('prepared_version_key', 'prepared_source_info_hash'):
-        result.pop(key, None)
-        if entry.get(key):
-            result[key] = entry[key]
-    result.pop('prepared_resource_id', None)
+                  type='Direct', indexer='115 · CD2')
     if entry.get('state') == 'qualified':
-        result['prepared_resource_id'] = entry['key']
+        result.update(prepared_resource_id=entry['key'], prepared_version_key=entry['prepared_version_key'],
+                      prepared_source_info_hash=entry['prepared_source_info_hash'])
+        if entry.get('video_context'):
+            from bobbi_core.video_context import checked_video
+            result.update(video_context=checked_video(entry['video_context']), size=entry['bytes'])
     elif entry.get('subtitles'):
         from lib.clients.bobbi_library import mounted_subtitles
         paths = mounted_subtitles(result['url'], entry['subtitles'])
         if paths:
             result.update(subtitles_path=paths, _auto_subtitles=True)
-    if current.get('selection_policy') == 'exact':
-        result['request_id'] = uuid4().hex
     return result
 
 

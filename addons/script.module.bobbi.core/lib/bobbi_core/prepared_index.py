@@ -89,6 +89,13 @@ def document(queue, account):
             source['prepared_subtitle'] = subtitle
         if match[1] == 'tv':
             source.update(season=int(match[3]), episode=int(match[4]))
+            work = selected['work_identity']
+            if 'following' in work:
+                from bobbi_core.episode_sequence import following
+                if (work.get('provider') != 'tmdb' or work.get('kind') != 'tv'
+                        or type(work.get('id')) is not int or work['id'] != int(match[2])):
+                    raise ValueError('Episode sequence belongs to another work')
+                source['following'] = following(source['season'], source['episode'], work)
         titles[key]['sources'].append(source)
     return dict(schema_version=1, prepared_schema=2, generation=queue.generation(), account=account,
                 subtitle_generation=subtitle_revision,
@@ -194,6 +201,11 @@ def load(path, *, account_current=None):
                         or context['selected']['source_info_hash'] != item['prepared_source_info_hash']
                         or context['selected']['torrent_file_bytes'] != item['bytes']):
                     raise ValueError('Video context does not belong to the prepared file')
+            if 'following' in item:
+                from bobbi_core.episode_sequence import following
+                if title['kind'] != 'tv' or not item.get('prepared_qualification') or not item.get('video_context'):
+                    raise ValueError('Episode sequence requires a qualified video')
+                following(item.get('season'), item.get('episode'), item)
             if 'prepared_subtitle' in item:
                 from bobbi_core.subtitle_projection import checked
                 try:
