@@ -14,14 +14,14 @@ def test_qualified_episode_order_roundtrips_without_exporting_service_work(prepa
     assert 'following' not in old
     request = json.loads(q.db.execute('SELECT payload FROM preparation_targets').fetchone()[0])
     selected = request.pop('_selection')
-    selected['work_identity'].update(id=1, kind='tv', following=order, release_number=9)
+    selected['work_identity'].update(id=1, kind='tv', following=order, release_number=9, sequence_sha256='b' * 64)
     q.request(request, selected)
     path = folder / 'qualified.json'
     publish(q, path, 'account')
     projected = load(path)['titles'][0]['sources'][0]
     assert projected['following'] == order and projected['video_context'] == old['video_context']
     assert projected['prepared_qualification'] != old['prepared_qualification']
-    assert not {'work_identity', 'release_number', '_selection'} & set(projected)
+    assert not {'work_identity', 'release_number', 'sequence_sha256', '_selection'} & set(projected)
 
 
 @pytest.mark.parametrize('damage', ['missing_token', 'missing_video', 'gap', 'boolean', 'excess', 'null'])
