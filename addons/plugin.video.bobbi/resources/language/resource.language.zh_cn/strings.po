@@ -2168,12 +2168,12 @@ msgid "Could not resolve playback URL"
 msgstr "无法解析播放地址"
 
 msgctxt "#90171"
-msgid "Autoscrape Next Episode"
-msgstr "后台预解析下一集"
+msgid "Prepare next episodes in the background"
+msgstr "后台准备后续剧集"
 
 msgctxt "#90172"
-msgid "Pre-resolve the next episode's playback URL in the background while watching."
-msgstr "观看剧集时在后台提前查找下一集候选片源。"
+msgid "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
+msgstr "起播后查找后续剧集。已连接 115 时可能消耗离线配额，已完成的同一合集无需新建任务。"
 
 msgctxt "#90173"
 msgid "Autoscrape Threshold"

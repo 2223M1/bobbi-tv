@@ -331,8 +331,8 @@ msgid "Auto-Select Source & Play"
 msgstr "自动选源直接播放"
 
 msgctxt "#32081"
-msgid "Pre-Scrape Next Episode Sources"
-msgstr "后台提前准备下一集片源"
+msgid "Prepare next episodes (may use 115 quota)"
+msgstr "后台准备后续剧集（可能消耗 115 配额）"
 
 msgctxt "#32082"
 msgid "On"

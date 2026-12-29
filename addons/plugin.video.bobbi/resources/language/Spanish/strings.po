@@ -2058,12 +2058,12 @@ msgid "Could not resolve playback URL"
 msgstr "No se pudo resolver la URL de reproducción"
 
 msgctxt "#90171"
-msgid "Autoscrape Next Episode"
-msgstr "Autoscrape del Siguiente Episodio"
+msgid "Prepare next episodes in the background"
+msgstr "Preparar los próximos episodios en segundo plano"
 
 msgctxt "#90172"
-msgid "Pre-resolve the next episode's playback URL in the background while watching."
-msgstr "Pre-resolver la URL de reproducción del siguiente episodio en segundo plano."
+msgid "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
+msgstr "Busca episodios tras iniciar la reproducción. Si 115 está conectado, puede consumir cuota de descarga sin conexión. Un paquete ya completado no necesita otra tarea."
 
 msgctxt "#90173"
 msgid "Autoscrape Threshold"

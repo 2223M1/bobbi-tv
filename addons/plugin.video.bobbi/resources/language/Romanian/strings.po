@@ -2060,12 +2060,12 @@ msgid "Could not resolve playback URL"
 msgstr "Nu s-a putut obține adresa de redare"
 
 msgctxt "#90171"
-msgid "Autoscrape Next Episode"
-msgstr "Autoscrape următorul episod"
+msgid "Prepare next episodes in the background"
+msgstr "Pregătește episoadele următoare în fundal"
 
 msgctxt "#90172"
-msgid "Pre-resolve the next episode's playback URL in the background while watching."
-msgstr "Pre-rezolvă în fundal URL-ul de redare al următorului episod în timp ce te uiți."
+msgid "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
+msgstr "Caută episoadele următoare după pornirea redării. Dacă este conectat 115, se poate consuma din cota de descărcări offline. Un pachet finalizat nu necesită o sarcină nouă."
 
 msgctxt "#90173"
 msgid "Autoscrape Threshold"

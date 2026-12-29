@@ -551,7 +551,7 @@ def show_playback_prefs(dialog):
         ('skip_intro_enabled', 32077, '显示跳过片头按钮', 'Show Skip Intro Button'),
         ('subtitle_automation', 32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles'),
         ('auto_play', 32080, '自动选源直接播放', 'Auto-Select Source & Play'),
-        ('autoscrape_next_episode', 32081, '后台提前准备下一集片源', 'Pre-Scrape Next Episode Sources'),
+        ('autoscrape_next_episode', 32081, '后台准备后续剧集（可能消耗 115 配额）', 'Prepare next episodes (may use 115 quota)'),
     ]
     preselect = 0
     changed = False

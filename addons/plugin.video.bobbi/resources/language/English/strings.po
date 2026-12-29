@@ -2172,12 +2172,12 @@ msgid "Could not resolve playback URL"
 msgstr "Could not resolve playback URL"
 
 msgctxt "#90171"
-msgid "Autoscrape Next Episode"
-msgstr "Autoscrape Next Episode"
+msgid "Prepare next episodes in the background"
+msgstr "Prepare next episodes in the background"
 
 msgctxt "#90172"
-msgid "Pre-resolve the next episode's playback URL in the background while watching."
-msgstr "Pre-resolve the next episode's playback URL in the background while watching."
+msgid "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
+msgstr "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
 
 msgctxt "#90173"
 msgid "Autoscrape Threshold"

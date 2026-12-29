@@ -331,7 +331,7 @@ msgid "Auto-Select Source & Play"
 msgstr ""
 
 msgctxt "#32081"
-msgid "Pre-Scrape Next Episode Sources"
+msgid "Prepare next episodes (may use 115 quota)"
 msgstr ""
 
 msgctxt "#32082"
