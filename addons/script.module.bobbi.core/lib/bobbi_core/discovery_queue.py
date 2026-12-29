@@ -88,6 +88,7 @@ class DiscoveryQueue:
             return False
         row = self.db.execute('''SELECT p.payload FROM preparation_targets p JOIN tasks t ON t.id=p.task
             WHERE t.id=? AND t.provider='115' AND t.account=? AND t.destination=? AND t.source_hash=?
+            AND NOT COALESCE(json_extract(t.payload,'$._removed_from_cloud'),0)
             AND p.media_id=? AND p.version_key=? AND t.state NOT IN ('failed','suppressed')''',
             (payload['task'], job['account'], job['destination'], anchor['selected']['source_info_hash'],
              episode_id(anchor['media']), job['version_key'])).fetchone()
@@ -97,7 +98,7 @@ class DiscoveryQueue:
     def schedule(self, task, media_id, version_key, target_offset=1):
         target_offset = checked_target_offset(target_offset)
         source = self.preparation.status(task)
-        if source['state'] in ('failed', 'suppressed'):
+        if source['state'] in ('failed', 'suppressed') or source['payload'].get('_removed_from_cloud'):
             raise ValueError('Ineligible current source task')
         row = self.db.execute('SELECT payload FROM preparation_targets WHERE task=? AND media_id=? AND version_key=?',
                               (task, media_id, version_key)).fetchone()
@@ -139,8 +140,9 @@ class DiscoveryQueue:
                     (key, source['account'], source['destination'], next_media, version_key, encoded, self.now(), self.now()))
                 self.ledger._audit('next_discovery_scheduled', None, {'job': key, 'task': task, 'media_id': next_media})
             elif old['state'] in ('waiting', 'running', 'cancelled'):
-                previous = json.loads(old['payload'])['anchor']
-                same_anchor = (previous['selected'] == anchor['selected'] and
+                previous_payload = json.loads(old['payload'])
+                previous = previous_payload['anchor']
+                same_anchor = (previous_payload['task'] == task and previous['selected'] == anchor['selected'] and
                                all(previous['media'][k] == anchor['media'][k]
                                    for k in ('tmdb_id', 'kind', 'season', 'episode')))
                 if same_anchor:

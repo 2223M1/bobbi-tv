@@ -31,6 +31,18 @@ class NextDiscovery:
 
     def claim(self): return self.jobs.claim()
 
+    def _permitted(self, job):
+        if self.may_discover is not None:
+            return self.may_discover(job) is True
+        return self.playback_active is None or self.playback_active() is False
+
+    def for_delivery(self, job, result):
+        """The player can change after IO finishes. Read it outside the account lock."""
+        if (result.get('state') == 'SOURCE_PROVED_NOT_CLOUD_READY'
+                and (self.cancelled() or not self._permitted(job))):
+            return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED'}
+        return result
+
     def perform(self, job):
         """IO thread only: no SQLite access. Cache only the winning proved list."""
         next_check, playback_seen = 0.0, False
@@ -43,10 +55,7 @@ class NextDiscovery:
             # finish. Only the exact active source's next may continue;
             # unknown/new/unrelated playback or buffering pauses this job.
             if force or self.clock() >= next_check:
-                if self.may_discover is not None:
-                    playback_seen = self.may_discover(job) is not True
-                elif self.playback_active is not None:
-                    playback_seen = self.playback_active() is not False
+                playback_seen = not self._permitted(job)
                 next_check = self.clock() + 1.0
             return playback_seen
         def cancelled():
@@ -55,9 +64,9 @@ class NextDiscovery:
             return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED'}
         observed = {}
         def metadata(source, **kwargs):
-            # A quick index response can arrive just after a selection change.
-            # Recheck before the first peer probe, even within the first second.
-            if paused(force=not observed): raise TimeoutError('Playback pauses candidate metadata')
+            # A quick index response or rejected file can coincide with a
+            # selection change. Recheck each of the at most three peer probes.
+            if paused(force=True): raise TimeoutError('Playback pauses candidate metadata')
             value = self.cache.load(source)
             if value is None:
                 value = self.metadata_provider(source, **kwargs)

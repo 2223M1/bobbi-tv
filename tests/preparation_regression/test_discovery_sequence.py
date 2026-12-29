@@ -1,5 +1,6 @@
 """A frozen two-position window, checked against actual metadata and the ledger."""
 from copy import deepcopy
+from concurrent.futures import Future
 import json
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -14,6 +15,7 @@ from bobbi_core.next_source import project
 from bobbi_core.source_intent import verified_intents
 from bobbi_core.torrent_selection import select_exact_file
 from test_episode_sequence import series, numbered_edition
+from test_preparation_composition import setup
 from test_public_jackett_discovery import item, rss
 from test_rolling_preparation import (
     CATALOG, anchored_job, jobs, perform, playback_replies, prove, queue, selector, service, source,
@@ -331,6 +333,20 @@ def test_replaced_anchor_cannot_commit_a_late_proposal(queue):
     assert queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 1
 
 
+def test_retaining_a_file_after_task_removal_does_not_authorize_new_transfers(queue):
+    discovery, job, targets = anchored_job(queue, 1)
+    proposal = perform(job, source((2,), current=2, source_hash='b' * 40)[1], [])
+    current = targets[0][0]
+    task = job['payload']['task']
+    queue.db.execute("UPDATE tasks SET state='ready',payload=json_set(payload,'$._removed_from_cloud',1) WHERE id=?",
+                     (task,))
+    with pytest.raises(ValueError):
+        discovery.accept(job['id'], job['nonce'], proposal['request'], proposal['selection'])
+    with pytest.raises(ValueError):
+        discovery.schedule(task, current['media_id'], current['version_key'], 2)
+    assert queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 1
+
+
 @pytest.mark.parametrize('change', ['receipt', 'duplicate', 'missing_proof', 'different_admission'])
 def test_malformed_sibling_cannot_remove_current_order_or_bypass_its_receipt(queue, change):
     body, _, tasks = anchored(queue, [[1, 2]], value=source((1, 2)))
@@ -348,7 +364,7 @@ def test_malformed_sibling_cannot_remove_current_order_or_bypass_its_receipt(que
     assert proof['following'] == [[1, 2]]
 
 
-@pytest.mark.parametrize('revoked', ['search', 'metadata', 'cache', None])
+@pytest.mark.parametrize('revoked', ['search', 'rejected_probe', 'metadata', 'cache', None])
 def test_owner_is_rechecked_at_public_search_and_transfer_boundaries(queue, revoked):
     discovery = service(queue)
     _, job, _ = anchored_job(queue, 1)
@@ -362,22 +378,70 @@ def test_owner_is_rechecked_at_public_search_and_transfer_boundaries(queue, revo
             now[0] += 2
         return value
     def search(*a, **kw):
-        candidate = SimpleNamespace(title='Series S01E02', key='candidate', indexer='nyaasi',
-            info_hash=metadata['hash'], link='magnet:?xt=urn:btih:' + metadata['hash'])
-        return stage('search', SimpleNamespace(candidates=[candidate], complete=True, errors=[],
+        sources = ['b' * 40, 'c' * 40] if revoked == 'rejected_probe' else ['b' * 40]
+        candidates = [SimpleNamespace(title='Series S01E02', key=digest, indexer='nyaasi',
+            info_hash=digest, link='magnet:?xt=urn:btih:' + digest) for digest in sources]
+        return stage('search', SimpleNamespace(candidates=candidates, complete=True, errors=[],
                                                state='CANDIDATES_ONLY_NOT_READY'))
+    def probe(digest, **kw):
+        if revoked == 'rejected_probe' and digest == metadata['hash']:
+            return stage('rejected_probe', dict(metadata, file_stats=[]))
+        return stage('metadata', dict(metadata, hash=digest))
     discovery.may_discover = lambda job: active[0]
     discovery.clock = lambda: now[0]
     discovery.catalog = SimpleNamespace(lookup=lambda media: CATALOG)
     discovery.searcher = SimpleNamespace(search_tv=search)
-    discovery.metadata_provider = lambda *a, **kw: stage('metadata', metadata)
+    discovery.metadata_provider = probe
     discovery.cache = SimpleNamespace(load=lambda source: None, store=lambda data: stage('cache', True))
     result = discovery.perform(job)
     discovery.complete(job, result)
-    expected = ['search', 'metadata', 'cache']
+    expected = ['search', 'rejected_probe'] if revoked == 'rejected_probe' else ['search', 'metadata', 'cache']
     if revoked:
         assert result['reason'] == 'CANCELLED'
         assert calls == expected[:expected.index(revoked) + 1]
     else:
         assert result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY' and calls == expected
     assert queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == (1 if revoked else 2)
+
+
+@pytest.mark.parametrize('still_playing', [False, True])
+def test_host_rechecks_finished_io_outside_account_commit_before_queueing(setup, monkeypatch, still_playing):
+    from bobbi_core.preparation_host import Lease, Session
+    from bobbi_platform.instance_lock import InstanceLock
+    config = dict(setup.config, jackett_endpoint='http://127.0.0.1:9117',
+                  jackett_api_key_file=setup.config['cd2_token_file'])
+    lease = Lease(setup.accounts, setup.scope)
+    held, observations = [], []
+    commit = lease.commit
+    def guarded(operation):
+        held.append(True)
+        try:
+            return commit(operation)
+        finally:
+            held.pop()
+    def owner(body):
+        observations.append((body['operation'], bool(held)))
+        return dict(allowed=still_playing)
+    session = Session(setup.root, config, lease, lambda: True, lambda _: None, lock_factory=InstanceLock,
+                      owner_call=owner, subtitle_exporter=lambda *args: None)
+    try:
+        monkeypatch.setattr(lease, 'commit', guarded)
+        monkeypatch.setattr(session.readiness, 'begin', lambda: False)
+        session.protection_lane.due = float('inf')
+        targets = verified_intents(*source(), config['account'], config['destination'], selector, CATALOG)
+        current, = admit(session.queue, targets)
+        discovery = session.discovery
+        key = discovery.jobs.schedule(current['task_id'], current['media_id'], current['version_key'])
+        job = discovery.claim()
+        proposal = perform(job, source((2,), current=2, source_hash='b' * 40)[1], [])
+        assert proposal['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY'
+        session.future, session.owner = Future(), ('discovery', job)
+        session.future.set_result(proposal)
+        # Even an IO result that arrived before the user switched still has
+        # to match the foreground owner at delivery.
+        session.tick()
+        assert observations == [('discovery_guard', False)]
+        assert discovery.jobs.get(key)['state'] == ('prepared' if still_playing else 'waiting')
+        assert session.queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == (2 if still_playing else 1)
+    finally:
+        session.close()

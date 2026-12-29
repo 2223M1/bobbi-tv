@@ -832,6 +832,8 @@ class Session:
             kind, value = self.owner
             try:
                 result = self.future.result()
+                if kind == 'discovery':
+                    result = self.discovery.for_delivery(value, result)
                 self.lease.commit(lambda: self._complete(kind, value, result))
             except Exception as error:
                 self.lease.commit(lambda failure=error: self._failed(kind, value, failure))
