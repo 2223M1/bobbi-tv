@@ -122,6 +122,7 @@
       "lib/bobbi_platform/playback.py",
       "lib/bobbi_platform/playback_accounts.py",
       "lib/bobbi_platform/playback_client.py",
+      "lib/bobbi_platform/playback_login.py",
       "lib/bobbi_platform/plex_link_ui.py",
       "lib/bobbi_platform/plex_metadata.py",
       "lib/bobbi_platform/plex_pairing.py",

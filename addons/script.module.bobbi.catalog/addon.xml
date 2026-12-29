@@ -1,8 +1,8 @@
-<addon id="script.module.bobbi.catalog" name="AM6B 115资源目录" version="0.1.11" provider-name="AM6B">
+<addon id="script.module.bobbi.catalog" name="AM6B 115资源目录" version="0.1.12" provider-name="AM6B">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
-    <import addon="script.module.bobbi.core" version="0.1.114" />
-    <import addon="script.module.bobbi.platform" version="0.1.147" />
+    <import addon="script.module.bobbi.core" version="0.1.121" />
+    <import addon="script.module.bobbi.platform" version="0.1.156" />
   </requires>
   <extension point="xbmc.python.module" library="lib" />
   <extension point="xbmc.addon.metadata">
