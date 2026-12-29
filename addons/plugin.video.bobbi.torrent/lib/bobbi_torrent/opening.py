@@ -3,13 +3,13 @@ import time
 from threading import Event, Lock, Thread
 
 from .backend import BackendError
-from .delivery import Delivery, MIB, SHORT_LIMIT
+from .delivery import Delivery, MIB, SHORT_LIMIT, SLOW_WAIT
 from .http_io import RequestIO
 
 GIB = 1024 * MIB
 SMALL_FILE = 2 * MIB
 PREFIX = 12 * MIB
-STALL_MS = 15000
+STALL_MS = SLOW_WAIT * 1000
 
 def current_span(detail):
     spans = detail.get('ranges', {})
@@ -187,7 +187,7 @@ def read_range(session, url, length, start, end, timeout, check, record, capture
 class SelectedOpening:
     """One reader per disjoint span, with independent control IO."""
     def __init__(self, url, length, chunk, deadline, session_factory, clock=time.monotonic):
-        from bobbi_core.torrent_startup import continued_buffer_seconds
+        from bobbi_core.torrent_startup import CONTINUE_SECONDS
         self.url, self.length, self.spans = url, length, ranges(length, chunk)
         self.target = sum(end - start + 1 for start, end in self.spans)
         self.deadline, self.session_factory, self.clock = deadline, session_factory, clock
@@ -197,8 +197,7 @@ class SelectedOpening:
         self.ask = Event()
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
-        self.socket_deadline = deadline + continued_buffer_seconds(
-            max(0, deadline - self.queued), reserve=True) + 30
+        self.socket_deadline = deadline + CONTINUE_SECONDS + 30
         self.decision, self.base_ready = Event(), False
         self.resume = Event()
         self.resume.set()
@@ -269,7 +268,6 @@ class SelectedOpening:
                 if not probing:
                     return True
                 state = self.delivery.observe(stats.last, stats.received, self.decision.is_set())
-                self.target = self.reads['tail'].received + self.delivery.target
                 if state == 'ready':
                     self.base_ready = True
                     self.target = self.received
@@ -299,7 +297,6 @@ class SelectedOpening:
             if self.delivery:
                 result['media_bps'] = int(self.delivery.demand)
                 result['recent_bps'] = int(self.delivery.rate)
-                result['underfed'] = self.delivery.underfed
             if self.ask.is_set() and not self.decision.is_set():
                 result['slow_source'] = True
             return result
@@ -332,20 +329,13 @@ class SelectedOpening:
         with self.lock:
             self.delivery = delivery
             self.target += min(tail, SHORT_LIMIT) - head.received
-        # Bound the first request too. Only an explicit continuation can
-        # start another chunk. Never overlap the verified EOF interval.
-        start = head.received
-        while start < tail:
-            end = min(tail, SHORT_LIMIT if start < SHORT_LIMIT else start + SHORT_LIMIT)
-            self._read(session, 'adjacent', start, end - 1)
-            if self.base_ready:
-                break
-            start = end
-            if start < tail and not self.decision.is_set():
-                # The bounded response has closed. Wait outside the read,
-                # retaining its last measured rate for the decision timer.
-                self.decision.wait()
-                self._check_read()
+        end = min(tail, SHORT_LIMIT)
+        self._read(session, 'adjacent', head.received, end - 1)
+        if end < tail and not self.base_ready:
+            # The cap can arrive before a slow source is due for a prompt.
+            # Keep the last real measurement and wait without another GET.
+            self.decision.wait()
+            self._check_read()
 
     def _run(self):
         try:
@@ -372,8 +362,9 @@ class SelectedOpening:
             state = self.delivery.observe(now, adjacent.received, self.decision.is_set())
             if state == 'slow':
                 self.ask.set()
-            if state == 'ready' and adjacent.received:
+            if state == 'ready' and (adjacent.received or self.decision.is_set()):
                 self.base_ready = True
+                self.target = self.received
 
     def snapshot(self):
         finished = self.done.is_set()

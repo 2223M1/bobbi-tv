@@ -450,11 +450,11 @@ class Resolver:
         return info
 
     def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready):
-        from bobbi_core.torrent_startup import continued_buffer_seconds
+        from bobbi_core.torrent_startup import CONTINUE_SECONDS
+        from .delivery import WINDOW
         from .opening import STALL_MS, current_span, progress_percent
         backend, owner = self.backend, self.owner
         extended = False
-        reserve_deadline = None
         # The file list was just checked. Slow reads keep the ordinary control
         # cadence. Fast reads go straight to the mandatory final identity check.
         poll = self.clock() + 3
@@ -467,37 +467,22 @@ class Resolver:
                 return
             observation = opening.detail()
             self.buffer_snapshot.update(observation)
-            reserve = self.buffer_snapshot.get('underfed') is True
-            if reserve and reserve_deadline is not None:
-                # The original dialog covered both limits. Only a measured
-                # shortfall can use the longer one, never a blocked header.
-                deadline = reserve_deadline
-                opening.continued(deadline)
-                reserve_deadline = None
             expired = self.clock() >= deadline
-            # An EOF seek can wait for a distant piece. It says nothing
-            # about sustained delivery at the beginning of the file.
-            spans = observation.get('ranges', {})
-            seeking = 'tail' in spans and 'adjacent' not in spans
-            idle_limit = 2 * STALL_MS if seeking else STALL_MS
-            stalled = current_span(observation).get('idle_ms', 0) >= idle_limit
+            stalled = current_span(observation).get('idle_ms', 0) >= STALL_MS
             slow = observation.get('slow_source') is True
             if expired or ((slow or stalled) and not extended):
                 if base_ready:
                     return
-                budget = backend.config['buffering_seconds']
-                long_wait = continued_buffer_seconds(budget, reserve=True)
-                self.buffer_snapshot['reserve_seconds' if slow else 'slow_limit'] = long_wait
+                if slow:
+                    self.buffer_snapshot['reserve_seconds'] = WINDOW  # existing native dialog
                 reason = 'deadline' if expired else 'underfed' if slow else 'stalled'
                 if extended or not self.wait_more(reason):
                     raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
                 owner.active()
                 extended = True
-                confirmed = self.clock()
-                base = confirmed if slow else max(deadline, confirmed)
-                deadline = base + continued_buffer_seconds(budget, reserve=reserve)
-                if not reserve:
-                    reserve_deadline = max(deadline, confirmed + long_wait)
+                # Mandatory reads still need an exact response. A probe with
+                # verified head and tail ends after at most one more window.
+                deadline = self.clock() + CONTINUE_SECONDS
                 opening.continued(deadline)
                 continue
             resume = getattr(opening, 'resume', None)
@@ -522,6 +507,7 @@ class Resolver:
             opening.wait(min(.4, max(0, deadline - self.clock())))
 
     def _small_file(self, info_hash, file, deadline, prefer_ready):
+        from bobbi_core.torrent_startup import CONTINUE_SECONDS
         from .opening import STALL_MS
         owner, backend = self.owner, self.backend
         last_progress, high_water = self.clock(), 0
@@ -537,7 +523,7 @@ class Resolver:
                 if not extended and self.wait_more('deadline' if expired else 'stalled'):
                     extended = True
                     owner.active()
-                    deadline = max(deadline, self.clock()) + backend.config['buffering_seconds']
+                    deadline = self.clock() + CONTINUE_SECONDS
                     poll_timeouts = 0
                 else:
                     raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')

@@ -5,7 +5,7 @@ from collections import deque
 MIB = 1024 * 1024
 WINDOW = 5
 SHORT_WAIT = 18
-SLOW_WAIT = 15
+SLOW_WAIT = 20
 SHORT_LIMIT = 24 * MIB
 
 
@@ -19,18 +19,16 @@ class Delivery:
     """Measure adjacent bytes in bounded memory, independent of the EOF seek.
 
     A fast mandatory read pair needs no probe. Otherwise only bytes delivered
-    on the adjacent span can prove recovery. The short path is bounded by
-    both time and bytes. Only an explicit choice can buy more protection.
+    on the adjacent span can prove recovery. A user may choose to try a
+    slower source after one more window, within the same byte limit.
     """
 
     def __init__(self, demand, start, prefix, slow_since=None):
         self.demand, self.start, self.prefix = demand, start, prefix
         self.samples = deque([(start, 0)])
         self.rate = 0
-        self.underfed = False
-        self.paused_at = None
+        self.paused_at = self.try_at = None
         self.slow_since = start if slow_since is None else slow_since
-        self.target = SHORT_LIMIT
 
     @classmethod
     def for_file(cls, demand, head, tail):
@@ -66,6 +64,7 @@ class Delivery:
 
     def resume(self, now):
         """Exclude time stopped by our own cap or the viewer's decision."""
+        self.try_at = now + WINDOW
         if self.paused_at is not None:
             pause = now - self.paused_at
             self.samples = deque((at + pause, size) for at, size in self.samples)
@@ -75,11 +74,12 @@ class Delivery:
     def observe(self, now, count, consent):
         """One policy for incoming bytes and idle timer ticks."""
         elapsed = now - self.start
-        buffered = self.prefix + count
-        full = buffered >= SHORT_LIMIT
-        if self.paused_at is None or consent:
+        full = self.prefix + count >= SHORT_LIMIT
+        if full and consent:
+            return 'ready'
+        if self.paused_at is None:
             self.rate = self._recent(now, count)
-            if full and not consent:
+            if full:
                 self.paused_at = now
         if now < self.start + WINDOW:
             if not full:
@@ -88,30 +88,17 @@ class Delivery:
             if _at_least(self.rate, .70 * self.demand):
                 return 'ready'
             return 'probe'
+        if consent and (self.try_at is None or now >= self.try_at):
+            return 'ready'
         if _at_least(self.rate, 1.15 * self.demand):
             return 'ready'
-
-        if not (self.underfed and consent):
-            if _at_least(self.rate, .70 * self.demand):
-                self.slow_since = None
-                return 'ready' if elapsed >= SHORT_WAIT or full else 'probe'
-            if self.slow_since is None:
-                self.slow_since = max(self.start, now - WINDOW)
-            if elapsed < SHORT_WAIT and now < self.slow_since + SLOW_WAIT:
-                return 'probe'
-            if not count:
-                return 'probe'  # an idle socket has a separate timeout
-            self.underfed = True
-            if not consent:
-                if self.paused_at is None:
-                    self.paused_at = now
-                return 'slow'
-
-        # A confirmed slow file has left the short path. Crossing 70% once
-        # still consumes storage faster than it can be replenished.
-        # Explicitly keeping a weak source: cover the next 150 seconds of
-        # deficit with headroom for the more expensive opening scenes. Do
-        # not use a single burst to extrapolate a long sustainable rate.
-        sustainable = min(self.rate, count / max(.001, elapsed))
-        self.target = min(80 * MIB, int((1.35 * self.demand - sustainable) * 150))
-        return 'ready' if buffered >= self.target else 'probe'
+        if _at_least(self.rate, .70 * self.demand):
+            self.slow_since = None
+            return 'ready' if elapsed >= SHORT_WAIT or full else 'probe'
+        if self.slow_since is None:
+            self.slow_since = max(self.start, now - WINDOW)
+        if consent or not count or now < self.slow_since + SLOW_WAIT:
+            return 'probe'
+        if self.paused_at is None:
+            self.paused_at = now
+        return 'slow'
