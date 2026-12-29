@@ -25,6 +25,7 @@ class Owner:
         self._dialog = None
         self._show_dialog = False
         self.force_picker = False
+        self.offline_data = None
         self.ready_probe = None
         self.prepared_session = prepared_session
         if isinstance(protocol, Selection):
@@ -113,8 +114,12 @@ class Owner:
             'download': (32006, '正在连接 BT 后台', 'Connecting to BT backend'),
             'metadata': (32007, '正在读取文件列表', 'Reading file list'),
             'buffering': (32008, '正在缓冲所选文件', 'Buffering selected file'),
+            'offline': (None, '等待 115 核验所选文件（%d/100 秒），取消会保留已提交的任务。',
+                        'Waiting for 115 to verify this file (%d/100 s). Canceling keeps submitted tasks.'),
         }
         message = _tr(*messages[phase])
+        if phase == 'offline':
+            message = message % percent
         if self._dialog is None:
             self._dialog = xbmcgui.DialogProgress()
             self._dialog.create(_tr(32009, '正在准备片源', 'Preparing source'), message)

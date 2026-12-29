@@ -151,7 +151,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         elif action_id != 7:
             self.handle_action(action_id, self.getFocusId())
 
-    def _ensure_playback_info(self, source: TorrentStream):
+    def _ensure_playback_info(self, source: TorrentStream, *, offline_115=False):
         from lib.clients.catalog_providers import provider_for, resolve_source
         catalog_provider = provider_for(source)
         if catalog_provider:
@@ -174,7 +174,12 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                 media=media_key((self.item_information.get('ids') or {}).get('tmdb_id'),
                     self.item_information.get('mode'), tv.get('season'), tv.get('episode')))
             return resolve_stremio_playback_url(data, playback_client=self.playback_client) or {}
-        url, magnet, is_torrent = self._extract_source_details(source)
+        if offline_115:
+            from lib.portable import offline_115_magnet
+            info_hash, magnet = offline_115_magnet(source)
+            url, is_torrent = '', True
+        else:
+            url, magnet, is_torrent = self._extract_source_details(source)
 
         if source.addedToDebrid and source.debridType and source.infoHash:
             is_ready = _is_torrent_ready_in_debrid(source.debridType, source.infoHash)
@@ -199,7 +204,10 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             url=url,
             magnet=magnet,
             is_torrent=is_torrent,
+            offline_115=offline_115,
         )
+        if offline_115:
+            source_data['info_hash'] = info_hash
         return resolve_stremio_playback_url(source_data, playback_client=self.playback_client) or {}
 
     def _extract_source_details(self, source: TorrentStream) -> Tuple[str, str, bool]:
@@ -287,6 +295,8 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         magnet: str,
         is_torrent: bool,
         pack_select: bool = False,
+        *,
+        offline_115: bool = False,
     ) -> Dict[str, Any]:
         """Prepare the source data dictionary for resolving playback."""
         restricted_range = bool(getattr(source, 'requiresCatalogEpisodeProof', False))
@@ -401,7 +411,8 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             playback_data['video_context'] = entry.get('video_context')
             if entry.get('_playback_url'):
                 playback_data['subtitles_path'] = []
-        if playback_data.get('selection_policy') == 'exact' and playback_data.get('is_torrent'):
+        # Manual 115 playback must first prove the exact file from BT metadata.
+        if not offline_115 and playback_data.get('selection_policy') == 'exact' and playback_data.get('is_torrent'):
             try:
                 from lib.clients.bobbi_library import load_prepared_index, local_path
                 from bobbi_core.prepared_transport import playback_path

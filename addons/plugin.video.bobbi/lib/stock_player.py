@@ -35,7 +35,7 @@ def _restore_bt_position(history, data):
             data[key] = history[key]
 
 
-def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False):
+def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False, offline_115=False):
     """Consume the adapter URL once. Kodi only receives a resolved playable file."""
     from bobbi_torrent.entry import resolve_for_stock, failure_log
     from bobbi_torrent.backend import BackendError
@@ -45,13 +45,18 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
     import xbmc
 
     try:
-        media = resolve_for_stock(data, call, cancelled, prepared_session, choose_file=choose_file)
+        options = {'offline_115': True} if offline_115 else {}
+        media = resolve_for_stock(data, call, cancelled, prepared_session, choose_file=choose_file, **options)
     except BackendError as error:
         if error.category in ('cancelled', 'aborted', 'superseded'):
             xbmc.log(failure_log(error, data['request_id']), xbmc.LOGINFO)
             raise Cancelled('SELECTION_CHANGED') from None
         xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
         reason = {
+            'offline_timeout': (None, '等待 115 离线播放超时，已提交的任务会保留。请返回选源。',
+                                'Timed out waiting for 115. Submitted tasks are kept. Return to sources.'),
+            'offline_unavailable': (None, '115 暂时无法准备所选文件，已提交的任务会保留。请返回选源。',
+                                    '115 could not prepare this file. Submitted tasks are kept. Return to sources.'),
             'metadata_timeout': (32010, '未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。',
                                  'Could not read the BT file list in time. Check seeds or choose another source.'),
             'target_unresolved': (32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',

@@ -365,6 +365,13 @@ class Resolver:
             raise BackendError('TORRENT_METADATA_TIMEOUT', 'metadata_timeout')
         owner.active()
         self.phase('selector')
+        if getattr(owner, 'offline_data', None) is not None:
+            # Only the automatic exact selector can authorize this path. A
+            # play-once choice, ordinary BT buffering or fallback is forbidden.
+            from .offline_115 import wait_for_ready
+            file = select_file(info, request, info_hash, resolution, owner.protocol)
+            wait_for_ready(owner, info_hash, file, self.clock)
+            raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
         evidence = 'AUTO_VERIFIED_FILE'
         choose = getattr(owner, 'choose_file', None)
         file = None

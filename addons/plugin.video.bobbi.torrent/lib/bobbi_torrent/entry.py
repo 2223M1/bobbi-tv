@@ -203,7 +203,7 @@ def main(argv=None):
             owner.failure('prepared_ready')
 
 
-def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_file=False):
+def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_file=False, offline_115=False):
     """Resolve in the existing selection window. Only its caller hands a ListItem to Kodi."""
     import requests
     import xbmcgui
@@ -217,6 +217,10 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request', dict(stage='binding')) from None
     if request['request_id'] != data['request_id']:
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+    if offline_115 and (choose_file or request['action'] != 'play_magnet' or 'expected_file' in request
+                        or prepared_session is None or prepared_session.account != data.get('_account')
+                        or data.get('selection_policy') != 'exact' or data.get('is_torrent') is not True):
+        raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
     selection = Selection(request, call, prepare=True, expected_hash=data.get('info_hash'))
     if selection.reserved['account'] != data['_account'] or cancelled():
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
@@ -230,6 +234,9 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
         if ready:
             request['ready_context'] = ready[0]
     owner = Owner(request['request_id'], protocol=selection, window=window, prepared_session=prepared_session)
+    if offline_115:
+        # Only the in-process menu choice can request a write. Never read this from a plugin URL.
+        owner.offline_data = dict(data, info_hash=selection.source[3:])
     owner.cancel_probe = cancelled
     owner.force_picker = choose_file
     owner.active()

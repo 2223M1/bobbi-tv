@@ -833,6 +833,11 @@ class SourceSelect(BaseWindow):
         spec = source_presenter.context_menu_actions(selected_source)
         menu_items = [translation(label_id) for label_id, _ in spec]
         menu_actions = [action_key for _, action_key in spec]
+        from lib.portable import offline_115_available
+        from bobbi_platform.i18n import tr
+        if offline_115_available(self, selected_source):
+            menu_items.append(tr(None, '用 115 离线播放（整种）', 'Play via 115 offline download (entire torrent)'))
+            menu_actions.append('offline_115')
 
         response = xbmcgui.Dialog().contextmenu(menu_items)
         if response < 0 or response >= len(menu_actions):
@@ -858,6 +863,15 @@ class SourceSelect(BaseWindow):
             self._resolve_item(selected_source, pack_select=True)
         elif action == "upload_subtitle":
             self._upload_subtitle(selected_source)
+        elif action == "offline_115":
+            if xbmcgui.Dialog().yesno(
+                menu_items[response],
+                tr(None, '若所选文件未就绪，将把这条磁力的全部文件保存到 115，占用空间和离线配额。'
+                         '最多等待 100 秒，取消或超时会保留已提交的任务。继续吗？',
+                   'If this file is not ready, 115 will save the entire torrent, using storage and offline quota. '
+                   'Waiting stops after 100 seconds. Canceling or timing out keeps submitted tasks. Continue?'),
+            ):
+                self._resolve_item(selected_source, offline_115=True)
 
     def _handle_quality_select_action(self):
         quality_list = self.getControl(1300)
@@ -1260,6 +1274,7 @@ class SourceSelect(BaseWindow):
         is_subtitle_download=False,
         local_subtitle_path: Optional[str] = None,
         local_subtitle_origin: str = "local",
+        offline_115: bool = False,
     ) -> None:
         from lib.clients.owned_sources import OwnedFile
         from lib.portable import queue_selected, selection_current
@@ -1286,6 +1301,8 @@ class SourceSelect(BaseWindow):
             self.close()
             return
         subtitle = {}
+        if offline_115:
+            subtitle['offline_115'] = True
         if local_subtitle_path:
             subtitle = dict(local_subtitle=local_subtitle_path, local_subtitle_origin=local_subtitle_origin)
         queue_selected(self, selected_source, pack_select, is_subtitle_download, **subtitle)

@@ -256,8 +256,39 @@ def _login_selected_share(window, source, provider, account):
     return login_share(transport[0], transport[2], xbmcgui.Dialog(), request, account, current=current)
 
 
+def offline_115_magnet(source):
+    """Use only the card's own BTIH. Jackett may pair it with an HTTP details link."""
+    from bobbi_core.jackett_protocol import normalize_btih
+    from bobbi_torrent.torrent_identity import magnet_hash
+    magnets = [value for value in (getattr(source, 'guid', ''), getattr(source, 'url', ''))
+               if isinstance(value, str) and value.lower().startswith('magnet:')]
+    info_hash = normalize_btih(source.infoHash)
+    if not source.infoHash and magnets:
+        info_hash = magnet_hash(magnets[0])
+    for magnet in magnets:
+        selected_magnet(info_hash, magnet)
+    return selected_magnet(info_hash, magnets[0] if magnets else None)
+
+
+def offline_115_available(window, source):
+    prepared = getattr(window, 'prepared_session', None)
+    if (prepared is None or getattr(source, 'type', None) != 'Torrent'
+            or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
+        return False
+    try:
+        offline_115_magnet(source)
+        account = prepared.account
+        if account.get('authenticated') is not True or account != getattr(window, '_picker_account', None):
+            return False
+        status = prepared.call('ping', {})
+        return (status.get('state') == 'RUNNING' and status.get('account') == account
+                and (status.get('dependency') or {}).get('ready') is True)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
+        return False
+
+
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
-                   local_subtitle_origin='local'):
+                   local_subtitle_origin='local', *, offline_115=False):
     if window._selection_locked or not selection_current(window):
         return
     window._selection_locked = True
@@ -269,6 +300,10 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
         if expected is not None and account != expected:
             raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
         selection_args = {}
+        if offline_115:
+            if pack_select or subtitle_download or local_subtitle or not offline_115_available(window, source):
+                raise ValueError('OFFLINE_PLAYBACK_UNAVAILABLE')
+            selection_args['offline_115'] = True
         if (account.get('authenticated') is False and getattr(window, '_source_interacted', False)
                 and getattr(window, 'source_session', None) and not (pack_select or subtitle_download or local_subtitle)
                 and str(getattr(source, 'guid', '')).startswith(('qqdocs:', 'sharelib:'))):
@@ -301,6 +336,8 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
     window._pending_selection = source
     window._standard_options = dict(pack_select=pack_select, subtitle_download=subtitle_download,
                                     manual=manual)
+    if offline_115:
+        window._standard_options['offline_115'] = True
     window.close()
 
 
@@ -383,6 +420,7 @@ def manual_modal(window, base_modal):
                 return False
 
         handoff = None
+        offline = getattr(window, '_standard_options', {}).get('offline_115') is True
         try:
             identity = selected_identity(str(source.guid or source.url or source.infoHash))
             options = getattr(window, '_standard_options', {})
@@ -420,7 +458,8 @@ def manual_modal(window, base_modal):
                 if data and data.get('provider_file_key'):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
             elif source.type == 'Torrent':
-                source_data = window._ensure_playback_info(source)
+                manual_options = {'offline_115': True} if offline else {}
+                source_data = window._ensure_playback_info(source, **manual_options)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')
                 if str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
@@ -433,8 +472,10 @@ def manual_modal(window, base_modal):
                         return _control(window, action, body, timeout=timeout)
                     data = resolve_bt_selection(source_data, bt_call,
                                                 lambda: not still_selected(), getattr(window, 'prepared_session', None),
-                                                choose_file=options.get('pack_select', False))
+                                                choose_file=options.get('pack_select', False), **manual_options)
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
+                elif offline:
+                    raise UnsupportedPlayback('无法确认这条磁力，请返回选源。')
                 elif not source_data.get('is_torrent', True):
                     data = source_data
                 else:
@@ -495,6 +536,8 @@ def manual_modal(window, base_modal):
             # User cancellation is not a failure or permission to switch.
             if not retire():
                 return False
+            if offline:
+                xbmcgui.Dialog().notification('115 离线播放', '已取消等待，已提交的任务会保留。', sound=False)
             window._restore_position = window.position
             if getattr(window, 'source_session', None):
                 window.source_session.reopen()
@@ -515,6 +558,8 @@ def manual_modal(window, base_modal):
                     notify('波比 TV', window.last_error, time=4500, sound=False)
                 return False
             window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
+            if offline:
+                window.last_error = '115 未能核验所选文件，已提交的任务会保留。请返回选源。'
         if not retire():
             return False
         xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
