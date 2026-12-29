@@ -72,14 +72,23 @@ def _quality_tabs(sources, active=None, context=None, *, cache=None):
     return source_presenter.quality_tabs(sources, active, context, translate=_tr, cache=cache)
 
 
-def _native_source_matches(key):
+_RESELECT = '片源列表已更新，请重新选择当前显示的版本'
+_NAVIGATION_QUIET = .18
+_SOURCE_BATCH_INTERVAL = .30
+
+
+def _native_source_key():
     # ControlList.getSelectedItem indexes Python's new items by the GUI's
     # current position. Inspect the bound native card only on explicit actions.
     try:
-        visible = xbmc.getInfoLabel('Container(1000).ListItem.Property(source_key)')
+        return xbmc.getInfoLabel('Container(1000).ListItem.Property(source_key)')
     except RuntimeError:
-        return False
-    return not isinstance(visible, str) or not visible or visible == key
+        return None
+
+
+def _native_source_matches(key):
+    visible = _native_source_key()
+    return visible is not None and (not isinstance(visible, str) or visible == key)
 
 
 class _CardUpdate:
@@ -194,10 +203,10 @@ class SourceSelect(BaseWindow):
         self._rendered_keys = []
         self._cursor_after_bind = None
         self._pressed_source = None
+        self._clicked_first = False
         self._revoked_key = None
         self._quality_items = {}
         self._quality_keys = []
-        self.setProperty("playback_error", self.last_error)
         theme_index = get_setting("source_select_theme", "0")
         theme = source_presenter.resolve_theme(theme_index, xbmc.getSkinDir())
         self.setProperty("style.card_bg", theme["card_bg"])
@@ -214,22 +223,13 @@ class SourceSelect(BaseWindow):
             if getattr(self, '_source_closed', None) is not None and self._source_closed.is_set():
                 return
         else:
+            self.setProperty("playback_error", self.last_error)
             self.populate_qualities_header()
             self.populate_sources_list()
-        # A newly opened recommendation list starts at its first card, not an
-        # ordinal saved for an older, differently ordered search result set.
         self._empty_dialog = None
         if self.list_sources:
-            position = self._restore_position if self._restore_position is not None else 0
-            restored = getattr(self, '_restore_key', None)
-            if restored and self.source_session:
-                position = next((i for i, row in enumerate(self.list_sources)
-                                 if self.source_session.key(row) == restored), 0)
-                if self.source_session.key(self.list_sources[position]) == restored:
-                    self._cursor_after_bind = (restored, position)
-                    self.source_session.focus(restored, position)
-                    self._restore_key = None
-            self.display_list.selectItem(max(0, min(position, len(self.list_sources) - 1)))
+            if not self.source_session and self._restore_position is not None:
+                self.display_list.selectItem(max(0, min(self._restore_position, len(self.list_sources) - 1)))
             self.setFocus(self.display_list)
         else:
             self.setFocusId(1400 if self.filter_applied else 1300)
@@ -244,19 +244,11 @@ class SourceSelect(BaseWindow):
             self._source_ready.set()
 
     def populate_qualities_header(self, *, align_active=False):
-        qualities_list = self.getControl(1300)
         items = getattr(self, '_quality_items', {})
         keys = getattr(self, '_quality_keys', [])
-        selected = qualities_list.getSelectedItem() if keys else None
-        selected_key = selected.getProperty('quality') if selected else None
         rules = getattr(self, '_filters', {})
         saved_quality = rules.get('quality')
         active = _quality_key(saved_quality[1]) if saved_quality else '__all__'
-        self.setProperty('selected_quality', active)
-        if align_active or not keys:
-            selected_key = active
-        selected_position = keys.index(selected_key) if selected_key in keys else 0
-        rebound = False
         context = getattr(self, 'item_information', None) or {}
         available = source_facets.filtered(self.sources, rules, context, exclude='quality')
         # Only the title and release family affect the filename interpretation.
@@ -266,13 +258,23 @@ class SourceSelect(BaseWindow):
             self._quality_context = deepcopy(quality_context)
             self._quality_classes = {}
         desired = _quality_tabs(available, active, quality_context, cache=self._quality_classes)
+        if keys and not align_active and (active, desired) == self._quality_header:
+            return
+        qualities_list = self.getControl(1300)
         wanted = {key for _, key, _ in desired}
+        rebound = set(keys) != wanted
+        selected = qualities_list.getSelectedItem() if rebound and keys and not align_active else None
+        selected_key = selected.getProperty('quality') if selected else active
+        selected_position = keys.index(selected_key) if selected_key in keys else 0
+        if not keys or self._quality_header[0] != active:
+            self.setProperty('selected_quality', active)
+        if not keys:
+            self.setProperty("quality_item_width", '200')
         for position in range(len(keys) - 1, -1, -1):
             if keys[position] not in wanted:
                 items.pop(keys.pop(position))
                 qualities_list.removeItem(position)
-                rebound = True
-        self.setProperty("quality_item_width", '200')
+        additions = []
         for display, key, count in desired:
             label = f"{display} ({count})"
             if key in items:
@@ -281,10 +283,12 @@ class SourceSelect(BaseWindow):
             else:
                 list_item = xbmcgui.ListItem(label)
                 list_item.setProperty("quality", key)
-                qualities_list.addItem(list_item)
-                rebound = True
+                additions.append(list_item)
                 items[key] = list_item
                 keys.append(key)
+        if additions:
+            qualities_list.addItems(additions)
+        self._quality_header = active, desired
         self._quality_items, self._quality_keys = items, keys
         if (rebound or align_active) and keys:
             # Kodi queues LABEL_BIND (which selects zero). Queue compensation
@@ -319,6 +323,7 @@ class SourceSelect(BaseWindow):
         # SendThreadMessage binding, as SearchStatusWindow already does.
         from threading import Event
         self._source_ready, self._source_closed = Event(), Event()
+        self._next_source_batch = self._navigation_until = 0.0
         opened = monotonic()
         self._auto_select_deadline = opened + 30.0
         opening_deadline = opened + 10.0
@@ -333,11 +338,13 @@ class SourceSelect(BaseWindow):
                 # interpreter. Event.wait does not dispatch Kodi callbacks;
                 # the finite native wait does. Recheck closure after dispatch
                 # so Back cannot redraw or reopen a closed selection window.
-                # A warm first batch often arrives just after onInit. Limit
-                # the shorter wait to an empty picker during its first second.
-                interval = .04 if not self.sources and monotonic() - opened < 1 else .12
+                # Keep dispatching remote callbacks during rapid repeats.
+                now = monotonic()
+                waiting_for_rows = now - opened < 1 and not getattr(self, 'list_sources', self.sources)
+                interval = .04 if waiting_for_rows or now < self._navigation_until else .12
                 if monitor.waitForAbort(interval) or self._source_closed.is_set() or not current():
                     break
+                self._clicked_first = False
                 if not self._source_ready.is_set() and monotonic() >= opening_deadline:
                     notification('未能打开片源列表，请返回后重试。', time=5000)
                     break
@@ -364,12 +371,19 @@ class SourceSelect(BaseWindow):
                 self.setFocus(self.display_list)
 
     def onAction(self, action):
-        # Selection may finish between SELECT and the native control click.
-        # Take manual ownership now, but act only on the later onClick.
+        # WindowXML can dispatch the native click before its SELECT callback.
+        # Pair those within one dispatch, never arm the following list click.
         if action.getId() == 7:
+            if getattr(self, '_clicked_first', False):
+                self._clicked_first = False
+                return
+            closed = getattr(self, '_source_closed', None)
+            if closed is not None and closed.is_set():
+                return
             self._take_manual_control()
             session = getattr(self, 'source_session', None)
             if session and hasattr(self, 'display_list'):
+                self._navigation_until = monotonic() + _NAVIGATION_QUIET
                 # A provider may replace the card between SELECT and onClick.
                 # A press on an empty list must not claim the first late result.
                 key = self._source_cursor()[0] if self.list_sources else ''
@@ -378,6 +392,9 @@ class SourceSelect(BaseWindow):
         super().onAction(action)
 
     def _take_manual_control(self):
+        if getattr(self, 'last_error', '') == _RESELECT:
+            self.last_error = ''
+            self.setProperty('playback_error', '')
         self._empty_dialog = None
         self._source_interacted = True
         if getattr(self, '_auto_select_pending', False):
@@ -469,6 +486,14 @@ class SourceSelect(BaseWindow):
         if not selection_current(self):
             self.close()
             return
+        # Only the live polling loop coalesces. Opening, an empty filtered
+        # list and explicit retry feedback should never wait for another batch.
+        live = getattr(self, '_source_ready', None) is not None
+        defer = live and not force and bool(self.list_sources)
+        if defer and monotonic() < self._navigation_until:
+            if self._cursor_after_bind:
+                self._source_cursor()
+            return
         # A metadata worker can finish after the final provider revision.
         # Update only header properties; never reset cards or selected identity.
         self._refresh_frontend_metadata(force=force)
@@ -477,11 +502,9 @@ class SourceSelect(BaseWindow):
             if getattr(self, '_cursor_after_bind', None):
                 self._source_cursor()  # Retire the guard once the GUI confirms its key and ordinal.
             return
-        # Kodi chooses row zero automatically. Only a manual cursor or a
-        # remembered choice should survive the arrival of a better match.
-        if capture_focus and self.list_sources and getattr(self, '_source_interacted', False):
-            key, position = self._source_cursor()
-            self.source_session.focus(key, position)
+        if (defer and monotonic() < self._next_source_batch
+                and any(row['state'] not in self.source_session.TERMINAL for row in status['providers'].values())):
+            return
         snapshot = self.source_session.snapshot(full=True,
             pin_focus=False,
             after_content_revision=None if force else getattr(self, '_source_content_revision', None),
@@ -489,7 +512,6 @@ class SourceSelect(BaseWindow):
         self._source_revision = snapshot['revision']
         self._source_content_revision = snapshot['content_revision']
         self._recommended_key = snapshot['recommended_key']
-        self.setProperty('source_coalesced_count', str(snapshot.get('superseded_count', 0)))
         if snapshot['metadata'] and (force or snapshot['metadata'] !=
                                      getattr(self, '_applied_source_metadata', None)):
             self.add_item_information_to_window(dict(self.item_information, **snapshot['metadata']))
@@ -503,34 +525,27 @@ class SourceSelect(BaseWindow):
             if self.filter_applied:
                 self.filtered_sources = self._filtered_rows(self.sources)
             self.populate_sources_list(incremental=not force)
-        if self.list_sources and not capture_focus:
-            keys = [self.source_session.key(source) for source in self.list_sources]
-            position = keys.index(self.source_session.focus_key) if self.source_session.focus_key in keys else min(
-                self.source_session.focus_position, len(keys) - 1)
+            if live:
+                self._next_source_batch = monotonic() + _SOURCE_BATCH_INTERVAL
+        restored = getattr(self, '_restore_key', None)
+        if restored and (not capture_focus or not self._source_interacted) and restored in self._rendered_keys:
+            # Restore once by identity. Until it arrives, let the ranked
+            # result at zero take focus. Any later remote navigation wins.
+            position = self._rendered_keys.index(restored)
+            self._cursor_after_bind = restored, position
+            self.source_session.focus(restored, position)
+            self._restore_key = None
             self.display_list.selectItem(position)
-        if capture_focus and getattr(self, '_restore_key', None) and not self._source_interacted:
-            # The previous card can arrive after the first provider. Any remote
-            # navigation cancels this one-time hint before it can move focus.
-            keys = self._rendered_keys
-            if self._restore_key in keys:
-                position = keys.index(self._restore_key)
-                self._cursor_after_bind = self._restore_key, position
-                self.source_session.focus(self._restore_key, position)
-                self._restore_key = None
-                self.display_list.selectItem(position)
+            if capture_focus:
                 self.setFocus(self.display_list)
         pending = sum(row['state'] not in self.source_session.TERMINAL for row in snapshot['providers'].values())
-        self.setProperty('source_loading', 'true' if pending else 'false')
         pump = getattr(self, 'source_pump', None)
-        retryable = bool(getattr(self, '_has_retry_button', True) and pump and pump.retry_candidates())
-        self._retry_shown = getattr(self, '_retry_shown', False) or (retryable and not pending)
-        self.setProperty('source_retry_visible', 'true' if self._retry_shown else 'false')
-        self.setProperty('source_retry_label', '正在查询…' if pending else
-                         '补查失败来源' if retryable else '查询已完成')
+        retryable = bool(not pending and getattr(self, '_has_retry_button', True) and pump and pump.retry_candidates())
+        self._retry_shown = getattr(self, '_retry_shown', False) or retryable
         from lib.cinema.source_presentation import search_status
         summary, error, diagnostic = search_status(snapshot['providers'], bool(self.sources))
         self._empty_failure = bool(error and not self.sources)
-        self._can_retry = retryable and not pending
+        self._can_retry = retryable
         if not pending and not self.sources:
             summary = ''  # The empty panel already explains the result.
         if not pending and not getattr(self, '_provider_terminal_logged', False):
@@ -543,21 +558,28 @@ class SourceSelect(BaseWindow):
         if snapshot.get('superseded_count'):
             summary += ' · {} 个重复或不匹配的结果已隐藏'.format(snapshot['superseded_count'])
         self._base_source_status = summary
-        self._show_filter_status()
-        self.setProperty('source_diagnostics', diagnostic)
-        self.setProperty('source_error', error)
-        self.setProperty('playback_error', self.last_error)
+        if force:
+            self._search_fields = {}
+            self.setProperty('playback_error', self.last_error)
+        self._show_filter_status(
+            source_coalesced_count=str(snapshot.get('superseded_count', 0)),
+            source_loading='true' if pending else 'false',
+            source_retry_visible='true' if self._retry_shown else 'false',
+            source_retry_label='正在查询…' if pending else '补查失败来源' if retryable else '查询已完成',
+            source_diagnostics=diagnostic, source_error=error)
 
     def handle_action(self, action_id: int, control_id: Optional[int] = None) -> None:
         # Back and a queued click can be dispatched by the same native wait.
         closed = getattr(self, '_source_closed', None)
         if closed is not None and closed.is_set():
             return
+        self._clicked_first = (action_id == 7 and getattr(self, '_source_ready', None) is not None
+                               and getattr(self, '_pressed_source', None) is None)
         if action_id == 7 and control_id != 1000:
             self._pressed_source = None
         # An explicit move, page, or pointer action takes ownership of the cursor.
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
-            self._cursor_after_bind = None
+            self._source_moved(control_id)
         self._take_manual_control()
         # Native dialog callbacks may yield while a popup is open. Retain its
         # cards/focus; producers may publish, but the window loop must not redraw.
@@ -566,6 +588,24 @@ class SourceSelect(BaseWindow):
             self._handle_source_action(action_id, control_id)
         finally:
             self._source_modal = False
+
+    def _source_moved(self, control_id):
+        self._navigation_until = monotonic() + _NAVIGATION_QUIET
+        pending = getattr(self, '_cursor_after_bind', None)
+        keys = getattr(self, '_rendered_keys', ())
+        if control_id != 1000 or not pending:
+            return
+        # Kodi has already moved. A queued bind resets even an append to
+        # zero, and a reordering may have moved that card to another slot.
+        before = self.display_list.getSelectedPosition()
+        visible = _native_source_key() if getattr(self, 'source_session', None) else None
+        if not isinstance(visible, str) or not visible:
+            self._cursor_after_bind = None
+        elif visible in keys and visible != pending[0]:
+            position = keys.index(visible)
+            if self.display_list.getSelectedPosition() == before:
+                self._cursor_after_bind = visible, position
+                self.display_list.selectItem(position)
 
     def _handle_source_action(self, action_id: int, control_id: Optional[int] = None) -> None:
         if action_id == 7 and control_id == 1500:
@@ -585,15 +625,17 @@ class SourceSelect(BaseWindow):
             return
         if not pump.retry_failed():
             self.setProperty('source_status', '上次查询尚未结束，可先选择已有片源')
+            getattr(self, '_search_fields', {}).pop('source_status', None)
             return
         self._provider_terminal_logged = False
+        self._next_source_batch = self._navigation_until = 0.0
         self._refresh_progressive_sources()  # Incremental only; keep native cards/filter/focus.
 
-    def _show_filter_status(self):
+    def _show_filter_status(self, **fields):
         summary = getattr(self, '_filter_summary', '')
         status = getattr(self, '_base_source_status', '')
-        self.setProperty('filter_button_label', '已筛选' if summary else '筛选')
-        self.setProperty('source_status', '   ·   '.join(x for x in (('已筛选 · ' + summary) if summary else '', status) if x))
+        fields['filter_button_label'] = '已筛选' if summary else '筛选'
+        fields['source_status'] = '   ·   '.join(x for x in (('已筛选 · ' + summary) if summary else '', status) if x)
         if getattr(self, '_empty_failure', False):
             title = '来源查询未完成'
             hint = '选择“补查失败来源”重试' if self._can_retry else ''
@@ -602,8 +644,13 @@ class SourceSelect(BaseWindow):
             hint = '可在“筛选”中重置条件' if summary else '按上键选择“全部”清晰度，或放宽筛选条件'
         else:
             title, hint = '未找到匹配片源', ''
-        self.setProperty('source_empty_title', title)
-        self.setProperty('source_empty_hint', hint)
+        fields.update(source_empty_title=title, source_empty_hint=hint)
+        previous = getattr(self, '_search_fields', {})
+        for key, value in fields.items():
+            if previous.get(key) != value:
+                self.setProperty(key, value)
+                previous[key] = value
+        self._search_fields = previous
 
     def _filtered_rows(self, rows):
         rules = getattr(self, '_filters', {})
@@ -880,20 +927,21 @@ class SourceSelect(BaseWindow):
             self.close()
             return
         key, self.position = self._source_cursor()
-        if not 0 <= self.position < len(self.list_sources):
-            return
         if getattr(self, 'source_session', None):
             session = self.source_session
             selected_source = None
-            if ((pressed is None or pressed == (session.epoch, key)) and _native_source_matches(key)
+            if (0 <= self.position < len(self.list_sources)
+                    and (pressed is None or pressed == (session.epoch, key)) and _native_source_matches(key)
                     and key == session.key(self.list_sources[self.position])):
                 session.focus(key, self.position)
                 selected_source = session.capture(session.epoch, key, collect_siblings=True)
             if selected_source is None:
-                self.last_error = '片源列表已更新，请重新选择当前显示的版本'
+                self.last_error = _RESELECT
                 self.setProperty('playback_error', self.last_error)
                 return
         else:
+            if not 0 <= self.position < len(self.list_sources):
+                return
             selected_source = self.list_sources[self.position]
 
         # Only an actual selection can start an offline job. Autoplay, scrolling
@@ -953,12 +1001,19 @@ class SourceSelect(BaseWindow):
             if self.filter_applied and self.filtered_sources is not None
             else self.sources
         )
-        key_for = session.key if session else (lambda source: str(id(source)))
+        snapshot_rows = getattr(self, '_display_rows', None) or {}
+        # The ranked snapshot already carries the key of every display copy.
+        # A click still recomputes identity before the session can capture it.
+        bound = {id(row): key for key, row in snapshot_rows.items()}
+
+        def key_for(source):
+            return (bound.get(id(source)) or session.key(source)) if session else str(id(source))
+
         cards = getattr(self, '_rendered_cards', {}) if incremental else {}
         card_values = getattr(self, '_rendered_card_values', {}) if incremental else {}
         if not incremental:
             self._cursor_after_bind = None
-            self.display_list.reset()  # Explicit filter/reopen, never provider publication.
+            self.display_list.reset()
         alternate = self._share_alternative(self.list_sources, incremental) if session else None
         if alternate and (not incremental or not self._source_interacted):
             # Work on the filtered view before its cap. Only the viewer can
@@ -968,12 +1023,14 @@ class SourceSelect(BaseWindow):
                 self._restore_key = key_for(alternate)
             self._auto_select_pending = False
         selected_key = self._source_cursor()[0] if incremental else getattr(self, '_restore_key', None)
-        selected_position = list(previous_keys).index(selected_key) if selected_key in previous_keys else 0
+        selected_position = previous_keys.index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         film_quality = cinema_quality_order(context)
         hold_order = bool(getattr(self, '_source_interacted', False))
+        if hold_order and selected_key in previous_keys and hasattr(session, 'focus'):
+            session.focus(selected_key, selected_position)
         if (session and incremental and not hold_order and not filter_change
-                and not selected_position and not getattr(session, 'focus_key', None)):
+                and not selected_position and selected_key != getattr(session, 'focus_key', None)):
             selected_key = None
         pinned_key = None
         if session is not None:
@@ -1004,28 +1061,36 @@ class SourceSelect(BaseWindow):
             removed_key = previous_keys[position]
             cards.pop(removed_key, None)
             card_values.pop(removed_key, None)
-            if not reorder:
-                self.display_list.removeItem(position)
         self.list_sources = [desired[key] for key in keys]
+        card_fields = getattr(self, '_card_fields', None)
+        movie_years = getattr(session, 'movie_years', None)
         aliases = {}
         render_inputs = None
         with contextlib.suppress(Exception):
             aliases = cache.get(STREMIO_ADDON_ALIASES_KEY) or {}
             if session:
                 # Aliases can change without a SourceListSession publication.
-                render_inputs = deepcopy((context, aliases))
+                render_inputs = deepcopy((context, aliases, movie_years, key_for(alternate) if alternate else None))
         reuse = (render_inputs is not None and render_inputs == getattr(self, '_rendered_filter_inputs', None))
+        # A new result outside the visible budget can change tab counts
+        # without changing a single projected card.
+        unchanged = {key for key in keys if not filter_change
+                     and previous_rows.get(key) is desired[key] is snapshot_rows.get(key)}
+        if (reuse and incremental and not filter_change and card_fields is not None
+                and previous_keys == keys and previous_recommended == recommended_key
+                and len(unchanged) == len(keys)):
+            return
 
-        chinese_subtitle_count = source_presenter.count_chinese_candidates(self.list_sources)
-        self.setProperty("chinese_subtitle_count", str(chinese_subtitle_count) if chinese_subtitle_count else "")
-        self.setProperty("source_count", str(len(self.list_sources)))
+        previous_chinese = getattr(self, '_chinese_keys', set())
+        self._chinese_keys = source_presenter.chinese_candidate_keys(desired, unchanged, previous_chinese)
+        if not incremental or len(previous_chinese) != len(self._chinese_keys):
+            self.setProperty("chinese_subtitle_count", str(len(self._chinese_keys)) if self._chinese_keys else "")
+        if not incremental or len(previous_keys) != len(keys):
+            self.setProperty("source_count", str(len(keys)))
 
         from lib.clients.catalog_providers import provider_for
-        card_fields = getattr(self, '_card_fields', None)
-        movie_years = getattr(session, 'movie_years', None)
         menu_items = []
         rendered_recommended = None
-        snapshot_rows = getattr(self, '_display_rows', None) or {}
         for position, key in enumerate(keys):
             source = desired[key]
             recommended = (key == recommended_key if session else position == 0)
@@ -1036,8 +1101,7 @@ class SourceSelect(BaseWindow):
             # field. Recheck BT recommendations and explicit filter changes.
             if (reuse and key in cards and previous_rows.get(key) is source
                     and recommended == (key == previous_recommended)
-                    and _plain_addon_card(source, unchanged_torrent=(
-                        not recommended and not filter_change and snapshot_rows.get(key) is source))):
+                    and _plain_addon_card(source, unchanged_torrent=not recommended and key in unchanged)):
                 continue
             if key not in cards:
                 cards[key] = xbmcgui.ListItem(label=source.title)
@@ -1068,25 +1132,33 @@ class SourceSelect(BaseWindow):
             menu_item.values.update(card_props)
             menu_item.flush()
 
+        # Prepare every card before touching the native order. In particular
+        # do not leave an empty list on screen while formatting a replacement.
         if reorder:
             self.display_list.reset()
-            self.display_list.addItems([cards[key] for key in keys])
-            rebound = True
-        elif menu_items:
+            menu_items = [cards[key] for key in keys]
+        if menu_items:
             self.display_list.addItems(menu_items)
             rebound = True
+        if not reorder:
+            for position in removed_positions:
+                self.display_list.removeItem(position)
         self._rendered_cards, self._rendered_keys = cards, keys
         self._rendered_recommended_key = rendered_recommended
         self._rendered_filter_inputs = render_inputs
         self._rendered_card_values = card_values
-        if incremental and rebound and keys:
-            # Structural updates enqueue a full native bind, despite preserving
-            # our ListItems. Always enqueue the matching selection after that
-            # bind; reading the old position cannot tell whether it was consumed.
-            position, self._cursor_after_bind = source_presenter.resolve_cursor_after_rebind(
+        if incremental and rebound:
+            if not keys:
+                self._cursor_after_bind = None
+                return
+            # Every bind selects zero. Track even that default until it is
+            # confirmed, and queue any retained choice after the last bind.
+            position, retained = source_presenter.resolve_cursor_after_rebind(
                 keys, selected_key, selected_position, filter_change=filter_change
             )
-            self.display_list.selectItem(position)
+            self._cursor_after_bind = retained or (keys[position], position)
+            if retained or position or filter_change:
+                self.display_list.selectItem(position)
 
     def _refresh_sources_list(self) -> None:
         if not hasattr(self, "display_list"):
@@ -1293,7 +1365,8 @@ class SourceSelect(BaseWindow):
         if inspected:
             selected_source = session.capture(session.epoch, self._restore_key, collect_siblings=True)
             if selected_source is None:
-                self.setProperty('playback_error', '片源列表已更新，请重新选择当前显示的版本')
+                self.last_error = _RESELECT
+                self.setProperty('playback_error', self.last_error)
                 return
         if isinstance(selected_source, OwnedFile):
             # Only the original indexed transport can authorize this file.

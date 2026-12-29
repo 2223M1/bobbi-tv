@@ -433,15 +433,18 @@ def plan_incremental_list_order(
     final_keys = list(desired)
     if hold_order and not filter_change:
         existing = set(surviving)
-        final_keys = surviving + [key for key in desired if key not in existing]
-        # When the display cap evicts earlier rows, fill their slots without
-        # pulling the viewer's surviving choice toward the top of the screen.
-        if pinned_key in existing:
-            final_keys.remove(pinned_key)
-            final_keys.insert(keys.index(pinned_key), pinned_key)
-    reorder = final_keys[:len(surviving)] != surviving
-    reorder |= filter_change and len(surviving) != len(keys)
+        incoming = (key for key in desired if key not in existing)
+        # At the display cap, fill vacated slots instead of shifting every
+        # surviving card around the one the viewer is navigating to.
+        if (pinned_key in existing and len(desired) >= len(keys)
+                and keys.index(pinned_key) != surviving.index(pinned_key)):
+            surviving_slots = [key if key in existing else next(incoming) for key in keys]
+            final_keys = surviving_slots + list(incoming)
+        else:
+            final_keys = surviving + list(incoming)
     removed_positions = [pos for pos in range(len(keys) - 1, -1, -1) if keys[pos] not in desired]
+    # removeItem queues a whole-list bind for each removal on stock Kodi.
+    reorder = final_keys[:len(surviving)] != surviving or len(removed_positions) > 1
     return final_keys, desired, removed_positions, reorder, effective_recommended
 
 
@@ -532,9 +535,6 @@ def format_source_card(
 ) -> Dict[str, str]:
     """Project one TorrentStream into its pure string card property dictionary."""
     ctx = context or {}
-    filename_hint = translate(91987, "文件名标注：{}")
-    probe_hint = translate(91988, "文件探测：{}")
-
     values: Dict[str, str] = {}
 
     def put(prop: str, val: str) -> None:
@@ -559,7 +559,7 @@ def format_source_card(
     dynamic = video.dynamic_label if video else plain_source_badges(info["hdr"])
     badges = (
         video.origin_label if video else info["source"],
-        filename_hint.format(dynamic) if dynamic else "",
+        translate(91987, "文件名标注：{}").format(dynamic) if dynamic else "",
         *(info[k] for k in ("edition", "codec", "audio", "lang_detail", "format", "note")),
     )
     put("badges_plain", plain_source_badges(" • ".join(filter(None, badges))))
@@ -585,8 +585,10 @@ def format_source_card(
     put("has_chinese_subtitles", "true" if chinese_subtitles else "false")
 
     provider_name, type_plain, display_indexer, indexer_label = _resolve_provider_and_indexer(source, aliases)
-    put("type", provider_color(provider_name))
-    put("indexer", random_color(display_indexer or indexer_label))
+    if fields is None or "type" in fields:
+        put("type", provider_color(provider_name))
+    if fields is None or "indexer" in fields:
+        put("indexer", random_color(display_indexer or indexer_label))
     put("source_site", display_indexer)
     put("guid", source.guid)
     put("infoHash", source.infoHash)
@@ -599,8 +601,10 @@ def format_source_card(
         put("fullLanguages", colored_languages(languages))
     # The primary provider field is intentionally the release/encode group, not
     # the indexer website. The source site remains a low-priority label.
-    put("provider", random_color(release_group) if release_group else "")
-    put("publishDate", publish_date_fn(source.publishDate))
+    if fields is None or "provider" in fields:
+        put("provider", random_color(release_group) if release_group else "")
+    if fields is None or "publishDate" in fields:
+        put("publishDate", publish_date_fn(source.publishDate))
 
     if film_quality:
         facts = source_resolution(source, release=release)
@@ -624,7 +628,7 @@ def format_source_card(
 
     hint = []
     if film_quality and facts is not None and facts.dimensions:
-        hint.append(probe_hint.format(facts.dimensions))
+        hint.append(translate(91988, "文件探测：{}").format(facts.dimensions))
     if getattr(source, "sourceReleaseNote", "") and library_names:
         note = (
             visible_name(source.sourceReleaseNote)
@@ -641,6 +645,13 @@ def format_source_card(
 
 def count_chinese_candidates(sources: Iterable[TorrentStream]) -> int:
     return sum(1 for source in sources if has_chinese_candidate(source))
+
+
+def chinese_candidate_keys(rows, unchanged, previous):
+    """Reuse only display copies checked field-for-field by the session."""
+    marked = previous.intersection(unchanged)
+    marked.update(key for key, row in rows.items() if key not in unchanged and has_chinese_candidate(row))
+    return marked
 
 
 def is_eligible_for_auto_play(
