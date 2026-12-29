@@ -401,7 +401,22 @@ def _error_reason(response, stopped, request_end):
         return 'http_error'
 
 
-def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout=2.0, *, slot_factory=None):
+def _connection_refused(error):
+    # requests wraps urllib3's socket exception. Never infer a refusal from
+    # message text or from a proxy/TLS failure.
+    if type(error) is not requests.ConnectionError:
+        return False
+    for _ in range(5):
+        error = error.__cause__ or error.__context__
+        if error is None:
+            break
+        if isinstance(error, ConnectionRefusedError):
+            return True
+    return False
+
+
+def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout=2.0, *,
+                slot_factory=None, local_jackett=False):
     if mode not in ('rss', 'json', 'inventory') or not 0 < limit <= 4 * 1024 * 1024 or len(urls) > 256:
         raise ValueError('Invalid bounded HTTP batch')
     if not isinstance(deadline, (int, float)) or not math.isfinite(deadline):
@@ -418,6 +433,7 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
     indexers = [_indexer_key(url) for url in urls]
     round_size = len(set(indexers))
     timeouts, probes = {}, {}
+    refused = 0
     pool = _BatchSessionPool(session, maxsize=WORKERS)
 
     def stopped():
@@ -474,6 +490,8 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
             # requests wraps timeouts during iter_content as ConnectionError.
             if isinstance(error, requests.Timeout) or time.monotonic() >= request_end:
                 event = ordinal, 'timed_out', 'request_timeout', None
+            elif local_jackett and _connection_refused(error):
+                event = ordinal, 'failed', 'local_connection_refused', None
         except (ValueError, ET.ParseError, KeyError, TypeError):
             pass
         except Exception as error:
@@ -518,6 +536,9 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
     def completed(ordinal, state, reason, _response):
         # Only the dispatcher mutates station state. A finished worker still
         # counts as outstanding until we consume its terminal event.
+        nonlocal refused
+        if reason == 'local_connection_refused':
+            refused += 1
         idx = indexers[ordinal]
         if idx is None:
             return
@@ -536,6 +557,14 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
 
     def refill():
         if not pending or len(active) >= WORKERS:
+            return
+        # A local Jackett refusal affects every station sharing this listener.
+        # Let active siblings contradict it before skipping the queued requests.
+        if refused and refused + len(active) == len(threads):
+            if not active:
+                for ordinal in pending:
+                    events.put((ordinal, 'skipped', 'local_service_unavailable', None))
+                pending.clear()
             return
         busy = Counter(indexers[i] for i in active)
 

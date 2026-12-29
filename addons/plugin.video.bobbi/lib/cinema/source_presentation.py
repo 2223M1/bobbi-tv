@@ -51,6 +51,27 @@ _SHARELIB_FAILURE_TEXT = {
 }
 
 
+def _bt_failure(key, row):
+    if key.casefold().partition(':')[0] != 'jackett':
+        return ''
+    receipt = row.get('completion') or {}
+    if row.get('state') == 'FAILED' and receipt.get('local_refused') is True:
+        return '本机 BT 检索服务拒绝连接'
+    planned = receipt.get('planned')
+    if (row.get('state') == 'TIMEOUT' and type(planned) is int and planned > 0
+            and receipt.get('timed_out') == planned):
+        return 'BT 检索全部超时' if planned > 1 else 'BT 检索超时'
+    return ''
+
+
+def empty_search_failure(providers, retryable):
+    failed = [(key, row) for key, row in providers.items() if provider_failed(row)]
+    # A single service must not stand in for other failed providers.
+    issue = _bt_failure(*failed[0]) if len(failed) == 1 else ''
+    hint = '建议等 10 秒再选择“补查失败来源”' if issue else '选择“补查失败来源”重试'
+    return issue or '来源查询未完成', hint if retryable else ''
+
+
 def search_status(providers, has_results):
     """PARTIAL can mean a deliberate query budget, not a failed provider."""
     terminal = {'COMPLETE', 'PARTIAL', 'FAILED', 'TIMEOUT', 'CANCELLED'}
@@ -69,7 +90,10 @@ def search_status(providers, has_results):
         sites = [PUBLIC_STATIONS[s] for s in receipt.get('failed_stations', ()) if s in PUBLIC_STATIONS]
         if name == 'BT 检索' and sites:
             name += '（' + '、'.join(dict.fromkeys(sites)) + '）'
-        if receipt.get('stale') and row.get('count', 0):
+        issue = _bt_failure(key, row)
+        if issue:
+            note = issue
+        elif receipt.get('stale') and row.get('count', 0):
             note = name + '更新失败，显示上次结果'
         elif row.get('state') == 'PARTIAL':
             note = name + ('部分超时' if receipt.get('timed_out') else '部分查询失败')

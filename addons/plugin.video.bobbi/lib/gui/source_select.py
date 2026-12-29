@@ -542,11 +542,12 @@ class SourceSelect(BaseWindow):
         pump = getattr(self, 'source_pump', None)
         retryable = bool(not pending and getattr(self, '_has_retry_button', True) and pump and pump.retry_candidates())
         self._retry_shown = getattr(self, '_retry_shown', False) or retryable
-        from lib.cinema.source_presentation import search_status
+        from lib.cinema.source_presentation import empty_search_failure, search_status
         summary, error, diagnostic = search_status(snapshot['providers'], bool(self.sources))
-        self._empty_failure = bool(error and not self.sources)
-        self._can_retry = retryable
+        self._empty_failure = None
         if not pending and not self.sources:
+            if error:
+                self._empty_failure = empty_search_failure(snapshot['providers'], retryable)
             summary = ''  # The empty panel already explains the result.
         if not pending and not getattr(self, '_provider_terminal_logged', False):
             from lib.cinema.source_presentation import provider_diagnostics
@@ -624,8 +625,12 @@ class SourceSelect(BaseWindow):
         if pump is None or not pump.retry_candidates():
             return
         if not pump.retry_failed():
-            self.setProperty('source_status', '上次查询尚未结束，可先选择已有片源')
-            getattr(self, '_search_fields', {}).pop('source_status', None)
+            if self.sources:
+                field, message = 'source_status', '上次查询尚未结束，可先选择已有片源'
+            else:
+                field, message = 'source_empty_hint', '上次查询仍在收尾，请稍后补查'
+            self.setProperty(field, message)
+            getattr(self, '_search_fields', {}).pop(field, None)
             return
         self._provider_terminal_logged = False
         self._next_source_batch = self._navigation_until = 0.0
@@ -636,9 +641,8 @@ class SourceSelect(BaseWindow):
         status = getattr(self, '_base_source_status', '')
         fields['filter_button_label'] = '已筛选' if summary else '筛选'
         fields['source_status'] = '   ·   '.join(x for x in (('已筛选 · ' + summary) if summary else '', status) if x)
-        if getattr(self, '_empty_failure', False):
-            title = '来源查询未完成'
-            hint = '选择“补查失败来源”重试' if self._can_retry else ''
+        if getattr(self, '_empty_failure', None):
+            title, hint = self._empty_failure
         elif self.sources or summary:
             title = '没有符合条件的片源'
             hint = '可在“筛选”中重置条件' if summary else '按上键选择“全部”清晰度，或放宽筛选条件'

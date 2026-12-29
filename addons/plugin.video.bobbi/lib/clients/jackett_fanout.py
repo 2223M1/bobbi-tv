@@ -19,7 +19,7 @@ def _events(*args, **kwargs):
 
 def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
                       mode='rss', max_response_bytes=4 * 1024 * 1024, request_timeout=2.0,
-                      on_response=None, slot_factory=None):
+                      on_response=None, slot_factory=None, local_jackett=False):
     deadline = min(deadline if deadline is not None else float('inf'),
                    time.monotonic() + min(30.0, max(0.0, float(budget))))
     receipt = new_receipt(urls)
@@ -30,12 +30,13 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
     outcomes = [None] * len(tasks)
     started = set()
     station_faults = set()
+    refused = 0
     transport_failed = False
     pending_exception = None
     try:
         for ordinal, state, reason, response in _events(
                 session, [task[1] for task in tasks], deadline, cancelled, mode, max_response_bytes,
-                request_timeout=request_timeout, slot_factory=slot_factory):
+                request_timeout=request_timeout, slot_factory=slot_factory, local_jackett=local_jackett):
             row = tasks[ordinal][2]
             if state == 'started':
                 started.add(ordinal)
@@ -48,7 +49,9 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
             if state not in ('succeeded', 'failed', 'skipped', 'timed_out') or outcomes[ordinal] is not None:
                 raise ValueError('Invalid HTTP terminal event')
             outcomes[ordinal] = state, response if state == 'succeeded' else None
-            if ordinal in started and state in ('failed', 'timed_out') and reason != 'shared_deadline':
+            if reason == 'local_connection_refused':
+                refused += 1
+            elif ordinal in started and state in ('failed', 'timed_out') and reason != 'shared_deadline':
                 station_faults.add(ordinal)
             observe(receipt, 'terminal', row, state, reason, getattr(response, 'status_code', None))
             if state == 'succeeded':
@@ -98,7 +101,8 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
         if len(path) >= 5 and path[-5] == 'indexers' and path[-4] in PUBLIC_STATIONS:
             failed_stations.add(path[-4])
     result = SearchResults([response for _, response in outcomes if response is not None],
-                           SearchCompletion(len(outcomes), failed_stations=tuple(sorted(failed_stations)), **counts))
+                           SearchCompletion(len(outcomes), failed_stations=tuple(sorted(failed_stations)),
+                                            local_refused=0 < refused == len(started), **counts))
     observe(receipt, 'bind_responses', outcomes)
     result.fanout_receipt = receipt
     return result
@@ -106,12 +110,13 @@ def _fetch_batch(session, urls, budget=8.0, *, deadline=None, cancelled=None,
 
 def fetch_independent(session, urls, budget=8.0, *, deadline=None, cancelled=None,
                       mode='rss', max_response_bytes=4 * 1024 * 1024, request_timeout=2.0,
-                      on_response=None, slot_factory=None):
+                      on_response=None, slot_factory=None, local_jackett=False):
     return _fetch_batch(session, urls, budget, deadline=deadline, cancelled=cancelled,
                         mode=mode, max_response_bytes=max_response_bytes, request_timeout=request_timeout,
-                        on_response=on_response, slot_factory=slot_factory)
+                        on_response=on_response, slot_factory=slot_factory, local_jackett=local_jackett)
 
 
-def fetch_inventory(session, url, deadline, cancelled, *, slot_factory=None):
+def fetch_inventory(session, url, deadline, cancelled, *, slot_factory=None, local_jackett=False):
     return _fetch_batch(session, [url], deadline=deadline, cancelled=cancelled,
-                             mode='inventory', max_response_bytes=256 * 1024, slot_factory=slot_factory)
+                             mode='inventory', max_response_bytes=256 * 1024, slot_factory=slot_factory,
+                             local_jackett=local_jackett)

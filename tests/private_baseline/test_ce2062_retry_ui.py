@@ -103,6 +103,56 @@ def test_failed_empty_query_preserves_detail_and_only_offers_available_actions(
     assert (props['source_retry_visible'] == 'true') == (has_button and can_retry)
 
 
+@pytest.mark.parametrize('receipt,title', [
+    (SearchCompletion(10, failed=4, skipped=6, local_refused=True), '本机 BT 检索服务拒绝连接'),
+    (SearchCompletion(10, timed_out=10, failed_stations=('mikan', 'nyaasi')), 'BT 检索全部超时'),
+])
+def test_empty_jackett_failure_keeps_manual_retry_and_reports_fast_clicks(window, monkeypatch, receipt, title):
+    from types import SimpleNamespace
+    from lib.gui import source_select as ui
+    monkeypatch.setattr(ui, 'kodilog', lambda *a, **kw: None)
+    props, retries = {}, []
+    window.setProperty = props.__setitem__
+    window.setFocus = window.setFocusId = lambda *a: pytest.fail('Status must not move focus')
+    window._refresh_frontend_metadata = lambda **kw: None
+    window._source_revision, window.last_error, window._auto_select_pending = -1, '', False
+    window.list_sources, window._filters = [], {}
+    session = window.source_session = SourceListSession({}, list)
+    key = 'Jackett:1'
+    session.publish(session.epoch, 'setup')
+    session.publish(session.epoch, key, state=receipt.state, completion=receipt)
+    def retry():
+        retries.append(1)
+        return len(retries) > 1 and session.retry_providers([key])
+    window.source_pump = SimpleNamespace(retry_candidates=lambda: [key] if len(retries) < 2 else [],
+                                         retry_failed=retry)
+    window._refresh_progressive_sources(force=True)
+    assert not retries and props['source_retry_label'] == '补查失败来源'
+    assert props['source_empty_title'] == props['source_error'] == title
+    assert '10 秒' in props['source_empty_hint'] and '补查失败来源' in props['source_empty_hint']
+    window.handle_action(7, 1500)
+    assert '稍后' in props['source_empty_hint'] and '已有片源' not in props['source_status']
+    window.handle_action(7, 1500)
+    window.handle_action(7, 1500)
+    assert len(retries) == 2 and props['source_retry_label'] == '正在查询…'
+    assert props['source_loading'] == 'true' and not props['source_error']
+    session.publish(session.epoch, key, state='COMPLETE')
+    window._refresh_progressive_sources()
+    assert props['source_empty_title'] == '未找到匹配片源' and not props['source_empty_hint']
+
+
+def test_other_failed_sources_keep_their_own_diagnostics_and_actions():
+    from lib.cinema.source_presentation import empty_search_failure, search_status
+    providers = {
+        'Jackett:1': dict(state='FAILED', completion=dict(failed=1, local_refused=True)),
+        'ShareLib:2': dict(state='FAILED', completion=dict(failed=1, sharelib_issue='auth')),
+    }
+    assert empty_search_failure(providers, True) == ('来源查询未完成', '选择“补查失败来源”重试')
+    assert search_status(providers, True)[2] == '本机 BT 检索服务拒绝连接；共享目录授权检查未通过，请检查共享目录授权'
+    del providers['ShareLib:2']
+    assert empty_search_failure(providers, False) == ('本机 BT 检索服务拒绝连接', '')
+
+
 def test_provider_status_does_not_republish_unchanged_window_metadata(window, monkeypatch):
     from lib.gui import source_select as ui
     monkeypatch.setattr(ui, 'kodilog', lambda *a, **kw: None)

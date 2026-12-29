@@ -78,9 +78,12 @@ class SearchCompletion:
     snapshot_age: int = 0
     failed_stations: tuple = ()
     sharelib_issue: str = ''
+    local_refused: bool = False
 
     def __post_init__(self):
         from .library_labels import PUBLIC_STATIONS
+        if type(self.local_refused) is not bool or (self.local_refused and not self.failed):
+            raise ValueError('A local connection refusal requires a failed query')
         if not isinstance(self.sharelib_issue, str) or (self.sharelib_issue and self.sharelib_issue not in SHARELIB_ISSUES):
             raise ValueError('Only classified ShareLib issues are reportable')
         if isinstance(self.failed_stations, list) and len(self.failed_stations) <= 16:
@@ -113,7 +116,7 @@ class SearchCompletion:
             self.skipped + other.skipped, self.timed_out + other.timed_out,
             self.stale + other.stale, self.truncated + other.truncated,
             max(self.snapshot_age, other.snapshot_age), tuple(sorted(set(self.failed_stations + other.failed_stations))),
-            _combine_issue(self.sharelib_issue, other.sharelib_issue))
+            _combine_issue(self.sharelib_issue, other.sharelib_issue), self.local_refused or other.local_refused)
 
     def with_parse_failures(self, count):
         if type(count) is not int or not 0 <= count <= self.succeeded:
@@ -121,7 +124,8 @@ class SearchCompletion:
         return SearchCompletion(self.planned, self.succeeded - count,
                                 self.failed + count, self.skipped, self.timed_out,
                                 self.stale, self.truncated, self.snapshot_age, self.failed_stations,
-                                _combine_issue(self.sharelib_issue, 'unknown' if count and self.sharelib_issue else ''))
+                                _combine_issue(self.sharelib_issue, 'unknown' if count and self.sharelib_issue else ''),
+                                self.local_refused)
 
     def summary(self):
         return 'queries={}/{} failed={} skipped={} timed_out={} stale={} truncated={} snapshot_age={}'.format(

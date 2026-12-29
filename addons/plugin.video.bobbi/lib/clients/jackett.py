@@ -271,6 +271,10 @@ class Jackett(BaseClient):
         inventory_key = self.base_url + '&t=indexers&configured=true'
         pending_cache = []
         fanout = session = None
+        options = {'slot_factory': slot_factory} if slot_factory is not None else {}
+        # Discovery and every station in this plan use the same configured service.
+        if urlsplit(self.base_url).hostname in ('127.0.0.1', 'localhost', '::1'):
+            options['local_jackett'] = True
 
         def transport():
             nonlocal deadline
@@ -300,8 +304,7 @@ class Jackett(BaseClient):
             if cancelled():
                 return SearchResults([], SearchCompletion(1, skipped=1))
             fanout, session = transport()
-            inventory = fanout.fetch_inventory(session, inventory_key, deadline, cancelled,
-                **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+            inventory = fanout.fetch_inventory(session, inventory_key, deadline, cancelled, **options)
             if not inventory:
                 return SearchResults([], inventory.completion)
             discovery = inventory[0]
@@ -441,8 +444,7 @@ class Jackett(BaseClient):
                 request_timeout = self._first_wave_timeout(missing, deadline)
             responses = fanout.fetch_independent(session, plan, budget=budget,
                 deadline=deadline - .25, cancelled=cancelled,
-                request_timeout=request_timeout, on_response=parse_ready,
-                **({'slot_factory': slot_factory} if slot_factory is not None else {}))
+                request_timeout=request_timeout, on_response=parse_ready, **options)
             receipt = getattr(responses, 'fanout_receipt', None)
         else:
             # An aggregate provider hit is only a seed. This branch requires

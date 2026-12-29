@@ -203,6 +203,80 @@ def test_empty_rss_is_complete_not_failed(chain):
     assert not result and result.completion.complete
 
 
+def _tv_client(chain, session, host='http://127.0.0.1'):
+    value = chain.jackett.Jackett(host, 'private-key', '9117', None,
+                                  session=session, disabled_indexers=())
+    value._configured_indexers = ['mikan', 'nyaasi', 'dmhy', 'knaben', 'bangumimoe']
+    value._indexer_anime_caps = {key: {'tv-search': {'q', 'season', 'ep'}}
+                                 for key in value._configured_indexers}
+    return value
+
+
+@pytest.mark.parametrize('inventory', [False, True])
+def test_local_jackett_refusal_stops_queued_queries_but_not_a_later_search(chain, monkeypatch, inventory):
+    # Exercise requests / urllib3 exception wrapping without opening a socket.
+    from urllib3.util import connection
+    attempts = []
+    def refuse(*args, **kwargs):
+        attempts.append(1)
+        raise ConnectionRefusedError('private-error')
+    monkeypatch.setattr(connection, 'create_connection', refuse)
+    with requests.Session() as session:
+        session.trust_env = False
+        value = _tv_client(chain, session)
+        if inventory:
+            value._configured_indexers = None
+        result = value.search('private-title', 'tv', 1, 1, title_queries=('Alias',))
+    completion = result.completion
+    assert 1 <= len(attempts) <= chain.http.WORKERS
+    assert not result and completion.state == 'FAILED' and completion.local_refused
+    assert completion.planned == (1 if inventory else 10)
+    assert completion.failed == len(attempts)
+    assert completion.skipped == completion.planned - len(attempts)
+    assert not completion.failed_stations
+    for private in ('private-key', 'private-error', 'private-title', '127.0.0.1', ':9117/'):
+        assert private not in str(chain.logs)
+    if not inventory:
+        value.session = SimpleNamespace(get=lambda *a, **kw: Response())
+        retry = value.search('private-title', 'tv', 1, 1, title_queries=('Alias',))
+        assert retry.completion.succeeded == 10 and not retry.completion.local_refused
+
+
+@pytest.mark.parametrize('case', ['remote', 'proxy', 'text', 'upstream', 'parse', 'timeout', 'mixed'])
+def test_unproven_local_outage_keeps_all_queries(chain, case):
+    attempts = []
+    def request(url, **options):
+        attempts.append(1)
+        if case == 'mixed' and '/bangumimoe/' in url and 'q=Alias&' in url:
+            return Response(rss('Kept'))
+        if case == 'timeout':
+            raise requests.Timeout()
+        if case == 'upstream':
+            return Response(b'<error code="900" description="Connection refused" />', 400)
+        if case == 'parse':
+            return Response(b'bad XML')
+        if case == 'text':
+            raise requests.ConnectionError('Connection refused')
+        if case == 'proxy':
+            raise requests.exceptions.ProxyError() from ConnectionRefusedError()
+        raise requests.ConnectionError() from ConnectionRefusedError()
+    host = 'http://fixture.invalid' if case == 'remote' else 'http://127.0.0.1'
+    value = _tv_client(chain, SimpleNamespace(headers={}, get=request), host)
+    result = value.search('Fixture', 'tv', 1, 1, title_queries=('Alias',))
+    assert len(attempts) == result.completion.planned == 10
+    assert not result.completion.local_refused
+    assert result.completion.timed_out == (10 if case == 'timeout' else 0)
+    assert [row.title for row in result] == (['Kept'] if case == 'mixed' else [])
+
+
+def test_other_local_feeds_never_inherit_the_jackett_shortcut(chain):
+    def request(url, **options):
+        raise requests.ConnectionError() from ConnectionRefusedError()
+    urls = [f'http://127.0.0.1:{port}/feed' for port in range(8000, 8010)]
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=request), urls)
+    assert result.completion.failed == len(urls) and not result.completion.local_refused
+
+
 def test_cancellation_does_not_publish_late_response(chain):
     cancelled, released, entered = Event(), Event(), Event()
     def request(url, **options):
