@@ -56,7 +56,7 @@ def _anchor(current, rows, index, media_id, source, proof):
     key = current.get('prepared_resource_id')
     matches = [entry for entry in rows if entry.get('prepared_source_info_hash') == source
                and entry.get('prepared_version_key') == version and (not key or entry.get('key') == key)]
-    if len(matches) > 1:
+    if len(matches) > 1 or (key and rows and not matches):
         raise ValueError('Ambiguous current prepared file')
     anchor = matches[0] if matches else None
     if anchor and not _qualified(anchor, media_id, index.get('account')):
@@ -98,8 +98,6 @@ def different_file(first, second):
 
 def _compatible(current, anchor, entry):
     version = current.get('prepared_version_key')
-    if not version:
-        return same_version(current.get('source_title', ''), entry.get('title', ''))
     if entry.get('state') == 'qualified' and entry.get('prepared_version_key') == version:
         return True
     if not anchor:
@@ -117,25 +115,50 @@ class EpisodeStep:
     ambiguous: bool = False
 
 
+def _legacy_step(current, index, rows, season, episode):
+    """An old mounted library may only offer a sibling of its own current file."""
+    from .preparation import scope_path
+    from .prepared_index import MOUNT_ROOT
+    if (index.get('mount_root') != MOUNT_ROOT or index.get('prepared_schema')
+            or current.get('prepared_resource_id') or current.get('prepared_version_key')):
+        return None
+    window = following(season, episode)
+    if not window:
+        return None
+    target = tuple(window[0])
+    legacy = [row for row in rows if row.get('state') != 'qualified' and not row.get('video_context')]
+    anchors = [row for row in legacy if (row.get('season'), row.get('episode')) == (season, episode)
+               and current.get('url') == MOUNT_ROOT + scope_path(row['path'])
+               and current.get('source_title') == row.get('title')]
+    if len(anchors) != 1:
+        return None
+    first = anchors[0]
+    candidates = [row for row in legacy if (row.get('season'), row.get('episode')) == target
+                  and row['path'] != first['path']
+                  and scope_path(row['path']).rpartition('/')[0] == first['path'].rpartition('/')[0]
+                  and same_version(first['title'], row['title'])]
+    return EpisodeStep(None, target, candidates[0]) if len(candidates) == 1 else None
+
+
 def episode_step(current, index, *, proof=None, same_pack_only=False):
     """Resolve once for both transports. Never skip an unavailable first target."""
     point = position(current)
-    if not point or current.get('file_evidence') in PLAY_ONCE_EVIDENCE:
+    if (not point or current.get('file_evidence') in PLAY_ONCE_EVIDENCE
+            or current.get('_mounted_path') or current.get('_pan_file')):
         return None
     tmdb, season, episode = point
-    exact = current.get('selection_policy') == 'exact'
-    source = _normalized_btih(current.get('prepared_source_info_hash') or current.get('info_hash'))
-    media_id = 'tmdb:tv:{}:s{}:e{}'.format(tmdb, season, episode)
     rows = [entry for title in index.get('titles', []) if title.get('kind') == 'tv'
             and str(title.get('tmdb_id')) == str(tmdb) for entry in title.get('sources', [])]
-    anchor = None
-    if exact:
-        if not source or index.get('account_scope', current.get('_account')) != current.get('_account'):
-            return None
-        if proof and index.get('account', proof['account']) != proof['account']:
-            return None
-        anchors = [row for row in rows if (row.get('season'), row.get('episode')) == (season, episode)]
-        anchor = _anchor(current, anchors, index, media_id, source, proof)
+    if current.get('selection_policy') != 'exact':
+        return _legacy_step(current, index, rows, season, episode)
+    source = _normalized_btih(current.get('prepared_source_info_hash') or current.get('info_hash'))
+    if not source or index.get('account_scope', current.get('_account')) != current.get('_account'):
+        return None
+    if proof and index.get('account', proof['account']) != proof['account']:
+        return None
+    media_id = 'tmdb:tv:{}:s{}:e{}'.format(tmdb, season, episode)
+    anchors = [row for row in rows if (row.get('season'), row.get('episode')) == (season, episode)]
+    anchor = _anchor(current, anchors, index, media_id, source, proof)
     orders = [following(season, episode, record) for record in (anchor, proof) if record and 'following' in record]
     if len(orders) == 2 and orders[0] != orders[1]:
         raise ValueError('Conflicting episode order')
@@ -155,16 +178,16 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
         same_pack = entry.get('prepared_source_info_hash') == source
         if same_pack_only and not same_pack:
             continue
-        if exact:
-            if not _qualified(entry, next_id, index.get('account')):
-                continue
-            if entry.get('video_context') and not selected:
-                continue
-            if selected and (not entry.get('video_context') or not entry.get('prepared_qualification')
-                             or not different_file(selected, entry['video_context']['selected'])):
-                continue
-            if anchor and any(anchor.get(k) and anchor[k] == entry.get(k) for k in ('key', 'path', 'prepared_file_id')):
-                continue
+        if not _qualified(entry, next_id, index.get('account')):
+            continue
+        if entry.get('video_context') and not selected:
+            continue
+        if selected and (not entry.get('video_context') or not entry.get('prepared_qualification')
+                         or not different_file(selected, entry['video_context']['selected'])):
+            continue
+        if entry['key'] == current.get('prepared_resource_id') or (
+                anchor and any(anchor.get(k) and anchor[k] == entry.get(k) for k in ('key', 'path', 'prepared_file_id'))):
+            continue
         if _compatible(current, anchor, entry):
             rank = (not same_pack, entry.get('prepared_version_key') != current.get('prepared_version_key'),
                     entry['path'].rpartition('/')[0] != parent)

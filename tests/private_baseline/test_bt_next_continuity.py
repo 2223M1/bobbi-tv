@@ -390,3 +390,39 @@ def test_local_bt_without_intake_only_matches_its_verified_cloud_tuple(proved, c
         assert 'prepared_resource_id' not in proved.current
     else:
         assert result is None
+
+
+@pytest.mark.parametrize('change', ['none', 'another-folder', 'foreign-url', 'no-anchor', 'prepared', 'mounted'])
+def test_legacy_mounted_match_cannot_borrow_qualified_playback(proved, change):
+    from lib.utils.player.continuity import next_cloud_data
+    def item(n):
+        title = 'Series.S01E%02d.1080p.Group.mkv' % n
+        return dict(title=title, season=1, episode=n, path='/115open/old/' + title)
+    first, second = item(1), item(2)
+    rows = proved.index['titles'][0]['sources'] = [first, second]
+    current = dict(mode='tv', ids=dict(tmdb_id=1), tv_data=dict(season=1, episode=1),
+                   source_title=first['title'], url=proved.index['mount_root'] + first['path'])
+    if change == 'another-folder':
+        second['path'] = second['path'].replace('/old/', '/other/')
+    elif change == 'foreign-url':
+        current['url'] = 'https://example.invalid/video'
+    elif change == 'no-anchor':
+        rows.remove(first)
+    elif change == 'prepared':
+        second.update(proved.entry, title=second['title'], path=second['path'])
+    elif change == 'mounted':
+        current['_mounted_path'] = True
+    result = next_cloud_data(current, proved.index)
+    if change == 'none':
+        assert result['url'] == proved.index['mount_root'] + second['path']
+        assert 'prepared_resource_id' not in result
+    else:
+        assert result is None
+
+
+def test_lost_cloud_candidate_never_opens_a_different_torrent_as_its_fallback(proved):
+    _pair(proved, (1, 3), (2, 1))
+    mirror = _episode(2, 1, 4, source='a')
+    proved.proof['next'].update(video_context=mirror['video_context'], source_title=mirror['title'])
+    proved.session.resolve_entry = lambda *args, **kwargs: None
+    assert bt_continuity.choose_next(proved.current, proved.index, fresh=True, session=proved.session) is None

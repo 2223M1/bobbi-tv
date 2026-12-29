@@ -112,7 +112,7 @@ def _bt_data(data, proof, target, *, same_pack_only):
             or same_pack_only and anchor['selected']['source_info_hash'] != selected['source_info_hash']):
         return None
     same = anchor['release_key'] == context['release_key']
-    if not same and target == (int(tv['season']), int(tv['episode']) + 1) and target[0] > 0:
+    if not same and target[0] == int(tv['season']) and target[0] > 0:
         from pathlib import PurePosixPath
         from bobbi_core.episode_revision import compatible_pair
         same = compatible_pair(PurePosixPath(anchor['selected']['torrent_path']).name,
@@ -175,6 +175,8 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             return None  # Conflicting files in the same pack require a choice.
         if bt['info_hash'] == proof['anchor']['selected']['source_info_hash'] and cloud_hash != bt['info_hash']:
             candidate = None  # A mirror must not displace the selected pack.
+        elif cloud_hash != bt['info_hash']:
+            bt = None  # A failed cloud recheck may only fall back to this very file.
     expected = data.get('_continuation_video_context')
     if expected is not None:
         if candidate and candidate.get('video_context') != expected:
