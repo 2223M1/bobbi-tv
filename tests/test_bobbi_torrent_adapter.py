@@ -895,15 +895,11 @@ def _mkv_duration_header(seconds):
 
 
 def test_optional_duration_cannot_require_new_network_reads_or_guess_missing_metadata():
-    from bobbi_torrent.opening import duration_hint, extra_prefix, MIB
+    from bobbi_torrent.opening import duration_hint
     h = _mkv_duration_header(1602.7)
     assert duration_hint(h) == pytest.approx(1602.7)
     for invalid in (b'',h[:-1],b'x'+h,_mkv_duration_header(float('nan')),_mkv_duration_header(0)):
         assert duration_hint(invalid) is None
-    for duration, rate, remaining in ((None,100000,200),(1500,900000,100),(1500,100,200),(1500,100000,12)):
-        assert extra_prefix(1255184472,duration,rate,remaining,1254135896)==0
-
-
 @pytest.mark.parametrize('consented,fast,expect_extra',[(False,False,True),(True,True,False),(True,False,True)])
 def test_only_a_measured_slow_file_reads_an_adjacent_runway(consented,fast,expect_extra):
     from bobbi_torrent.opening import SelectedOpening, MIB, PREFIX
@@ -926,15 +922,19 @@ def test_only_a_measured_slow_file_reads_an_adjacent_runway(consented,fast,expec
             return v
     media=Media([])
     opening=SelectedOpening('http://127.0.0.1:8090/stream/selected.mkv',length,524288,390,lambda:media,clock)
-    if consented:opening.continued(360)
+    if consented:opening.continued(630)
     with opening:
-        assert opening.done.wait(2)
-        completed,verified,target,base_ready=opening.snapshot()
-    assert completed and base_ready and verified==target and media.closed
-    assert len(calls)==(3 if expect_extra else 2)
+        if consented or fast:
+            assert opening.done.wait(2)
+            completed,verified,target,base_ready=opening.snapshot()
+            assert completed and base_ready and verified==target
+        else:
+            assert opening.ask.wait(2) and not opening.base_ready
+    assert media.closed
+    assert len(calls) >= 3 if expect_extra else len(calls) == 2
     if expect_extra:
         assert calls[2][0]==2*MIB and calls[0][1]+1==calls[2][0]
-        assert calls[2][1]<calls[1][0] and 12*MIB<verified<=65*MIB
+        assert calls[2][1]<calls[1][0] and calls[2][1] < 24*MIB
 
 def test_skin_parity_does_not_count_a_different_copy_or_a_stalled_clock(tmp_path):
     import importlib.util
