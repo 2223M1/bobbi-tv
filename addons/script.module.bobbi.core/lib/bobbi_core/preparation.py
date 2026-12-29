@@ -301,6 +301,10 @@ class PreparationQueue:
                 if old and (any(old.get(key) != selection.get(key) for key in ('file', 'metadata_sha256', 'release_title'))
                             or ('metadata_backend' in old and old['metadata_backend'] != selection.get('metadata_backend'))):
                     raise ValueError('Prepared target metadata changed; reconcile before replacing')
+                active = json.loads(row['payload'])
+                if (old and request['purpose'] != 'manual' and in_manual_window(active, self.now())
+                        and active.get('_manual_target') == [request['media_id'], request['version_key']]):
+                    return dict(task_id=task, state=row['state'], existing=True)
                 self.db.execute('UPDATE preparation_targets SET payload=? WHERE task=? AND media_id=? AND version_key=?',
                     (encode(payload), task, request['media_id'], request['version_key']))
                 from bobbi_core.prepared_qualification import qualification_target
@@ -476,7 +480,10 @@ class PreparationQueue:
                 SELECT 1 FROM preparation_targets p LEFT JOIN preparation_target_schedule s
                   USING(task,media_id,version_key)
                 WHERE p.task=tasks.id AND COALESCE(s.retry_at,0)<=?
-                  AND (?=0 OR COALESCE(s.priority,0)<?)
+                  AND (?=0 OR COALESCE(s.priority,0)<? OR
+                      (json_extract(tasks.payload,'$._manual_until')>? AND json_extract(tasks.payload,'$._manual_until')<=?
+                       AND p.media_id=json_extract(tasks.payload,'$._manual_target[0]')
+                       AND p.version_key=json_extract(tasks.payload,'$._manual_target[1]')))
                   AND NOT EXISTS (SELECT 1 FROM prepared_bindings b
                       WHERE b.task=p.task AND b.media_id=p.media_id AND b.version_key=p.version_key)))
             ORDER BY CASE WHEN json_extract(payload,'$._manual_until')>?
@@ -484,7 +491,7 @@ class PreparationQueue:
                 priority,updated,id LIMIT ?''',
             (self.account, self.account, self.destination, self.destination,
              now, int(bool(playing)), BACKGROUND_TRANSFER, now, int(bool(playing)), IDLE_TARGET,
-             now, now + MANUAL_WINDOW, limit)).fetchall()
+             now, now + MANUAL_WINDOW, now, now + MANUAL_WINDOW, limit)).fetchall()
         return [self._decode_task(row, now) for row in rows]
 
     def publish(self, task, resource, evidence):

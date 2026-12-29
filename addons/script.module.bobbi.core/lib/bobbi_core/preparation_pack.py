@@ -155,6 +155,9 @@ class PackHarvest:
                 WHERE t.provider='115' AND t.state NOT IN ('failed','suppressed')
                   AND t.account=? AND t.destination=? AND i.state='accepted'
                   AND p.media_id LIKE 'tmdb:tv:%' AND json_valid(p.payload)
+                  AND json_valid(t.payload) AND (json_type(t.payload,'$._manual_target') IS NULL
+                    OR (p.media_id=json_extract(t.payload,'$._manual_target[0]')
+                        AND p.version_key=json_extract(t.payload,'$._manual_target[1]')))
                   AND json_extract(p.payload,'$.purpose') IN ('manual','current')
                   AND t.reserved_bytes>json_extract(p.payload,'$._selection.file.length')
                 ORDER BY i.updated DESC,i.rowid DESC
@@ -190,6 +193,10 @@ class PackHarvest:
         first = accepted[0]
         task = first['task_id']
         row = self.queue.status(task)
+        if intent['purpose'] != 'manual' and in_manual_window(row['payload'], self.queue.now()):
+            # An older automatic validation can finish after a click. Keep
+            # the explicit anchor and its window until its own first probe.
+            return
         if row['reserved_bytes'] <= intent['selected']['torrent_file_bytes']:
             return
         _, proof, _ = _target(self.db, row, first['media_id'], first['version_key'])
@@ -204,12 +211,16 @@ class PackHarvest:
                     intent['request_id'], 0 if covered else _WINDOW, self.queue.now()))
             # Old windows are idle work once a real new selection has moved
             # the anchor. Per-file retry deadlines and origins stay intact.
-            self.db.execute('UPDATE preparation_target_schedule SET priority=? WHERE task=?',
-                            (IDLE_TARGET, task))
+            self.db.execute('''UPDATE preparation_target_schedule SET priority=?
+                WHERE task=? AND priority!=? AND NOT EXISTS(SELECT 1 FROM prepared_bindings b
+                    WHERE b.task=preparation_target_schedule.task
+                    AND b.media_id=preparation_target_schedule.media_id
+                    AND b.version_key=preparation_target_schedule.version_key)''',
+                (IDLE_TARGET, task, IDLE_TARGET))
             for rank, item in enumerate(accepted):
                 self.db.execute('''UPDATE preparation_target_schedule SET priority=?
-                    WHERE task=? AND media_id=? AND version_key=?''',
-                    (rank, task, item['media_id'], item['version_key']))
+                    WHERE task=? AND media_id=? AND version_key=? AND priority!=?''',
+                    (rank, task, item['media_id'], item['version_key'], rank))
 
     def _snapshot(self, job):
         task = self.queue.status(job['task'])

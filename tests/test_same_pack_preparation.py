@@ -733,3 +733,30 @@ def test_a_real_in_pack_handoff_can_promote_an_idle_member_without_advancing_the
     assert rig.count() == 5 and rig.db.execute('SELECT position FROM preparation_pack_jobs').fetchone()[0] == position
     assert rig.db.execute('SELECT COUNT(*) FROM preparation_intents').fetchone()[0] == 1
     assert not rig.cloud.adds
+
+
+@pytest.mark.parametrize('current', [1, 8])
+@pytest.mark.parametrize('restart', [False, True])
+def test_older_automatic_window_cannot_demote_a_click_during_download(rig, monkeypatch, current, restart):
+    auto, table, videos, rig.catalog = edition('kamigami', current)
+    table.pop('backend')
+    auto['purpose'] = 'current'
+    manual = dict(edition('kamigami', 8)[0], request_id='a' * 32)
+    monkeypatch.setattr(torrent_metadata, 'registered_metadata', lambda *a, **kw: deepcopy(table))
+    rig.cloud.add(table)
+    rig.cloud.jobs[0]['status'] = 1
+    rig.service.dispatch('prepare', auto)
+    rig.service.dispatch('prepare_selected', manual)
+    rig.until(lambda: rig.service.intake.status(auto['request_id'])['state'] == 'accepted')
+    if restart:
+        rig.restart()
+    target = 'tmdb:tv:34121:s1:e8'
+    anchor = rig.db.execute('SELECT request_id,media_id FROM preparation_pack_jobs').fetchone()
+    assert tuple(anchor) == (manual['request_id'], target)
+    # Even an older writer's persisted idle rank cannot override a live click.
+    rig.db.execute('UPDATE preparation_target_schedule SET priority=3 WHERE media_id=?', (target,))
+    rig.cloud.jobs[0]['status'] = 2
+    rig.now += 5
+    rig.drain()
+    assert rig.cloud.probes[0] == table['hash'] + '-' + str(videos[7]['id'])
+    assert any(row['episode'] == 8 for row in rig.published()) and not rig.cloud.adds

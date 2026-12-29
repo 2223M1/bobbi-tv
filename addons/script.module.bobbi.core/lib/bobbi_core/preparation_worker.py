@@ -46,14 +46,15 @@ def next_qualification_target(db, task, payload, *, now=None, playing=False):
             return json.loads(row[0]) if row else None
     row = db.execute('''SELECT t.payload FROM preparation_targets t
         LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
-        WHERE t.task=? AND COALESCE(s.retry_at,0)<=? AND (?=0 OR COALESCE(s.priority,0)<?)
+        WHERE t.task=? AND COALESCE(s.retry_at,0)<=?
+          AND (?=0 OR COALESCE(s.priority,0)<? OR (t.media_id,t.version_key)=(?,?))
         AND NOT EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.task
             AND b.media_id=t.media_id AND b.version_key=t.version_key)
         ORDER BY CASE WHEN (t.media_id,t.version_key)=(?,?) THEN -1
                       WHEN s.retry_at>0 THEN 4 ELSE COALESCE(s.priority,0) END,
             CASE WHEN (t.media_id,t.version_key)>(?,?) THEN 1 ELSE 2 END,
             t.media_id,t.version_key LIMIT 1''',
-        (task, now, int(bool(playing)), IDLE_TARGET, *preferred, *cursor)).fetchone()
+        (task, now, int(bool(playing)), IDLE_TARGET, *preferred, *preferred, *cursor)).fetchone()
     return json.loads(row[0]) if row else None
 
 
@@ -111,8 +112,9 @@ class PreparationWorker:
                 if not target:
                     return None
                 value['targets'] = [target]
-                payload.pop('_manual_target', None)
-                payload.pop('_manual_until', None)
+                if payload.get('_manual_target') in (None, [target['media_id'], target['version_key']]):
+                    payload.pop('_manual_target', None)
+                    payload.pop('_manual_until', None)
                 payload['_qualification_cursor'] = [target['media_id'], target['version_key']]
                 self.queue.db.execute('UPDATE tasks SET payload=? WHERE id=?',
                                       (encode(payload), row['id']))
