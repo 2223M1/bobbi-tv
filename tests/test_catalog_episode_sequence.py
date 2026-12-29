@@ -1,0 +1,243 @@
+"""Preparation's existing catalog lane obtains and caches only requested pages."""
+from copy import deepcopy
+
+import pytest
+
+from bobbi_core.catalog_identity import Catalog, prove_work, release_context
+from bobbi_core.episode_sequence import (
+    catalog_coordinates, catalog_episode, catalog_following, release_coordinate, release_number,
+)
+from test_episode_sequence import numbered_edition, series
+
+
+class Source:
+    def __init__(self, fixture, *, embedded=True):
+        self.details, self.pages = fixture
+        self.identifier = self.details['id']
+        self.details.update(name='Example', first_air_date='2007-07-27')
+        self.embedded = embedded
+        self.requests = []
+        self.groups, self.docs = [], {}
+        self.catalog = Catalog(None, 'fixture')
+        self.catalog._get = self.fetch
+        self.unavailable = set()
+
+    def fetch(self, path, params):
+        prefix = 'tv/{}/'.format(self.identifier)
+        self.requests.append((path, params))
+        assert params['language'] == 'en-US'
+        if path in self.unavailable:
+            raise TimeoutError()
+        if path == 'search/tv':
+            return dict(total_pages=1, results=[]), 'b' * 64
+        if path == prefix + 'episode_groups':
+            return dict(id=self.identifier, results=self.groups), 'c' * 64
+        if path.startswith('tv/episode_group/'):
+            return self.docs[path.split('/')[-1]], 'd' * 64
+        if path.startswith(prefix + 'season/'):
+            return self.pages[int(path.split('/')[-1])], 'e' * 64
+        assert path == prefix[:-1]
+        value = deepcopy(self.details)
+        for key in params['append_to_response'].split(','):
+            if self.embedded and key.startswith('season/'):
+                value[key] = self.pages[int(key.split('/')[-1])]
+            if self.embedded and key == 'episode_groups':
+                value[key] = dict(results=self.groups)
+        return value, 'a' * 64
+
+    def lookup(self, season, episode, anime=False):
+        return self.catalog.lookup(dict(tmdb_id=self.identifier, kind='tv', anime=anime,
+                                        season=season, episode=episode))
+
+    def paths(self):
+        return [path for path, _ in self.requests]
+
+    def add_absolute(self, group_id='a' * 24):
+        episodes = self.pages[1]['episodes'] + self.pages[0]['episodes']
+        summary = dict(id=group_id, type=2, group_count=1, episode_count=len(episodes))
+        self.groups.append(summary)
+        numbered = [dict(item, order=i) for i, item in enumerate(episodes)]
+        self.docs[group_id] = dict(summary, groups=[dict(order=1, episodes=numbered[::-1])])
+        return self.docs[group_id]
+
+
+def test_embedded_pages_cover_edition_and_never_refetch_per_episode():
+    source = Source(numbered_edition())
+    first = source.lookup(1, 1, True)
+    assert len(catalog_coordinates(first)) == 16
+    assert catalog_following(source.lookup(1, 13, True), 1, 13) == [[0, 1], [0, 2]]
+    assert release_number(source.lookup(0, 1, True), 0, 1) == 14
+    assert catalog_following(source.lookup(0, 3, True), 0, 3) == []
+    assert source.paths() == ['tv/34121', 'search/tv']
+    assert set(source.requests[0][1]['append_to_response'].split(',')) == {
+        'alternative_titles', 'translations', 'episode_groups', 'season/1', 'season/0'}
+
+
+def test_missing_appends_use_the_same_read_only_lane_and_exact_paths():
+    source = Source(numbered_edition(), embedded=False)
+    assert release_coordinate(source.lookup(0, 2, True), 15) == (0, 2)
+    assert source.paths() == ['tv/34121', 'search/tv', 'tv/34121/episode_groups',
+                              'tv/34121/season/1', 'tv/34121/season/0']
+    assert catalog_episode(source.lookup(1, 1, True), 1, 14) is False
+    assert len(source.requests) == 5
+
+
+def test_crossing_is_loaded_only_near_boundary_and_keeps_original_lookup_immutable():
+    source = Source(series(counts=(8, 5, 10)))
+    early = source.lookup(1, 2)
+    assert source.paths() == ['tv/84', 'search/tv']
+    assert catalog_following(early, 1, 8) is None
+    assert catalog_following(source.lookup(1, 7), 1, 7) == [[1, 8], [2, 1]]
+    assert catalog_following(source.lookup(1, 8), 1, 8) == [[2, 1], [2, 2]]
+    assert catalog_following(source.lookup(2, 1), 2, 1) == [[2, 2], [2, 3]]
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84/season/2']
+    assert catalog_following(early, 1, 8) is None
+    assert catalog_following(source.lookup(2, 5), 2, 5) == [[3, 1], [3, 2]]
+    assert source.paths()[-1] == 'tv/84/season/3'
+
+
+def test_two_one_episode_boundaries_never_expand_beyond_window():
+    source = Source(series(counts=(1, 1, 1, 1)))
+    assert catalog_following(source.lookup(1, 1), 1, 1) == [[2, 1], [3, 1]]
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84/season/2', 'tv/84/season/3']
+
+
+def test_optional_timeout_preserves_current_proof_and_retries_only_missing_page():
+    source = Source(series())
+    source.unavailable.add('tv/84/season/2')
+    partial = source.lookup(1, 3)
+    assert 'episode_sequence' in partial
+    assert catalog_following(partial, 1, 3) is None
+    media = dict(kind='tv', tmdb_id=84, season=1, episode=3)
+    assert 'following' not in prove_work(media, 'Example.S01E03.mkv', partial)
+    source.unavailable.clear()
+    recovered = source.lookup(1, 3)
+    assert catalog_following(recovered, 1, 3) == [[2, 1], [2, 2]]
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84/season/2', 'tv/84/season/2']
+
+
+def test_missing_special_page_does_not_invent_release_number_or_finale():
+    source = Source(numbered_edition(), embedded=False)
+    source.unavailable.add('tv/34121/season/0')
+    checked = source.lookup(1, 13)
+    assert catalog_episode(checked, 1, 13)
+    assert release_number(checked, 0, 1) is None
+    assert catalog_following(checked, 1, 13) is None
+    source.unavailable.clear()
+    assert release_number(source.lookup(1, 13), 0, 1) == 14
+
+
+def test_provider_absolute_order_is_listed_and_cross_checked_by_episode_ids():
+    source = Source(series(counts=(3,), specials=2))
+    source.add_absolute()
+    checked = source.lookup(1, 2, True)
+    assert catalog_following(checked, 1, 3) == [[0, 1], [0, 2]]
+    assert release_number(checked, 0, 1) == 4
+    assert release_coordinate(checked, 5) == (0, 2)
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/episode_group/' + 'a' * 24, 'tv/84/season/0']
+
+
+@pytest.mark.parametrize('damage', [
+    lambda source, doc: source.add_absolute('b' * 24),
+    lambda source, doc: source.groups[0].update(type=3),
+    lambda source, doc: source.groups[0].update(episode_count=4),
+    lambda source, doc: doc.update(id='b' * 24),
+    lambda source, doc: doc.update(type=3),
+    lambda source, doc: doc['groups'][0]['episodes'][0].update(show_id=12),
+    lambda source, doc: doc['groups'][0]['episodes'][0].update(id=99),
+    lambda source, doc: doc['groups'][0]['episodes'][0].update(order=0),
+    lambda source, doc: doc['groups'][0]['episodes'][0].update(episode_number=1),
+    lambda source, doc: doc['groups'][0]['episodes'].pop(),
+])
+def test_no_ambiguous_unlisted_incomplete_or_conflicting_absolute_order(damage):
+    source = Source(series(counts=(3,), specials=2))
+    damage(source, source.add_absolute())
+    checked = source.lookup(1, 3)
+    assert release_coordinate(checked, 4) is None
+    assert catalog_following(checked, 1, 3) in (None, [])
+    assert catalog_following(checked, 0, 1) is None
+
+
+def test_catalog_order_conflicting_with_bundled_order_is_not_silently_ignored():
+    source = Source(numbered_edition())
+    source.add_absolute()['groups'][0]['episodes'][0]['id'] = 999
+    checked = source.lookup(1, 13)
+    assert release_coordinate(checked, 14) is None
+    assert catalog_following(checked, 1, 13) is None
+
+
+def test_listed_group_timeout_remains_unknown_until_provider_recovers():
+    source = Source(series(counts=(3,), specials=2))
+    source.add_absolute()
+    source.unavailable.add('tv/episode_group/' + 'a' * 24)
+    checked = source.lookup(1, 3)
+    assert catalog_following(checked, 1, 3) is None
+    source.unavailable.clear()
+    assert catalog_following(source.lookup(1, 3), 1, 3) == [[0, 1], [0, 2]]
+    assert source.paths().count('tv/84') == 1
+
+
+def test_regular_production_group_stays_separate_from_explicit_or_numbered_specials():
+    source = Source(numbered_edition())
+    source.groups.append(dict(id='b' * 24, type=6, group_count=2, episode_count=13))
+    episodes = source.pages[1]['episodes']
+    groups = [dict(order=n, name='Season %d' % n, episodes=[
+        dict(item, order=i) for i, item in enumerate(rows)])
+        for n, rows in enumerate((episodes[:7], episodes[7:]), 1)]
+    source.docs['b' * 24] = dict(source.groups[0], groups=groups)
+    checked = source.lookup(1, 8, True)
+    media = dict(kind='tv', tmdb_id=34121, season=1, episode=8)
+    pair = release_context(media, checked)
+    assert (pair['season'], pair['episode'], pair['absolute_episode']) == (2, 1, 8)
+    assert release_coordinate(checked, 14) == (0, 1)
+    assert release_context(dict(media, season=0, episode=1), checked) is None
+    with pytest.raises(ValueError):
+        release_context(dict(media, season=0, episode=4), checked)
+
+
+def test_oversized_appended_response_falls_back_without_losing_work_identity():
+    source = Source(series())
+    def limited(path, params):
+        if 'season/1' in params.get('append_to_response', ''):
+            raise ValueError('Catalog identity response budget exceeded')
+        return source.fetch(path, params)
+    source.catalog._get = limited
+    checked = source.lookup(1, 1)
+    assert checked['aliases'] == ['Example']
+    assert catalog_following(checked, 1, 1) == [[1, 2], [1, 3]]
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84/season/1']
+
+
+def test_malformed_special_page_does_not_hide_independent_regular_episodes():
+    source = Source(numbered_edition())
+    source.pages[0]['episodes'][0]['season_number'] = 1
+    checked = source.lookup(1, 1)
+    assert catalog_following(checked, 1, 12) == [[1, 13]]
+    assert catalog_following(checked, 1, 13) is None
+    assert catalog_episode(checked, 0, 1) is None
+    assert release_coordinate(checked, 14) is None
+    source.pages[0]['episodes'][0]['season_number'] = 0
+    assert release_coordinate(source.lookup(1, 13), 14) == (0, 1)
+    assert source.paths() == ['tv/34121', 'search/tv', 'tv/34121/season/0']
+
+
+def test_truncated_page_does_not_stay_in_the_hour_long_work_cache():
+    source = Source(series())
+    missing = source.pages[1]['episodes'].pop(1)
+    partial = source.lookup(1, 3)
+    assert catalog_following(partial, 1, 3) is None
+    source.pages[1]['episodes'].append(missing)
+    assert catalog_following(source.lookup(1, 3), 1, 3) == [[2, 1], [2, 2]]
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84/season/2', 'tv/84/season/1']
+
+
+def test_foreign_page_and_inconsistent_work_details_are_retryable():
+    source = Source(series())
+    source.details['number_of_seasons'] = 1
+    assert source.lookup(1, 1)['episode_sequence'] is None
+    source.details['number_of_seasons'] = 2
+    source.pages[1]['show_id'] = 10
+    assert catalog_episode(source.lookup(1, 1), 1, 1) is None
+    source.pages[1]['show_id'] = 84
+    assert catalog_episode(source.lookup(1, 1), 1, 1)
+    assert source.paths() == ['tv/84', 'search/tv', 'tv/84', 'search/tv', 'tv/84/season/1']

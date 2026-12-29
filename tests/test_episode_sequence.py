@@ -153,6 +153,33 @@ def test_gaps_are_not_ends_and_in_production_does_not_prove_series_end():
     assert catalog_following(checked, 1, 4) is None
 
 
+def test_conflicting_regular_count_cannot_manufacture_the_first_extra_as_regular():
+    details, pages = numbered_edition()
+    details['seasons'][1]['episode_count'] += 1
+    pages[1]['episodes'].append(dict(pages[1]['episodes'][-1], episode_number=14, id=999))
+    checked = catalog(details, pages)
+    assert not catalog_episode(checked, 1, 14)
+    assert catalog_following(checked, 1, 13) is None
+    assert release_coordinate(checked, 14) is None
+
+
+@pytest.mark.parametrize('signal', [
+    dict(in_production=None), dict(status='Returning Series'), dict(next_episode_to_air={'episode_number': 4}),
+])
+def test_an_unfinished_show_is_not_a_confirmed_end(signal):
+    details, pages = series(counts=(3,))
+    assert catalog_following(catalog(dict(details, **signal), pages), 1, 3) is None
+
+
+def test_supplied_season_id_must_match_the_exact_series_listing():
+    details, pages = series()
+    details['seasons'][0]['id'] = 77
+    pages[1]['id'] = 78
+    assert catalog_following(catalog(details, pages), 1, 3) is None
+    pages[1]['id'] = 77
+    assert catalog_following(catalog(details, pages), 1, 3) == [[2, 1], [2, 2]]
+
+
 def test_legacy_and_confirmed_terminal_are_distinguishable():
     assert following(1, 2) == [[1, 3], [1, 4]]
     assert following(1, 2, {}) == [[1, 3], [1, 4]]

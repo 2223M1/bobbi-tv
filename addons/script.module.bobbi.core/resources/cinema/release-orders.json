@@ -2,6 +2,7 @@
   "schema": 1,
   "orders": {
     "34121": {
+      "version": 1,
       "sources": [
         "https://www.baccano.jp/release/dvd.html",
         "https://www.aniplex.co.jp/lineup/baccano/products/detail/?id=2255"

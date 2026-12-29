@@ -16,6 +16,10 @@ def _integer(value, low=1, high=100000):
     return type(value) is int and low <= value <= high
 
 
+def _matches(value, expected):
+    return type(value) is int and value == expected
+
+
 def _coordinate(season, episode):
     return _integer(season, 0) and _integer(episode)
 
@@ -59,8 +63,8 @@ class _Sequence:
 def _sequence(catalog):
     if isinstance(catalog, dict):
         value = catalog.get('episode_sequence')
-        if (isinstance(value, _Sequence) and type(catalog.get('id')) is int
-                and value.tmdb_id == catalog['id'] and catalog.get('kind', 'tv') == 'tv'):
+        if (isinstance(value, _Sequence) and _matches(catalog.get('id'), value.tmdb_id)
+                and catalog.get('kind', 'tv') == 'tv' and catalog.get('provider', 'tmdb') == 'tmdb'):
             return value
 
 
@@ -122,8 +126,7 @@ def _orders():
     try:
         if path.stat().st_size <= 256 * 1024:
             document = json.loads(path.read_text(encoding='utf-8'))
-            if (type(document.get('schema')) is int and document['schema'] == 1
-                    and isinstance(document.get('orders'), dict)):
+            if _matches(document.get('schema'), 1) and isinstance(document.get('orders'), dict):
                 return document['orders']
     except (OSError, ValueError, AttributeError):
         pass
@@ -136,7 +139,10 @@ def has_release_order(tmdb_id):
 
 def _matches_order(record, regular, specials):
     """Pin the actual regular finale and every numbered extra to its episode ID."""
-    if not isinstance(record, dict) or not record.get('sources') or not _integer(record.get('regular')):
+    if (not isinstance(record, dict) or not _matches(record.get('version'), 1)
+            or not isinstance(record.get('sources'), list) or not record['sources']
+            or not all(isinstance(s, str) and s.startswith('https://') for s in record['sources'])
+            or not _integer(record.get('regular'))):
         return False
     count = record['regular']
     if count != len(regular) or not specials:
@@ -160,20 +166,20 @@ def _aired(value, today):
 
 def _season_rows(identifier, summary, page, today, seen):
     season, count = summary['season_number'], summary['episode_count']
-    if (not isinstance(page, dict) or type(page.get('season_number')) is not int
-            or page['season_number'] != season or not isinstance(page.get('episodes'), list)
+    if (not isinstance(page, dict) or not _matches(page.get('season_number'), season)
+            or not _matches(page.get('show_id', identifier), identifier)
+            or not isinstance(page.get('episodes'), list)
             or not 1 <= len(page['episodes']) <= count):
         return None
     if 'id' in summary and (not _integer(summary['id'], high=999999999)
-                            or type(page.get('id')) is not int or page['id'] != summary['id']):
+                            or not _matches(page.get('id'), summary['id'])):
         return None
     episodes, numbers = {}, set()
     for row in page['episodes']:
         if not isinstance(row, dict):
             return None
         episode, eid = row.get('episode_number'), row.get('id')
-        if (type(row.get('show_id')) is not int or row['show_id'] != identifier
-                or type(row.get('season_number')) is not int or row['season_number'] != season
+        if (not _matches(row.get('show_id'), identifier) or not _matches(row.get('season_number'), season)
                 or not _integer(episode, high=count) or episode in numbers
                 or not _integer(eid, high=999999999) or eid in seen):
             return None
@@ -185,6 +191,8 @@ def _season_rows(identifier, summary, page, today, seen):
 
 
 def _summaries(details):
+    if not isinstance(details, dict) or not _integer(details.get('id'), high=999999999):
+        return {}
     rows = details.get('seasons')
     if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
         return {}
@@ -196,33 +204,104 @@ def _summaries(details):
         if season in summaries or not _integer(row.get('episode_count'), 0, 3000):
             return {}
         summaries[season] = row
-    count = len(summaries) - (0 in summaries)
-    declared = details.get('number_of_seasons', count)
-    if not _integer(declared) or declared != count:
+    count = sum(s > 0 for s in summaries)
+    if not count or not _matches(details.get('number_of_seasons', count), count):
         return {}
     return summaries
 
 
-def build_sequence(details, pages, *, today=None):
+def absolute_group(details, listing):
+    """Only a unique, show-listed absolute group can prove unscoped numbering.
+
+    Disc, production, TV and story groups have different numbering contracts.
+    """
+    summaries = _summaries(details)
+    if (set(summaries) != {0, 1} or not isinstance(listing, dict)
+            or not _matches(listing.get('id'), details['id'])
+            or not isinstance(listing.get('results'), list) or len(listing['results']) > 100):
+        return None
+    count = sum(row['episode_count'] for row in summaries.values())
+    candidates = [row for row in listing['results'] if isinstance(row, dict)
+                  and row.get('type') == 2 and row.get('episode_count') == count]
+    if len(candidates) == 1:
+        row = candidates[0]
+        if (type(row['type']) is int and type(row['episode_count']) is int and _matches(row.get('group_count'), 1)
+                and isinstance(row.get('id'), str) and re.fullmatch('[0-9a-f]{24}', row['id'])
+                and sum(isinstance(r, dict) and r.get('id') == row['id'] for r in listing['results']) == 1):
+            return row['id']
+
+
+def absolute_rows(identifier, group_id, document):
+    """Compact an already listed single-group order, preserving all real IDs."""
+    if (not isinstance(document, dict) or document.get('id') != group_id
+            or not _matches(document.get('type'), 2) or not _matches(document.get('group_count', 1), 1)
+            or not isinstance(document.get('groups'), list)
+            or len(document['groups']) != 1 or not isinstance(document['groups'][0], dict)):
+        return ()
+    episodes = document['groups'][0].get('episodes')
+    if (not isinstance(episodes, list) or not 1 < len(episodes) <= 6000
+            or not _matches(document.get('episode_count', len(episodes)), len(episodes))):
+        return ()
+    result = [None] * len(episodes)
+    for row in episodes:
+        if (not isinstance(row, dict) or not _matches(row.get('show_id'), identifier)
+                or not _integer(row.get('order'), 0, len(episodes) - 1) or result[row['order']] is not None
+                or not _coordinate(row.get('season_number'), row.get('episode_number'))
+                or not _integer(row.get('id'), high=999999999)):
+            return ()
+        result[row['order']] = (row['season_number'], row['episode_number'], row['id'])
+    return tuple(result)
+
+
+def required_seasons(details, media, absolute=None):
+    """Read the current page and only boundaries inside the original window."""
+    season, episode = media.get('season'), media.get('episode')
+    summaries = _summaries(details)
+    if (not _coordinate(season, episode) or season not in summaries
+            or details.get('id') != media.get('tmdb_id')):
+        return ()
+    if season in (0, 1) and (has_release_order(details['id']) or absolute):
+        return tuple(n for n in (1, 0) if n in summaries)
+    result = [season]
+    for _ in range(2):
+        if season == 0 or episode > summaries[season]['episode_count']:
+            break
+        if episode == summaries[season]['episode_count']:
+            if season + 1 not in summaries:
+                break
+            season, episode = season + 1, 1
+            result.append(season)
+        else:
+            episode += 1
+    return tuple(result)
+
+
+def build_sequence(details, pages, *, today=None, absolute=None):
     """Build only from unfiltered TV details and show-bound raw season pages.
 
     A truncated page may prove two individual neighbours, never a finale.
     A missing next page is distinct from a complete final season.
     """
-    if (not isinstance(details, dict) or not _integer(details.get('id'), high=999999999)
-            or not isinstance(pages, dict)):
+    summaries = _summaries(details)
+    if not summaries or not isinstance(pages, dict):
         return None
     identifier, today = details['id'], today or date.today()
-    summaries = _summaries(details)
-    if not summaries:
-        return None
+    record = _orders().get(str(identifier))
     seasons, complete, seen = {}, set(), set()
     for season, summary in summaries.items():
         if season not in pages:
             continue
-        rows = _season_rows(identifier, summary, pages[season], today, seen)
+        page_ids = set()
+        rows = _season_rows(identifier, summary, pages[season], today, page_ids)
         if rows is None:
+            continue
+        if not page_ids.isdisjoint(seen):
             return None
+        seen.update(page_ids)
+        if season == 1 and isinstance(record, dict) and _integer(record.get('regular')):
+            # A contradictory listing cannot silently turn a verified special
+            # into the next regular episode of this same edition.
+            rows = {n: eid for n, eid in rows.items() if n <= record['regular']}
         seasons[season] = rows
         if len(rows) == summary['episode_count']:
             complete.add(season)
@@ -237,19 +316,22 @@ def build_sequence(details, pages, *, today=None):
         elif season in complete:
             if 1 in seasons.get(season + 1, {}):
                 links[season, episode] = (season + 1, 1)
-            elif season == max(summaries) and not details.get('in_production'):
+            elif (season == max(summaries) and details.get('in_production', False) is False
+                  and details.get('status', 'Ended') in ('Ended', 'Canceled', 'Cancelled')
+                  and details.get('next_episode_to_air') is None):
                 links[season, episode] = None
     release, digest = (), None
-    if has_release_order(identifier):
+    if record is not None or absolute is not None:
         # Missing or contradictory special evidence must not turn the regular
         # finale into a known end, nor turn it into a fictitious regular E+1.
         if 1 in complete:
             links.pop((1, len(seasons[1])), None)
+        ids = tuple((s, e, seasons[s][e]) for s, e in coordinates)
         if (set(summaries) == complete == {0, 1}
-                and _matches_order(_orders()[str(identifier)], seasons[1], seasons[0])):
+                and (record is None or _matches_order(record, seasons[1], seasons[0]))
+                and (absolute is None or absolute == ids)):
             release = coordinates
             links.update(zip(release, release[1:] + (None,)))
-            ids = [(s, e, seasons[s][e]) for s, e in release]
             digest = hashlib.sha256(json.dumps([identifier, ids], separators=(',', ':')).encode()).hexdigest()
     positions = {pair: i for i, pair in enumerate(release, 1)}
     return _Sequence(identifier, coordinates, seasons, links, release, positions, digest)

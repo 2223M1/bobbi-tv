@@ -165,6 +165,10 @@ def release_context(media, catalog):
     if (catalog.get('id') != media['tmdb_id'] or order.get('tmdb_id') != media['tmdb_id']
             or media['kind'] != 'tv'):
         raise ValueError('Foreign service episode order')
+    if media['season'] == 0:
+        from .episode_sequence import catalog_episode
+        if catalog_episode(catalog, 0, media['episode']):
+            return None  # Production season orders deliberately exclude specials.
     pair = lookup(order, media['season'], media['episode'])
     if pair is None:
         raise ValueError('Catalog episode absent from service episode order')
@@ -181,6 +185,17 @@ def release_binding(media, catalog, source_hash):
         provenance=('tmdb-continuous-order:' if pair['absolute_episode'] else 'tmdb-production-order:') + pair['provider_group'])
 
 
+def _season_page(page):
+    """Do not pin cast, images or translated text in the preparation cache."""
+    if not isinstance(page, dict) or not isinstance(page.get('episodes'), list) or len(page['episodes']) > 3000:
+        return None
+    keys = ('show_id', 'season_number', 'episode_number', 'id', 'air_date')
+    compact = {k: page[k] for k in ('id', 'season_number', 'show_id') if k in page}
+    compact['episodes'] = [{key: row.get(key) for key in keys} if isinstance(row, dict) else None
+                           for row in page['episodes']]
+    return compact
+
+
 class Catalog:
     def __init__(self, session, api_key):
         if not isinstance(api_key, str) or not api_key:
@@ -191,8 +206,11 @@ class Catalog:
     def _get(self, path, params):
         values = dict(params, api_key=self.api_key)
         url = 'https://api.themoviedb.org/3/' + path
+        # Optional pages run on the existing preparation IO lane. A slow
+        # neighbour must not consume the full work-identity request allowance.
+        timeout, max_elapsed = ((1, 2), 3) if '/season/' in path else ((3.05, 8), 15)
         try:
-            response = self.session.get(url, params=values, timeout=(3.05, 8), stream=True, allow_redirects=False)
+            response = self.session.get(url, params=values, timeout=timeout, stream=True, allow_redirects=False)
         except OSError as error:
             # Some old boxes still point preparation at the retired local
             # relay. Only a connection failure there can use the same public
@@ -204,7 +222,7 @@ class Catalog:
                 raise
             from urllib.parse import urlencode
             from .metadata_transport import fetch
-            reply = fetch(url + '?' + urlencode(values), time.monotonic() + 8)
+            reply = fetch(url + '?' + urlencode(values), time.monotonic() + timeout[1])
             raw = reply['body']
             if reply['status'] != 200 or len(raw) > 1024 * 1024:
                 raise ValueError('Catalog identity unavailable')
@@ -215,27 +233,129 @@ class Catalog:
             raw = bytearray()
             started = time.monotonic()
             for block in response.iter_content(65536):
-                if len(raw) + len(block) > 1024 * 1024 or time.monotonic() - started > 15:
+                if len(raw) + len(block) > 1024 * 1024 or time.monotonic() - started > max_elapsed:
                     raise ValueError('Catalog identity response budget exceeded')
                 raw.extend(block)
         return json.loads(raw), hashlib.sha256(raw).hexdigest()
 
+    def _with_sequence(self, media, result, context, appended=None):
+        if context is None:
+            return result
+        from .episode_sequence import absolute_rows, build_sequence, has_release_order, required_seasons
+        from .metadata_transport import MetadataError
+        details, absolute = context['details'], context['absolute']
+        group = context.get('group')
+        if group:
+            try:
+                document, _ = self._get('tv/episode_group/' + group, {'language': 'en-US'})
+                absolute = absolute_rows(details['id'], group, document)
+                context.update(absolute=absolute, group=None)
+            except (OSError, ValueError, MetadataError):
+                if not has_release_order(details['id']):
+                    absolute = ()  # A listed but unavailable order cannot prove the end.
+        wanted = required_seasons(details, media, absolute)
+        if wanted == context.get('scope'):
+            return context['catalog']
+        pages = {}
+        for season in wanted:
+            if season in context['pages']:
+                pages[season] = context['pages'][season]
+                continue
+            key = 'season/{}'.format(season)
+            if appended is not None and key in appended:
+                page = appended[key]
+            else:
+                try:
+                    page, _ = self._get('tv/{}/{}'.format(details['id'], key), {'language': 'en-US'})
+                except (OSError, ValueError, MetadataError):
+                    break
+            pages[season] = _season_page(page)
+        sequence = build_sequence(details, pages, absolute=absolute)
+        current = dict(result, episode_sequence=sequence)
+        # Retain only the requested horizon. A timeout must not freeze missing
+        # neighbours in the hour-long work cache or alter a prior projection.
+        if sequence is not None:
+            counts = {row['season_number']: row['episode_count'] for row in details['seasons']}
+            context['pages'] = {s: pages[s] for s in sequence.seasons if len(pages[s]['episodes']) == counts[s]}
+            if not context.get('group') and len(context['pages']) == len(wanted):
+                context.update(scope=wanted, catalog=current)
+        return current
+
+    def _tv_context(self, value, result, anime):
+        from .episode_sequence import absolute_group
+        identifier = result['id']
+        summaries = value.get('seasons')
+        if not isinstance(summaries, list) or len(summaries) > 100:
+            summaries = []
+        result['release_seasons'] = [row['season_number'] for row in summaries
+            if isinstance(row, dict) and type(row.get('season_number')) is int and row['season_number'] > 0]
+        result['season_years'] = tv_season_years(value, identifier)
+        details = {k: value[k] for k in ('id', 'number_of_seasons', 'in_production', 'status') if k in value}
+        if value.get('next_episode_to_air') is not None:
+            details['next_episode_to_air'] = True
+        details['seasons'] = [{k: row[k] for k in ('id', 'season_number', 'episode_count') if k in row}
+                              if isinstance(row, dict) else None for row in summaries]
+        listing = value.get('episode_groups')
+        if isinstance(listing, dict) and isinstance(listing.get('results'), list):
+            # An embedded subresource may omit its parent show ID. Never
+            # overwrite a conflicting explicit one.
+            listing = {'id': identifier, **listing}
+            listing_digest = hashlib.sha256(json.dumps(listing, sort_keys=True).encode()).hexdigest()
+        else:
+            listing = None
+        if anime and value.get('number_of_seasons') == 1:
+            if not isinstance(listing, dict):
+                listing, listing_digest = self._get('tv/{}/episode_groups'.format(identifier), {'language': 'en-US'})
+            result['episode_order'] = self._production_order(identifier, listing)
+            result['episode_order_listing_sha256'] = listing_digest
+        return dict(details=details, pages={}, absolute=None, group=absolute_group(details, listing))
+
+    def _production_order(self, identifier, listing):
+        from .episode_order import validate_group
+        if (not isinstance(listing, dict) or type(listing.get('id')) is not int
+                or listing['id'] != identifier or not isinstance(listing.get('results'), list)):
+            return None
+        candidates = [row for row in listing['results'] if isinstance(row, dict) and row.get('type') in (6, 7)
+            and type(row.get('group_count')) is int and 1 < row['group_count'] <= 100
+            and type(row.get('episode_count')) is int and 1 < row['episode_count'] <= 3000]
+        orders = {}
+        if len(candidates) <= 2:
+            for row in candidates:
+                group_id = row.get('id', '')
+                if not isinstance(group_id, str) or not re.fullmatch('[0-9a-f]{24}', group_id):
+                    continue
+                document, _ = self._get('tv/episode_group/' + group_id, {'language': 'en-US'})
+                try:
+                    order = validate_group(identifier, listing, document)
+                except (ValueError, AttributeError, TypeError):
+                    continue
+                orders[order['digest']] = order
+        return next(iter(orders.values())) if len(orders) == 1 else None
+
     def lookup(self, media):
         key = (media['kind'], media['tmdb_id'], bool(media.get('anime')), 1)
+        if type(key[1]) is not int or key[1] <= 0:
+            raise ValueError('Invalid catalog identity')
         found = self.cache.get(key)
         if found and time.monotonic() - found[0] < 3600:
-            return found[1]
+            return self._with_sequence(media, found[1], found[2])
         kind, identifier = key[:2]
         append = 'alternative_titles,release_dates' if kind == 'movie' else 'alternative_titles,translations'
+        season = media.get('season')
+        if kind == 'tv' and type(season) is int and 0 <= season <= 100000:
+            from .episode_sequence import has_release_order
+            requested = (1, 0) if season in (0, 1) and has_release_order(identifier) else (season,)
+            append += ',episode_groups' + ''.join(',season/{}'.format(s) for s in requested)
         try:
             value, digest = self._get('{}/{}'.format(kind, identifier), {'language': 'en-US', 'append_to_response': append})
-        except (OSError, ValueError):
-            if kind != 'movie':
+        except (OSError, ValueError) as error:
+            if kind != 'movie' and (',season/' not in append or isinstance(error, OSError)):
                 raise
-            # Optional release history must not remove the existing single-year
-            # identity path if the appended response is unavailable.
-            value, digest = self._get('{}/{}'.format(kind, identifier), {'language': 'en-US', 'append_to_response': 'alternative_titles'})
-        if value.get('id') != identifier:
+            # A large optional season or release history may exceed the same
+            # byte budget. Preserve the original work-only proof in that case.
+            fallback = 'alternative_titles' if kind == 'movie' else 'alternative_titles,translations'
+            value, digest = self._get('{}/{}'.format(kind, identifier), {'language': 'en-US', 'append_to_response': fallback})
+        if not isinstance(value, dict) or type(value.get('id')) is not int or value['id'] != identifier:
             raise ValueError('Catalog returned another identity')
         name_key, original_key, date_key = ('name', 'original_name', 'first_air_date') if kind == 'tv' else ('title', 'original_title', 'release_date')
         if kind == 'tv':
@@ -264,30 +384,11 @@ class Catalog:
             imdb_id = value.get('imdb_id')
             if isinstance(imdb_id, str) and re.fullmatch(r'tt[0-9]{7,10}', imdb_id):
                 result['imdb_id'] = imdb_id
-        if kind == 'tv':
-            result['release_seasons'] = [row['season_number'] for row in value.get('seasons', [])
-                if isinstance(row, dict) and type(row.get('season_number')) is int and row['season_number'] > 0]
-            result['season_years'] = tv_season_years(value, identifier)
-        if kind == 'tv' and media.get('anime') and value.get('number_of_seasons') == 1:
-            from bobbi_core.episode_order import validate_group
-            listing, listing_digest = self._get('tv/{}/episode_groups'.format(identifier), {'language': 'en-US'})
-            candidates = [row for row in listing.get('results', []) if row.get('type') in (6, 7)
-                and 1 < row.get('group_count', 0) <= 100 and 1 < row.get('episode_count', 0) <= 3000]
-            orders = {}
-            if len(candidates) <= 2:
-                for row in candidates:
-                    group_id = row.get('id', '')
-                    if not isinstance(group_id, str) or not re.fullmatch('[0-9a-f]{24}', group_id):
-                        continue
-                    document, _ = self._get('tv/episode_group/' + group_id, {'language': 'en-US'})
-                    try:
-                        order = validate_group(identifier, listing, document)
-                    except ValueError:
-                        continue
-                    orders[order['digest']] = order
-            result['episode_order'] = next(iter(orders.values())) if len(orders) == 1 else None
-            result['episode_order_listing_sha256'] = listing_digest
+        context = self._tv_context(value, result, media.get('anime')) if kind == 'tv' else None
+        current = self._with_sequence(media, result, context, value)
+        if kind == 'tv' and current['episode_sequence'] is None:
+            return current  # Incomplete show details must be retried too.
         if len(self.cache) >= 128:
             self.cache.pop(next(iter(self.cache)))
-        self.cache[key] = time.monotonic(), result
-        return result
+        self.cache[key] = time.monotonic(), result, context
+        return current
