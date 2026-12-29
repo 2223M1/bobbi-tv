@@ -48,8 +48,9 @@ def test_all_reachable_effects_and_list_artwork_timings_share_motion_policy():
             if any(part.get('time') not in (None, '0') for part in animation.iter()):
                 if 'Skin.HasSetting(BobbiReduceMotion)' not in animation.get('condition', ''):
                     missed.append((path, name, 'animation'))
-        for tag, owner in [('scrolltime', 'MotionListTravel'), ('fadetime', 'MotionArtBlend')]:
-            if name != owner and any((part.text or '').strip() != '0' for part in node.iter(tag)):
+        for tag, owners in [('scrolltime', ('MotionListTravel',)),
+                            ('fadetime', ('MotionArtBlend', 'MotionBackdropBlend'))]:
+            if name not in owners and any((part.text or '').strip() != '0' for part in node.iter(tag)):
                 missed.append((path, name, tag))
     # Textbox auto-reading, image display duration and instant state offsets
     # are not decorative transition lengths; disabling them can hide content.
@@ -99,25 +100,55 @@ def test_sidebar_and_home_content_slide_together_and_reduce_motion_is_instant():
     assert still.get('end') == shift.get('end')
 
 
-def test_browsing_windows_keep_a_single_native_video_layer_without_forcing_gui_redraw():
+def test_browsing_windows_cover_the_active_video_plane_before_drawing_their_artwork():
     includes = ET.parse(SKIN / 'Includes.xml')
-    control = includes.find("include[@name='BackgroundVideoLayer']/control")
-    assert control is not None and control.attrib == {'type': 'videowindow'}
-    assert control.findtext('visible') == 'false'
-    assert not any(tag in ('animation', 'onclick', 'onfocus') for tag in (n.tag for n in control.iter()))
-    # Kodi calls RenderEx only on the active primary window. Sharing this
-    # control through Canvas would also place it on unrelated surfaces.
-    owners = set()
+    group = includes.find("include[@name='Background_Video_Offscreen']/control[@type='group']")
+    assert group is not None
+    assert group.findtext('visible') == 'Player.HasVideo + !Window.IsVisible(fullscreenvideo)'
+    video, black = group.findall('control')
+    assert (video.get('type'), black.get('type')) == ('videowindow', 'image')
+    for item in (video, black):
+        assert [item.findtext(k) for k in ('left', 'top', 'width', 'height')] == ['0', '0', '1920', '1080']
+        assert item.find('visible') is None
+    assert black.findtext('texture') == 'bobbi/white.png'
+    assert black.find('texture').get('colordiffuse') == 'FF000000'
+    assert group.find('.//animation') is None
+    # Kodi sends clicks on uncovered areas to the video control by default.
+    hit = video.find('hitrect')
+    assert int(hit.get('x')) + int(hit.get('w')) <= 0
+    layer = includes.find("include[@name='BackgroundVideoLayer']")
+    assert layer.findtext('include') == 'Background_Video_Offscreen'
+    assert layer.findtext("control[include='Canvas']/visible") == '!Player.HasVideo'
+    owners = {}
     for path in SKIN.glob('*.xml'):
         window = ET.parse(path).getroot()
-        links = window.findall(".//include[.='BackgroundVideoLayer']")
+        if window.tag != 'window':
+            continue
+        links = [n for n in window.iter('include')
+                 if n.text in ('BackgroundVideoLayer', 'Background_Video_Offscreen')]
         if links:
             assert links == [window.find('controls/include')]
             assert not links[0].attrib and window.find(".//control[@type='videowindow']") is None
-            owners.add(path.stem)
-    assert owners == {'Home', 'MyVideoNav', 'Settings', 'Custom_1195_AM6BStreamingHub',
-                      'Custom_1196_BobbiSearch', 'Custom_1197_BobbiPersonal',
-                      'Custom_1198_BobbiAnime', 'Custom_1199_HomeSection'}
+            assert window.find("controls/include[.='Canvas']") is None
+            owners[path.stem] = links[0].text
+    assert {k for k, v in owners.items() if v == 'BackgroundVideoLayer'} == {
+        'Home', 'MyVideoNav', 'Custom_1195_AM6BStreamingHub', 'Custom_1196_BobbiSearch', 'Custom_1198_BobbiAnime'}
+    assert {k for k, v in owners.items() if v == 'Background_Video_Offscreen'} == {
+        'Settings', 'Custom_1197_BobbiPersonal', 'Custom_1199_HomeSection'}
+
+
+def test_long_fade_belongs_only_to_the_full_size_backdrops():
+    owners = [
+        (ET.parse(SKIN / 'Includes_Home.xml').find("include[@name='HomeStage']"), 1),
+        (ET.parse(SKIN / 'Includes_Views.xml').find("include[@name='DirectoryHeader']"), 4),
+        (ET.parse(SKIN / 'DialogVideoInfo.xml').getroot(), 1),
+    ]
+    for owner, count in owners:
+        art = [n for n in owner.iter('control') if n.find("texture[@background='true']") is not None
+               and n.findtext('width') == '1920' and n.findtext('height') == '1080']
+        assert len(art) == count
+        assert all(n.findtext('include') == 'BackdropFade' for n in art)
+    assert sum(len(node.findall(".//include[.='BackdropFade']")) for _, _, node in active_markup()) == 6
 
 
 def test_background_video_focus_settles_early_and_respects_reduced_motion():

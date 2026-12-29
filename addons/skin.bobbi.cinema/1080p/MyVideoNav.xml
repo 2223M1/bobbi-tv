@@ -8,7 +8,6 @@
   <include>PageOpen</include>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>Canvas</include>
     <include>DirectoryHeader</include>
     <!-- Kodi falls back to this group when its focused child becomes
          unavailable. Keep Back available while an empty view is loading. -->

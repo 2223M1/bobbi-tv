@@ -5,7 +5,6 @@
   <include>PageOpen</include>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>Canvas</include>
     <include>BobbiBrowseCanvas</include>
     <control type="group">
       <left>80</left><top>128</top>

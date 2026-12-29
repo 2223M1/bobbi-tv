@@ -9,7 +9,6 @@
   <include>PageOpen</include>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>Canvas</include>
     <include>HomeStage</include>
     <!-- One visible rail slot. Providers stay alive offscreen; an empty leading
          group must not make Kodi's first-focusable ScrollTo(0) show a blank. -->

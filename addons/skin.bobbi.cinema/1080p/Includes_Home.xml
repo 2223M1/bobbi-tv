@@ -895,7 +895,7 @@
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <aspectratio>scale</aspectratio>
         <texture background="true">$VAR[HomeStageArt]</texture>
-        <include>ArtFade</include>
+        <include>BackdropFade</include>
       </control>
       <include>HomeArtMoves</include>
       <include>StageScrim</include>

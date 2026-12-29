@@ -68,6 +68,8 @@ def xml_tree(monkeypatch):
     ('Includes_Home.xml', ".//control[@id='9680']/include[@content='HomeStageOffset']", 'condition', 'false', 'HomeStageOffset'),
     ('Includes.xml', "include[@name='ListMotion']/include", 'condition', 'true', 'ListMotion'),
     ('Includes.xml', "include[@name='MotionArtStill']/fadetime", None, '110', 'ArtFade'),
+    ('Includes.xml', "include[@name='MotionBackdropBlend']/fadetime", None, '110', 'BackdropFade'),
+    ('Includes.xml', "include[@name='BackdropFade']/include", 'condition', 'true', 'BackdropFade'),
     ('Includes.xml', "include[@name='MotionListTravel']/scrolltime", None, '500', 'ListMotion'),
     ('Includes_Home.xml', "include[@name='HomeSidebarInset']/animation", 'time', '111', 'HomeSidebarInset'),
     ('Includes_Home.xml', "include[@name='HomeSidebarInset']/animation[@time='0']", 'time', '150', 'reduced motion'),

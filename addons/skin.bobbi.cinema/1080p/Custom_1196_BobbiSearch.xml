@@ -6,7 +6,6 @@
   <include>PageOpen</include>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>Canvas</include>
     <include>BobbiBrowseCanvas</include>
 
     <!-- Header @ x=80, y=126 -->

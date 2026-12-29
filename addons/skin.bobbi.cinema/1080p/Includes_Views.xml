@@ -262,14 +262,14 @@
       <aspectratio>scale</aspectratio>
       <texture background="true" colordiffuse="68FFFFFF">$VAR[FanartImage]</texture>
       <visible>$EXP[PreviewLibrary] + !$EXP[PreviewShow] + !$EXP[PreviewSearch] + !ListItem.IsParentFolder + [!String.IsEmpty(ListItem.Art(fanart)) | !String.IsEmpty(ListItem.Art(landscape))] + !$EXP[LibraryShelf]</visible>
-      <include>ArtFade</include>
+      <include>BackdropFade</include>
     </control>
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <aspectratio>scale</aspectratio>
       <texture background="true" colordiffuse="C8FFFFFF">$VAR[PreviewShowBackground]</texture>
       <visible>$EXP[PreviewShow]</visible>
-      <include>ArtFade</include>
+      <include>BackdropFade</include>
     </control>
     <!-- Full-bleed crossfading artwork (zero x=520 seam, Default*.png & category icons strictly excluded) -->
     <control type="group">
@@ -278,7 +278,7 @@
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <aspectratio>scale</aspectratio>
         <texture background="true" colordiffuse="88FFFFFF">$VAR[StoreArt]</texture>
-        <include>ArtFade</include>
+        <include>BackdropFade</include>
       </control>
       <control type="group" id="9798">
         <left>-2000</left><width>1</width><height>1</height>
@@ -293,7 +293,7 @@
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <aspectratio>scale</aspectratio>
         <texture background="true" colordiffuse="80FFFFFF">$INFO[ListItem.Art(tvshow.fanart)]</texture>
-        <include>ArtFade</include>
+        <include>BackdropFade</include>
       </control>
     </control>
     <include>StageScrim</include>

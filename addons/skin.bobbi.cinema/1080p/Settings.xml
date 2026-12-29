@@ -5,7 +5,7 @@
   <onload>RunScript(script.bobbi.setup,liquid_glass_status)</onload>
   <include>PageOpen</include>
   <controls>
-    <include>BackgroundVideoLayer</include>
+    <include>Background_Video_Offscreen</include>
     <!-- on-device Settings warm-cool charcoal radial backdrop (zero optical shader tag) -->
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>

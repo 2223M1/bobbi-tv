@@ -150,6 +150,11 @@
   </include>
   <include name="MotionArtBlend"><fadetime>110</fadetime></include>
   <include name="MotionArtStill"><fadetime>0</fadetime></include>
+  <include name="BackdropFade">
+    <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionBackdropBlend</include>
+    <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionArtStill</include>
+  </include>
+  <include name="MotionBackdropBlend"><fadetime>400</fadetime></include>
   <include name="ListMotion">
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionListTravel</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionListStill</include>
@@ -158,13 +163,27 @@
   <include name="MotionListStill"><scrolltime>0</scrolltime></include>
 
   <!-- ===== canvas & backdrop ===== -->
-  <!-- Kodi calls RenderEx on the active window even for hidden video controls.
-       This lets the native video layer wait for a frame while browsing, without
-       clearing the GUI or continuously marking a static screen dirty. -->
+  <!-- Keep the native video plane active under the browsing artwork. Kodi
+       clears its rectangle during Render, so cover it before glass capture.
+       An off-screen hit rectangle keeps unhandled clicks in the menu. -->
+  <include name="Background_Video_Offscreen">
+    <control type="group">
+      <visible>Player.HasVideo + !Window.IsVisible(fullscreenvideo)</visible>
+      <control type="videowindow">
+        <left>0</left><top>0</top><width>1920</width><height>1080</height>
+        <hitrect x="-2000" y="0" w="1" h="1" />
+      </control>
+      <control type="image">
+        <left>0</left><top>0</top><width>1920</width><height>1080</height>
+        <texture colordiffuse="FF000000">bobbi/white.png</texture>
+      </control>
+    </control>
+  </include>
   <include name="BackgroundVideoLayer">
-    <control type="videowindow">
-      <left>0</left><top>0</top><width>1920</width><height>1080</height>
-      <visible>false</visible>
+    <include>Background_Video_Offscreen</include>
+    <control type="group">
+      <visible>!Player.HasVideo</visible>
+      <include>Canvas</include>
     </control>
   </include>
   <include name="Canvas">

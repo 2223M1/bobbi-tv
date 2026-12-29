@@ -667,6 +667,7 @@ def validate_motion(root: Path = ROOT) -> list[str]:
     for name, tag, moving, still, durations in (
         ('ListMotion', 'scrolltime', 'MotionListTravel', 'MotionListStill', ('88', '145')),
         ('ArtFade', 'fadetime', 'MotionArtBlend', 'MotionArtStill', ('110', '0')),
+        ('BackdropFade', 'fadetime', 'MotionBackdropBlend', 'MotionArtStill', ('400',)),
     ):
         branches = [(inc.get('condition'), (inc.text or '').strip())
                     for inc in includes.findall(f"include[@name='{name}']/include")]

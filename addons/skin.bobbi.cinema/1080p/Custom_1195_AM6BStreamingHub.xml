@@ -9,7 +9,6 @@
   <onload condition="String.IsEqual(Window(Home).Property(AM6BHub),search)">SetFocus(11956)</onload>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>Canvas</include>
     <include>BobbiBrowseCanvas</include>
     <control type="button" id="11950">
       <right>80</right><top>52</top><width>148</width><height>56</height>

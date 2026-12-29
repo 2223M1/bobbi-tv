@@ -4,7 +4,7 @@
   <onload>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_refresh_section)</onload>
   <include>PageOpen</include>
   <controls>
-    <include>BackgroundVideoLayer</include>
+    <include>Background_Video_Offscreen</include>
     <include content="BobbiBrowseCanvas"><param name="liquid">bobbi/white.png</param><param name="tint">FF1A1A1B</param></include>
     <control type="label"><left>420</left><top>90</top><width>1400</width><height>56</height><font>RailTitle30</font><textcolor>FFFFFFFF</textcolor><label>$INFO[Window(Home).Property(Bobbi.CustomTitle)]</label></control>
     <control type="grouplist" id="9100">
