@@ -288,7 +288,7 @@ def offline_115_available(window, source):
 
 
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
-                   local_subtitle_origin='local', *, offline_115=False):
+                   local_subtitle_origin='local', *, offline_115=False, local_bt=False):
     if window._selection_locked or not selection_current(window):
         return
     window._selection_locked = True
@@ -338,6 +338,8 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
                                     manual=manual)
     if offline_115:
         window._standard_options['offline_115'] = True
+    if local_bt:
+        window._standard_options['local_bt'] = True
     window.close()
 
 
@@ -459,7 +461,10 @@ def manual_modal(window, base_modal):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
             elif source.type == 'Torrent':
                 manual_options = {'offline_115': True} if offline else {}
-                source_data = window._ensure_playback_info(source, **manual_options)
+                if options.get('local_bt'):
+                    source_data = window._ensure_playback_info(source, local_bt=True)
+                else:
+                    source_data = window._ensure_playback_info(source, **manual_options)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')
                 if str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
@@ -471,7 +476,7 @@ def manual_modal(window, base_modal):
                     def bt_call(action, body, *, timeout=None):
                         return _control(window, action, body, timeout=timeout)
                     data = resolve_bt_selection(source_data, bt_call,
-                                                lambda: not still_selected(), getattr(window, 'prepared_session', None),
+                                                lambda: not still_selected(), None if options.get('local_bt') else getattr(window, 'prepared_session', None),
                                                 choose_file=options.get('pack_select', False), **manual_options)
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
                 elif offline:

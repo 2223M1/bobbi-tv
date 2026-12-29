@@ -151,7 +151,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         elif action_id != 7:
             self.handle_action(action_id, self.getFocusId())
 
-    def _ensure_playback_info(self, source: TorrentStream, *, offline_115=False):
+    def _ensure_playback_info(self, source: TorrentStream, *, offline_115=False, local_bt=False):
         from lib.clients.catalog_providers import provider_for, resolve_source
         catalog_provider = provider_for(source)
         if catalog_provider:
@@ -204,7 +204,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             url=url,
             magnet=magnet,
             is_torrent=is_torrent,
-            offline_115=offline_115,
+            offline_115=offline_115 or local_bt,
         )
         if offline_115:
             source_data['info_hash'] = info_hash

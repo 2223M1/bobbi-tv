@@ -366,10 +366,19 @@ class Resolver:
         owner.active()
         self.phase('selector')
         if getattr(owner, 'offline_data', None) is not None:
-            # Only the automatic exact selector can authorize this path. A
-            # play-once choice, ordinary BT buffering or fallback is forbidden.
             from .offline_115 import wait_for_ready
-            file = select_file(info, request, info_hash, resolution, owner.protocol)
+            try:
+                file = select_file(info, request, info_hash, resolution, owner.protocol)
+            except BackendError as error:
+                # A unique episode can lack a complete cached catalogue alias.
+                # Only propose the exact tuple. The resident independently checks
+                # fresh metadata, episode and work before submitting anything.
+                if error.code != 'TORRENT_EPISODE_FILE_IDENTITY_UNRESOLVED':
+                    raise
+                candidates = manual_candidates(info, request, info_hash, resolution, owner.protocol)
+                if len(candidates) != 1:
+                    raise
+                file = candidates[0]
             wait_for_ready(owner, info_hash, file, self.clock)
             raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
         evidence = 'AUTO_VERIFIED_FILE'

@@ -836,8 +836,8 @@ class SourceSelect(BaseWindow):
         from lib.portable import offline_115_available
         from bobbi_platform.i18n import tr
         if offline_115_available(self, selected_source):
-            menu_items.append(tr(None, '用 115 离线播放（整种）', 'Play via 115 offline download (entire torrent)'))
-            menu_actions.append('offline_115')
+            menu_items.append(tr(None, '本机 BT 直接播放', 'Play locally via BitTorrent'))
+            menu_actions.append('local_bt')
 
         response = xbmcgui.Dialog().contextmenu(menu_items)
         if response < 0 or response >= len(menu_actions):
@@ -863,15 +863,8 @@ class SourceSelect(BaseWindow):
             self._resolve_item(selected_source, pack_select=True)
         elif action == "upload_subtitle":
             self._upload_subtitle(selected_source)
-        elif action == "offline_115":
-            if xbmcgui.Dialog().yesno(
-                menu_items[response],
-                tr(None, '若所选文件未就绪，将把这条磁力的全部文件保存到 115，占用空间和离线配额。'
-                         '最多等待 100 秒，取消或超时会保留已提交的任务。继续吗？',
-                   'If this file is not ready, 115 will save the entire torrent, using storage and offline quota. '
-                   'Waiting stops after 100 seconds. Canceling or timing out keeps submitted tasks. Continue?'),
-            ):
-                self._resolve_item(selected_source, offline_115=True)
+        elif action == "local_bt":
+            self._resolve_item(selected_source, local_bt=True)
 
     def _handle_quality_select_action(self):
         quality_list = self.getControl(1300)
@@ -903,7 +896,16 @@ class SourceSelect(BaseWindow):
         else:
             selected_source = self.list_sources[self.position]
 
-        self._resolve_item(selected_source, pack_select=False)
+        # Only an actual selection can start an offline job. Autoplay, scrolling
+        # and opening the context menu never exercise this branch.
+        offline = False
+        if getattr(self, 'prepared_session', None):
+            from lib.portable import offline_115_available
+            offline = offline_115_available(self, selected_source)
+        if offline:
+            self._resolve_item(selected_source, offline_115=True)
+        else:
+            self._resolve_item(selected_source, pack_select=False)
         # The enclosing search still owns its original deadline and cancellation
         # on exit. An early manual click must not close the retry list's providers.
         if getattr(self, 'source_session', None) and not self._selection_locked:
@@ -1275,6 +1277,7 @@ class SourceSelect(BaseWindow):
         local_subtitle_path: Optional[str] = None,
         local_subtitle_origin: str = "local",
         offline_115: bool = False,
+        local_bt: bool = False,
     ) -> None:
         from lib.clients.owned_sources import OwnedFile
         from lib.portable import queue_selected, selection_current
@@ -1303,6 +1306,8 @@ class SourceSelect(BaseWindow):
         subtitle = {}
         if offline_115:
             subtitle['offline_115'] = True
+        if local_bt:
+            subtitle['local_bt'] = True
         if local_subtitle_path:
             subtitle = dict(local_subtitle=local_subtitle_path, local_subtitle_origin=local_subtitle_origin)
         queue_selected(self, selected_source, pack_select, is_subtitle_download, **subtitle)
