@@ -210,16 +210,22 @@ def resolve_selected(data, cancelled, *, session=None):
     resolve_selected_cloud(data, cancelled, session)
     if data.get('prepared_resource_id'):
         from lib.clients.bobbi_library import load_prepared_index
+        from bobbi_core.preparation_client import VerificationFailed
         from bobbi_core.prepared_transport import project_verified
         snapshot = load_prepared_index(session=session)
         entries = [entry for title in snapshot['titles'] for entry in title['sources']
                    if entry['key'] == data['prepared_resource_id']]
-        verified = (session.resolve_entry(data, snapshot, entries[0], cancelled, return_verification=True)
-                    if session and len(entries) == 1 else None)
+        if not session or len(entries) != 1:
+            raise VerificationFailed('index')
+        if '_probe_qualification' in data and (not data['_probe_qualification']
+                or entries[0].get('prepared_qualification') != data['_probe_qualification']):
+            raise VerificationFailed('qualification')
+        verified = session.resolve_entry(data, snapshot, entries[0], cancelled, return_verification=True)
         if not verified:
-            raise ValueError('SELECTED_CLOUD_FILE_CHANGED')
+            raise VerificationFailed('unavailable')
         entry = verified['entry']
         project_verified(data, snapshot['mount_root'], entry)
+        data.pop('_probe_qualification', None)
         if not cancelled() and not data.get('_manual_subtitles'):
             _prepare_caption(session, data, verified['verification'], cancelled, entry.get('_caption'))
     if cancelled():

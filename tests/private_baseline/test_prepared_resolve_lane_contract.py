@@ -71,7 +71,7 @@ def test_real_mounted_bool_contract_still_works(flow, outcome):
     assert flow.addresses == []
 
 
-@pytest.mark.parametrize('value', [1, 'yes', {'ready': True}, {},
+@pytest.mark.parametrize('value', [True, 1, 'yes', {'ready': True}, {},
     {'playback_url': URL, 'extra': True}, {'playback_url': None},
     {'playback_url': 'https://example.com/file'},
     {'playback_url': 'http://127.0.0.1:1/file|Authorization=bad'}])
@@ -152,7 +152,10 @@ def session_flow(flow, change=None):
             flow.lane.tick()
             # Actual service polls re-run owner finish before delivering ready.
             result = flow.lane.request(request)
-        assert result['state'] == 'ready' and result['playback_url'] == URL
+        if request.get('probe_only'):
+            assert result['state'] == 'verified' and 'playback_url' not in result
+        else:
+            assert result['state'] == 'ready' and result['playback_url'] == URL
         if change == 'profile':
             current[0] = 'b'
         elif change == 'account':
@@ -175,7 +178,7 @@ def test_real_session_client_lane_resolver_delivers_only_ephemeral_http_url(flow
     assert len(calls) == 1 and flow.addresses == ['cloud-file']
 
 
-@pytest.mark.parametrize('source_kind', ['prepared', 'magnet', 'deferred', 'legacy'])
+@pytest.mark.parametrize('source_kind', ['prepared', 'magnet', 'deferred', 'deferred_magnet', 'legacy'])
 def test_picker_and_magnet_keep_the_same_verified_file_for_subtitles(flow, source_kind):
     from lib.clients.bobbi_library import to_source
     from lib.domain.torrent import TorrentStream
@@ -188,10 +191,11 @@ def test_picker_and_magnet_keep_the_same_verified_file_for_subtitles(flow, sourc
     window = SimpleNamespace(item_information=dict(data, selection_policy='exact'), prepared_session=session)
     source = to_source(snapshot, entry)
     assert source.localSubtitles[0].endswith('.sc.ass')
-    if source_kind == 'magnet':
+    magnet = source_kind in ('magnet', 'deferred_magnet')
+    if magnet:
         source = TorrentStream(type='Torrent', title=entry['title'], infoHash=entry['prepared_source_info_hash'])
-    result = BaseWindow.prepare_source_data(window, source, source.url, '', source_kind == 'magnet',
-                                            defer_prepared=source_kind == 'deferred')
+    result = BaseWindow.prepare_source_data(window, source, source.url, '', magnet,
+                                            defer_prepared=source_kind in ('deferred', 'deferred_magnet'))
     if source_kind == 'legacy':
         assert not calls and result['subtitles_path'] == source.localSubtitles
         assert result['_auto_subtitles'] is True
@@ -200,7 +204,16 @@ def test_picker_and_magnet_keep_the_same_verified_file_for_subtitles(flow, sourc
     if source_kind == 'deferred':
         assert not calls and '_torrent' not in result
         return
-    assert result['url'] == URL and len(calls) == 1
+    if source_kind == 'deferred_magnet':
+        from lib.services.standard_playback import resolve_selected
+        assert calls[0]['probe_only'] and not result['url'] and not flow.addresses
+        session.prepare_fonts = lambda *_: {}
+        result = resolve_selected(result, lambda: False, session=session)
+        assert len(calls) == 2 and calls[0]['verification_id'] != calls[1]['verification_id']
+        assert '_probe_qualification' not in result and flow.addresses == ['cloud-file']
+    else:
+        assert len(calls) == 1
+    assert result['url'] == URL
     assert result['video_context'] == entry['video_context']
     assert result['_torrent'] == dict(info_hash='a' * 40, file=dict(id=7, path='Series S01E01.mkv', length=1000))
 

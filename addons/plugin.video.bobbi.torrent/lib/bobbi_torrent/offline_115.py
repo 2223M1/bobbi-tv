@@ -12,6 +12,7 @@ def prepared_media(owner, ready):
     choice = entry['video_context']['selected']
     owner.check_cancelled()
     return dict(prepared_resource_id=entry['key'], prepared_source_info_hash=choice['source_info_hash'],
+                _probe_qualification=entry['prepared_qualification'],
                 prepared_version_key=entry['prepared_version_key'], file_evidence='AUTO_VERIFIED_FILE',
                 _torrent=dict(info_hash=choice['source_info_hash'], file=dict(id=choice['torrent_file_id'],
                     path=choice['torrent_path'], length=choice['torrent_file_bytes'])))

@@ -108,6 +108,45 @@ def test_real_qualified_ledger_and_fresh_identity_resolver_produce_same_file_onl
     assert ready.owner['state'] == 'selected'
 
 
+def test_readiness_never_arms_playback_or_fonts_and_a_cached_poll_still_checks_the_file(ready):
+    from bobbi_core.prepared_protection import PreparedProtection
+    lane = ready.lane
+    resolver = lane.resolver
+    resolver.address = lambda *_: pytest.fail('Readiness cannot issue a playback address')
+    resolver.protection = PreparedProtection(resolver.queue.ledger)
+    resolver.subtitles = SimpleNamespace(remember=lambda *_: pytest.fail('No subtitle authority from a probe'))
+    assert ready.verify(ready.data, None, ready.intent)
+    body = ready.calls[-1]
+    assert body.get('probe_only') is True
+    receipt = lane.request(body)
+    assert receipt['state'] == 'verified' and not {'playback_url', 'caption'} & receipt.keys()
+    assert not lane.confirms(body) and not resolver.queue.ledger.get(body['resource_id'])['active_lease']
+    assert not resolver.queue.db.execute('SELECT 1 FROM prepared_playback_protection').fetchone()
+    with pytest.raises(ValueError, match='retargeted'):
+        lane.request({key: value for key, value in body.items() if key != 'probe_only'})
+    item = resolver.queue.ledger._get(body['resource_id'])
+    item['suppressed'] = True
+    resolver.queue.ledger._save(item)
+    assert lane.request(body)['state'] == 'unavailable' and ready.provider_calls == 1
+
+
+@pytest.mark.parametrize('change', ['qualification', 'flag', 'resource', 'media'])
+def test_readiness_needs_an_exact_qualified_file_and_a_boolean_flag(ready, change):
+    resolver = ready.lane.resolver
+    assert ready.verify(ready.data, None, ready.intent)
+    body = dict(ready.calls[-1], verification_id='c' * 32)
+    if change == 'qualification':
+        body.pop('qualification')
+    if change == 'flag':
+        body['probe_only'] = 1
+    if change == 'resource':
+        body['resource_id'] = 'f' * 64
+    if change == 'media':
+        body['media_id'] = 'tmdb:tv:1:s1:e2'
+    with pytest.raises((ValueError, KeyError)):
+        resolver.plan(body)
+
+
 @pytest.mark.parametrize('change', ['file_id', 'path', 'bytes', 'hash', 'account_epoch', 'qualification',
                                    'claimed', 'observed', 'cancelled', 'new_request', 'no_scope'])
 def test_not_exact_or_not_preav_never_authorizes_preference(ready, change):
@@ -169,7 +208,7 @@ def test_late_owner_change_or_cancel_cannot_consume_ready_result(ready, monkeypa
     original = client.call
     def changed(*args, **kwargs):
         result = original(*args, **kwargs)
-        if result.get('state') == 'ready':
+        if result.get('state') == 'verified':
             ready.owner['state'] = 'submitted'
         return result
     monkeypatch.setattr(client, 'call', changed)

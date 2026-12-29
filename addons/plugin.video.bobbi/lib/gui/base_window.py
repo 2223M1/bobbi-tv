@@ -421,7 +421,10 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                 session = getattr(self, 'prepared_session', None)
                 prepared = load_prepared_index(session=session)
                 entry = selected_cloud(playback_data, prepared)
-                if entry:
+                if entry and defer_prepared:
+                    if not session or not session.resolve_entry(playback_data, prepared, entry, probe_only=True):
+                        return playback_data
+                elif entry:
                     entry = session.resolve_entry(playback_data, prepared, entry) if session else None
                 if entry:
                     cloud = dict(playback_data,
@@ -429,7 +432,12 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                         source_title=entry['title'], prepared_resource_id=entry['key'],
                         prepared_version_key=entry['prepared_version_key'],
                         prepared_source_info_hash=entry['prepared_source_info_hash'])
-                    project_verified(cloud, prepared['mount_root'], entry)
+                    if defer_prepared:
+                        # The selected file is known, but the playback address belongs
+                        # to resolve_selected's fresh, independently verified handoff.
+                        cloud.update(url='', _probe_qualification=entry['prepared_qualification'])
+                    else:
+                        project_verified(cloud, prepared['mount_root'], entry)
                     playback_data = cloud
                     playback_data.pop('episode_binding', None)
                     playback_data.pop('info_hash', None)

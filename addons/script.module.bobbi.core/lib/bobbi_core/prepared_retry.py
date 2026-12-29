@@ -80,7 +80,7 @@ def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
             if verification_binding and verification_binding != binding:
                 return None  # A pending nonce cannot be retargeted even to another ready file.
             verification_binding.update(deepcopy(binding))
-        if not resolver(data, prepared, entry, cancelled, budget=budget,
+        if not resolver(data, prepared, entry, cancelled, budget=budget, probe_only=True,
                 verification_id=verification_id, pending_on_timeout=pending_on_timeout) or cancelled():
             return None
         after = owner_call(query)

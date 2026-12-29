@@ -7,6 +7,15 @@ SOCKET_PATH = None  # Optional preparation is registered with the local host.
 _CURRENT_ACCOUNT = object()
 
 
+class VerificationFailed(ValueError):
+    """A bounded final-handoff reason, without provider text or a media address."""
+    def __init__(self, reason):
+        super().__init__('SELECTED_CLOUD_FILE_CHANGED')
+        known = ('index', 'qualification', 'identity', 'timeout',
+                 'resolve_finish_rejected', 'cloud_dependency_not_ready')
+        self.reason = reason if type(reason) is str and reason in known else 'unavailable'
+
+
 def capture_account(data, allow_capture=True, *, host_call=None):
     """Bind one playback's optional cloud work, including uncertain IPC retries.
 
@@ -100,7 +109,7 @@ def prepare_fonts(data, context, cancelled=lambda: False, *, host_call=None):
 
 
 def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pending_on_timeout=False,
-                  return_verification=False, verification_id=None, *, host_call=None):
+                  return_verification=False, verification_id=None, *, host_call=None, probe_only=False):
     if type(budget) not in (int, float) or not 0 < budget <= 3:
         raise ValueError('Bounded prepared verification budget required')
     from bobbi_core.preparation import MEDIA
@@ -122,6 +131,10 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
                 account=snapshot['account'], source_info_hash=entry['prepared_source_info_hash'], media_id=media_id)
     if 'prepared_qualification' in entry:
         body['qualification'] = entry['prepared_qualification']
+    if probe_only:
+        if return_verification or 'qualification' not in body:
+            return None
+        body['probe_only'] = True
     deadline = time.monotonic() + budget
     while time.monotonic() < deadline and not cancelled():
         remaining = deadline - time.monotonic()
@@ -135,7 +148,7 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
             result = call('resolve', body, timeout=min(0.3, remaining), expected_account=account, **options)
         except OSError:
             result = {'state': 'pending'}
-        if result.get('state') == 'ready':
+        if result.get('state') == ('verified' if probe_only else 'ready'):
             migrate_entry(result)
             expected = dict(request_id=data['request_id'], verification_id=verification, resource_id=entry['key'], generation=snapshot['generation'],
                             account=snapshot['account'], file_id=entry['prepared_file_id'], path=entry['path'],
@@ -144,8 +157,14 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
                 expected['qualification'] = body['qualification']
             if 'video_context' in entry:
                 expected['video_context'] = entry['video_context']
-            if not all(result.get(key) == value for key, value in expected.items()) or cancelled():
+            if cancelled():
                 return None
+            if not all(result.get(key) == value for key, value in expected.items()):
+                if return_verification:
+                    raise VerificationFailed('identity')
+                return None
+            if probe_only:
+                return 'playback_url' not in result and 'caption' not in result
             entry = {key: value for key, value in entry.items() if key not in ('_playback_url', '_caption')}
             if isinstance(result.get('caption'), dict):
                 entry['_caption'] = dict(result['caption'])
@@ -156,10 +175,14 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
                 entry = dict(entry, _playback_url=checked_url(result['playback_url']))
             return {'entry': entry, 'verification': dict(body)} if return_verification else entry
         if result.get('state') != 'pending':
+            if return_verification and not cancelled():
+                raise VerificationFailed(result.get('reason'))
             return None
         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
     if pending_on_timeout and not cancelled() and time.monotonic() >= deadline:
         raise TimeoutError('Prepared verification is still pending, not unavailable')
+    if return_verification and not cancelled():
+        raise VerificationFailed('timeout')
     return None
 
 

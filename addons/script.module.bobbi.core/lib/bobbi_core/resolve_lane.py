@@ -68,7 +68,7 @@ class ResolveLane:
                 raise ValueError('Resolve verification cannot be retargeted')
             if record['expires'] <= now:
                 return {'state': 'unavailable'}
-            if record['state'] == 'done' and record['result'].get('state') == 'ready':
+            if record['state'] == 'done' and record['result'].get('state') in ('ready', 'verified'):
                 # Suppression and generation changes must also invalidate a
                 # short-lived completed response between client polls.
                 record['result'] = self._finish(record['plan'], record['verified'])

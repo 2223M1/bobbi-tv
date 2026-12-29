@@ -127,14 +127,28 @@ def test_existing_file_with_pending_or_failed_verification_never_submits(offline
     assert calls == []
 
 
-@pytest.mark.parametrize('mode', ['already_ready', 'prepare', 'unverified', 'changed', 'cancel'])
+@pytest.mark.parametrize('mode', ['already_ready', 'prepare', 'unverified', 'changed', 'cancel',
+                                  'late_cd2', 'cached_cd2', 'subtitle_error', 'register_error'])
 def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, offline, monkeypatch, mode):
     owner, clock, calls = offline
-    modal, actions, notices = [], [], []
+    modal, actions, notices, logs = [], [], [], []
+    addresses = []
+    if mode in ('late_cd2', 'cached_cd2'):
+        from bobbi_core.prepared_protection import PreparedProtection
+        cloud = ready.lane.resolver
+        cloud.protection = PreparedProtection(cloud.queue.ledger)
+
+        def address(provider, item):
+            # The file stays identical. CD2 can issue a different query on each read.
+            url = 'http://127.0.0.1:19798/static/http/selected.mkv?fixture=' + str(len(addresses))
+            addresses.append(url)
+            return url
+
+        cloud.address = address
     prepared = owner.prepared_session
     prepared.account = ready.account
     def load_index():
-        if mode in ('prepare', 'unverified', 'cancel') and not calls:
+        if mode in ('prepare', 'unverified', 'cancel', 'late_cd2') and not calls:
             return dict(ready.projection, titles=[])
         return deepcopy(ready.projection)
     prepared.load_index = load_index
@@ -142,6 +156,8 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
     prepared.resolve_entry = preparation_client.resolve_entry
     def verify(*args, **kwargs):
         if mode in ('prepare', 'cancel') and not calls:
+            return None
+        if mode == 'late_cd2' and clock() < 40:
             return None
         return ready.verify(*args, **kwargs)
     prepared.verified_entry = verify
@@ -161,13 +177,17 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
         if operation in ('torrent_reserve', 'torrent_current'):
             assert body['selection_identity'] == 'bt:' + HASH
             return dict(ready.owner)
+        if operation == 'subtitle_start' and mode == 'subtitle_error':
+            raise OSError('unexpected https://media.invalid/?private=do-not-log')
+        if operation == 'register' and mode == 'register_error':
+            return dict(accepted=False)
         return dict(current=True, accepted=True, cancelled=True)
     picker.module.call = control
     picker.module.uuid4 = lambda: SimpleNamespace(hex=RID)
     xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
     xbmc.Monitor = lambda: SimpleNamespace(abortRequested=lambda: False,
         waitForAbort=lambda delay: owner.wait(delay))
-    xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.log = 1, 2, lambda *args: None
+    xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.log = 1, 2, lambda message, level: logs.append(message)
     gui.DialogProgress = lambda: SimpleNamespace(create=lambda *_: None, update=lambda *_: None,
         iscanceled=lambda: mode == 'cancel' and bool(calls), close=lambda: None)
     gui.Dialog = lambda: SimpleNamespace(ok=lambda *args: notices.append(args),
@@ -177,7 +197,7 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
     backend = SimpleNamespace(config=dict(metadata_seconds=5), ready=lambda *_: None, add=lambda *_: None,
                               status=lambda *_: status(row), close=lambda: None)
     def configuration(**kwargs):
-        assert mode not in ('already_ready', 'changed'), 'A verified cache hit must not touch TorrServer'
+        assert mode not in ('already_ready', 'changed', 'cached_cd2'), 'A verified cache hit must not touch TorrServer'
         return {}
     monkeypatch.setattr(entry, 'playback_config', configuration)
     monkeypatch.setattr(entry, 'Backend', lambda *_: backend)
@@ -199,22 +219,167 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
         if len(modal) == 1:
             picker.module.queue_selected(window, card, offline_115=True)
     result = picker.module.manual_modal(window, select)
-    if mode in ('unverified', 'changed', 'cancel'):
+    if mode in ('unverified', 'changed', 'cancel', 'subtitle_error', 'register_error'):
         assert not result and not picker.opened and len(modal) == 2 and notices
         assert actions[-1] == 'cancel'
+        if mode in ('changed', 'subtitle_error', 'register_error'):
+            expected = {'changed': 'stage=verify reason=unavailable',
+                        'subtitle_error': 'stage=subtitle reason=transport',
+                        'register_error': 'stage=register reason=invalid'}
+            assert '[BOBBI-115-HANDOFF] ' + expected[mode] in logs
+            assert ('未能核验' in window.last_error) == (mode == 'changed')
+            assert 'do-not-log' not in repr((logs, notices))
     else:
         assert result and len(picker.opened) == 1 and actions.count('register') == 1
         path, data = picker.opened[0][-1]
-        assert path.endswith('/115open/inbox/' + FILE['path'])
+        if mode in ('late_cd2', 'cached_cd2'):
+            from hashlib import sha256
+            import json
+            assert addresses == [path]
+            records = cloud.queue.db.execute('SELECT payload FROM prepared_playback_protection').fetchall()
+            assert len(records) == 1 and json.loads(records[0][0])['url_sha256'] == sha256(path.encode()).hexdigest()
+            assert len({call['verification_id'] for call in ready.calls}) == 2
+            assert '_probe_qualification' not in data
+        else:
+            assert path.endswith('/115open/inbox/' + FILE['path'])
         assert data['_torrent']['file'] == FILE and data['file_evidence'] == 'AUTO_VERIFIED_FILE'
         assert ready.provider_calls == 2
-    if mode in ('prepare', 'cancel'):
-        assert len(calls) == 1
+    if mode in ('prepare', 'cancel', 'late_cd2'):
+        assert sum(method == 'prepare_selected' for method, _ in calls) == 1
+        if mode == 'late_cd2':
+            assert clock() >= 40 and all(method == 'status' for method, _ in calls[1:])
+        else:
+            assert len(calls) == 1
         method, intent = calls[0]
         assert method == 'prepare_selected' and intent['purpose'] == 'manual'
         assert intent['request_id'] == RID and intent['selected'] == ready.intent['selected']
     else:
         assert not calls
+
+
+def test_late_movie_publication_signs_only_the_final_address(ready, offline):
+    """Synthetic size and timing from the cold 115 movie handoff. No media bytes are read."""
+    from bobbi_core.prepared_index import document
+    from bobbi_core.prepared_protection import PreparedProtection
+    from bobbi_torrent.offline_115 import prepared_media
+    from lib.services.standard_playback import resolve_selected
+    owner, clock, calls = offline
+    resolver = ready.lane.resolver
+    queue = resolver.queue
+    resolver.protection = PreparedProtection(queue.ledger)
+    source, version = '8' * 40, '9' * 64
+    target = dict(id=1, path='Feature.2021.2160p.BluRay.mkv', length=50_231_081_080)
+    owner.offline_data.update(mode='movies', tv_data={}, title='Feature', source_title=target['path'], info_hash=source)
+    ready.owner.update(selection_identity='bt:' + source)
+    account, folder = ready.account['account_id'], '/115open/inbox'
+    intent = dict(provider='115', account=account, destination=folder, source_info_hash=source,
+                  media_id='tmdb:movie:1', version_key=version, bytes_required=target['length'], purpose='manual')
+    selection = dict(file=target, title='Feature', release_title=target['path'], anime=False,
+                     request_id=RID, metadata_sha256='c' * 64, work_identity={'provider': 'tmdb'})
+    task = queue.request(intent, selection)['task_id']
+    assert queue.begin_submission(task, 500_000_000_000, 400_000_000_000)
+    queue.submitted(task, True)
+    cloud = dict(file_id='selected-movie', path=folder + '/' + target['path'], bytes=target['length'])
+    resolver.provider.identified_files = lambda parent: [cloud] if parent == folder else []
+    addresses = []
+
+    def address(*_):
+        url = 'http://127.0.0.1:19798/static/http/Feature.mkv?fixture=' + str(len(addresses))
+        addresses.append(url)
+        return url
+
+    resolver.address = address
+    wait = owner.wait
+
+    def progress(delay):
+        wait(delay)
+        if clock() != 40:
+            return
+        queue.observe(task, dict(account=account, destination=folder, source_info_hash=source,
+                                 state='finished', file_id='root', parent_id='dest'))
+        item = dict(provider='115', account=account, file_id=cloud['file_id'], cloud_path=cloud['path'],
+                    bytes=target['length'], kind='video', media_id=intent['media_id'], version_key=version)
+        resource = queue.ledger.register(item, managed=True, identity_verified=True)
+        queue.ledger.mark_ready(resource, dict(file_id=cloud['file_id'], bytes=target['length'], version_key=version,
+            source_binding=True, read_bytes=500, probe_sha256='d' * 64, duration=7940, video_codec='hevc'))
+        queue.publish(task, resource, dict(source_info_hash=source, cloud_root_id='root', cloud_file_id=cloud['file_id'],
+            cloud_path=cloud['path'], torrent_path=target['path'], torrent_file_id=1, bytes=target['length']))
+        ready.projection = dict(document(queue, account), account_scope=ready.account)
+
+    owner.wait, owner.check_cancelled = progress, lambda: None
+    wait_for_ready(owner, source, target, clock)
+    assert 40 <= clock() < 45 and sum(method == 'prepare_selected' for method, _ in calls) == 1
+    assert not addresses and not queue.db.execute('SELECT 1 FROM prepared_playback_protection').fetchone()
+    data = dict(owner.offline_data, **prepared_media(owner, owner.ready_probe.ready))
+    data.pop('is_torrent')
+    session = owner.prepared_session
+    session.load_index = lambda: deepcopy(ready.projection)
+    session.resolve_entry = preparation_client.resolve_entry
+    result = resolve_selected(data, lambda: False, session=session)
+    assert addresses == [result['url']] and result['_torrent'] == dict(info_hash=source, file=target)
+    assert len({call['verification_id'] for call in ready.calls}) == 2
+    assert queue.db.execute('SELECT COUNT(*) FROM prepared_playback_protection').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('change', ['account', 'file', 'qualification', 'generation'])
+def test_the_final_resolve_stays_bound_to_the_probed_file(ready, offline, change):
+    from bobbi_torrent.offline_115 import prepared_media
+    from lib.services.standard_playback import resolve_selected
+    owner, _, writes = offline
+    owner.check_cancelled = lambda: None
+    hit = ready.verify(ready.data, None, ready.intent)
+    data = dict(ready.data, **prepared_media(owner, hit))
+    session = owner.prepared_session
+    session.load_index = lambda: deepcopy(ready.projection)
+    session.resolve_entry = preparation_client.resolve_entry
+    session.prepare_fonts = lambda *_: {}
+    entry = ready.projection['titles'][0]['sources'][0]
+    if change == 'generation':
+        ready.lane.resolver.queue.db.execute("UPDATE settings SET value='2' WHERE key='prepared_generation'")
+        ready.projection['generation'] = 2
+        assert resolve_selected(data, lambda: False, session=session)['_torrent']['file'] == FILE
+        assert ready.provider_calls == 2
+    else:
+        if change == 'account':
+            ready.accounts.logout(ready.account)
+        if change == 'file':
+            entry['prepared_file_id'] = 'replacement'
+        if change == 'qualification':
+            entry['prepared_qualification'] = 'e' * 64
+        with pytest.raises((preparation_client.VerificationFailed, RuntimeError)):
+            resolve_selected(data, lambda: False, session=session)
+        assert 'url' not in data
+        assert ready.provider_calls == (2 if change == 'file' else 1)
+    assert not writes
+
+
+def test_a_second_real_playback_address_cannot_retarget_an_already_armed_request(ready):
+    from hashlib import sha256
+    import json
+    from bobbi_core.prepared_protection import PreparedProtection
+    resolver = ready.lane.resolver
+    resolver.protection = PreparedProtection(resolver.queue.ledger)
+    original = 'http://127.0.0.1:19798/static/http/selected.mkv?fixture=first'
+    entry = ready.projection['titles'][0]['sources'][0]
+    resolver.address = lambda *_: original
+    first = preparation_client.resolve_entry(ready.data, ready.projection, entry, return_verification=True)
+    assert first['entry']['_playback_url'] == original
+    resolver.address = lambda *_: original + 'changed'
+    with pytest.raises(preparation_client.VerificationFailed) as failed:
+        preparation_client.resolve_entry(ready.data, ready.projection, entry, return_verification=True)
+    assert failed.value.reason == 'resolve_finish_rejected'
+    records = resolver.queue.db.execute('SELECT payload FROM prepared_playback_protection').fetchall()
+    assert len(records) == 1 and json.loads(records[0][0])['url_sha256'] == sha256(original.encode()).hexdigest()
+
+
+def test_untrusted_failure_text_is_not_a_diagnostic_category(picker, monkeypatch):
+    logs = []
+    monkeypatch.setattr(sys.modules['xbmc'], 'log', lambda message, level: logs.append(message), raising=False)
+    monkeypatch.setattr(sys.modules['xbmc'], 'LOGWARNING', 2, raising=False)
+    failure = preparation_client.VerificationFailed('https://media.invalid/?private=do-not-log')
+    message = picker.module._offline_failure('verify', failure)
+    assert logs == ['[BOBBI-115-HANDOFF] stage=verify reason=unavailable']
+    assert 'do-not-log' not in message
 
 
 @pytest.mark.parametrize('failure', ['offline_timeout', 'offline_unavailable', 'cancelled', 'superseded', 'changed'])

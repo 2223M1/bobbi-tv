@@ -445,6 +445,25 @@ def _provider_file(window, source, force_picker, current):
     return data
 
 
+def _offline_failure(stage, error):
+    """Report only fixed stages and categories. A URL can occur in any underlying exception."""
+    from bobbi_core.preparation_client import VerificationFailed
+    if type(error) is VerificationFailed:
+        reason = error.reason
+    elif isinstance(error, OSError):
+        reason = 'timeout' if isinstance(error, TimeoutError) else 'transport'
+    else:
+        reason = 'invalid' if isinstance(error, ValueError) else 'unavailable'
+    try:
+        xbmc.log('[BOBBI-115-HANDOFF] stage={} reason={}'.format(stage, reason), xbmc.LOGWARNING)
+    except (AttributeError, RuntimeError):
+        pass
+    message = {'source': '115 未能解析所选片源', 'verify': '115 未能核验所选文件',
+               'subtitle': '字幕处理未完成', 'register': '播放器未能登记所选文件',
+               'handoff': '播放器未能打开所选文件'}[stage]
+    return message + '，已提交的任务会保留。请返回选源。'
+
+
 def manual_modal(window, base_modal):
     from lib.utils.kodi.utils import get_addon_handle
     monitor = xbmc.Monitor()
@@ -504,6 +523,7 @@ def manual_modal(window, base_modal):
                 return False
 
         handoff = None
+        stage = 'source'
         offline = getattr(window, '_standard_options', {}).get('offline_115') is True
         try:
             identity = selected_identity(str(source.guid or source.url or source.infoHash))
@@ -543,6 +563,8 @@ def manual_modal(window, base_modal):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
             elif source.type == 'Torrent':
                 manual_options = {'offline_115': True} if offline else {}
+                if not offline and getattr(window, 'prepared_session', None) is not None:
+                    manual_options['defer_prepared'] = True
                 if offline and _offline_candidate(window, source) != options['offline_choice']:
                     raise ValueError('OFFLINE_SOURCE_CHANGED')
                 if options.get('local_bt'):
@@ -592,8 +614,10 @@ def manual_modal(window, base_modal):
             from lib.services.standard_playback import resolve_selected
             if manual or options.get('subtitle_download'):
                 data['_manual_subtitles'] = True
+            stage = 'verify'
             data = resolve_selected(data, lambda: not still_selected(),
                                     session=getattr(window, 'prepared_session', None))
+            stage = 'subtitle'
             if match_subtitle and source.type == 'Torrent':
                 _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
                                                     data=compact_subtitle_data(data)))
@@ -606,10 +630,14 @@ def manual_modal(window, base_modal):
                     data['subtitles_path'] = paths
             if not still_selected():
                 return False
+            stage = 'register'
             accepted = _control(window, 'standard_playback', dict(operation='register', request_id=request_id,
                                                       data=compact_standard_register_data(data, request_id=request_id)))
             if not accepted.get('accepted'):
+                if offline:
+                    raise ValueError('PLAYBACK_REGISTRATION_REJECTED')
                 return False
+            stage = 'handoff'
             from bobbi_platform.kodi import apply_registration
             apply_registration(data, accepted)
             def ready():
@@ -652,9 +680,10 @@ def manual_modal(window, base_modal):
                 if notify:
                     notify('波比 TV', window.last_error, time=4500, sound=False)
                 return False
-            window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
             if offline:
-                window.last_error = '115 未能核验所选文件，已提交的任务会保留。请返回选源。'
+                window.last_error = _offline_failure(stage, error)
+            else:
+                window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
         if not retire():
             return False
         xbmcgui.Dialog().ok('片源暂不可用', window.last_error)

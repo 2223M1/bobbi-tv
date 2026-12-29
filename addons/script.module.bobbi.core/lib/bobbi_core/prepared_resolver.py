@@ -15,7 +15,9 @@ class PreparedResolver:
     @measured('resolve_owner_plan')
     def plan(self, body):
         required = {'request_id', 'verification_id', 'resource_id', 'generation', 'account', 'source_info_hash', 'media_id'}
-        if not isinstance(body, dict) or set(body) not in (required, required | {'qualification'}):
+        if (not isinstance(body, dict)
+                or set(body) not in (required, required | {'qualification'}, required | {'qualification', 'probe_only'})
+                or ('probe_only' in body and body['probe_only'] is not True)):
             raise ValueError('Exact prepared resolve request required')
         if not isinstance(body['request_id'], str) or not re.fullmatch('[0-9a-f]{32}', body['request_id']):
             raise ValueError('Playback request identity required')
@@ -55,6 +57,10 @@ class PreparedResolver:
                   and row.get('bytes') == item['bytes'] and not row.get('directory') and not row.get('forbidden')]
         if len(values) != 1 or self.provider.account_scope() != self.account:
             return False
+        if plan['body'].get('probe_only'):
+            # Readiness checks are repeated during the wait. Only the final
+            # playback verification may issue and pin a temporary CD2 URL.
+            return True
         if self.subtitles is not None:
             from .prepared_subtitles import siblings
             # The lane hands this plan back to the owner only after the worker
@@ -83,8 +89,9 @@ class PreparedResolver:
             same = qualification_token(self.queue, current, body['source_info_hash']) == plan['qualification']
         except (KeyError, ValueError):
             current, same = old, False
-        portable = isinstance(verified, dict) and set(verified) == {'playback_url'} and self.address is not None
-        if ((verified is not True and not portable) or not same
+        portable = self.address is not None and not body.get('probe_only')
+        valid = (isinstance(verified, dict) and set(verified) == {'playback_url'} if portable else verified is True)
+        if (not valid or not same
                 or ('qualification' not in body and self.queue.generation() != body['generation'])
                 or current['state'] != 'ready' or current['suppressed']
                 or any(current[key] != old[key] for key in ('account', 'file_id', 'cloud_path', 'bytes', 'version_key', 'media_id'))):
@@ -99,6 +106,8 @@ class PreparedResolver:
             result['playback_url'] = checked_url(verified['playback_url'])
         from bobbi_core.video_context import prepared_video
         result['video_context'] = prepared_video(self.queue, current['resource_id'], body['source_info_hash'])
+        if body.get('probe_only'):
+            return dict(result, state='verified')
         if self.protection is not None:
             # Establish durable protection before finish releases the probe.
             self.protection.arm(plan, playback_url=result.get('playback_url'))
