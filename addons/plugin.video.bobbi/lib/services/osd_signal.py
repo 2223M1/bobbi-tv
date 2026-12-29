@@ -27,7 +27,7 @@ class ProcessInfo:
     def retire(self):
         self.visit = None
 
-    def show(self, osd):
+    def show(self, osd, *, video=None):
         from bobbi_core.prepared_transport import verified_playback
 
         self.retire()
@@ -42,7 +42,7 @@ class ProcessInfo:
             row = osd.owner.session.current
             if not row or not verified_playback(row) or not _need_file(osd.kodi):
                 return
-            video = Video.observe(osd.owner, osd.rpc, osd.generation)
+            video = video or Video.observe(osd.owner, osd.rpc, osd.generation)
             if not video.request or video.require(osd.owner, osd.generation) is not row['data']:
                 return
             self.visit = ticket = object()

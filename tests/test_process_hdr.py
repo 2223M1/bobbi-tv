@@ -176,6 +176,88 @@ def test_explicit_info_only_reads_the_registered_transport_once_and_displays_sta
     assert not {K.DV_CONFIG, K.STATIC_LIGHT, K.HDMI_SIGNAL}.intersection(p.props)
 
 
+@pytest.mark.parametrize('order', ['loaded', 'opening', 'after', 'monitor_first', 'monitor_then_open'])
+def test_av_start_restores_the_current_process_dialog_once(process, monkeypatch, order):
+    p = process
+    monkeypatch.setattr(p.osd.gui, 'getCurrentWindowDialogId', lambda: 10116, raising=False)
+    p.active.add('playerprocessinfo')
+    if order == 'loaded':
+        p.show_info()
+        p.drain_info()
+        assert p.props[K.STATIC_LIGHT] == VALUE
+    elif order in ('opening', 'monitor_first'):
+        p.osd.notify('bobbi.osd', 'Other.BobbiProcessInfo')
+    p.reads.clear()
+    p.osd.notify('xbmc', 'Player.OnAVStart')
+    if order in ('after', 'monitor_then_open'):
+        p.osd.notify('bobbi.osd', 'Other.BobbiProcessInfo')
+    if order.startswith('monitor_'):
+        p.actor.tick()
+        p.osd.process()
+        assert not p.osd.info.worker and not p.calls
+    p.actor.player.onAVStarted()
+    p.actor.tick()
+    p.osd.process()
+    p.drain_info()
+    for _ in range(20):
+        p.osd.process()
+    assert p.props[K.DV_CONFIG] == CONFIG and p.props[K.STATIC_LIGHT] == VALUE
+    assert p.props[K.HDMI_SIGNAL] == 'DV-Std' and not p.props.get(K.TAP_SCOPE)
+    assert len(p.calls) == 1 and p.reads.count('Player.GetActivePlayers') == 1
+    assert not p.osd._pending() and not p.actions and not p.notices
+
+
+@pytest.mark.parametrize('covered', [False, True])
+def test_only_the_current_read_can_finish_across_av_start(process, monkeypatch, covered):
+    p = process
+    top = [10116]
+    monkeypatch.setattr(p.osd.gui, 'getCurrentWindowDialogId', lambda: top[0], raising=False)
+    started, release = Event(), Event()
+
+    def wait_for_start():
+        started.set()
+        release.wait(2)
+
+    p.after = wait_for_start
+    p.show_info()
+    try:
+        assert started.wait(1)
+        p.actor.player.onAVStarted()
+        p.actor.tick()
+        p.notify('Player.OnAVStart', 'xbmc')
+        assert len(p.calls) == 1 and K.STATIC_LIGHT not in p.props
+        if covered:
+            top[0] = 10103  # Window.IsActive(playerprocessinfo) still reports true.
+    finally:
+        release.set()
+    p.drain_info()
+    assert K.STATIC_LIGHT not in p.props
+    p.drain_info()
+    if covered:
+        assert len(p.calls) == 1 and K.STATIC_LIGHT not in p.props
+    else:
+        assert len(p.calls) == 2 and p.props[K.STATIC_LIGHT] == VALUE
+    assert not p.actions and not p.notices
+
+
+@pytest.mark.parametrize('loss', ['covered', 'closing', 'stop', 'changed_file'])
+def test_av_start_does_not_read_a_covered_or_retired_process_dialog(process, monkeypatch, loss):
+    p = process
+    monkeypatch.setattr(p.osd.gui, 'getCurrentWindowDialogId',
+                        lambda: 10103 if loss == 'covered' else 10116, raising=False)
+    if loss != 'closing':
+        p.active.add('playerprocessinfo')
+    if loss == 'changed_file':
+        p.state.url += '.replacement'
+    p.osd.notify('bobbi.osd', 'Other.BobbiProcessInfo')
+    p.actor.player.onAVStarted()
+    p.actor.tick()
+    p.notify('Player.OnStop' if loss == 'stop' else 'Player.OnAVStart', 'xbmc')
+    p.drain_info()
+    assert not {K.DV_CONFIG, K.STATIC_LIGHT, K.HDMI_SIGNAL}.intersection(p.props)
+    assert not p.calls and not p.actions and not p.notices
+
+
 def test_cached_native_qualification_and_kodi_fields_never_issue_additional_reads(process, monkeypatch):
     from bobbi_core import cloud_qualifier
 

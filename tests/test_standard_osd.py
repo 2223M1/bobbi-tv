@@ -962,6 +962,88 @@ def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
     assert pad.props[K.NEXT_SCOPE] not in (previous, first)
 
 
+@pytest.mark.parametrize('kind,number', [('audio', 1145), ('subtitle', 1144)])
+@pytest.mark.parametrize('order', ['loaded', 'opening', 'after', 'monitor_first', 'monitor_then_open'])
+def test_av_start_reads_the_top_track_dialog_once_without_replaying_input(pad, monkeypatch, kind, number, order):
+    old_scope = pad.open()
+    pad.active.add(str(number))
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId', lambda: 10000 + number, raising=False)
+    notify = pad.osd.notify
+    if order == 'loaded':
+        old_view = pad.panel(kind)
+        notify('bobbi.osd', 'Other.BobbiPick.1.' + old_view)
+    else:
+        old_view = 'e' * 32
+        panel = pad.props.pop(K.NEXT_STREAM_PANEL)
+        pad.props[K.STREAM_PANEL] = panel
+        message = 'Other.BobbiTracks.' + kind + '.' + panel
+        if order in ('opening', 'monitor_first'):
+            notify('bobbi.osd', message)
+    pad.reads.clear()
+    notify('bobbi.osd', 'Other.BobbiTap.chapter_next.' + old_scope)
+    notify('xbmc', 'Player.OnAVStart')
+    if order in ('after', 'monitor_then_open'):
+        notify('bobbi.osd', message)
+    if order.startswith('monitor_'):
+        pad.actor.tick()
+        pad.osd.process()
+        assert K.STREAM_VIEW not in pad.props
+    pad.actor.player.onAVStarted()
+    pad.actor.tick()
+    pad.osd.process()
+    assert pad.props[K.STREAM_PANEL_READ] == pad.props[K.STREAM_PANEL]
+    assert pad.props[K.STREAM_VIEW] != old_view and pad.props[K.STREAM_ROWS + '1']
+    assert pad.props.get(K.NEXT_STREAM_PANEL) and not pad.props.get(K.TAP_SCOPE)
+    pad.notify('Other.BobbiPick.1.' + old_view)
+    pad.notify('Other.BobbiTap.chapter_next.' + old_scope)
+    assert pad.reads.count('Player.GetProperties') == 1
+    assert not pad.actions and not pad.notices and not pad.osd._pending()
+    pad.pick('1')
+    assert pad.actions[0][0] == ('Player.SetAudioStream' if kind == 'audio' else 'Player.SetSubtitle')
+
+
+@pytest.mark.parametrize('loss', ['covered', 'closing', 'different_file', 'revoked', 'stop'])
+def test_av_start_never_restores_an_unavailable_track_dialog(pad, monkeypatch, loss):
+    pad.panel('audio')
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId',
+                        lambda: 10103 if loss == 'covered' else 11145, raising=False)
+    if loss == 'closing':
+        pad.active.clear()
+    elif loss == 'different_file':
+        pad.state.url += '.replacement'
+    elif loss == 'revoked':
+        pad.actor.session.accounts.is_current = lambda _: False
+    pad.reads.clear()
+    pad.actor.player.onAVStarted()
+    pad.actor.tick()
+    pad.notify('Player.OnStop' if loss == 'stop' else 'Player.OnAVStart', 'xbmc')
+    assert K.STREAM_VIEW not in pad.props and 'Player.GetProperties' not in pad.reads
+    assert not pad.actions and not pad.notices
+
+
+@pytest.mark.parametrize('loss', ['cover', 'unload', 'stop', 'owner'])
+def test_delayed_player_callback_cannot_restore_a_retired_panel(pad, monkeypatch, loss):
+    top = [11144]
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId', lambda: top[0], raising=False)
+    old = pad.panel('subtitle')
+    pad.reads.clear()
+    pad.notify('Player.OnAVStart', 'xbmc')
+    assert not pad.osd._pending() and not pad.reads and K.STREAM_VIEW not in pad.props
+    if loss == 'cover':
+        top[0] = 10103
+    elif loss == 'unload':
+        pad.notify('Other.BobbiCloseTracks')
+    elif loss == 'stop':
+        pad.notify('Player.OnStop', 'xbmc')
+    else:
+        pad.props[K.STOCK] = 'another-owner'
+    pad.actor.player.onAVStarted()
+    pad.actor.tick()
+    pad.osd.process()
+    pad.notify('Other.BobbiPick.1.' + old)
+    assert K.STREAM_VIEW not in pad.props and not pad.reads and not pad.actions
+
+
 def test_no_sdr_or_layer_claim_when_signal_evidence_is_absent():
     variables = ET.parse(SKIN / 'Variables.xml')
     for name in ('HDRLabel', 'BobbiEnhancementLayer'):

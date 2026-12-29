@@ -354,6 +354,8 @@ def test_dialog_seekbar_only_shows_in_fullscreen_playback_or_visualisation():
     # Paused background playback on Home/menus must never paint DialogSeekBar over the GUI.
     visible = (document('DialogSeekBar.xml').findtext('visible') or '').strip()
     assert visible.startswith('[Window.IsActive(fullscreenvideo) | Window.IsActive(visualisation)] + ')
+    # The remote can open process info directly, without a VideoOSD underneath.
+    assert '!Window.IsVisible(playerprocessinfo)' in visible.split(' + ')
 
 
 def test_caption_visibility_never_moves_the_scrubber_or_panels():

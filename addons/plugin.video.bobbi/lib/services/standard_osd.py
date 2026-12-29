@@ -8,6 +8,7 @@ from collections import deque
 from copy import deepcopy
 from threading import Thread
 import time
+from typing import NamedTuple
 from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
@@ -27,10 +28,19 @@ _ROWS = tuple(key for fields in ROW_KEYS for key in fields)
 _TRACK = (Keys.STREAM_VIEW, Keys.STREAM_PANEL_READ, Keys.FAILED_STREAM_PANEL,
           Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
 _TRACK_CHECK_SECONDS = .5
+_AV_START = object()  # Only the native notification can request a fresh read.
 _DELAY = {'audio': 'Action(AudioDelay)', 'subtitle': 'Action(SubtitleDelay)'}
 _SETTINGS = {'audio': 'ActivateWindow(OSDAudioSettings)', 'subtitle': 'ActivateWindow(OSDSubtitleSettings)'}
 _LABELS = {'intro': ('片头', 'Intro'), 'after_intro': ('跳过片头', 'Skip intro'),
            'credits': ('片尾', 'Credits'), 'chapter': ('章节', 'Chapter')}
+
+
+class _OpeningDialog(NamedTuple):
+    row: dict
+    top: int
+    panel: str
+    opened: str
+    closed: str
 
 
 def attach(owner, monitor):
@@ -79,6 +89,7 @@ class StockOSD:
         self.lease = uuid4().hex
         self.events = deque()
         self.info = ProcessInfo()
+        self.start_dialog = None
         self.generation = 0
         self.video = self.tracks = self.worker = self.finished = None
         self.track_due = self.track_revision = 0
@@ -112,6 +123,7 @@ class StockOSD:
             return
         owned = self._ours()
         self.closed = True
+        self.start_dialog = None
         self.info.retire()
         self.chapter = None
         self.events.clear()
@@ -134,9 +146,10 @@ class StockOSD:
             self.chapter = None
         if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
             self.info.retire()
+            self.start_dialog = None
             self.generation += 1
             self.events.clear()
-            self.events.append('retire')
+            self.events.append(_AV_START if method == 'Player.OnAVStart' else 'retire')
         elif sender == 'xbmc' and method == 'Player.OnAVChange' and self.video and (self.scope or self.tracks):
             if len(self.events) < 12 and 'signal' not in self.events:
                 self.events.append('signal')
@@ -161,6 +174,14 @@ class StockOSD:
                 self._refresh_decision()
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 pass  # A changing player or window cannot renew a decision.
+        opening = self.start_dialog
+        if opening:
+            if opening.row is not self.owner.session.current or opening.row['state'] not in ('submitted', 'playing'):
+                self.start_dialog = None
+            elif opening.row.get('av_reported'):
+                self.start_dialog = None
+                if self._ours() and self.owner.host.check_profile():
+                    self._restore_dialog(opening.panel, expected=opening.top)
         if self.info.finished:
             self.info.publish(self)
         if self.chapter and self.chapter.due(time.monotonic()):
@@ -241,23 +262,65 @@ class StockOSD:
     def _failed(self, _):
         self._reject('failed')
 
+    def _restore_dialog(self, panel, *, expected=None):
+        """AVStart can overtake onload. Read only the current, uncovered dialog."""
+        topmost = getattr(self.gui, 'getCurrentWindowDialogId', None)
+        try:
+            top = topmost() if topmost else None
+            if expected is not None and top != expected:
+                return
+            kind = next((k for k, number in WINDOWS.items() if top == 10000 + number), None)
+            if top == 10116:
+                window, opened, closed = 'playerprocessinfo', 'ProcessInfo', 'CloseInfo'
+            elif kind and panel:
+                window, opened, closed = str(WINDOWS[kind]), 'Tracks.' + kind + '.' + panel, 'CloseTracks'
+            else:
+                return
+            row = self.owner.session.current
+            if closed in self.events or not row or row['state'] not in ('submitted', 'playing'):
+                return
+            # Monitor and Player callbacks can be pumped on separate turns.
+            # Await the owner's matched AV sample without a timer or RPC poll.
+            if not row.get('av_reported'):
+                self.start_dialog = _OpeningDialog(row, top, panel, opened, closed)
+                return
+            if opened in self.events or not self.kodi.getCondVisibility('Window.IsActive(' + window + ')'):
+                return
+            if kind:
+                self._open_tracks(kind, panel)
+            else:
+                video = Video.observe(self.owner, self.rpc, self.generation)
+                if video.request:
+                    self.info.show(self, video=video)
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            pass  # A superseded read must not interrupt playback or open another window.
+
     def _handle(self, method):
         if method != 'signal':
             # Several taps may have been queued before the first one ran.
             self.chapter = None
-        if method == 'retire':
+        if self.start_dialog:
+            if method == self.start_dialog.opened:
+                return  # This exact visit is already waiting for its AV sample.
+            if method == self.start_dialog.closed:
+                self.start_dialog = None
+        if method is _AV_START or method == 'retire':
             # An AV notification and a genuinely new OSD can arrive in one
             # wait. Retire the old visit, preserving only an unconsumed seed
             # which the still-open window has already taken for a fresh read.
             self._clear(Keys.TAP_SCOPE)
             opening = 'Refresh' in self.events and self._visible('videoosd')
-            opening_tracks = (self.window.getProperty(Keys.STREAM_PANEL) == self.next_panel and
+            panel = self.window.getProperty(Keys.STREAM_PANEL)
+            opening_tracks = (panel == self.next_panel and
                               any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
             old_panel = self.window.getProperty(Keys.STREAM_PANEL_READ)
             self.video = self.tracks = None
             self.scope = ''
             self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING, *SIGNAL_FIELDS)
-            if old_panel and self.window.getProperty(Keys.STREAM_PANEL) == old_panel:
+            if method is _AV_START:
+                self._restore_dialog(panel if panel in (old_panel, self.next_panel, 'opening') else '')
+            if (old_panel and not self.tracks and not self.start_dialog
+                    and self.window.getProperty(Keys.STREAM_PANEL) == old_panel):
                 number = next((n for n in WINDOWS.values() if self._visible(n)), None)
                 if number and not self.owner.player.isPlayingVideo():
                     self.kodi.executebuiltin('Dialog.Close(%d,true)' % number)
@@ -344,8 +407,8 @@ class StockOSD:
                 return top() == 10000 + window
             if window == 'videoosd' and top() == 12901:
                 return True
-            if window == 'playerprocessinfo' and top() == 10116:
-                return True
+            if window == 'playerprocessinfo':
+                return top() == 10116
         return self.kodi.getCondVisibility('Window.IsActive(' + str(window) + ')')
 
     def _confirm(self, seed):
