@@ -1046,6 +1046,14 @@ def test_delayed_player_callback_cannot_restore_a_retired_panel(pad, monkeypatch
 
 def test_no_sdr_or_layer_claim_when_signal_evidence_is_absent():
     variables = ET.parse(SKIN / 'Variables.xml')
+    assert 'VideoPlayer.HdrType' in variables.findtext("expression[@name='BobbiHasHDRInfo']")
+    source = variables.find("variable[@name='BobbiSourceHDR']/value")
+    assert source.get('condition') == 'String.IsEmpty(Player.Process(video.source.hdr.type))'
+    assert source.text == '$VAR[HDRLabel]'
+    rules = variables.find("variable[@name='HDRLabel']")
+    fallback = {row.get('condition'): row.text for row in rules if 'VideoPlayer.HdrType' in row.get('condition', '')}
+    assert fallback['String.IsEqual(VideoPlayer.HdrType,hdr10)'] == 'HDR10'
+    assert fallback['$EXP[ProcessNativeDV] | String.IsEqual(VideoPlayer.HdrType,dolbyvision)'] == '$LOCALIZE[31799]'
     for name in ('HDRLabel', 'BobbiEnhancementLayer'):
         values = variables.find(f"variable[@name='{name}']")
         assert all(value.get('condition') or not value.text for value in values)
