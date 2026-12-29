@@ -417,13 +417,20 @@ class StandardSession:
             row.update(position=float(position), duration=float(duration), progress_observed=now)
         rolling = self.rolling_episode(row)
         if (rolling or self.trace and data.get('_torrent')) and not row.get('clock_confirmed'):
-            if (not observed or cur_paused or prev_paused or prev_obs is None
+            # Kodi can publish one clock value for two or three owner ticks.
+            # Count elapsed time and actual progress across those short repeats.
+            if not observed or cur_paused:
+                row.pop('moving_since', None)
+            elif ('moving_since' not in row or prev_paused or prev_obs is None
                     or rolling and not row.get('av_reported')
-                    or not 0 < position - prev_pos <= now - prev_obs + 1):
-                row['moving_since'] = now
-            elif now - row['moving_since'] >= 1:
-                row['clock_confirmed'] = True
-                self.trace_event(row, 'CLOCK_ADVANCING', now)
+                    or not 0 <= position - prev_pos <= now - prev_obs + 1
+                    or position == prev_pos and now - row['last_motion'] >= .5):
+                row.update(moving_since=now, moving_from=position, last_motion=now)
+            elif position > prev_pos:
+                row['last_motion'] = now
+                if now - row['moving_since'] >= 1 and position - row['moving_from'] >= 1:
+                    row['clock_confirmed'] = True
+                    self.trace_event(row, 'CLOCK_ADVANCING', now)
         if first:
             self.trace_event(row, 'MATCHED_VIDEO', now)
             row['last_emit_at'] = now

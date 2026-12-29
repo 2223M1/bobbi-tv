@@ -525,6 +525,10 @@ class StandardPlayback:
             return
         if self.prepare_worker and self.prepare_worker.is_alive():
             return
+        # A transient cache/seek at the first advancing sample must not spend
+        # the grant. Once a worker starts, its write still cannot be replayed.
+        if rolling and not self._rolling_player_current(row):
+            return
         row['prepare_checked'] = True
         prepared = self.prepared_session
         if (prepared is None or self.prepared_request != row['request_id']
@@ -532,8 +536,7 @@ class StandardPlayback:
             return
         from bobbi_core.preparation_client import playback_intent, submit_verified
         if rolling:
-            if (self.closed or self.host.check_profile() is not True
-                    or getattr(prepared, 'account', None) != row['account']):
+            if getattr(prepared, 'account', None) != row['account']:
                 return
             intent = self.session.reserve_rolling(row)
         else:

@@ -208,6 +208,46 @@ def test_no_background_authority_from_a_click_or_unconfirmed_playback(rolling, r
     assert p.intake.take() is None
 
 
+@pytest.mark.parametrize('interruption', ['stall', 'pause', 'clock_gap', 'rewind', 'seek'])
+def test_interrupted_clock_needs_a_new_advancing_window(rolling, interruption):
+    p = rolling
+    p.start('manual')
+    p.av()
+    p.sample(.8, position=.9)
+    if interruption == 'stall':
+        for _ in range(9):
+            p.sample(.1, position=.9)
+    else:
+        p.product.state.paused = interruption == 'pause'
+        if interruption == 'clock_gap':
+            p.product.state.total = 0.
+        p.sample(.1, position={'seek': 600., 'rewind': .2}.get(interruption, 1.0))
+        p.product.state.paused, p.product.state.total = False, 1400.
+    for _ in range(3):
+        p.sample(.1)
+    assert not p.actor.prepare_worker and not p.calls
+    p.sample()
+    p.drain()
+    assert len(p.calls) == 1 and p.calls[0][0] == 'advance'
+
+
+@pytest.mark.parametrize('condition', ['Player.Caching', 'Player.Seeking'])
+def test_a_busy_first_clock_does_not_spend_the_only_admission(rolling, monkeypatch, condition):
+    import xbmc
+    p = rolling
+    p.start('manual')
+    p.av()
+    busy = True
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: busy and condition in key)
+    p.sample()
+    assert p.row['clock_confirmed'] and not p.actor.prepare_worker
+    busy = False
+    p.sample()
+    p.drain()
+    p.sample()
+    assert len(p.calls) == 1 and p.calls[0][0] == 'advance'
+
+
 @pytest.mark.parametrize('change', ['policy', 'selection', 'account', 'file', 'stop', 'profile', 'pause',
                                     'native_stop', 'native_item', 'native_url', 'native_seek', 'buffering'])
 def test_resident_rechecks_while_the_advance_waits_for_admission(rolling, ready, change, monkeypatch):

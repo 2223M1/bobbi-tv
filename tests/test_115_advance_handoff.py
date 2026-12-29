@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from threading import Event, Lock
 from time import monotonic
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,14 +14,30 @@ from test_same_pack_preparation import ACCOUNT, DESTINATION, edition, rig
 from test_standard_product import handoff, product
 
 
-@pytest.mark.parametrize('mounted', [False, True])
+# CE2277 DBD playback, relative (sample time, video time) in ms.
+# The box runs at 23.976 fps but exposes the same time on consecutive reads.
+STOCK_CLOCK = (
+    (0, 0), (102, 0), (197, 201), (293, 201), (394, 401), (495, 401), (611, 602), (726, 602),
+    (839, 802), (951, 1002), (1078, 1002), (1190, 1206), (1304, 1206), (1425, 1406), (1540, 1406),
+    (1652, 1606), (1774, 1808), (1875, 1808), (1973, 2009), (2096, 2009), (2216, 2209), (2327, 2209),
+    (2427, 2409), (2547, 2409), (2665, 2610), (2781, 2811), (2879, 2811),
+)
+
+
+@pytest.mark.parametrize('mounted,pending', [(False, False), (True, False), (False, True)])
 def test_original_manual_receipt_and_continuation_use_distinct_qualified_requests(
-        rig, product, request, monkeypatch, mounted):
+        rig, product, request, monkeypatch, mounted, pending):
     from lib.services.standard_playback import resolve_selected
     from lib.utils.player import bt_continuity, continuity
     monkeypatch.setattr(continuity, 'specials_visible', lambda: True)
 
-    manual, table, videos, rig.catalog = edition('kamigami', 13)
+    episode = 1 if pending else 13
+    manual, table, videos, rig.catalog = edition('dbd' if pending else 'kamigami', episode)
+    if pending:
+        from bobbi_core.episode_sequence import build_sequence
+        from test_episode_sequence import numbered_edition
+        details, _ = numbered_edition()
+        rig.catalog.update(episode_sequence=build_sequence(details, {}), episode_sequence_pending=True)
     source, selected = table['hash'], manual['request_id']
     rig.metadata[source] = table
     rig.cloud.add(table)
@@ -42,6 +59,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     service.stop, service.wake, service.calls, service.lock = Event(), Event(), Queue(), Lock()
     service.accounts, service.lease, service.state = rig.accounts, session.lease, 'RUNNING'
     service.current = lambda: rig.current
+    monkeypatch.setattr('bobbi_platform.host.Runtime', lambda *_: SimpleNamespace(close=lambda: None))
     host = Host(rig.root / 'bridge', plugin_root=rig.root, profile_current=service.current)
     request.addfinalizer(host.runtime.close)
     host.accounts = rig.accounts
@@ -72,9 +90,11 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert call(client.call, 'prepare_selected', manual)['state'] == 'queued'
     rig.until(lambda: rig.count() >= 1)
     rig.drain()
-    entry, = [row for row in rig.published() if (row['season'], row['episode']) == (1, 13)]
+    entry, = [row for row in rig.published() if (row['season'], row['episode']) == (1, episode)]
+    if pending:
+        assert 'following' not in entry
     data = dict(request_id=selected, mode='tv', selection_policy='exact', _account=rig.scope,
-                title=manual['media']['title'], ids={'tmdb_id': 34121}, tv_data={'season': 1, 'episode': 13},
+                title=manual['media']['title'], ids={'tmdb_id': 34121}, tv_data={'season': 1, 'episode': episode},
                 prepared_resource_id=entry['key'], prepared_version_key=entry['prepared_version_key'],
                 prepared_source_info_hash=source, _continuation_request_id='0' * 32)
     resolved = call(resolve_selected, data, lambda: False, session=client)
@@ -83,17 +103,24 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     row = actor.session.current
     assert verified_playback(row) and not actor.prepare_worker
     actor.player.onAVStarted()
-    for elapsed in (.1, 1.25):
-        product.clock[0] += elapsed
-        product.state.position += elapsed
+    started = product.clock[0]
+    for elapsed, position in STOCK_CLOCK:
+        product.clock[0] = started + elapsed / 1000
+        product.state.position = position / 1000
         actor.tick()
+        if elapsed <= 1078:  # The 1078 ms reading still repeats the previous position.
+            assert not actor.prepare_worker
+        elif elapsed == 1190:
+            assert actor.prepare_worker
+        if actor.prepare_worker and actor.prepare_worker.is_alive():
+            pump(lambda: not actor.prepare_worker.is_alive())
     assert actor.prepare_worker
-    pump(lambda: not actor.prepare_worker.is_alive())
     rig.drain()
     advance = row['advance_request_id']
     assert advance not in (selected, '0' * 32)
     assert len(session.intake.status(selected)['result']['tasks']) == 1
     assert session.intake.status(advance)['state'] == 'accepted'
+    assert rig.db.execute('SELECT COUNT(*) FROM preparation_intents').fetchone()[0] == 2
 
     proofs = []
     read = bt_continuity._service_proof
@@ -112,9 +139,11 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     (checked, proof), = proofs
     assert checked['request_id'] == selected
     assert proof['request_id'] == checked['_continuation_request_id'] == advance
-    assert proof['anchor']['media_id'] == 'tmdb:tv:34121:s1:e13'
-    assert proof['next']['video_context']['media_id'] == 'tmdb:tv:34121:s0:e1'
-    assert proof['next']['video_context']['selected']['torrent_file_id'] == videos[13]['id'] == 42
+    assert proof['anchor']['media_id'] == f'tmdb:tv:34121:s1:e{episode}'
+    following = 'tmdb:tv:34121:s1:e2' if pending else 'tmdb:tv:34121:s0:e1'
+    assert proof['next']['video_context']['media_id'] == following
+    file_id = videos[episode]['id']
+    assert proof['next']['video_context']['selected']['torrent_file_id'] == file_id == (7 if pending else 42)
     assert not rig.cloud.adds and not rig.reports and len(product.state.opened) == 1
     # Automatic preparation is active. A preview still owns no playback lease.
     preview = row['next_data']
@@ -137,7 +166,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert len(product.state.opened) == 2 and child['state'] == 'submitted' and verified_playback(child)
     assert child['data']['video_context'] == preview['video_context']
     assert child['request_id'] != preview['request_id'] and protected() == {selected, child['request_id']}
-    assert issued == ([] if mounted else [entry['prepared_file_id'], source + '-42'])
+    assert issued == ([] if mounted else [entry['prepared_file_id'], source + '-' + str(file_id)])
     product.state.url, product.state.item = product.state.opened[-1]
     product.state.playing, product.state.position = True, .5
     actor.player.onAVStarted()
