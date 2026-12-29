@@ -68,14 +68,14 @@ static int test_clock_gettime(clockid_t clock, struct timespec *ts) {
 #undef rename
 #undef clock_gettime
 
-static FILE *start_swap_trace(void) {
+static FILE *start_swap_trace(const char *mode) {
     char dir[] = "/dev/shm/bobbi-trace-XXXXXX", file[128];
     assert(mkdtemp(dir));
     snprintf(file, sizeof(file), "%s/swaps-%d.csv", dir, (int)getpid());
     unsetenv("BOBBI_GLASS_TRACE");
     open_swap_trace(dir);
     assert(g_trace.fd == -1 && access(file, F_OK) != 0);
-    setenv("BOBBI_GLASS_TRACE", "1", 1);
+    setenv("BOBBI_GLASS_TRACE", mode, 1);
     struct statfs fs;
     if (statfs(test_runtime, &fs) == 0 && fs.f_type != TMPFS_MAGIC) {
         open_swap_trace(test_runtime);
@@ -353,6 +353,228 @@ static void test_unsupported_poses(GLuint program, GLuint pill) {
     assert(g_gpu.slots[0].boundsFallbacks == fallbacks + 3);
 }
 
+enum { MARKER = 1, LENS = 2, COMPLETE = MARKER | LENS };
+typedef struct {
+    unsigned char center[4], left[4];
+    unsigned quads, runs, hits;
+} Frame;
+
+static void clear_backdrop(int blue) {
+    glClearColor(blue ? .10f : .90f, .12f, blue ? .92f : .10f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static Frame present_frame(EGLDisplay display, EGLSurface surface, const char *name, int flags) {
+    Frame f = {0};
+    test_now += 16666667;
+    uint64_t runs = g_stats.blurRuns, hits = g_stats.blurCacheHits;
+    if (flags & MARKER) home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    if (flags & LENS) home_quad(test_program, test_base, test_diffuse, 60, 40, 200, 160);
+    glReadPixels(160, 120, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, f.center);
+    glReadPixels(100, 120, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, f.left);
+    assert(glGetError() == GL_NO_ERROR && eglSwapBuffers(display, surface));
+    assert(!tls_armedSlots && !tls_navFromHero);
+    f.quads = g_stats.glassDrawsLastFrame;
+    f.runs = g_stats.blurRuns - runs;
+    f.hits = g_stats.blurCacheHits - hits;
+    assert(g_stats.presentedSlots == (f.quads ? 8u : 0u));
+    printf("{\"phase\":\"%s\",\"center\":[%u,%u,%u,%u],\"left\":[%u,%u,%u,%u],"
+           "\"quads\":%u,\"runs\":%u,\"hits\":%u}\n", name,
+           f.center[0], f.center[1], f.center[2], f.center[3],
+           f.left[0], f.left[1], f.left[2], f.left[3],
+           f.quads, f.runs, f.hits);
+    fflush(stdout);
+    return f;
+}
+
+static void test_marker_trace(FILE *trace) {
+    char row[600];
+    assert(fgets(row, sizeof(row), trace) && strstr(row, "submit_ns3,barriers,requests,unarmed,fallbacks\n"));
+    const char *expected[] = {"8,8,0,0\n", "8,8,0,0\n", "0,8,8,8\n", "0,0,0,0\n", "8,8,8,8\n"};
+    for (unsigned i = 0; i < sizeof(expected)/sizeof(*expected); ++i) {
+        assert(fgets(row, sizeof(row), trace));
+        char *p = row;
+        for (int field = 0; field < 20; ++field) {
+            p = strchr(p, ',');
+            assert(p);
+            ++p;
+        }
+        assert(!strcmp(p,expected[i]));
+    }
+    fclose(trace);
+    stop_swap_trace();
+}
+
+static void test_backdrop_identity(EGLDisplay display, EGLConfig config, EGLSurface surface,
+                                   EGLContext context) {
+    BobbiTag barrier = {.kind = TAG_BARRIER, .slot = 7};
+    BobbiTag glass = {.kind = TAG_GLASS, .slot = 3, .shapeOrRoi = 24,
+        .bevelPx = 6, .refractPx = 5, .rimClarity = 80, .tintAlpha = 70,
+        .specStrength = 50, .vibrancy = 70};
+    register_tag(test_barrier, &barrier);
+    register_tag(test_diffuse, &glass);
+    glViewport(0, 0, 320, 240);
+    glDisable(GL_BLEND);
+    FILE *trace = start_swap_trace("markers");
+    clear_backdrop(0);
+    Frame red = present_frame(display, surface, "clear-red", COMPLETE);
+    assert(red.runs == 1 && red.quads == 1 && red.center[0] > red.center[2] + 40);
+    clear_backdrop(0);
+    Frame same = present_frame(display, surface, "clear-repeat", COMPLETE);
+    assert(same.hits == 1 && !same.runs && !memcmp(same.center, red.center, 4));
+    clear_backdrop(1);
+    Frame missing = present_frame(display, surface, "missing-marker", LENS);
+    assert(!missing.quads && !missing.runs && !missing.hits && missing.center[0] < 50);
+    Frame empty = present_frame(display, surface, "no-draw", 0);
+    assert(!empty.quads && !empty.runs && !empty.hits && !memcmp(empty.center, missing.center, 4));
+    Frame noScene = present_frame(display, surface, "marker-without-background", COMPLETE);
+    assert(!noScene.quads && !noScene.runs && !noScene.hits);
+    test_marker_trace(trace);
+
+    clear_backdrop(0);
+    red = present_frame(display, surface, "full-red", COMPLETE);
+    assert(red.runs == 1 && !red.hits);
+    clear_backdrop(1);
+    Frame blue = present_frame(display, surface, "clear-blue", COMPLETE);
+    assert(blue.quads == 1 && blue.runs == 1 && blue.center[2] > blue.center[0] + 40);
+    clear_backdrop(0);
+    glColorMask(GL_FALSE, GL_TRUE, GL_TRUE, GL_TRUE);
+    clear_backdrop(1);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    Frame masked = present_frame(display, surface, "masked-clear", COMPLETE);
+    assert(masked.runs == 1 && masked.center[0] > 120 && masked.center[2] > 120);
+    clear_backdrop(1);
+    Frame unmasked = present_frame(display, surface, "unmasked-clear", COMPLETE);
+    assert(unmasked.runs == 1 && !memcmp(unmasked.center, blue.center, 4));
+    /* Same scene except for the clip. Read a refracted pixel outside it. */
+    for (int i = 0; i < 2; ++i) {
+        clear_backdrop(0);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(i ? 0 : 136, i ? 0 : 96, i ? 320 : 48, i ? 240 : 48);
+        clear_backdrop(1);
+        glDisable(GL_SCISSOR_TEST);
+        Frame frame = present_frame(display, surface, i ? "full-clear" : "scissor-clear", COMPLETE);
+        assert(frame.quads == 1 && frame.runs == 1);
+        if (i) assert(!memcmp(frame.left, blue.left, 4));
+        else assert(frame.left[0] > frame.left[2] + 40);
+    }
+    /* The blur footprint extends beyond the dirty centre. A previous lens
+     * is not a background, even if the corner marker was submitted. */
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(136, 96, 48, 48);
+    clear_backdrop(0);
+    Frame isolated = present_frame(display, surface, "isolated-clip", COMPLETE);
+    assert(!isolated.quads && !isolated.runs && !isolated.hits);
+    glDisable(GL_SCISSOR_TEST);
+    clear_backdrop(1);
+    home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 4, 4);
+    Frame hidden = present_frame(display, surface, "fully-clipped-lens", LENS);
+    assert(!hidden.quads && hidden.center[2] > blue.center[2] + 20);
+    glDisable(GL_SCISSOR_TEST);
+
+    for (int i = 0; i < 2; ++i) {
+        clear_backdrop(0);
+        if (!i) {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(136, 96, 48, 48);
+        }
+        home_quad(test_program, test_base, 0, 0, 0, 320, 240);
+        glDisable(GL_SCISSOR_TEST);
+        Frame frame = present_frame(display, surface, i ? "full-quad" : "scissor-quad", COMPLETE);
+        assert(frame.quads && frame.runs == 1 && !frame.hits);
+        if (i) assert(frame.left[0] < 60);
+        else assert(frame.left[0] > 120);
+    }
+
+    /* No current-frame capture survives a change of draw surface or FBO. */
+    EGLint size[] = {EGL_WIDTH, 320, EGL_HEIGHT, 240, EGL_NONE};
+    EGLSurface other = eglCreatePbufferSurface(display, config, size);
+    assert(other != EGL_NO_SURFACE);
+    clear_backdrop(0);
+    home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    assert(tls_armedSlots == 8 && eglMakeCurrent(display, other, other, context));
+    assert(!tls_armedSlots && !present_frame(display, other, "other-surface", LENS).quads);
+    clear_backdrop(0);
+    assert(present_frame(display, other, "other-red", COMPLETE).runs == 1);
+    assert(eglMakeCurrent(display, surface, surface, context));
+    assert(eglDestroySurface(display, other));
+    clear_backdrop(0);
+    assert(present_frame(display, surface, "surface-return", COMPLETE).runs == 1);
+    GLuint src, fbo;
+    SavedGLState saved;
+    begin_internal_gl_pass(&saved);
+    assert(make_fbo_tex(320,240,&src,&fbo));
+    end_internal_gl_pass(&saved);
+    clear_backdrop(0);
+    home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    assert(tls_armedSlots == 8);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    assert(!tls_armedSlots && !present_frame(display, surface, "other-fbo", LENS).quads);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    clear_backdrop(1);
+    Frame offscreen = present_frame(display, surface, "offscreen", COMPLETE);
+    assert(offscreen.runs == 1 && !offscreen.quads && !memcmp(offscreen.center, blue.center, 4));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    /* Both blits have identical arguments, but the source FBO changes. */
+    if (g_gpu.isGles3) {
+        for (int i = 0; i < 2; ++i) {
+            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            clear_backdrop(i);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glBlitFramebuffer(0,0,320,240,0,0,320,240,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            Frame f = present_frame(display,surface,i ? "blit-blue" : "blit-red",COMPLETE);
+            assert(f.runs == 1 && !f.hits && f.quads == 1);
+            assert(!memcmp(f.center, i ? blue.center : red.center, 4));
+        }
+    }
+    glDeleteFramebuffers(1,&fbo);
+    glDeleteTextures(1,&src);
+    clear_backdrop(1);
+    home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    home_quad(test_program, test_base, test_diffuse, 60, 40, 200, 160);
+    assert(g_stats.glassDrawsCurFrame == 1);
+    clear_backdrop(0);
+    Frame wiped = present_frame(display,surface,"overwritten-glass",0);
+    assert(!wiped.quads && wiped.center[0] > red.center[0] + 20);
+    /* A failed attempt must not supply the next frame's cache hit. */
+    clear_backdrop(0);
+    home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+    home_quad(test_program, test_base, test_diffuse, 60, 40, 200, 160);
+    PFN_eglSwapBuffers swap = real_eglSwapBuffers;
+    uint64_t before = g_stats.totalSwaps;
+    real_eglSwapBuffers = fail_swap;
+    assert(!eglSwapBuffers(display, surface));
+    real_eglSwapBuffers = swap;
+    assert(!tls_armedSlots && g_stats.totalSwaps == before);
+    clear_backdrop(0);
+    Frame retry = present_frame(display, surface, "retry-red", COMPLETE);
+    assert(retry.runs == 1 && !retry.hits && !memcmp(retry.center, red.center, 4));
+
+    /* Only a lower glass control moves. The modal backdrop must see it. */
+    for (int i = 0; i < 3; ++i) {
+        clear_backdrop(0);
+        barrier.slot = 4;
+        glass.slot = 0;
+        register_tag(test_barrier, &barrier);
+        register_tag(test_diffuse, &glass);
+        home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+        home_quad(test_program, test_base, test_diffuse, i ? 120 : 60, 40, 140, 160);
+        assert(g_stats.drawnSlots == 1);
+        barrier.slot = 7;
+        glass.slot = 3;
+        register_tag(test_barrier, &barrier);
+        register_tag(test_diffuse, &glass);
+        uint64_t runs = g_gpu.slots[3].runs, hits = g_gpu.slots[3].hits;
+        home_quad(test_program, test_barrier, 0, 0, 0, 1, 1);
+        assert(g_gpu.slots[3].runs == runs + (i < 2) && g_gpu.slots[3].hits == hits + (i == 2));
+        assert(eglSwapBuffers(display, surface));
+    }
+}
+
 static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint program, GLuint art,
                              GLuint nav, GLuint pill, unsigned char *image) {
     enum { bytes = 1920 * 900 * 4 };
@@ -395,7 +617,7 @@ static void test_hero_extent(EGLDisplay display, EGLSurface surface, GLuint prog
         home_quad(program, test_base, test_diffuse, 857, 687, 206, 28);
         tls_model[13] = 0.0f;
         tls_hasMatrix = 0;
-        assert(g_stats.drawnSlots == 3 && g_stats.glassDrawsCurFrame == 6);
+        assert(g_stats.drawnSlots == (pass ? 3u : 0u) && g_stats.glassDrawsCurFrame == (pass ? 6 : 0));
         assert(slot->boundsFallbacks == 0);
         unsigned char *target = pass ? actual : reference;
         glReadPixels(0, 180, 1920, 900, GL_RGBA, GL_UNSIGNED_BYTE, target);
@@ -470,6 +692,8 @@ static void test_marker_boundaries(EGLDisplay display, EGLConfig config, EGLCont
         BobbiTag barrier = {.kind = TAG_BARRIER, .slot = 4, .shapeOrRoi = kind == PLAYER ? 0 : 2};
         register_tag(test_barrier, &barrier);
         uint64_t shared = g_gpu.slots[1].shared;
+        glClearColor(.2f, .3f, .4f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
         home_quad(program, test_barrier, 0, 0, 0, 1, 1);
         assert(!!tls_afterHero == (kind != PLAYER));
         if (kind == PLAYER)
@@ -735,6 +959,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         if (pass == 4) {
             glClearColor(1, 0, 0, 1);
             glClear(GL_COLOR_BUFFER_BIT);
+            assert(!tls_armedSlots);
         }
         home_quad(program, nav, 0, 0, 0, 1, 1);
         int reuse = pass == 1 || pass == 2 || pass == 5;
@@ -744,10 +969,19 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
         assert(!slot1->texQtrTmp && !slot1->texEighth);
         assert(slot0->runs == heroRuns + (pass != 2));
         assert(slot1->runs == runs + !reuse && slot1->hits == hits && slot1->shared == shared + reuse);
+        if (pass == 2) {
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 0, 1920, 24); /* Below both sampled regions. */
+            clear_backdrop(0);
+            glDisable(GL_SCISSOR_TEST);
+            assert(tls_armedSlots == 3 && tls_navFromHero);
+        }
         home_quad(program, test_base, test_diffuse, 324, 574, 66, 66);
         home_quad(program, test_base, pill, 102, 60, 164, 60);
         home_quad(program, test_base, pill, 1684, 64, 156, 52);
-        assert(g_stats.drawnSlots == 3 && g_stats.glassDrawsCurFrame == 3);
+        /* The clear erased Hero. The new Nav marker cannot stand in for it. */
+        unsigned expected = pass == 4 ? 2 : 3;
+        assert(g_stats.drawnSlots == expected && g_stats.glassDrawsCurFrame == (int)expected);
         glReadPixels(0, 930, 1920, 150, GL_RGBA, GL_UNSIGNED_BYTE, actual);
         assert(glGetError() == GL_NO_ERROR);
         if (pass == 0) {
@@ -767,7 +1001,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
             assert(memcmp(actual, reference, bandBytes) != 0);
         }
         assert(eglSwapBuffers(display, surface));
-        assert(!tls_navFromHero && !tls_afterHero && g_stats.presentedSlots == 3);
+        assert(!tls_navFromHero && !tls_afterHero && g_stats.presentedSlots == expected);
     }
     snapshot_stats("shared");
     test_lens_state(display, surface, program, art, nav, pill);
@@ -804,7 +1038,7 @@ int main(int argc, char **argv) {
     assert(eglMakeCurrent(display, surface, surface, context));
     ensure_symbols();
     g_hookActive = tls_isMainThread = 1;
-    FILE *trace = start_swap_trace();
+    FILE *trace = start_swap_trace("1");
     test_program = link_program_2attr(
         "#version 100\nattribute vec2 a_pos; void main() {"
         "gl_Position = vec4(a_pos.x/159.5-1.0, 1.0-a_pos.y/119.5, 0.0, 1.0);}",
@@ -1009,7 +1243,12 @@ int main(int argc, char **argv) {
      * the very same surface. Only the GPU caches should be reset. */
     EGLContext next = eglCreateContext(display, config, context, version);
     assert(next != EGL_NO_CONTEXT && next != context);
+    glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(0, 0, 2, 2);
+    glViewport(0, 0, 80, 60);
     assert(eglMakeCurrent(display, surface, surface, next));
+    assert(!tls_partialMask && !tls_scissorOn && tls_vp[2] == 320 && tls_vp[3] == 240);
     test_now += 600000000;
     test_step = 4321;
     assert(draw_frame(display, surface, "new-context") == 1);
@@ -1028,6 +1267,7 @@ int main(int argc, char **argv) {
         assert(g_trace.fd == -1 && g_trace.rows == complete);
     }
     snapshot_stats("trace-stopped");
+    test_backdrop_identity(display, config, surface, next);
     test_adjacent_nav(display, config, next);
     printf("{\"gles\":%d,\"tail_pixel_verified\":true,\"failed_swap_excluded\":true,"
            "\"cadence_60_24_verified\":true,\"capture_path\":\"%s\"}\n", requested,

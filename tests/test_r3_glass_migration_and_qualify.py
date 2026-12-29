@@ -278,6 +278,16 @@ def test_guard_hash_and_glass_assets_manifest_are_exact():
     assert update_glass_assets.main(['--check']) == 0
 
 
+def test_ce2276_is_recognized_for_upgrade_but_is_not_the_packaged_renderer(monkeypatch):
+    previous = 'd62d8e32fe0b8f36621a4eb7f8552085ed2575765059b7b036e5aa901666bb1b'
+    assert units.recognize(gs.OLD_UNITS[previous], None) == (previous, 'opt_in')
+    digest = '465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc'
+    monkeypatch.setattr(glass_host, 'mapped_renderer_digest', lambda *a, **kw: digest)
+    assert glass_host.is_renderer_mapped(None, None, None)
+    assert not gs.HostOptics(True).running_packaged_renderer()
+    assert digest != boot.PACKAGED_RENDERER
+
+
 def test_post_2185_generation_decoupled_from_products_with_strict_asset_and_elf_checks(tmp_path):
     """R3-GLASS-ARTIFACT-C01: sequence > 2026102185 works without PRODUCTS entry, fails on tampered asset."""
     storage = tmp_path / 'storage'
@@ -365,6 +375,11 @@ def test_cpu_abi_separation_and_host_cpu_qualification_matrix(tmp_path):
     ('old_glibc', 'MISSING_VERSION:libc.so.6:GLIBC_2.34'),
     ('missing_gl_sym', 'MISSING_GLES_SYMBOL:glUniformMatrix4fv'),
     ('missing_egl_sym', 'MISSING_EGL_SYMBOL:eglSwapBuffers'),
+    ('missing_gl_sym', 'MISSING_GLES_SYMBOL:glClearColor'),
+    ('missing_gl_sym', 'MISSING_GLES_SYMBOL:glColorMask'),
+    ('missing_gl_sym', 'MISSING_GLES_SYMBOL:glGetIntegerv'),
+    ('missing_egl_sym', 'MISSING_EGL_SYMBOL:eglGetCurrentSurface'),
+    ('missing_egl_sym', 'MISSING_EGL_SYMBOL:eglMakeCurrent'),
 ])
 def test_elf_abi_soname_glibc_and_symbol_negative_controls_and_cache_invalidation(tmp_path, failure_case, expected_prefix):
     """R3-GLASS-QUALIFY-C01..C03 & R3-GLASS-BOUNDARY-C01."""
@@ -373,8 +388,8 @@ def test_elf_abi_soname_glibc_and_symbol_negative_controls_and_cache_invalidatio
     lib_dir = populate_qualified_lib_dir(
         tmp_path / 'libs',
         include_gles_symlink=(failure_case != 'only_so2'),
-        missing_gles_symbol=('glUniformMatrix4fv' if failure_case == 'missing_gl_sym' else None),
-        missing_egl_symbol=('eglSwapBuffers' if failure_case == 'missing_egl_sym' else None),
+        missing_gles_symbol=(expected_prefix.split(':')[1] if failure_case == 'missing_gl_sym' else None),
+        missing_egl_symbol=(expected_prefix.split(':')[1] if failure_case == 'missing_egl_sym' else None),
         glibc_versions=(('GLIBC_2.4', 'GLIBC_2.17', 'GLIBC_2.33') if failure_case == 'old_glibc'
                         else ('GLIBC_2.4', 'GLIBC_2.17', 'GLIBC_2.34')),
     )

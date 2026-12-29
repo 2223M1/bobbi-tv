@@ -52,6 +52,9 @@
 #ifndef GL_READ_FRAMEBUFFER
 #define GL_READ_FRAMEBUFFER 0x8CA8
 #endif
+#ifndef GL_READ_FRAMEBUFFER_BINDING
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
+#endif
 #ifndef GL_DRAW_FRAMEBUFFER
 #define GL_DRAW_FRAMEBUFFER 0x8CA9
 #endif
@@ -61,6 +64,8 @@ extern const char* __progname;
 /* ---------------- Function Pointer Typedefs ---------------- */
 typedef void (*PFN_glActiveTexture)(GLenum);
 typedef void (*PFN_glClear)(GLbitfield);
+typedef void (*PFN_glClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
+typedef void (*PFN_glColorMask)(GLboolean, GLboolean, GLboolean, GLboolean);
 typedef void (*PFN_glBindTexture)(GLenum, GLuint);
 typedef void (*PFN_glDeleteTextures)(GLsizei, const GLuint*);
 typedef void (*PFN_glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
@@ -101,12 +106,15 @@ typedef void (*PFN_glDrawElements)(GLenum, GLsizei, GLenum, const void*);
 typedef void (*PFN_glDrawArrays)(GLenum, GLint, GLsizei);
 typedef void (*PFN_glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*);
 typedef EGLBoolean (*PFN_eglSwapBuffers)(EGLDisplay, EGLSurface);
+typedef EGLBoolean (*PFN_eglMakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
 typedef EGLContext (*PFN_eglGetCurrentContext)(void);
 typedef EGLSurface (*PFN_eglGetCurrentSurface)(EGLint);
 typedef void* (*PFN_eglGetProcAddress)(const char*);
 
 static PFN_glActiveTexture real_glActiveTexture = NULL;
 static PFN_glClear real_glClear = NULL;
+static PFN_glClearColor real_glClearColor = NULL;
+static PFN_glColorMask real_glColorMask = NULL;
 static PFN_glBindTexture real_glBindTexture = NULL;
 static PFN_glDeleteTextures real_glDeleteTextures = NULL;
 static PFN_glTexImage2D real_glTexImage2D = NULL;
@@ -147,6 +155,7 @@ static PFN_glDrawElements real_glDrawElements = NULL;
 static PFN_glDrawArrays real_glDrawArrays = NULL;
 static PFN_glShaderSource real_glShaderSource = NULL;
 static PFN_eglSwapBuffers real_eglSwapBuffers = NULL;
+static PFN_eglMakeCurrent real_eglMakeCurrent = NULL;
 static PFN_eglGetCurrentContext real_eglGetCurrentContext = NULL;
 static PFN_eglGetCurrentSurface real_eglGetCurrentSurface = NULL;
 static PFN_eglGetProcAddress real_eglGetProcAddress = NULL;
@@ -194,6 +203,8 @@ static void ensure_symbols(void)
         return;
     real_glActiveTexture = (PFN_glActiveTexture)resolve_gles("glActiveTexture", (void*)glActiveTexture);
     real_glClear = (PFN_glClear)resolve_gles("glClear", (void*)glClear);
+    real_glClearColor = (PFN_glClearColor)resolve_gles("glClearColor", (void*)glClearColor);
+    real_glColorMask = (PFN_glColorMask)resolve_gles("glColorMask", (void*)glColorMask);
     real_glBindTexture = (PFN_glBindTexture)resolve_gles("glBindTexture", (void*)glBindTexture);
     real_glDeleteTextures = (PFN_glDeleteTextures)resolve_gles("glDeleteTextures", (void*)glDeleteTextures);
     real_glTexImage2D = (PFN_glTexImage2D)resolve_gles("glTexImage2D", (void*)glTexImage2D);
@@ -231,6 +242,7 @@ static void ensure_symbols(void)
     real_glDrawArrays = (PFN_glDrawArrays)resolve_gles("glDrawArrays", (void*)glDrawArrays);
     real_glShaderSource = (PFN_glShaderSource)resolve_gles("glShaderSource", (void*)glShaderSource);
     real_eglSwapBuffers = (PFN_eglSwapBuffers)resolve_egl("eglSwapBuffers", (void*)eglSwapBuffers);
+    real_eglMakeCurrent = (PFN_eglMakeCurrent)resolve_egl("eglMakeCurrent", (void*)eglMakeCurrent);
     real_eglGetCurrentContext = (PFN_eglGetCurrentContext)resolve_egl("eglGetCurrentContext", NULL);
     real_eglGetCurrentSurface = (PFN_eglGetCurrentSurface)resolve_egl("eglGetCurrentSurface", NULL);
     real_eglGetProcAddress = (PFN_eglGetProcAddress)resolve_egl("eglGetProcAddress", NULL);
@@ -607,14 +619,29 @@ static __thread int tls_isMainThread = 0;
 static __thread unsigned tls_armedSlots = 0;
 /* A reference into this frame's Hero, never a second owner of its GL names. */
 static __thread int tls_afterHero, tls_navFromHero;
-static __thread EGLSurface tls_heroSurface;
-static __thread GLuint tls_heroFbo;
-static __thread uint64_t tls_roiGeomHash[NUM_ROI_PRESETS] = {
-    FNV1A_INIT, FNV1A_INIT, FNV1A_INIT, FNV1A_INIT, FNV1A_INIT
-};
-static __thread uint64_t tls_roiTexHash[NUM_ROI_PRESETS] = {
-    FNV1A_INIT, FNV1A_INIT, FNV1A_INIT, FNV1A_INIT, FNV1A_INIT
-};
+static __thread GLfloat tls_clearColor[4];
+static __thread int tls_clearKnown, tls_partialMask;
+typedef struct {
+    uint64_t geometry, textures;
+    int covered, untracked, touched, clipped;
+} Scene;
+static __thread Scene tls_scene[NUM_ROI_PRESETS];
+typedef struct { float x0, y0, x1, y1; } SceneRect;
+enum { BLENDED_DRAW, OPAQUE_DRAW, COLOR_REPLACEMENT };
+static int fold_scene_rect(SceneRect area, uint64_t geometry, uint64_t textures,
+                           int operation, int untracked);
+
+static void disarm_captures(void)
+{
+    tls_armedSlots = 0;
+    tls_afterHero = tls_navFromHero = 0;
+}
+
+static void reset_scene(void)
+{
+    disarm_captures();
+    memset(tls_scene, 0, sizeof(tls_scene));
+}
 
 typedef struct {
     GLuint fbo, readFbo;
@@ -713,17 +740,10 @@ static inline void fnv1a_u32(uint64_t* h, uint32_t v)
 
 static inline void fnv1a_f32(uint64_t* h, float f)
 {
-    int32_t q = (int32_t)lrintf(f * 4.0f);
-    fnv1a_u32(h, (uint32_t)q);
-}
-
-static inline uint32_t quantize_color_f32(float c)
-{
-    if (!(c == c))
-        return 0x7fffffffu;
-    if (c < -64.0f) c = -64.0f;
-    if (c > 64.0f) c = 64.0f;
-    return (uint32_t)(int32_t)lrintf(c * 1024.0f);
+    /* Keep even the final subpixel change. No rounding on the draw path. */
+    uint32_t bits;
+    memcpy(&bits, &f, sizeof(bits));
+    fnv1a_u32(h, bits);
 }
 
 static void mat4_mul(float out[16], const float a[16], const float b[16])
@@ -1015,6 +1035,9 @@ typedef struct {
     int roiX, roiY, roiW, roiH;
     int fbW, fbH;
     int valid;
+    EGLSurface surface;
+    GLuint drawFbo;
+    int reusable;
 
     uint64_t cachedGeomHash;
     uint64_t cachedTexHash;
@@ -1073,6 +1096,7 @@ static struct {
     int glassDrawsCurFrame;
     int glassDrawsLastFrame;
     unsigned drawnSlots, presentedSlots;
+    EGLSurface drawSurface;
     int lastRoi[4];
 } g_stats;
 
@@ -1091,6 +1115,8 @@ static struct {
     int fd;
     pid_t pid;
     unsigned rows, surfaceId;
+    int markers;
+    unsigned barriers, requests, unarmed, fallbacks;
     EGLDisplay display;
     EGLSurface surface;
     EGLContext context;
@@ -1101,12 +1127,13 @@ static void stop_swap_trace(void)
 {
     close(g_trace.fd);
     g_trace.fd = -1;
+    g_trace.markers = 0;
 }
 
 static void open_swap_trace(const char* directory)
 {
     const char* request = getenv("BOBBI_GLASS_TRACE");
-    if (!request || strcmp(request, "1") != 0)
+    if (!request || (strcmp(request, "1") && strcmp(request, "markers")))
         return;
     /* Only a new file in the runtime tmpfs. Never follow stale names, append
      * to a previous PID's sample or issue per-frame writes to storage. */
@@ -1121,11 +1148,17 @@ static void open_swap_trace(const char* directory)
         g_trace.fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     }
     close(dir);
-    static const char header[] =
+    if (g_trace.fd < 0)
+        return;
+    g_trace.markers = !strcmp(request, "markers");
+    /* Preserve the existing 20-column trace and its single write per swap. */
+    char header[256];
+    int n = snprintf(header, sizeof(header),
         "pid,seq,monotonic_ns,ok,quads,slots,period_ns,surface,"
         "runs0,hits0,submit_ns0,runs1,hits1,submit_ns1,"
-        "runs2,hits2,submit_ns2,runs3,hits3,submit_ns3\n";
-    if (g_trace.fd >= 0 && write(g_trace.fd, header, sizeof(header) - 1) != sizeof(header) - 1)
+        "runs2,hits2,submit_ns2,runs3,hits3,submit_ns3%s\n",
+        g_trace.markers ? ",barriers,requests,unarmed,fallbacks" : "");
+    if (n < 0 || (size_t)n >= sizeof(header) || write(g_trace.fd, header, n) != n)
         stop_swap_trace();
 }
 
@@ -1142,7 +1175,7 @@ static void trace_swap(EGLDisplay display, EGLSurface surface, EGLBoolean ok,
     }
     /* One unbuffered row per swap so the last frame is readable even if the
      * GUI goes idle. Stop after a short write or ~66 minutes at 60 Hz. */
-    char row[(8 + 3 * MAX_SLOTS) * 21 + 1]; /* Max 20 digits and a delimiter. */
+    char row[(12 + 3 * MAX_SLOTS) * 21 + 1]; /* Max 20 digits and a delimiter. */
     int n = snprintf(row, sizeof(row), "%d,%u,%" PRIu64 ",%d,%d,%u,%ld,%u",
                      (int)g_trace.pid, g_trace.rows + 1, stamp, !!ok, quads, slots,
                      lround(g_stats.nominalFrameMs * 1000000.0), g_trace.surfaceId);
@@ -1155,6 +1188,11 @@ static void trace_swap(EGLDisplay display, EGLSurface surface, EGLBoolean ok,
         g_trace.previous[s].runs = sl->runs;
         g_trace.previous[s].hits = sl->hits;
         g_trace.previous[s].submitNs = sl->submitNs;
+    }
+    if (g_trace.markers) {
+        n += snprintf(row + n, sizeof(row) - n, ",%u,%u,%u,%u", g_trace.barriers,
+                      g_trace.requests, g_trace.unarmed, g_trace.fallbacks);
+        g_trace.barriers = g_trace.requests = g_trace.unarmed = g_trace.fallbacks = 0;
     }
     row[n++] = '\n';
     if (write(g_trace.fd, row, n) != n || ++g_trace.rows >= 240000)
@@ -1754,23 +1792,28 @@ static void compute_roi_rect_gl(int preset, int fbW, int fbH,
 static void arm_capture(const BobbiTag* tag)
 {
     tls_armedSlots |= 1u << (tag->slot & 3);
-    if (hero_barrier(tag) && standard_viewport() &&
-            real_eglGetCurrentSurface && real_eglGetCurrentContext) {
-        tls_heroSurface = real_eglGetCurrentSurface(EGL_DRAW);
-        tls_heroFbo = tls_curFbo;
-        tls_afterHero = tls_heroSurface != EGL_NO_SURFACE;
-    }
+    tls_afterHero = hero_barrier(tag) && standard_viewport();
 }
 
-static int same_hero_target(void)
+static int same_target(const GlassSlot* slot)
 {
-    return (tls_armedSlots & 1u) && tls_curFbo == tls_heroFbo && standard_viewport() &&
+    return tls_curFbo == slot->drawFbo && !tls_vp[0] && !tls_vp[1] &&
+           tls_vp[2] == slot->fbW && tls_vp[3] == slot->fbH &&
            real_eglGetCurrentContext() == g_gpu.ctx &&
-           real_eglGetCurrentSurface(EGL_DRAW) == tls_heroSurface;
+           real_eglGetCurrentSurface(EGL_DRAW) == slot->surface;
 }
 
 static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
 {
+    unsigned slotIdx = tag->slot & 0x03;
+    if (g_trace.markers)
+        g_trace.barriers |= 1u << slotIdx;
+    /* A failed replacement must never leave a previously armed layer live. */
+    tls_armedSlots &= ~(1u << slotIdx);
+    if (tls_navFromHero && slotIdx <= 1) {
+        tls_navFromHero = 0;
+        tls_armedSlots &= ~2u;
+    }
     /* Read the switch before this frame's capture, once per submitted frame.
      * Reading only after eglSwapBuffers loses the sole redraw of a resumed
      * static dialog and leaves its capture unarmed indefinitely. */
@@ -1780,18 +1823,14 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
         sample_runtime_mode();
         sampledSwap = attempts;
     }
-    if (!g_runtimeEnabled)
+    int fbW = tls_vp[2], fbH = tls_vp[3];
+    if (!g_runtimeEnabled || tls_partialMask || tls_vp[0] || tls_vp[1] ||
+            fbW < 320 || fbH < 240 || !real_eglGetCurrentContext || !real_eglGetCurrentSurface)
         return;
-    int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;
-    int fbH = tls_vp[3] > 0 ? tls_vp[3] : 1080;
-    if (fbW < 320 || fbH < 240)
+    EGLSurface surface = real_eglGetCurrentSurface(EGL_DRAW);
+    EGLContext ctx = real_eglGetCurrentContext();
+    if (surface == EGL_NO_SURFACE || ctx == EGL_NO_CONTEXT)
         return;
-
-    unsigned slotIdx = tag->slot & 0x03;
-    if (tls_navFromHero && slotIdx <= 1) {
-        tls_navFromHero = 0;
-        tls_armedSlots &= ~2u;
-    }
     int reqTier = (tag->slot >> 2) & 0x03;
     if (reqTier == 0 && tag->shapeOrRoi != 255)
         reqTier = 1; /* Default standard 1/8 Kawase frost if tier bits are 0 */
@@ -1809,9 +1848,17 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     int bottomH = bands ? captureH - NAV_END : captureH;
     int eligible = standard_viewport() && (hero_barrier(tag) || nav_barrier(tag));
 
-    uint64_t geomKey = tls_roiGeomHash[preset];
-    fnv1a_u32(&geomKey, tls_curFbo);
-    uint64_t texKey = tls_roiTexHash[preset];
+    const Scene* scene = &tls_scene[preset];
+    /* An isolated dirty rectangle may still contain the previous lens in its
+     * blur halo. Do not capture it or present old pixels as a fresh backdrop. */
+    if (!scene->touched || (scene->clipped && !scene->covered))
+        return;
+    uint64_t geomKey = scene->geometry, texKey = scene->textures;
+    fnv1a_u32(&geomKey, tag->slot);
+    fnv1a_u32(&geomKey, tag->shapeOrRoi);
+    fnv1a_u32(&texKey, tag->texId);
+    /* A client FBO can receive a new attachment without changing its name. */
+    int reusable = scene->covered && !scene->untracked && !tls_curFbo;
 
     g_stats.lastRoi[0] = glX;
     g_stats.lastRoi[1] = glY;
@@ -1822,9 +1869,10 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
      * pyramids start at the top edge and must agree down to the 1/8 grid.
      * The paired Home and detail controls stay well above Nav's lower halo.
      * Do not overwrite an independent slot 1 cache or count a capture. */
-    if (adjacentHero && nav_barrier(tag) && same_hero_target()) {
+    if (adjacentHero && nav_barrier(tag) && (tls_armedSlots & 1u) && standard_viewport()) {
         const GlassSlot* hero = &g_gpu.slots[0];
-        if (hero->valid && hero->blurTierAlloc == 1 && hero->texBlur[hero->activeBuf] &&
+        if (ctx == g_gpu.ctx && surface == hero->surface && tls_curFbo == hero->drawFbo &&
+                hero->valid && hero->blurTierAlloc == 1 && hero->texBlur[hero->activeBuf] &&
                 hero->fbW == fbW && hero->fbH == fbH && hero->roiX == glX && hero->roiW == glW &&
                 hero->roiY + hero->roiH == glY + glH && hero->roiH > glH &&
                 (hero->roiH % 8) == 0 && (glH % 8) == 0) {
@@ -1838,9 +1886,12 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     /* A cache hit requires matching dimensions, framebuffer, content and geometry. */
     int needSharpCached = (reqTier == 0 || !g_gpu.blitSupported || real_glBlitFramebuffer == NULL);
     const char* dirtyReason = NULL;
-    tls_armedSlots &= ~(1u << slotIdx);
-    if (!slot->valid || (real_eglGetCurrentContext && real_eglGetCurrentContext() != g_gpu.ctx)) {
+    if (!slot->valid || ctx != g_gpu.ctx) {
         dirtyReason = "cold_init";
+    } else if (slot->surface != surface || slot->drawFbo != tls_curFbo) {
+        dirtyReason = "target_change";
+    } else if (!reusable || !slot->reusable || g_stats.totalSwaps - slot->lastUsedSwap > 1) {
+        dirtyReason = "unverified_scene";
     } else if (slot->fbW != fbW || slot->fbH != fbH) {
         dirtyReason = "resolution";
     } else if (slot->roiX != glX || slot->roiY != glY || slot->roiW != glW || slot->roiH != glH ||
@@ -2002,6 +2053,9 @@ static void execute_barrier_capture(const BobbiTag* tag, int adjacentHero)
     slot->roiH = glH;
     slot->fbW = fbW;
     slot->fbH = fbH;
+    slot->surface = surface;
+    slot->drawFbo = tls_curFbo;
+    slot->reusable = reusable;
     slot->cachedGeomHash = geomKey;
     slot->cachedTexHash = texKey;
     slot->valid = 1;
@@ -2066,55 +2120,46 @@ static int extract_quad_bounds(GLsizei indexCount, GLenum idxType, const void* i
     return 1;
 }
 
-static int packed_origin_y(const GlassSlot* slot, const float* mvp,
-                           float minX, float minY, float maxX, float maxY)
+static int project_lens(const GlassSlot* slot, const float* mvp, SceneRect* bounds,
+                        float minX, float minY, float maxX, float maxY)
 {
-    if (!standard_viewport() || tls_curFbo) return -1;
-    int top = 1, bottom = 1;
+    *bounds = (SceneRect){1e9f, 1e9f, -1e9f, -1e9f};
     for (int k = 0; k < 4; ++k) {
         float x = (k & 1) ? maxX : minX, y = (k & 2) ? maxY : minY;
         float clipW = mvp[3] * x + mvp[7] * y + mvp[15];
-        if (!(clipW > 0.0f) || !isfinite(clipW)) return -1;
+        if (!(clipW > 0.0f) || !isfinite(clipW)) return 0;
+        float clipX = mvp[0] * x + mvp[4] * y + mvp[12];
         float clipY = mvp[1] * x + mvp[5] * y + mvp[13];
+        float screenX = (1.0f + clipX / clipW) * 0.5f * (float)slot->fbW;
         float screenY = (1.0f - clipY / clipW) * 0.5f * (float)slot->fbH;
-        if (!isfinite(screenY)) return -1;
-        top &= screenY <= NAV_END - HERO_HALO;
-        bottom &= screenY >= ACTION_START + HERO_HALO && screenY <= slot->roiH - HERO_HALO;
+        if (!isfinite(screenX) || !isfinite(screenY)) return 0;
+        if (screenX < bounds->x0) bounds->x0 = screenX;
+        if (screenX > bounds->x1) bounds->x1 = screenX;
+        if (screenY < bounds->y0) bounds->y0 = screenY;
+        if (screenY > bounds->y1) bounds->y1 = screenY;
     }
-    if (top) return slot->roiY + HERO_GAP;
-    if (bottom) return slot->roiY;
-    return -1; /* Unknown transform or material crossing the seam: classic. */
+    return 1;
 }
 
 static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, GLenum type, const void* indices)
 {
-    if (!g_runtimeEnabled)
+    if (!g_runtimeEnabled || tls_partialMask)
         return 0;
 
     unsigned slotIdx = tag->slot & 0x03;
-    if (!(tls_armedSlots & (1u << slotIdx))) {
-        /* A modal must never borrow the sidebar or hero behind its window. */
-        if (slotIdx == 3)
-            return 0;
-        /* Fallback hierarchy: Sidebar(2)/Nav(1) -> Base(0) if armed */
-        if (tls_armedSlots & (1u << 3)) slotIdx = 3;
-        else if (tls_armedSlots & (1u << 1)) slotIdx = 1;
-        else if (tls_armedSlots & 1u) slotIdx = 0;
-        else return 0;
-    }
+    /* Only adjacent Hero/Nav barriers establish an explicit layer alias. */
+    if (!(tls_armedSlots & (1u << slotIdx)))
+        return 0;
 
     int shared = slotIdx == 1 && tls_navFromHero;
-    if (shared && !same_hero_target())
-        return 0;
     GlassSlot* slot = &g_gpu.slots[shared ? 0 : slotIdx];
     int buf = slot->activeBuf & 1;
     if (!slot->valid || (!slot->texSharp && !slot->texHalf[buf]) || !g_gpu.programsReady)
         return 0;
 
-    int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;
-    int fbH = tls_vp[3] > 0 ? tls_vp[3] : 1080;
-    if (slot->fbW != fbW || slot->fbH != fbH)
+    if (!same_target(slot))
         return 0;
+    int fbW = slot->fbW, fbH = slot->fbH;
 
     float minX = 0, minY = 0, maxX = 0, maxY = 0;
     if (!extract_quad_bounds(count, type, indices, &minX, &minY, &maxX, &maxY))
@@ -2140,14 +2185,30 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
         memcpy(mvp, ortho, sizeof(mvp));
     }
 
+    SceneRect lens;
+    if (!project_lens(slot, mvp, &lens, minX, minY, maxX, maxY))
+        return 0;
     int originY = slot->roiY;
     if (slot->allocH != slot->roiH) {
-        originY = packed_origin_y(slot, mvp, minX, minY, maxX, maxY);
-        if (originY < 0 || tag->shapeOrRoi != 0 || tag->bevelPx != 5 || tag->refractPx != 4) {
+        int top = lens.y1 <= NAV_END - HERO_HALO;
+        int bottom = lens.y0 >= ACTION_START + HERO_HALO && lens.y1 <= slot->roiH - HERO_HALO;
+        if ((!top && !bottom) || tag->shapeOrRoi != 0 || tag->bevelPx != 5 || tag->refractPx != 4) {
             slot->boundsFallbacks++;
             return 0;
         }
+        if (top) originY += HERO_GAP;
     }
+    /* A later modal can sample this lens. A fully clipped control changes
+     * neither the backdrop nor the presented evidence. */
+    uint64_t key = slot->cachedGeomHash;
+    fnv1a_u32(&key, tag->texId);
+    fnv1a_f32(&key, tls_unicol[3]);
+    fnv1a_f32(&key, lens.x0);
+    fnv1a_f32(&key, lens.y0);
+    fnv1a_f32(&key, lens.x1);
+    fnv1a_f32(&key, lens.y1);
+    if (!fold_scene_rect(lens, key, slot->cachedTexHash, BLENDED_DRAW, !slot->reusable))
+        return 1;
     SavedGLState sv;
     begin_internal_gl_pass(&sv);
 
@@ -2227,8 +2288,12 @@ static int execute_glass_draw(const BobbiTag* tag, GLenum mode, GLsizei count, G
 
     slot->lastUsedSwap = g_stats.totalSwaps;
     restore_draw_state(&sv);
-    g_stats.glassDrawsCurFrame++;
-    g_stats.drawnSlots |= 1u << slotIdx;
+    /* An offscreen composition may never reach the swapped surface. */
+    if (!tls_curFbo) {
+        g_stats.glassDrawsCurFrame++;
+        g_stats.drawnSlots |= 1u << slotIdx;
+        g_stats.drawSurface = slot->surface;
+    }
     return 1;
 }
 
@@ -2526,8 +2591,10 @@ void glDeleteFramebuffers(GLsizei n, const GLuint* framebuffers)
     if (g_hookActive && !tls_inInternalPass && framebuffers) {
         tls_afterHero = 0;
         for (GLsizei i = 0; i < n; ++i) {
-            if (framebuffers[i] == tls_curFbo)
+            if (framebuffers[i] && framebuffers[i] == tls_curFbo) {
+                reset_scene();
                 tls_curFbo = 0;
+            }
             if (framebuffers[i] == tls_readFbo)
                 tls_readFbo = 0;
             if (g_gpu.blitVerifiedFbo == (int)framebuffers[i])
@@ -2542,8 +2609,11 @@ void glBindFramebuffer(GLenum target, GLuint framebuffer)
     ensure_symbols();
     if (g_hookActive && !tls_inInternalPass) {
         tls_afterHero = 0;
-        if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER)
+        if (target == GL_FRAMEBUFFER || target == GL_DRAW_FRAMEBUFFER) {
+            if (tls_curFbo != framebuffer)
+                reset_scene();
             tls_curFbo = framebuffer;
+        }
         if (target == GL_FRAMEBUFFER || target == GL_READ_FRAMEBUFFER)
             tls_readFbo = framebuffer;
     }
@@ -2555,6 +2625,8 @@ void glViewport(GLint x, GLint y, GLsizei width, GLsizei height)
     ensure_symbols();
     if (g_hookActive && !tls_inInternalPass) {
         tls_afterHero = 0;
+        if (x != tls_vp[0] || y != tls_vp[1] || width != tls_vp[2] || height != tls_vp[3])
+            reset_scene();
         tls_vp[0] = x; tls_vp[1] = y; tls_vp[2] = width; tls_vp[3] = height;
     }
     real_glViewport(x, y, width, height);
@@ -2650,104 +2722,179 @@ void glDisableVertexAttribArray(GLuint index)
     real_glDisableVertexAttribArray(index);
 }
 
-static void fold_scene_draw_hashes(GLsizei count, int hasIndices, GLenum idxType, const void* indices)
+static void color_overwrite(SceneRect area)
 {
-    if (tls_blendOn && tls_unicol[3] < 0.002f)
-        return; /* Invisible faded draw */
-
-    int fbW = tls_vp[2] > 0 ? tls_vp[2] : 1920;
-    int fbH = tls_vp[3] > 0 ? tls_vp[3] : 1080;
-
-    /* Compute visible screen-space AABB in Kodi top-down coords [0..fbW] x [0..fbH] */
-    float cX0 = 0.0f, cY0 = 0.0f, cX1 = (float)fbW, cY1 = (float)fbH;
-    if (tls_scissorOn) {
-        float scX0 = (float)tls_sc[0];
-        float scX1 = (float)(tls_sc[0] + tls_sc[2]);
-        float scY0 = (float)(fbH - (tls_sc[1] + tls_sc[3]));
-        float scY1 = (float)(fbH - tls_sc[1]);
-        if (scX0 > cX0) cX0 = scX0;
-        if (scY0 > cY0) cY0 = scY0;
-        if (scX1 < cX1) cX1 = scX1;
-        if (scY1 < cY1) cY1 = scY1;
-    }
-
-    float rawMinX = 0.0f, rawMinY = 0.0f, rawMaxX = 0.0f, rawMaxY = 0.0f;
-    int gotBounds = 0;
-    if (hasIndices && extract_quad_bounds(count, idxType, indices, &rawMinX, &rawMinY, &rawMaxX, &rawMaxY)) {
-        gotBounds = 1;
-        float tMinX = rawMinX, tMinY = rawMinY, tMaxX = rawMaxX, tMaxY = rawMaxY;
-        if (tls_hasMatrix) {
-            float xs[4] = {rawMinX, rawMaxX, rawMinX, rawMaxX};
-            float ys[4] = {rawMinY, rawMinY, rawMaxY, rawMaxY};
-            tMinX = 1e9f; tMinY = 1e9f; tMaxX = -1e9f; tMaxY = -1e9f;
-            for (int k = 0; k < 4; ++k) {
-                float sx = tls_model[0] * xs[k] + tls_model[4] * ys[k] + tls_model[12];
-                float sy = tls_model[1] * xs[k] + tls_model[5] * ys[k] + tls_model[13];
-                if (sx < tMinX) tMinX = sx;
-                if (sx > tMaxX) tMaxX = sx;
-                if (sy < tMinY) tMinY = sy;
-                if (sy > tMaxY) tMaxY = sy;
-            }
+    if (!tls_partialMask && area.x0 <= 0 && area.y0 <= 0 &&
+            area.x1 >= tls_vp[2] && area.y1 >= tls_vp[3]) {
+        /* Nothing drawn before a full replacement can prove this frame. */
+        reset_scene();
+        if (!tls_curFbo) {
+            g_stats.glassDrawsCurFrame = 0;
+            g_stats.drawnSlots = 0;
         }
-        if (tMinX - 2.0f > cX0) cX0 = tMinX - 2.0f;
-        if (tMinY - 2.0f > cY0) cY0 = tMinY - 2.0f;
-        if (tMaxX + 2.0f < cX1) cX1 = tMaxX + 2.0f;
-        if (tMaxY + 2.0f < cY1) cY1 = tMaxY + 2.0f;
+        return;
     }
+    /* A scissored clear below navigation must not flicker the top bar. */
+    for (int s = 0; tls_armedSlots && s < MAX_SLOTS; ++s) {
+        if (!(tls_armedSlots & (1u << s)))
+            continue;
+        const GlassSlot* slot = &g_gpu.slots[s == 1 && tls_navFromHero ? 0 : s];
+        int bottom = slot->fbH - slot->roiY;
+        if (area.x1 > slot->roiX && area.x0 < slot->roiX + slot->roiW &&
+                area.y1 > bottom - slot->roiH && area.y0 < bottom)
+            tls_armedSlots &= ~(1u << s);
+    }
+    if (!(tls_armedSlots & 2u))
+        tls_navFromHero = 0;
+}
 
-    if (cX1 <= cX0 || cY1 <= cY0)
-        return; /* Clipped completely offscreen */
-
-    uint32_t ep0, ep1;
-    draw_tex_epochs(tls_boundTex[0], tls_boundTex[1], &ep0, &ep1);
-
-    uint32_t colR = quantize_color_f32(tls_unicol[0]);
-    uint32_t colG = quantize_color_f32(tls_unicol[1]);
-    uint32_t colB = quantize_color_f32(tls_unicol[2]);
-    uint32_t colA = quantize_color_f32(tls_unicol[3]);
+/* Region bounds stay constant for an entire resolution. Hash a submission
+ * once, then append its two keys only to the layers it can affect. */
+static int fold_scene_rect(SceneRect area, uint64_t geometry, uint64_t textures,
+                           int operation, int untracked)
+{
+    static __thread SceneRect regions[NUM_ROI_PRESETS];
+    static __thread int width, height;
+    int w = tls_vp[2], h = tls_vp[3];
+    if (w != width || h != height) {
+        width = w;
+        height = h;
+        for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
+            int x, y, rw, rh;
+            compute_roi_rect_gl(p, w, h, &x, &y, &rw, &rh);
+            regions[p] = (SceneRect){x, h - y - rh, x + rw, h - y};
+        }
+    }
+    int clipped = 0;
+    if (tls_scissorOn) {
+        float x0 = tls_sc[0], x1 = x0 + tls_sc[2];
+        float y1 = (float)h - tls_sc[1], y0 = y1 - tls_sc[3];
+        if (x0 > area.x0) area.x0 = x0;
+        if (x1 < area.x1) area.x1 = x1;
+        if (y0 > area.y0) area.y0 = y0;
+        if (y1 < area.y1) area.y1 = y1;
+        clipped = x0 > 0 || y0 > 0 || x1 < w || y1 < h;
+        if (clipped)
+            for (int i = 0; i < 4; ++i)
+                fnv1a_u32(&geometry, (uint32_t)tls_sc[i]);
+    }
+    if (area.x1 <= area.x0 || area.y1 <= area.y0 ||
+            area.x0 >= w || area.y0 >= h || area.x1 <= 0 || area.y1 <= 0)
+        return 0;
+    if (operation == COLOR_REPLACEMENT)
+        color_overwrite(area);
 
     for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
-        int glX, glY, glW, glH;
-        compute_roi_rect_gl(p, fbW, fbH, &glX, &glY, &glW, &glH);
-        float rX0 = (float)glX;
-        float rX1 = (float)(glX + glW);
-        float rY0 = (float)(fbH - (glY + glH));
-        float rY1 = (float)(fbH - glY);
-        if (!(cX1 > rX0 && cX0 < rX1 && cY1 > rY0 && cY0 < rY1))
-            continue; /* Draw does not touch this backdrop layer's ROI! */
+        const SceneRect* roi = &regions[p];
+        /* Keep two pixels of rasterisation tolerance for overlap, not coverage. */
+        if (area.x1 + 2 <= roi->x0 || area.y1 + 2 <= roi->y0 ||
+                area.x0 - 2 >= roi->x1 || area.y0 - 2 >= roi->y1)
+            continue;
+        Scene* scene = &tls_scene[p];
+        if (operation != BLENDED_DRAW && !tls_partialMask && area.x0 <= roi->x0 && area.y0 <= roi->y0 &&
+                area.x1 >= roi->x1 && area.y1 >= roi->y1)
+            scene->covered = 1;
+        scene->touched = 1;
+        scene->clipped |= clipped || tls_partialMask;
+        scene->untracked |= untracked || tls_partialMask;
+        scene->geometry = (scene->geometry ^ geometry) * 1099511628211ULL;
+        scene->textures = (scene->textures ^ textures) * 1099511628211ULL;
+    }
+    return 1;
+}
 
-        uint64_t* gh = &tls_roiGeomHash[p];
-        fnv1a_u32(gh, tls_curProg);
-        fnv1a_u32(gh, (uint32_t)count);
-        fnv1a_f32(gh, tls_model[0]);
-        fnv1a_f32(gh, tls_model[5]);
-        fnv1a_f32(gh, tls_model[12]);
-        fnv1a_f32(gh, tls_model[13]);
-        fnv1a_u32(gh, colR);
-        fnv1a_u32(gh, colG);
-        fnv1a_u32(gh, colB);
-        fnv1a_u32(gh, colA);
-        if (gotBounds) {
-            fnv1a_f32(gh, rawMinX);
-            fnv1a_f32(gh, rawMinY);
-            fnv1a_f32(gh, rawMaxX);
-            fnv1a_f32(gh, rawMaxY);
-        }
-
-        uint64_t* th = &tls_roiTexHash[p];
-        fnv1a_u32(th, tls_boundTex[0]);
-        fnv1a_u32(th, ep0);
-        if (tls_boundTex[1] != 0) {
-            fnv1a_u32(th, tls_boundTex[1]);
-            fnv1a_u32(th, ep1);
+static void fold_scene_draw_hashes(GLenum mode, GLsizei count, GLenum idxType, const void* indices)
+{
+    if (count <= 0 || (tls_blendOn && tls_unicol[3] < 0.002f))
+        return;
+    SceneRect raw;
+    if (!indices || !extract_quad_bounds(count, idxType, indices,
+                                         &raw.x0, &raw.y0, &raw.x1, &raw.y1)) {
+        /* A VBO name or a vertex count alone cannot describe its contents. */
+        fold_scene_rect((SceneRect){0, 0, tls_vp[2], tls_vp[3]}, 0, 0, BLENDED_DRAW, 1);
+        return;
+    }
+    SceneRect area = raw;
+    if (tls_hasMatrix) {
+        area = (SceneRect){1e9f, 1e9f, -1e9f, -1e9f};
+        for (int k = 0; k < 4; ++k) {
+            float x = k & 1 ? raw.x1 : raw.x0, y = k & 2 ? raw.y1 : raw.y0;
+            float sx = tls_model[0] * x + tls_model[4] * y + tls_model[12];
+            float sy = tls_model[1] * x + tls_model[5] * y + tls_model[13];
+            if (sx < area.x0) area.x0 = sx;
+            if (sx > area.x1) area.x1 = sx;
+            if (sy < area.y0) area.y0 = sy;
+            if (sy > area.y1) area.y1 = sy;
         }
     }
+    uint32_t ep0, ep1;
+    draw_tex_epochs(tls_boundTex[0], tls_boundTex[1], &ep0, &ep1);
+    uint64_t tex = FNV1A_INIT, geom = FNV1A_INIT;
+    fnv1a_u32(&tex, tls_boundTex[0]);
+    fnv1a_u32(&tex, ep0);
+    if (tls_boundTex[1]) {
+        fnv1a_u32(&tex, tls_boundTex[1]);
+        fnv1a_u32(&tex, ep1);
+    }
+    fnv1a_u32(&geom, mode);
+    fnv1a_u32(&geom, (uint32_t)count);
+    fnv1a_u32(&geom, tls_curProg);
+    fnv1a_u32(&geom, tls_blendOn);
+    if (tls_blendOn) {
+        fnv1a_u32(&geom, tls_blendSrcRGB | (tls_blendDstRGB << 16));
+        fnv1a_u32(&geom, tls_blendSrcA | (tls_blendDstA << 16));
+    }
+    for (int i = 0; i < 4; ++i)
+        fnv1a_f32(&geom, tls_unicol[i]);
+    if (tls_hasMatrix) {
+        const int entries[] = {0, 1, 4, 5, 12, 13};
+        for (int i = 0; i < 6; ++i) {
+            fnv1a_f32(&geom, tls_model[entries[i]]);
+            fnv1a_f32(&geom, tls_proj[entries[i]]);
+        }
+    }
+    fnv1a_f32(&geom, raw.x0);
+    fnv1a_f32(&geom, raw.y0);
+    fnv1a_f32(&geom, raw.x1);
+    fnv1a_f32(&geom, raw.y1);
+    int opaque = !tls_blendOn && mode == GL_TRIANGLES && count == 6 &&
+                 !tls_model[1] && !tls_model[4];
+    fold_scene_rect(area, geom, tex, opaque ? OPAQUE_DRAW : BLENDED_DRAW, tls_depthOn);
+}
+
+void glClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a)
+{
+    ensure_symbols();
+    if (g_hookActive && !tls_inInternalPass) {
+        tls_clearColor[0] = r;
+        tls_clearColor[1] = g;
+        tls_clearColor[2] = b;
+        tls_clearColor[3] = a;
+        tls_clearKnown = 1;
+    }
+    real_glClearColor(r, g, b, a);
+}
+
+void glColorMask(GLboolean r, GLboolean g, GLboolean b, GLboolean a)
+{
+    ensure_symbols();
+    if (g_hookActive && !tls_inInternalPass)
+        tls_partialMask = !r || !g || !b || !a;
+    real_glColorMask(r, g, b, a);
 }
 
 void glClear(GLbitfield mask)
 {
     ensure_symbols();
     tls_afterHero = 0;
+    if (g_hookActive && !tls_inInternalPass && tls_isMainThread && (mask & GL_COLOR_BUFFER_BIT)) {
+        uint64_t geom = FNV1A_INIT;
+        fnv1a_u32(&geom, GL_COLOR_BUFFER_BIT);
+        for (int i = 0; i < 4; ++i)
+            fnv1a_f32(&geom, tls_clearColor[i]);
+        fold_scene_rect((SceneRect){0, 0, tls_vp[2], tls_vp[3]}, geom, 0,
+                        COLOR_REPLACEMENT, !tls_clearKnown);
+    }
     real_glClear(mask);
 }
 
@@ -2756,17 +2903,27 @@ void glBlitFramebuffer(GLint x0, GLint y0, GLint x1, GLint y1,
 {
     ensure_symbols();
     tls_afterHero = 0;
-    if (real_glBlitFramebuffer)
-        real_glBlitFramebuffer(x0, y0, x1, y1, u0, v0, u1, v1, mask, filter);
+    if (!real_glBlitFramebuffer)
+        return;
+    if (g_hookActive && !tls_inInternalPass && tls_isMainThread && (mask & GL_COLOR_BUFFER_BIT)) {
+        /* The same read FBO can contain a different image on every blit.
+         * Internal filter passes call the real entry point directly. */
+        float h = tls_vp[3];
+        SceneRect dest = {u0 < u1 ? u0 : u1, h - (v0 > v1 ? v0 : v1),
+                          u0 > u1 ? u0 : u1, h - (v0 < v1 ? v0 : v1)};
+        fold_scene_rect(dest, 0, 0, COLOR_REPLACEMENT, 1);
+    }
+    real_glBlitFramebuffer(x0, y0, x1, y1, u0, v0, u1, v1, mask, filter);
 }
 
 void glDrawArrays(GLenum mode, GLint first, GLsizei count)
 {
     ensure_symbols();
     tls_afterHero = 0;
+    tls_glassDiffuseThisDraw = 0;
     tls_submittedAttribs = tls_drawAttribs = 0;
     if (g_hookActive && !tls_inInternalPass && tls_isMainThread && tag_count())
-        fold_scene_draw_hashes(count, 0, 0, NULL);
+        fold_scene_draw_hashes(mode, count, 0, NULL);
     real_glDrawArrays(mode, first, count);
 }
 
@@ -2787,21 +2944,25 @@ void glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices
     tls_glassDiffuseThisDraw = 0;
 
     BobbiTag tag;
-    if (tls_boundTex[0] != 0 && lookup_tag(tls_boundTex[0], &tag)) {
-        if (tag.kind == TAG_BARRIER) {
-            execute_barrier_capture(&tag, adjacentHero);
-            return;
-        }
-        if (tag.kind == TAG_GLASS && execute_glass_draw(&tag, mode, count, type, indices))
-            return;
+    int baseTagged = tls_boundTex[0] && lookup_tag(tls_boundTex[0], &tag);
+    if (baseTagged && tag.kind == TAG_BARRIER) {
+        execute_barrier_capture(&tag, adjacentHero);
+        return;
     }
 
-    if (diffTex != 0 && lookup_tag(diffTex, &tag) && tag.kind == TAG_GLASS) {
+    if ((baseTagged || (diffTex && lookup_tag(diffTex, &tag))) && tag.kind == TAG_GLASS) {
+        unsigned bit = 1u << (tag.slot & 3);
+        if (g_trace.markers) {
+            g_trace.requests |= bit;
+            g_trace.unarmed |= bit & ~tls_armedSlots;
+        }
         if (execute_glass_draw(&tag, mode, count, type, indices))
             return;
+        if (g_trace.markers)
+            g_trace.fallbacks |= bit;
     }
 
-    fold_scene_draw_hashes(count, 1, type, indices);
+    fold_scene_draw_hashes(mode, count, type, indices);
     real_glDrawElements(mode, count, type, indices);
 }
 
@@ -2861,6 +3022,46 @@ static void record_present(uint64_t now, int quads)
     poll_runtime_mode_and_dump_stats();
 }
 
+EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLContext ctx)
+{
+    ensure_symbols();
+    if (!g_hookActive || !tls_isMainThread)
+        return real_eglMakeCurrent(dpy, draw, read, ctx);
+    int contextChanged = ctx != real_eglGetCurrentContext();
+    int switched = contextChanged || draw != real_eglGetCurrentSurface(EGL_DRAW);
+    EGLBoolean ok = real_eglMakeCurrent(dpy, draw, read, ctx);
+    if (ok && switched) {
+        reset_scene();
+        if (contextChanged && ctx != EGL_NO_CONTEXT) {
+            /* GL state belongs to the context. Resync only on a real switch,
+             * never on routine swaps, draws or repeated binds of the same one. */
+            GLint mask[4], target;
+            glGetIntegerv(GL_COLOR_WRITEMASK, mask);
+            tls_partialMask = !mask[0] || !mask[1] || !mask[2] || !mask[3];
+            tls_clearKnown = 0;
+            glGetIntegerv(GL_VIEWPORT, tls_vp);
+            glGetIntegerv(GL_SCISSOR_BOX, tls_sc);
+            glGetIntegerv(GL_SCISSOR_TEST, &tls_scissorOn);
+            glGetIntegerv(GL_BLEND, &tls_blendOn);
+            glGetIntegerv(GL_DEPTH_TEST, &tls_depthOn);
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+            tls_curFbo = (GLuint)target;
+            const char* ver = real_glGetString ? (const char*)real_glGetString(GL_VERSION) : NULL;
+            if (ver && strstr(ver, "OpenGL ES 3."))
+                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &target);
+            tls_readFbo = (GLuint)target;
+        }
+        tls_submittedAttribs = tls_drawAttribs = 0;
+        tls_glassDiffuseThisDraw = 0;
+        g_stats.glassDrawsCurFrame = 0;
+        g_stats.drawnSlots = 0;
+        g_stats.drawSurface = EGL_NO_SURFACE;
+        for (int s = 0; s < MAX_SLOTS; ++s)
+            g_gpu.slots[s].reusable = 0;
+    }
+    return ok;
+}
+
 EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
 {
     ensure_symbols();
@@ -2872,21 +3073,24 @@ EGLBoolean eglSwapBuffers(EGLDisplay dpy, EGLSurface surface)
         tls_isMainThread = 1;
         int quads = g_stats.glassDrawsCurFrame;
         g_stats.glassDrawsCurFrame = 0;
-        tls_armedSlots = 0;
-        tls_afterHero = tls_navFromHero = 0;
+        reset_scene();
         tls_submittedAttribs = tls_drawAttribs = 0;
-        for (int p = 0; p < NUM_ROI_PRESETS; ++p) {
-            tls_roiGeomHash[p] = FNV1A_INIT;
-            tls_roiTexHash[p] = FNV1A_INIT;
-        }
+        tls_glassDiffuseThisDraw = 0;
         unsigned slots = g_stats.drawnSlots;
         g_stats.drawnSlots = 0;
+        if (presented && g_stats.drawSurface && surface != g_stats.drawSurface) {
+            quads = 0;
+            slots = 0;
+        }
+        g_stats.drawSurface = EGL_NO_SURFACE;
         if (presented) {
             g_stats.presentedSlots = slots;
             record_present(mono_ns(), quads);
         } else {
             g_stats.failedSwaps++;
             g_stats.lastSwapNs = 0;
+            for (int s = 0; s < MAX_SLOTS; ++s)
+                g_gpu.slots[s].reusable = 0;
         }
         if (g_trace.fd >= 0)
             trace_swap(dpy, surface, presented, quads, slots,

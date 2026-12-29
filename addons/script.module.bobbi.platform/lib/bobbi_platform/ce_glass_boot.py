@@ -29,7 +29,8 @@ CE2254_RENDERER = '412845696b3370d7e190ee4045138cda46855bd6f8d2c7c99a0c7bc9a37c0
 WAVE5_RENDERER = '2bd2a0984b64447968842ea55a2355213e6e5a92bf897bb632e6e3035a6d4289'
 CE2255_RENDERER = '4fecd295d4c184ffa675e6ee34f1eaa6102a260cd0d373d7f18bb30dacd2bd75'
 CE2261_RENDERER = '888a26264c6a4f9a7358574cdde08bdb87638dbad22e76807f4fde803f31cdd3'
-PACKAGED_RENDERER = '465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc'
+CE2276_RENDERER = '465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc'
+PACKAGED_RENDERER = 'e0cd868509073935a9947bb067ad74d6c66f668d386ed44f42c126363283a63b'
 CE2254_PROBE_RENDERER = '7e9f6382a02166cb5dfcfe60d482058301c097394f635cfc57efdf1cc1be35ec'
 RUNTIME = Path('/run/bobbi-glass')
 
@@ -46,6 +47,8 @@ REQUIRED_GLES2_SYMBOLS = (
     'glBufferSubData',
     'glCheckFramebufferStatus',
     'glClear',
+    'glClearColor',
+    'glColorMask',
     'glCompileShader',
     'glCompressedTexImage2D',
     'glCompressedTexSubImage2D',
@@ -69,6 +72,7 @@ REQUIRED_GLES2_SYMBOLS = (
     'glGenTextures',
     'glGetAttribLocation',
     'glGetError',
+    'glGetIntegerv',
     'glGetProgramInfoLog',
     'glGetProgramiv',
     'glGetShaderInfoLog',
@@ -91,7 +95,7 @@ REQUIRED_GLES2_SYMBOLS = (
     'glViewport',
 )
 OPTIONAL_GLES3_UBO_SYMBOL = 'glBindBufferBase'
-REQUIRED_EGL_SYMBOLS = ('eglGetCurrentContext', 'eglSwapBuffers')
+REQUIRED_EGL_SYMBOLS = ('eglGetCurrentContext', 'eglGetCurrentSurface', 'eglMakeCurrent', 'eglSwapBuffers')
 
 
 def sha(path):

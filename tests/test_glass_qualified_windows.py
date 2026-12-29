@@ -52,9 +52,13 @@ def qualified_renderer(tmp_path, monkeypatch):
     state.watch = gs.RendererWatch()
 
     def publish(swaps, **fields):
-        state.stats.write_text(json.dumps(dict(
+        # Match the renderer's atomic rename. Rapid in-place writes can
+        # retain the same inode, timestamp and size across two samples.
+        pending = runtime / 'stats.json.tmp'
+        pending.write_text(json.dumps(dict(
             dict(enabled=1, total_swaps=swaps, tags_registered=2, blur_runs=4,
                  glass_quads_last_frame=1, pid=pid, starttime_ticks=10000), **fields)))
+        pending.replace(state.stats)
 
     def tick():
         state.watch.tick()
