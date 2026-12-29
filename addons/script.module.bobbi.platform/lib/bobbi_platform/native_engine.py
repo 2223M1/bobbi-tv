@@ -1,4 +1,5 @@
 """Opt-in CoreELEC engine; fixed hashes, private files, no system service edits."""
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import json
@@ -7,11 +8,13 @@ from pathlib import Path
 import platform
 import secrets
 import socket
+import stat
 import subprocess
 import tempfile
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 from urllib.parse import urlsplit
-from .paths import profile
+from .paths import ProfileBinding, file_stamp, profile
+from .profile_files import ProfileFile, read_plain
 from .pairing import Pairing, load, save, engine_document
 from .torrserver import TorrServerClient, TorrServerError
 
@@ -23,12 +26,15 @@ BINARIES = {
 # MatriX.147 server/torr/torrent.go adds retrackers to every spec in mode 1,
 # before private metadata is known. Even an empty TrackersListURL uses mirrors.
 # Only the public source adapter may add trackers to its own selected magnet.
-SETTINGS = {'BitTorr': dict(CacheSize=128 * 1024 ** 2, PreloadCache=50, ConnectionsLimit=48,
-    TorrentDisconnectTimeout=30, ReaderReadAHead=80, ResponsiveMode=True, ShowFSActiveTorr=True,
+_ORIGINAL_147 = {'BitTorr': dict(CacheSize=67108864, PreloadCache=50, ConnectionsLimit=25,
+    TorrentDisconnectTimeout=30, ReaderReadAHead=95, ResponsiveMode=True, ShowFSActiveTorr=True,
     StoreSettingsInJson=True, StoreViewedInJson=False, RetrackersMode=0, TrackersListURL='',
     DefaultTrackers='', UseDisk=False, TorrentsSavePath='', EnableBonjour=False, EnableLPD=False,
     EnableDLNA=False, EnableRutorSearch=False, EnableTorznabSearch=False, DisableUPNP=True,
     EnableDebug=False, EnableIPv6=False)}
+SETTINGS = {'BitTorr': dict(_ORIGINAL_147['BitTorr'], CacheSize=128 * 1024 ** 2,
+                            ReaderReadAHead=80, ConnectionsLimit=48)}
+_BACKUP_147 = 'settings.before-128MiB-MatriX.147.json'
 
 
 def architecture():
@@ -139,6 +145,57 @@ def install(cancelled=lambda: False, progress=lambda value: None):
     (root / 'enabled').write_text(arch, encoding='ascii')
 
 
+@contextmanager
+def _offline_database(root):
+    # MatriX.147 settings/db.go opens config.db with bbolt before listening.
+    # An existing instance can therefore own this profile even with a free
+    # port. Take the same nonblocking flock, never create or alter its DB.
+    path = root / 'config.db'
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        yield lambda: not os.path.lexists(path)
+        return
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or os.name != 'posix':
+            raise ValueError('Invalid engine database')
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield lambda: os.path.samestat(info, path.lstat())
+    finally:
+        os.close(fd)
+
+
+def _migrate_original_defaults(root, arch, pairing, current):
+    """One cold-start upgrade of the exact installer output. Never edit a live server."""
+    if VERSION != 'MatriX.147':
+        return
+    settings = ProfileFile(root, 'settings.json')
+    backup = ProfileFile(root, _BACKUP_147)
+    before = json.dumps(_ORIGINAL_147).encode('ascii')
+    # Even an extra key, a false/0 change, duplicate JSON field or an existing
+    # rollback copy disqualifies the file. Restoring the backup is sticky.
+    if settings.read() != before or backup.read() is not None:
+        return
+    document = engine_document(pairing)
+    account = json.dumps({pairing.username: pairing.password}).encode('ascii')
+
+    def owned():
+        return (current() and read_plain(root / 'enabled') == arch.encode('ascii')
+                and read_plain(root / 'accs.db') == account
+                and engine_document(load(root.parent / 'helper-pairing.json')) == document)
+
+    if not owned():
+        return
+    # ProfileFile rechecks under a directory lock and fsyncs both files and
+    # their directory. Never overwrite a previous backup or concurrent edit.
+    backup.replace(None, before, lambda: owned() and settings.read() == before)
+    settings.replace(before, json.dumps(SETTINGS).encode('ascii'),
+                     lambda: owned() and backup.read() == before)
+
+
 class Engine:
     def __init__(self):
         self.process = None
@@ -150,17 +207,22 @@ class Engine:
         root = profile(name='engine')
         if not (root / 'enabled').is_file():
             return
+        binding = ProfileBinding()
+        if root != binding.root() / 'engine':
+            raise ValueError('Invalid engine path')
         self.attempted = True
         arch = architecture()
         if (root / 'enabled').read_text() != arch:
             raise ValueError('Installed engine architecture changed')
         binary = root / ('TorrServer-' + VERSION + '-' + arch)
         size, digest = BINARIES[arch]
+        stamp = file_stamp(binary)
         if binary.is_symlink() or binary.stat().st_size != size or hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
             raise ValueError('Installed engine does not match lock')
         if cancelled():
             return
-        pairing = load(profile(name='helper-pairing.json'))
+        binding.require_current()
+        pairing = load(root.parent / 'helper-pairing.json')
         try:
             TorrServerClient(engine_document(pairing)).ready()
             return  # Already running with this installation's authenticated credentials.
@@ -168,6 +230,18 @@ class Engine:
             pass
         with socket.socket() as check:
             check.bind(('127.0.0.1', 8090))  # Busy port is a failure, never kill another service.
+            with _offline_database(root) as same_database:
+                def current():
+                    return (not cancelled() and binding.is_current() and same_database()
+                            and not binary.is_symlink() and file_stamp(binary) == stamp)
+
+                try:
+                    _migrate_original_defaults(root, arch, pairing, current)
+                except (OSError, ValueError, TorrServerError):
+                    pass  # Optional upgrade failure leaves the original settings usable.
+                binding.require_current()
+                if not current():
+                    return
         if cancelled():
             return
         self.process = subprocess.Popen([str(binary), '-i', '127.0.0.1', '-p', '8090', '-d', str(root),
