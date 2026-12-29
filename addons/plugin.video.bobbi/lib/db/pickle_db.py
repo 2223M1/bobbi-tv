@@ -12,6 +12,7 @@ from contextlib import contextmanager
 _WRITER_LOCK = threading.RLock()
 _BASE_KEYS = ("jt:watch", "jt:lth", "jt:lfh", "jt:lib")
 _MAX_BYTES = 64 * 1024 * 1024
+_DATABASE_NAME = "database.pickle"
 
 
 @contextmanager
@@ -66,6 +67,13 @@ def _read(path):
     return {**{key: {} for key in _BASE_KEYS}, **database}
 
 
+def title_history_snapshot(profile_root):
+    """One checked disk read for idle browsing. No live writer shares the result."""
+    if not os.path.isabs(profile_root):
+        raise ValueError('PROFILE_ROOT_INVALID')
+    return _read(os.path.join(profile_root, _DATABASE_NAME))['jt:lfh']
+
+
 def _atomic_save(path, database):
     import pickle
     import tempfile
@@ -103,7 +111,7 @@ class PickleDatabase:
         else:
             data_dir = os.fspath(profile_root)
             os.makedirs(data_dir, exist_ok=True)
-        self._database_path = os.path.join(data_dir, "database.pickle")
+        self._database_path = os.path.join(data_dir, _DATABASE_NAME)
         self._pending = []
         self._companions = {}
         self._database = {key: {} for key in _BASE_KEYS}

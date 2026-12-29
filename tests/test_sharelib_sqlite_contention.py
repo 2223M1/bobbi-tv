@@ -31,6 +31,43 @@ def seed(root, **options):
     return cache
 
 
+def test_idle_refresh_disables_mapping_before_schema_reads_only_on_its_connection(tmp_path, monkeypatch):
+    from bobbi_core import sharelib_refresh
+
+    cache = seed(tmp_path)
+    try:
+        with cache.db:
+            sharelib_refresh._write(cache, 'directory', dict(
+                at=time.time(), items=[dict(shareCode='fixture', version=1)], truncated=False))
+    finally:
+        cache.close()
+
+    connect, initialize = sqlite3.connect, cat.Cache._initialize
+    sizes = []
+
+    def mapped(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        # Desktop SQLite often defaults to zero. Exercise a real positive setting.
+        configured = db.execute('PRAGMA mmap_size=1048576').fetchone()
+        if not configured or not configured[0]:
+            db.close()
+            pytest.skip('This SQLite build cannot map database files')
+        return db
+
+    def observe(self):
+        sizes.append(self.db.execute('PRAGMA mmap_size').fetchone()[0])
+        return initialize(self)
+
+    monkeypatch.setattr(sqlite3, 'connect', mapped)
+    monkeypatch.setattr(cat.Cache, '_initialize', observe)
+    assert cat.refresh_one(state=tmp_path, client=object())['state'] == 'CURRENT'
+    assert sizes == [0]
+    for readonly in (False, True):
+        with cat._cache(tmp_path, readonly=readonly) as foreground:
+            assert foreground.db.execute('PRAGMA mmap_size').fetchone()[0] > 0
+            assert len(foreground.local(cat._spec(SPEC))) == 2
+
+
 def table_count(root, table):
     with sqlite3.connect(str(root/'catalog.sqlite3'), timeout=0) as db:
         return db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0]

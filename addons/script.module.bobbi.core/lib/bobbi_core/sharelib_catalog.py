@@ -313,7 +313,8 @@ class Cache:
          'season INTEGER, episode INTEGER, payload TEXT, conflict INTEGER DEFAULT 0)'),
     )
 
-    def __init__(self, state=STATE, deadline=None, cancelled=None, readonly=False, diagnostic=None):
+    def __init__(self, state=STATE, deadline=None, cancelled=None, readonly=False, diagnostic=None, *,
+                 maintenance=False):
         self.root = sharelib_api.state_path(state)
         if not readonly:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -331,6 +332,10 @@ class Cache:
             self.db.row_factory = sqlite3.Row
             self.db.execute('PRAGMA busy_timeout=0')
             self.db.set_progress_handler(self.interrupt, 1000)
+            if maintenance:
+                # Even a freshness check can map the whole catalogue on CoreELEC.
+                # Leave foreground indexed searches on the host's normal settings.
+                self._retry_sqlite('sqlite_open', lambda: self.db.execute('PRAGMA mmap_size=0'))
             if not readonly:
                 self._retry_sqlite('sqlite_open', self._initialize)
             _guard(self.deadline, self.cancelled)
@@ -507,8 +512,8 @@ class Cache:
 
 
 @contextmanager
-def _cache(state, deadline=None, cancelled=None, readonly=False, diagnostic=None):
-    cache = Cache(state, deadline, cancelled, readonly, diagnostic)
+def _cache(state, deadline=None, cancelled=None, readonly=False, diagnostic=None, *, maintenance=False):
+    cache = Cache(state, deadline, cancelled, readonly, diagnostic, maintenance=maintenance)
     try:
         yield cache
     finally:

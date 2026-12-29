@@ -135,7 +135,7 @@ def test_idle_metadata_targets_follow_the_visible_account_before_applying_the_li
     for i in range(11):
         page.history[str(i)] = watched(identifier=100 + i, minute=20 + i, _account=other)
     page.history['active'] = watched(identifier=42, _account=page.account)
-    monkeypatch.setattr(pickle_db, 'PickleDatabase', lambda: SimpleNamespace(get_key=lambda _: page.history))
+    monkeypatch.setattr(pickle_db, 'title_history_snapshot', lambda root: page.history)
     assert navigation_warmer.recent_targets() == [('tv', 42, 1)]
     page.account = other
     assert navigation_warmer.recent_targets() == [('tv', i, 1) for i in (110, 109, 108)]

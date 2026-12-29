@@ -129,3 +129,73 @@ def test_incomplete_recent_series_does_not_rebuild_related_movies_every_minute(m
     now[0] = 400
     assert not worker.tick(monitor, None)
     assert jobs == [item, item]
+
+
+def test_recent_poll_reads_each_snapshot_once_and_follows_profile_changes(tmp_path, monkeypatch):
+    import pickle
+    import xbmc
+    import xbmcvfs
+    from lib.db.cached import cache
+
+    active, now = ['A'], [100.]
+    monkeypatch.setattr(xbmcvfs, 'translatePath', lambda key: str(tmp_path / active[0] / key.split('/')[-1]))
+    monkeypatch.setattr(xbmc, 'getGlobalIdleTime', lambda: 20)
+    monkeypatch.setattr(warmer.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(warmer, 'ready', lambda player: True)
+    monkeypatch.setattr(warmer, 'focused_target', lambda: None)
+    monkeypatch.setattr(cache, 'get', lambda key: None)
+    jobs, reads = [], []
+    monkeypatch.setattr(warmer, 'warm', lambda item, *_: jobs.append(item) or True)
+
+    def save(profile, identifier):
+        path = tmp_path / profile / 'plugin.video.bobbi' / 'database.pickle'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = {'jt:lfh': {'title': dict(mode='movie', id=identifier, progress=42)}}
+        path.write_bytes(pickle.dumps(content))
+        return path
+
+    save('A', 1)
+    history = save('B', 2)
+    load = pickle.load
+
+    def read(stream):
+        reads.append(now[0])
+        return load(stream)
+
+    worker = warmer.NavigationWarmer()
+    monitor = SimpleNamespace(abortRequested=lambda: False)
+    monkeypatch.setattr(pickle, 'load', read)
+    assert worker.tick(monitor, None)
+    now[0] = 159.
+    assert not worker.tick(monitor, None)
+    active[0], now[0] = 'B', 161.
+    assert worker.tick(monitor, None)
+    save('B', 3)
+    now[0] = 222.
+    assert worker.tick(monitor, None)
+
+    history.write_bytes(b'incomplete')
+    now[0] = 283.
+    assert not worker.tick(monitor, None) and worker.recent == []
+    save('B', 4)
+    now[0] = 285.
+    assert not worker.tick(monitor, None)
+    now[0] = 343.
+    assert worker.tick(monitor, None)
+    assert reads == [100., 161., 222., 283., 343.]
+    assert jobs == [('movies', i, None) for i in (1, 2, 3, 4)]
+
+
+def test_profile_switch_during_history_read_discards_the_snapshot(tmp_path, monkeypatch):
+    import xbmcvfs
+    from lib.db import pickle_db
+
+    active = ['A']
+    monkeypatch.setattr(xbmcvfs, 'translatePath', lambda key: str(tmp_path / active[0] / key.split('/')[-1]))
+
+    def switch(path):
+        active[0] = 'B'
+        return {'jt:lfh': {'title': dict(mode='movie', id=42, progress=42)}}
+
+    monkeypatch.setattr(pickle_db, '_read', switch)
+    assert warmer.recent_targets() == []

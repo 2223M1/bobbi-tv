@@ -74,10 +74,13 @@ def focused_target():
 
 def recent_targets():
     from itertools import islice
-    from lib.db.pickle_db import PickleDatabase
+    from bobbi_platform.paths import ProfileBinding
+    from lib.db.pickle_db import title_history_snapshot
     from lib.cinema.frontend_contract import history_rows, parse_time
     from lib.cinema.history_visibility import visible_history
-    rows = history_rows(PickleDatabase().get_key('jt:lfh').items(), parse_time)
+    binding = ProfileBinding()
+    history = title_history_snapshot(binding.root('plugin.video.bobbi'))
+    rows = history_rows(history.items(), parse_time)
     found = []
     # Reuse the product's unfinished/dedup rules, not another progress policy.
     for (_, data, _), _gate in islice(visible_history(rows), 10):
@@ -86,7 +89,7 @@ def recent_targets():
             found.append(value)
         if len(found) == 3:
             break
-    return found
+    return found if binding.is_current() else []
 
 
 def resources_available():
@@ -192,7 +195,9 @@ class NavigationWarmer:
         chosen = focused if focused and self.cooldown.get(focused, 0) <= now else None
         if chosen is None and int(xbmc.getGlobalIdleTime()) >= 12:
             if now >= self.next_recent:
-                self.recent, self.next_recent = recent_targets(), now + 60
+                # A failed read must neither reuse old targets nor retry every tick.
+                self.recent, self.next_recent = [], now + 60
+                self.recent = recent_targets()
             chosen = next((row for row in self.recent if self.cooldown.get(row, 0) <= now), None)
         if chosen is None:
             return False
