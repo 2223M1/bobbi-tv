@@ -579,7 +579,9 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
             from bobbi_core.episode_identity import (bind_transport_episode,
                 bind_selected_episode, bind_catalog_episode)
             catalog = _jacktorr_cached_tv_identity((data or {}).get('ids'), episode_diagnostic)
-            if selection_identity.startswith('bt:'):
+            if selection_identity.startswith('bt:') or data.get('info_hash'):
+                # A known BTIH can supply numbering for a selected URL. Keep the
+                # URL's transport identity in the catalogue envelope until verification.
                 numbering = binding if isinstance(binding, dict) and 'version' not in binding else None
                 if numbering is None:
                     numbering = bind_selected_episode((data or {}).get('ids'), tv_data, (data or {}).get('info_hash'))

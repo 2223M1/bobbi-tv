@@ -26,6 +26,7 @@ class Owner:
         self._show_dialog = False
         self.force_picker = False
         self.offline_data = None
+        self.torrent_policy = None
         self.ready_probe = None
         self.prepared_session = prepared_session
         if isinstance(protocol, Selection):
@@ -52,6 +53,19 @@ class Owner:
             return False
         except BackendError:
             return True
+
+    def bind_offline_torrent(self, info_hash, raw):
+        """Only verified public v1 bytes can enable a transfer for this selected URL."""
+        if not raw or not self.torrent_policy or self.torrent_policy.verified != info_hash:
+            # Private torrents and redirects to magnets stay in local playback.
+            self.offline_data = self.prepared_session = None
+            return
+        self.active()
+        if self.prepared_session.account_current(self.offline_data['_account']) is not True:
+            raise BackendError('TORRENT_OFFLINE_ACCOUNT_CHANGED', 'superseded')
+        self.protocol.bind_offline_hash(info_hash)
+        self.offline_data.update(info_hash=info_hash, _offline_transport=self.protocol.source)
+        self.active()
 
     def check_cancelled(self):
         if self.monitor.abortRequested():

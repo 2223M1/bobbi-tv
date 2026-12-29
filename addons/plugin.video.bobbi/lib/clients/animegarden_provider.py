@@ -16,7 +16,8 @@ import requests
 
 from lib.cinema import _shared  # load the declared shared-core dependency
 from bobbi_core.search_completion import SearchCompletion, SearchResults
-from bobbi_core.torrent_trackers import public_magnet
+from bobbi_core.public_torrent import source_origin
+from bobbi_core.torrent_trackers import public_magnet, public_trackers
 from lib.domain.torrent import TorrentStream
 
 
@@ -139,9 +140,9 @@ def _magnet(entry):
         raise ValueError('Missing or conflicting BTIH')
     info_hash = hashes[0]
     trackers = _public_trackers(entry, pairs)
-    if trackers is None:
-        return info_hash, 'magnet:?xt=urn:btih:' + info_hash
-    return info_hash, public_magnet(info_hash, trackers)
+    if trackers is None or not public_trackers(trackers):
+        return info_hash, 'magnet:?xt=urn:btih:' + info_hash, ''
+    return info_hash, public_magnet(info_hash, trackers), entry['provider']
 
 
 def parse_page(content):
@@ -178,12 +179,13 @@ def parse_page(content):
                     or not isinstance(origin, str)
                     or not re.fullmatch('[a-z][a-z0-9_-]{0,31}', origin)):
                 raise ValueError('Invalid resource fields')
-            info_hash, magnet = _magnet(entry)
+            info_hash, magnet, public_origin = _magnet(entry)
             published = entry.get('createdAt', '')
             if not isinstance(published, str) or len(published) > 40:
                 published = ''
             rows.append(TorrentStream(title=title.strip(), type='Torrent',
                 indexer='AnimeGarden', subindexer=origin, provider='AnimeGarden',
+                publicBtOrigin=source_origin(public_origin, magnet),
                 guid='animegarden:' + info_hash, infoHash=info_hash, size=size,
                 url=magnet, publishDate=published))
         except (ValueError, TypeError):

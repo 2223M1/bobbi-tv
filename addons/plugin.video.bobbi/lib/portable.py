@@ -257,17 +257,52 @@ def _login_selected_share(window, source, provider, account):
 
 
 def offline_115_magnet(source):
-    """Use only the card's own BTIH. Jackett may pair it with an HTTP details link."""
+    """A URL and an advertised BTIH alone do not make a verified magnet."""
+    info_hash, magnet, url, _ = offline_115_source(source)
+    if url:
+        raise ValueError('OFFLINE_SOURCE_REQUIRES_VERIFICATION')
+    return info_hash, magnet
+
+
+def offline_115_source(source):
+    """A URL still needs its original bytes. A supplied magnet can go straight through."""
     from bobbi_core.jackett_protocol import normalize_btih
-    from bobbi_torrent.torrent_identity import magnet_hash
-    magnets = [value for value in (getattr(source, 'guid', ''), getattr(source, 'url', ''))
-               if isinstance(value, str) and value.lower().startswith('magnet:')]
+    from bobbi_core.public_torrent import download_origin, public_magnet_fields, restricted, selected_origin
+    locators = (getattr(source, 'url', ''), getattr(source, 'guid', ''))
+    origin = selected_origin(getattr(source, 'publicBtOrigin', ''), locators[0])
+    indexer = getattr(source, 'indexer', '')
+    metadata = getattr(source, 'stremioMetadata', None) or {}
+    if (indexer in ('Jackett', 'AnimeGarden') and not origin or not isinstance(metadata, dict)
+            or any(restricted(key, value) for key, value in metadata.items())
+            or any(restricted(key, value) for key, value in getattr(source, '__dict__', {}).items())
+            or any(metadata.get(key) for key in ('headers', 'proxyHeaders', 'proxy_headers', 'sources', 'trackers'))):
+        raise ValueError('OFFLINE_ORIGIN_UNKNOWN')
     info_hash = normalize_btih(source.infoHash)
-    if not source.infoHash and magnets:
-        info_hash = magnet_hash(magnets[0])
-    for magnet in magnets:
-        selected_magnet(info_hash, magnet)
-    return selected_magnet(info_hash, magnets[0] if magnets else None)
+    if source.infoHash and not info_hash:
+        raise ValueError('OFFLINE_SOURCE_INVALID')
+    magnets = [link for link in reversed(locators) if isinstance(link, str) and link.lower().startswith('magnet:')]
+    if magnets:
+        from bobbi_torrent.torrent_identity import magnet_hash
+        if (not origin and isinstance(locators[0], str) and locators[0].startswith(('http:', 'https:'))
+                and not download_origin(locators[0])):
+            raise ValueError('OFFLINE_ORIGIN_UNKNOWN')
+        if not all(public_magnet_fields(magnet, from_feed=bool(origin)) for magnet in magnets):
+            raise ValueError('OFFLINE_TRACKER_UNKNOWN')
+        info_hash = info_hash or magnet_hash(magnets[0])
+        for magnet in magnets:
+            selected_magnet(info_hash, magnet)
+        return info_hash, magnets[0], '', origin
+    url = locators[0] or locators[1]
+    if not isinstance(url, str):
+        raise ValueError('OFFLINE_SOURCE_INVALID')
+    if url.startswith(('https://', 'http://')):
+        station = origin if indexer == 'Jackett' else download_origin(url)
+        if not station:
+            raise ValueError('OFFLINE_ORIGIN_UNKNOWN')
+        return info_hash, '', url, station
+    if info_hash and (not url or normalize_btih(url) == info_hash):
+        return info_hash, selected_magnet(info_hash)[1], '', origin
+    raise ValueError('OFFLINE_SOURCE_INVALID')
 
 
 def _offline_candidate(window, source):
@@ -279,9 +314,21 @@ def _offline_candidate(window, source):
         metadata = getattr(source, 'stremioMetadata', None) or {}
         if not isinstance(metadata, dict) or any(metadata.get(k) is not None for k in ('fileIdx', 'file_idx')):
             return False
-        offline_115_magnet(source)
+        from bobbi_core.public_torrent import download_origin
+        from bobbi_torrent.stock import OfflineChoice, selected_source
+        info_hash, magnet, url, origin = offline_115_source(source)
         account = prepared.account
-        return account.get('authenticated') is True and account == getattr(window, '_picker_account', None)
+        if account.get('authenticated') is not True or account != getattr(window, '_picker_account', None):
+            return None
+        canonical = ''
+        if url:
+            for link in (url, getattr(source, 'guid', '')):
+                station = download_origin(link)
+                if station:
+                    if station != origin or canonical and canonical != selected_source(link):
+                        return None
+                    canonical = selected_source(link)
+        return OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical)
     except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
         return False
 
@@ -323,9 +370,23 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
             raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
         selection_args = {}
         if offline_115:
-            if pack_select or subtitle_download or local_subtitle or not _offline_candidate(window, source):
+            choice = _offline_candidate(window, source)
+            if pack_select or subtitle_download or local_subtitle or local_bt or not choice:
                 raise ValueError('OFFLINE_PLAYBACK_UNAVAILABLE')
             selection_args['offline_115'] = True
+            if choice.selection_identity.startswith('transport:'):
+                selection_args['offline_target'] = dict(selection_identity=choice.selection_identity,
+                                                        info_hash=choice.info_hash)
+        elif (getattr(source, 'type', '') == 'Torrent' and not getattr(source, 'debridType', '')
+                and account.get('authenticated')):
+            try:
+                # The ordinary local path can build a magnet from an advertised
+                # hash. It has not checked a URL's privacy flag.
+                _, _, url, _ = offline_115_source(source)
+                local_bt = local_bt or bool(url)
+            except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError):
+                # Local playback must not start automatic preparation of a private feed row.
+                local_bt = True
         if local_bt:
             selection_args['local_bt'] = True
         if (account.get('authenticated') is False and getattr(window, '_source_interacted', False)
@@ -366,6 +427,7 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
                                     manual=manual)
     if offline_115:
         window._standard_options['offline_115'] = True
+        window._standard_options['offline_choice'] = choice
     if local_bt:
         window._standard_options['local_bt'] = True
     window.close()
@@ -489,6 +551,8 @@ def manual_modal(window, base_modal):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
             elif source.type == 'Torrent':
                 manual_options = {'offline_115': True} if offline else {}
+                if offline and _offline_candidate(window, source) != options['offline_choice']:
+                    raise ValueError('OFFLINE_SOURCE_CHANGED')
                 if options.get('local_bt'):
                     source_data = window._ensure_playback_info(source, local_bt=True)
                 else:
@@ -501,6 +565,8 @@ def manual_modal(window, base_modal):
                     # card a second time through the optional companion.
                     from lib.stock_player import resolve_bt_selection
                     source_data.update(request_id=request_id, _account=window.item_information['_account'])
+                    if offline:
+                        source_data['_offline_choice'] = options['offline_choice']
                     def bt_call(action, body, *, timeout=None):
                         return _control(window, action, body, timeout=timeout)
                     data = resolve_bt_selection(source_data, bt_call,

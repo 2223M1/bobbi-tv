@@ -23,8 +23,14 @@ def eligible(snapshot, data, category):
             or not re.fullmatch('[0-9a-fA-F]{40}', str(data.get('info_hash', '')))
             or (category is not None and category not in FAILURES)):
         return False
+    info_hash = data['info_hash'].lower()
+    selection = data.get('_offline_transport', 'bt:' + info_hash)
+    if '_offline_transport' in data and (not isinstance(selection, str)
+            or not re.fullmatch('transport:[0-9a-f]{64}', selection)
+            or snapshot.get('source_info_hash') != info_hash):
+        return False
     return (snapshot.get('request_id') == data.get('request_id')
-            and snapshot.get('selection_identity') == 'bt:' + data['info_hash'].lower()
+            and snapshot.get('selection_identity') == selection
             and snapshot.get('account') == data.get('_account')
             and type(snapshot.get('generation')) is int and snapshot['generation'] > 0
             and snapshot.get('state') == 'selected')
@@ -53,7 +59,7 @@ def verified_entry(data, category, intent, cancelled=lambda: False, budget=3.0,
         if account_current(account) is not True:
             return None
         query = dict(operation='torrent_current', request_id=data['request_id'],
-                     selection_identity='bt:' + data['info_hash'].lower())
+                     selection_identity=data.get('_offline_transport', 'bt:' + data['info_hash'].lower()))
         before = owner_call(query)
         if not eligible(before, data, category):
             return None

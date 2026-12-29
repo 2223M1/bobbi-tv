@@ -173,10 +173,18 @@ def _ownership_request(action, body):
         chosen = body.get('selection_identity')
         return (set(body) == {'operation', 'request_id', 'selection_identity'} and isinstance(chosen, str)
                 and re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen) is not None)
+    if operation == 'torrent_bind':
+        from bobbi_core.public_torrent import valid_binding
+        return valid_binding(body)
     if operation == 'select':
         fields = {'operation', 'request_id', 'account'}
         if body.get('offline_115') is True:
             fields.add('offline_115')
+            if 'offline_target' in body:
+                from bobbi_core.public_torrent import valid_target
+                if not valid_target(body['offline_target']):
+                    return False
+                fields.add('offline_target')
         elif body.get('local_bt') is True:
             fields.add('local_bt')
         previous = body.get('replace_request')

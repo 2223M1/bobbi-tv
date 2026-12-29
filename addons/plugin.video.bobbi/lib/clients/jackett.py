@@ -234,6 +234,7 @@ class Jackett(BaseClient):
                     parse_failures += 1
                     continue
                 for row in parsed:
+                    row.publicBtOrigin = ''  # A custom Torznab feed can reuse any station ID.
                     row.provider = f"{name} · {row.provider}" if row.provider and row.provider != name else name
                     merged.append(row)
             from bobbi_core.source_candidates import distinct_candidates
@@ -912,7 +913,7 @@ class Jackett(BaseClient):
             if isinstance(supervised_items, list):
                 results = []
                 for item in supervised_items:
-                    self.extract_result(results, item, indexer_id)
+                    self.extract_result(results, item, indexer_id, bound_url)
                 return results
             # HTTP200 <error>/HTML is not an authoritative empty search.
             root = ET.fromstring(res.content)
@@ -938,14 +939,14 @@ class Jackett(BaseClient):
                     return []
                 results: List[TorrentStream] = []
                 for item in items if isinstance(items, list) else [items]:
-                    self.extract_result(results, item, indexer_id)
+                    self.extract_result(results, item, indexer_id, bound_url)
                 kodilog(f"Parsed {len(results)} results from Jackett", xbmc.LOGDEBUG)
                 return results
         except Exception as e:
             self.handle_exception(f"Error parsing Jackett response: {e!s}")
             return None
 
-    def extract_result(self, results: List[TorrentStream], item: dict, indexer_id='') -> None:
+    def extract_result(self, results: List[TorrentStream], item: dict, indexer_id='', endpoint='') -> None:
         attrs = item.get("torznab:attr", [])
         if isinstance(attrs, dict):
             attrs = [attrs]
@@ -958,6 +959,7 @@ class Jackett(BaseClient):
         indexer = indexer if isinstance(indexer, dict) else {}
         provider = indexer.get("#text", "")
         from bobbi_core.library_labels import bt_station
+        from bobbi_core.public_torrent import jackett_origin
         stations = bt_station(indexer_id, indexer.get('@id') or '', provider)
         release_type = ''
         if indexer_id and indexer.get('@id') == indexer_id:
@@ -988,6 +990,7 @@ class Jackett(BaseClient):
                 peers=int(attributes.get("peers", 0) or 0),
                 infoHash=info_hash,
                 jackettReleaseType=release_type, sourceStations=stations,
+                publicBtOrigin=jackett_origin(indexer_id, endpoint, link, attrs, item),
                 languages=[],
                 fullLanguages="",
             )

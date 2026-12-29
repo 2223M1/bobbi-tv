@@ -25,13 +25,17 @@ _ALLOWED = frozenset(_PUBLIC + (
 _FIELDS = {url: '&tr=' + quote(url, safe='') for url in _ALLOWED}
 
 
+def public_trackers(trackers):
+    return all(tracker in _ALLOWED for tracker in trackers)
+
+
 def public_magnet(info_hash, trackers):
     """For a known public feed only, never infer publicity from a BTIH or tr."""
     base = 'magnet:?xt=urn:btih:' + info_hash
     # Reject a mixed set as a whole. An unknown tracker could be private or
     # credentialed. Never reuse an arbitrary host, port, path or query.
     trackers = tuple(trackers)
-    if any(tracker not in _ALLOWED for tracker in trackers):
+    if not public_trackers(trackers):
         return base
     ordered = dict.fromkeys((*trackers, *_PUBLIC))
     return base + ''.join(_FIELDS[tracker] for tracker in list(ordered)[:8])

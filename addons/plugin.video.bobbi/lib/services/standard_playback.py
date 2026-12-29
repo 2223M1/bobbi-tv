@@ -532,19 +532,35 @@ class StandardPlayback:
                 return (not self.closed and not row['cancel'].is_set() and self.session.current is row
                         and not self.player.isPlaying() and self.host.check_profile())
             return {'allowed': self.host.accounts.run_if_current(row['account'], idle) is True}
-        if operation in ('torrent_reserve', 'torrent_current'):
+        if operation in ('torrent_reserve', 'torrent_current', 'torrent_bind'):
             import re
-            request, chosen = body['request_id'], body['selection_identity']
+            request, chosen = body.get('request_id'), body.get('selection_identity')
             if (not self.session.current_request(request) or not isinstance(chosen, str)
                     or not re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen)):
                 return {}
             row = self.session.current
+            target = row.get('offline_target')
+            if target and target['selection_identity'] != chosen:
+                return {}
             if operation == 'torrent_reserve' and row['state'] == 'selected':
-                row.setdefault('torrent_selection', chosen)
+                if row.setdefault('torrent_selection', chosen) != chosen:
+                    return {}
+                if chosen.startswith('transport:') and not row.get('offline_115'):
+                    # Local URL playback grants no later right to share the swarm.
+                    row.update(local_bt=True, prepare_checked=True)
             if row.get('torrent_selection') != chosen or row['state'] not in ('selected', 'submitted'):
                 return {}
+            if operation == 'torrent_bind':
+                from bobbi_core.public_torrent import valid_binding
+                if (not valid_binding(body) or not row.get('offline_115') or not target
+                        or target['info_hash'] and target['info_hash'] != body['info_hash']
+                        or row['state'] != 'selected' or row['generation'] != body['generation']
+                        or not self.host.check_profile()
+                        or row.setdefault('source_info_hash', body['info_hash']) != body['info_hash']):
+                    return {}
+            proof = {'source_info_hash': row['source_info_hash']} if 'source_info_hash' in row else {}
             return dict(request_id=request, generation=row['generation'], state=row['state'],
-                        selection_identity=chosen, account=deepcopy(row['account']))
+                        selection_identity=chosen, account=deepcopy(row['account']), **proof)
         if operation == 'select':
             prior = self.session.current
             target = body.get('replace_request')
@@ -610,7 +626,8 @@ class StandardPlayback:
                 info_hash = metadata.get('info_hash')
                 identity = torrent_file_identity(info_hash, file.get('id'), file.get('path'), file.get('length'))
                 checked_context(metadata, identity)
-                if selected.startswith('bt:') and selected != 'bt:' + info_hash:
+                if (selected.startswith('bt:') and selected != 'bt:' + info_hash
+                        or row.get('source_info_hash', info_hash) != info_hash):
                     return {'accepted': False}
             if row and body['request_id'] == row['request_id'] and body['data'].get('_manual_subtitles'):
                 row.pop('subtitle', None)

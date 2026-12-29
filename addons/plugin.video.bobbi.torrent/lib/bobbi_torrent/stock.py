@@ -1,4 +1,5 @@
 """Bind a controlled BT request to the existing stock Kodi playback selection."""
+from dataclasses import dataclass
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 from weakref import WeakMethod
@@ -8,6 +9,15 @@ from bobbi_core.playback_request import digest, torrent_file_identity
 from bobbi_core.prepared_retry import transient_read_failure
 from .backend import BackendError
 from .torrent_identity import magnet_hash
+
+
+@dataclass(frozen=True)
+class OfflineChoice:
+    """Private to the picker invocation. No raw URL or tracker in the reservation."""
+    selection_identity: str
+    info_hash: str
+    origin: str
+    download_identity: str
 
 
 def selected_source(locator, expected_hash=''):
@@ -126,6 +136,14 @@ class Selection:
         if resolution != self.resolve_torrent(request_id, self.locator, info_hash, info_hash):
             raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         return self.source
+
+    def bind_offline_hash(self, info_hash):
+        """Keep the original transport identity for episode, movie and final checks."""
+        ticket = self._call('torrent_bind', selection_identity=self.source,
+                            generation=self.reserved['generation'], info_hash=info_hash)
+        if ticket != dict(self.reserved, source_info_hash=info_hash):
+            raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
+        self.reserved, self.expected_hash = ticket, info_hash
 
     def register(self, result):
         self.validate_torrent_resolution(self.request_id, result['resolution'], result['info_hash'])

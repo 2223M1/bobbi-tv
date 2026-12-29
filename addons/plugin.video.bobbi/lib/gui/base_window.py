@@ -175,9 +175,9 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
                     self.item_information.get('mode'), tv.get('season'), tv.get('episode')))
             return resolve_stremio_playback_url(data, playback_client=self.playback_client) or {}
         if offline_115:
-            from lib.portable import offline_115_magnet
-            info_hash, magnet = offline_115_magnet(source)
-            url, is_torrent = '', True
+            from lib.portable import offline_115_source
+            info_hash, magnet, url, _ = offline_115_source(source)
+            is_torrent = True
         else:
             url, magnet, is_torrent = self._extract_source_details(source)
 
@@ -209,7 +209,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         if offline_115:
             from lib.utils.player.utils import get_jacktorr_url
             source_data['info_hash'] = info_hash
-            source_data['url'] = get_jacktorr_url(magnet, '', source_data,
+            source_data['url'] = get_jacktorr_url(magnet, url, source_data,
                 playback_client=self.playback_client, require_backend=False)
             return source_data
         return resolve_stremio_playback_url(source_data, playback_client=self.playback_client) or {}

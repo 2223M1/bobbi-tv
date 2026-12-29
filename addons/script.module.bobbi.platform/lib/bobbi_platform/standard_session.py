@@ -146,7 +146,9 @@ class StandardSession:
             _, selected, source = checked_body(intent)
         except (ValueError, TypeError):
             return False
-        if selected['torrent_file_id'] < 1 or row.get('torrent_selection') != 'bt:' + source:
+        chosen = row.get('torrent_selection', '')
+        if (selected['torrent_file_id'] < 1 or not (chosen == 'bt:' + source
+                or chosen.startswith('transport:') and row.get('source_info_hash') == source)):
             return False
         return row.setdefault('offline_intent', deepcopy(intent)) == intent
 
@@ -158,6 +160,10 @@ class StandardSession:
             if 'after_login' in body and not self.can_select_after_login(body['after_login']):
                 return {}
             offline = body.get('offline_115') is True
+            if 'offline_target' in body:
+                from bobbi_core.public_torrent import valid_target
+                if not offline or not valid_target(body['offline_target']):
+                    raise ValueError('OFFLINE_SOURCE_INVALID')
             if offline:
                 from bobbi_core.account_scope import validate_snapshot
                 validate_snapshot(body['account'], authenticated=True)
@@ -166,8 +172,10 @@ class StandardSession:
                 # This one explicit transfer never authorizes rolling preparation
                 # of other episodes when playback subsequently starts.
                 self.current.update(offline_115=True, prepare_checked=True)
+                if 'offline_target' in body:
+                    self.current['offline_target'] = deepcopy(body['offline_target'])
             elif body.get('local_bt') is True:
-                self.current['prepare_checked'] = True
+                self.current.update(local_bt=True, prepare_checked=True)
             return result
         if operation == 'register':
             return self.register(body['request_id'], body['data'])
@@ -187,7 +195,7 @@ class StandardSession:
                 return False
             if row.get('offline_115'):
                 return self._allow_offline_selection(row, body)
-            if row['state'] != 'playing' or row['progress_observed'] is None:
+            if row.get('local_bt') or row['state'] != 'playing' or row['progress_observed'] is None:
                 return False
             target = playback_intent(row['data'])
             return bool(target and target == body.get('intent')

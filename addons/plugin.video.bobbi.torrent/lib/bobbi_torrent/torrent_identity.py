@@ -77,13 +77,53 @@ def magnet_hash(locator):
     return values[0]
 
 
-def torrent_hash(raw):
+class TorrentPolicy:
+    """Observe the same bounded bencode parse as local playback. Never retain the body."""
+    def __init__(self, origin, download_identity=''):
+        self.origin = origin
+        self.download_identity = download_identity
+        self.public = True
+        self.fields = set()
+        self.verified = None
+
+    def redirect(self, url):
+        from bobbi_core.playback_request import digest
+        from bobbi_core.public_torrent import download_origin
+        if (download_origin(url) != self.origin
+                or self.download_identity and self.download_identity != 'transport:' + digest(url)):
+            raise ValueError('Invalid torrent redirect')
+
+    def observe(self, key, prefix, value, info, tracker):
+        marker = key.lower() if key and len(key) <= 64 else None
+        if marker == b'private' and value != 0 or marker in (
+                b'passkey', b'token', b'auth', b'password', b'url-list', b'httpseeds'):
+            self.public = False
+        if tracker and prefix[:1] != b'l':
+            from bobbi_core.public_torrent import public_tracker
+            if (not isinstance(value, bytes) or len(value) > 512
+                    or not public_tracker(value.decode('ascii', errors='replace'))):
+                self.public = False
+        if not info:
+            return
+        if (key == b'name' and isinstance(value, bytes) and value
+                or key == b'pieces' and isinstance(value, bytes) and value and len(value) % 20 == 0
+                or key in (b'piece length', b'length') and type(value) is int and value > 0
+                or key == b'files' and prefix == b'ld'):
+            self.fields.add(key)
+
+    def finish(self, info_hash):
+        required = {b'name', b'pieces', b'piece length'}
+        if self.public and self.fields in (required | {b'length'}, required | {b'files'}):
+            self.verified = info_hash
+
+
+def torrent_hash(raw, *, torrent_policy=None):
     if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_TORRENT_BYTES:
         raise ValueError('Invalid torrent size')
     info_span = None
     nodes = 0
 
-    def parse(offset, depth=0):
+    def parse(offset, depth=0, info=False, tracker=False):
         nonlocal info_span, nodes
         nodes += 1
         if depth > 64 or nodes > 200000 or offset >= len(raw):
@@ -94,7 +134,7 @@ def torrent_hash(raw):
             value = raw[offset + 1:end]
             if end < 0 or not re.fullmatch(b'0|-?[1-9][0-9]{0,19}', value):
                 raise ValueError('Invalid torrent integer')
-            return end + 1, None
+            return end + 1, int(value) if torrent_policy else None
         if token in (b'd', b'l'):
             pos = offset + 1
             keys = set()
@@ -106,7 +146,10 @@ def torrent_hash(raw):
                         raise ValueError('Invalid torrent dictionary')
                     keys.add(key)
                 start = pos
-                pos, _ = parse(pos, depth + 1)
+                tracking = tracker or key in (b'announce', b'announce-list')
+                pos, value = parse(pos, depth + 1, depth == 0 and key == b'info', tracking)
+                if torrent_policy:
+                    torrent_policy.observe(key, raw[start:start+2], value, info, tracking)
                 if depth == 0 and key == b'info':
                     if raw[start:start + 1] != b'd' or pos == start + 2:
                         raise ValueError('Invalid torrent info')
@@ -126,10 +169,13 @@ def torrent_hash(raw):
     end, _ = parse(0)
     if raw[:1] != b'd' or end != len(raw) or info_span is None:
         raise ValueError('Missing torrent info')
-    return hashlib.sha1(raw[info_span[0]:info_span[1]]).hexdigest()
+    info_hash = hashlib.sha1(raw[info_span[0]:info_span[1]]).hexdigest()
+    if torrent_policy:
+        torrent_policy.finish(info_hash)
+    return info_hash
 
 
-def download_torrent(response, active, monotonic, deadline):
+def download_torrent(response, active, monotonic, deadline, *, torrent_policy=None):
     chunks, length = [], 0
     for chunk in _observed_chunks(response):
         active()
@@ -147,13 +193,13 @@ def download_torrent(response, active, monotonic, deadline):
         raise TimeoutError('Torrent download deadline reached')
     raw = b''.join(chunks)
     try:
-        return raw, torrent_hash(raw)
+        return raw, torrent_hash(raw, torrent_policy=torrent_policy)
     except ValueError as error:
         _diagnostic('bencode', _VALUE_REASONS.get(str(error), 'UNKNOWN'))
         raise
 
 
-def resolve_http(locator, get, active, monotonic, deadline):
+def resolve_http(locator, get, active, monotonic, deadline, *, torrent_policy=None):
     """Resolve a bounded redirect chain without replacing the chosen locator."""
     current = locator
     for _ in range(6):
@@ -192,6 +238,8 @@ def resolve_http(locator, get, active, monotonic, deadline):
                     except ValueError as error:
                         _diagnostic('redirect', _VALUE_REASONS.get(str(error), 'UNKNOWN'), response.status_code)
                         raise
+                if torrent_policy:
+                    torrent_policy.redirect(current)
                 continue
             try:
                 response.raise_for_status()
@@ -201,7 +249,7 @@ def resolve_http(locator, get, active, monotonic, deadline):
             if response.status_code != 200:
                 _diagnostic('http', 'BODY_UNAVAILABLE', response.status_code)
                 raise ValueError('Torrent body unavailable')
-            raw, info_hash = download_torrent(response, active, monotonic, deadline)
+            raw, info_hash = download_torrent(response, active, monotonic, deadline, torrent_policy=torrent_policy)
             return raw, info_hash, ''
     _diagnostic('redirect', 'HOP_LIMIT')
     raise ValueError('Torrent redirect limit reached')

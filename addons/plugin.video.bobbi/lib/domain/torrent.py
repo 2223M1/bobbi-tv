@@ -95,6 +95,8 @@ class TorrentStream:
     sourceReleaseNote: str = ''
     # Display only: a cloud-list match can be queued despite the legacy isCached flag.
     debridListState: str = field(default='', compare=False)
+    # Exact download origin, set by the feed adapter. Never merge display labels into this.
+    publicBtOrigin: str = field(default='', compare=False)
 
 
 @dataclass

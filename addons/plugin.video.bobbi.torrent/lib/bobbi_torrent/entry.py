@@ -6,7 +6,7 @@ import sys
 from urllib.parse import parse_qsl, urlsplit
 
 from .backend import Backend, BackendError, playback_config
-from .stock import Selection, media
+from .stock import OfflineChoice, Selection, media
 from .owner import Owner
 from .resolver import Resolver, checked_expected_file
 
@@ -217,7 +217,7 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request', dict(stage='binding')) from None
     if request['request_id'] != data['request_id']:
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
-    if offline_115 and (choose_file or request['action'] != 'play_magnet' or 'expected_file' in request
+    if offline_115 and (choose_file or 'expected_file' in request or 'url' in request and 'magnet' in request
                         or prepared_session is None or prepared_session.account != data.get('_account')
                         or data.get('selection_policy') != 'exact' or data.get('is_torrent') is not True):
         raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
@@ -240,10 +240,25 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
     if offline_115:
         from .offline_115 import cached_media
         # Only the current picker may opt in, never the plugin URL.
-        owner.offline_data = dict(data, info_hash=selection.source[3:])
-        hit = cached_media(owner)
-        if hit is not None:
-            return hit
+        choice = data.pop('_offline_choice', None)
+        if choice is not None and (not isinstance(choice, OfflineChoice)
+                or choice.selection_identity != selection.source
+                or choice.info_hash != (selection.expected_hash or '')):
+            raise BackendError('TORRENT_SOURCE_CHANGED', 'source_identity_mismatch')
+        owner.offline_data = {key: data[key] for key in ('request_id', 'selection_policy', 'is_torrent',
+            'title', 'source_title', 'mode', 'ids', 'tv_data', 'anime', '_account', 'filename',
+            'fileIdx', 'file_idx', 'expected_file') if key in data}
+        if request['action'] == 'play_url':
+            from .torrent_identity import TorrentPolicy
+            if not choice or not choice.origin:
+                raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
+            # Neither an advertised hash nor an old ready entry proves this URL's contents.
+            owner.torrent_policy = TorrentPolicy(choice.origin, choice.download_identity)
+        else:
+            owner.offline_data['info_hash'] = selection.source[3:]
+            hit = cached_media(owner)
+            if hit is not None:
+                return hit
     backend = Backend(playback_config(cancelled=cancelled))
     try:
         with owner.show_progress(), requests.Session() as session:

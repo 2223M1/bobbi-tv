@@ -46,9 +46,15 @@ def test_plain_click_never_checks_or_opts_in_and_only_ready_bound_magnets_can_op
         window.prepared_session.call = lambda *_: value
         assert not picker.module.offline_115_available(window, card)
     window.prepared_session.call = lambda *_: ping(account)
-    jackett = source(type='Torrent', url='https://host/x.torrent', infoHash=HASH)
+    # A reported hash alone cannot turn a private URL into a public magnet.
+    assert not picker.module.offline_115_available(window, source(
+        type='Torrent', url='https://host/x.torrent', infoHash=HASH))
+    jackett = source(type='Torrent', url='https://nyaa.si/download/123.torrent', infoHash=HASH)
     assert picker.module.offline_115_available(window, jackett)
-    assert picker.module.offline_115_magnet(jackett) == (HASH, MAGNET)
+    assert picker.module.offline_115_source(jackett) == (HASH, '', jackett.url, 'nyaasi')
+    with pytest.raises(ValueError, match='REQUIRES_VERIFICATION'):
+        picker.module.offline_115_magnet(jackett)
+    assert picker.module.offline_115_magnet(card) == (HASH, MAGNET)
     checks = []
     window.prepared_session.call = lambda m, b: checks.append(m) or ping(account)
     assert picker.module.offline_115_available(window, card)
