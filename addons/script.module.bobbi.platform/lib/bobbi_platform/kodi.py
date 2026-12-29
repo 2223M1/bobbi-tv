@@ -44,6 +44,39 @@ def resume_position(data):
     return None, None
 
 
+def configure_torrent_input(item, url, metadata):
+    """Open only an exact local stream through VideoPlayer's abortable AVIO.
+
+    Kodi's ordinary CFileCache may wait on a blocked curl read before it can
+    seek or close. Keep the URI and native demux/decoder pipeline intact.
+    """
+    from ipaddress import ip_address
+    from urllib.parse import quote, urlsplit
+    from bobbi_core.playback_request import torrent_file_identity
+    from bobbi_core.torrent_subtitles import checked_context
+    try:
+        parts = urlsplit(url)
+        file = metadata['file']
+        path, index, btih = file['path'], file['id'], metadata['info_hash']
+        if (parts.scheme != 'http' or not parts.port or '@' in parts.netloc
+                or not ip_address(parts.hostname).is_loopback
+                or not path.lower().endswith(('.mkv', '.mp4', '.m4v', '.webm'))
+                or url != f'http://{parts.netloc}/stream/{quote(path)}?link={btih}&index={index}&play'):
+            return
+        checked_context(metadata, torrent_file_identity(btih, index, path, file['length']))
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return
+    item.setProperty('inputstream', 'inputstream.ffmpeg')
+    item.setContentLookup(False)
+    # The handoff only requests the input path. Actual codec, timing and
+    # playback are still confirmed by the player and its callbacks.
+    try:
+        import xbmc
+        xbmc.log('[BOBBI-TORRENT] input_requested=internal_ffmpeg', xbmc.LOGINFO)
+    except (ImportError, AttributeError, RuntimeError):
+        pass
+
+
 def make_item(url, data):
     import xbmcgui
     item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url)
@@ -53,6 +86,8 @@ def make_item(url, data):
             item.setContentLookup(False)
         if hasattr(item, 'setMimeType'):
             item.setMimeType(data['mime'])
+    if data.get('resolved_backend') == 'local_torrserver' and not data.get('prepared_resource_id'):
+        configure_torrent_input(item, url, data.get('_torrent'))
     video_info = dict(data.get('video_info') or {})
     if data.get('title') and 'title' not in video_info:
         video_info['title'] = data['title']

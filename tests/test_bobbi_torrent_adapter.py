@@ -1058,3 +1058,37 @@ def test_configured_backend_uses_its_own_endpoint_and_exact_stream_id(monkeypatc
         assert result['url'].startswith('http://127.0.0.1:18090/stream/')
         assert parse_qs(urlsplit(result['url']).query)=={'index':['2'],'link':[HASH]}
     assert sum(bool(body and body['action']=='add') for _,_,body in calls)==1
+
+
+@pytest.mark.parametrize('extension', ['.mkv', '.MP4', '.m4v', '.webm'])
+def test_verified_loopback_uses_builtin_demux_input_without_rewriting_media(extension):
+    from bobbi_platform.kodi import configure_torrent_input
+    from urllib.parse import quote
+    file = dict(FILE, path='File/片名 [01]'+extension)
+    path = quote(file['path'])
+    url = f"http://127.0.0.1:18762/stream/{path}?link={HASH}&index=2&play"
+    item = Item(path=url)
+    configure_torrent_input(item, url, dict(info_hash=HASH, file=file))
+    assert item.properties == {'inputstream': 'inputstream.ffmpeg'}
+    assert item.kwargs['path'] == url and not item.lookup
+
+
+@pytest.mark.parametrize('what', ['queryless','wrong-hash','index','public','userinfo','options','file','missing','unknown'])
+def test_other_streams_cannot_inherit_local_reader(what):
+    from bobbi_platform.kodi import configure_torrent_input
+    url = f"http://127.0.0.1:18762/stream/{FILE['path']}?link={HASH}&index=2&play"
+    meta = dict(info_hash=HASH, file=dict(FILE))
+    if what == 'queryless': url=url.split('?')[0]
+    if what == 'wrong-hash': url=url.replace(HASH,'f'*40)
+    if what == 'index': url=url.replace('index=2','index=1')
+    if what == 'public': url=url.replace('127.0.0.1','media.example')
+    if what == 'userinfo': url=url.replace('127.0.0.1','x@127.0.0.1')
+    if what == 'options': url+='|foo=1'
+    if what == 'file': meta['file']['path']='Different.mkv'
+    if what == 'missing': meta=None
+    if what == 'unknown':
+        meta['file']['path']=FILE['path'].replace('.mkv','.iso')
+        url=url.replace('.mkv','.iso')
+    item=Item(path=url)
+    configure_torrent_input(item,url,meta)
+    assert not item.properties

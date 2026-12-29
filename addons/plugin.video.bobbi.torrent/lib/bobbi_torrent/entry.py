@@ -125,6 +125,8 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
         if mime:
             item.setMimeType(mime)
             item.setContentLookup(False)
+        from bobbi_platform.kodi import configure_torrent_input
+        configure_torrent_input(item, result['url'], {'info_hash': result['info_hash'], 'file': result['file']})
         item.setProperty('IsPlayable', 'true')
         item.setProperty('no-ext-subs-scan', 'true')
         tag = item.getVideoInfoTag()
