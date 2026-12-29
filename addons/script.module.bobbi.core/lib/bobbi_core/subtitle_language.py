@@ -5,11 +5,16 @@ import re
 
 CHINESE_CODES = {'zh', 'chi', 'zho', 'zh-cn', 'zh-tw', 'zh-hans', 'zh-hant',
                  'zh-sg', 'zh-hk', 'chs', 'cht', 'sc', 'tc', 'gb', 'big5'}
-_CHINESE_NAME = re.compile(r'(?i)(?:\b(?:chinese|mandarin|sc|tc|gb|big5|chs|cht|jpsc|jptc|zh-hans|zh-hant)\b|简日|簡日|繁日|中字|双语|雙語|简体|繁体|繁體|简中|繁中|中文)')
+_CHINESE_NAME = re.compile(r'(?i)\b(?:chinese|mandarin|sc|tc|gb|big5|chs|cht|jpsc|jptc|zh-hans|zh-hant)\b'
+                           r'|[简簡繁][日体體中]|中字|双语|雙語|中文')
+_SIMPLIFIED = re.compile(r'(?i)\b(?:sc|gb|chs|hans|jpsc|simplified)\b|简|簡')
+_TRADITIONAL = re.compile(r'(?i)\b(?:tc|big5|cht|hant|jptc|traditional)\b|繁')
+_SCRIPT_SUFFIX = re.compile(r'(?i)\.(sc|tc|gb|big5|chs|cht|jpsc|jptc)\.(?:ass|ssa|srt|vtt)$')
+_PARTIAL = re.compile(r'(?i)\b(?:forced|commentary|signs|songs)\b|仅标识|僅標識|评论|評論|强制|強制')
 
 
-def chinese_track(streams):
-    """Prefer a full Chinese track, then simplified; never choose English by index."""
+def chinese_track(streams, *, current=None, upgrade_traditional=True):
+    """Keep full Chinese dialogue, upgrading a declared traditional default to simplified."""
     candidates = []
     if not isinstance(streams, (list, tuple)):
         return None
@@ -22,12 +27,16 @@ def chinese_track(streams):
         known_chinese = language in CHINESE_CODES
         if not known_chinese and not (language in ('', 'und', 'unknown') and _CHINESE_NAME.search(name)):
             continue
-        simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs', 'sc', 'gb') or bool(re.search(r'(?i)(?:\b(?:sc|gb|chs|hans|jpsc)\b|简)', name))
-        forced = stream.get('isforced') is True or bool(re.search(r'(?i)\b(?:forced|commentary|signs(?:\s*&\s*songs)?)\b|仅标识|僅標識|评论|評論', name))
-        # Signs/forced-only tracks do not satisfy automatic full-dialogue
-        # Chinese selection. They remain available through Kodi's manual UI.
-        if forced:
+        if stream.get('isforced') is True or _PARTIAL.search(name):
             continue
+        # A shared release title may advertise both scripts in every filename.
+        suffix = _SCRIPT_SUFFIX.search(name)
+        script = suffix[1] if suffix else name
+        simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs', 'sc', 'gb') or _SIMPLIFIED.search(script)
+        traditional = language in ('zh-tw', 'zh-hk', 'zh-hant', 'cht', 'tc', 'big5') or _TRADITIONAL.search(script)
+        active = stream['index'] == current
+        if active and (not upgrade_traditional or simplified or not traditional):
+            return stream
         bilingual = bool(re.search(r'(?i)双语|雙語|中英|bilingual|chs[&+ /]+eng|eng[&+ /]+chs', name))
-        candidates.append(((not bilingual, not simplified, stream['index']), stream))
+        candidates.append(((not simplified, not active, not bilingual, stream['index']), stream))
     return min(candidates, key=lambda item: item[0])[1] if candidates else None

@@ -23,14 +23,59 @@ def preferred_subtitle():
 
 def _choice(kind, rows, language):
     from lib.clients.subtitle.utils import subtitle_language_matches
-    if kind == 'subtitle' and language.casefold() in CHINESE_CODES:
-        return chinese_track(rows)
     options = [row for row in rows if row.get('isforced') is not True and
                (kind != 'audio' or (row.get('isimpaired') is not True and
                                     not _COMMENTARY.search(str(row.get('name') or '')))) and
                (row.get('isoriginal') is True if language == 'original'
                 else subtitle_language_matches(row.get('language'), language))]
     return options[0] if len(options) == 1 else None
+
+
+def _chinese_rows(rows, data):
+    """Recover Kodi's external labels without changing the observed stream table."""
+    if not rows:
+        return rows
+    import xbmc
+
+    marker = (getattr(xbmc, 'getLocalizedString', lambda _: '')(21602) or '(External)').casefold()
+    files = (data.get('subtitles_path') or []) if data.get('_auto_subtitles') is True else []
+    attached = {path.replace('\\', '/').rsplit('/', 1)[-1].casefold() for path in files if isinstance(path, str)}
+    hashes = {name[:32] for name in attached if re.fullmatch(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', name)}
+    tv = data.get('tv_data')
+    episode = None
+    if isinstance(tv, dict) and all(re.fullmatch('[0-9]{1,5}', str(tv.get(k))) for k in ('season', 'episode')):
+        episode = int(tv['season']), int(tv['episode'])
+    eligible, labels, sardinian = {}, set(), []
+    for row in rows:
+        name = str(row.get('name') or '').strip().casefold()
+        label = name[:-len(marker)].strip() if name.endswith(marker) else None
+        if label is None and name.endswith(('.ass', '.ssa', '.srt', '.vtt')):
+            label = name.rsplit('.', 1)[0].replace('.', ' ')
+        if episode and label is not None:
+            from bobbi_core.filename_semantics import parse_filename
+            pairs = parse_filename(name).episode_pairs()
+            if pairs and episode not in pairs:
+                continue  # A stale external track cannot satisfy this episode.
+        if label is not None:
+            language = str(row.get('language') or '').casefold()
+            if language == 'srd':
+                sardinian.append((row['index'], label[:-3] if label.endswith(' sc') else label))
+            elif language in ('', 'und', 'unknown') or language in CHINESE_CODES:
+                if hashes and re.fullmatch('[a-f0-9]{32}', label):
+                    if label not in hashes:
+                        continue  # Kodi can retain the previous item's cache name.
+                    row = dict(row, language='zho')
+                labels.add(label)
+        eligible[row['index']] = row
+
+    # Stock Kodi consumes .sc as ISO 639-1 Sardinian. Require a companion
+    # .tc with the same external label or the actual automatic .sc attachment.
+    if len(sardinian) == 1:
+        index, label = sardinian[0]
+        supplied = not label and any(path.endswith(('.sc.ass', '.sc.ssa', '.sc.srt')) for path in attached)
+        if supplied or (label + ' tc').strip() in labels:
+            eligible[index] = dict(eligible[index], language='sc')
+    return list(eligible.values())
 
 
 def _audio():
@@ -67,6 +112,8 @@ class PlaybackSubtitleController:
         self.started = self.due = now
         self.revision = None
         self.baseline = None
+        self.empty_visible = None
+        self.resuming = False
         self.audio_language = self.subtitle_language = None
         self.stop = Event()
         self.audio_checked = self.searched = self.candidate_seen = False
@@ -80,14 +127,10 @@ class PlaybackSubtitleController:
             return
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
-            if any(resume_position(row['data'])):
-                # A resume can restore a manual track or Off. Do not reset either.
-                self.audio_checked = True
-                self.finish()
-                return
+            self.resuming = any(resume_position(row['data']))
         now = owner.session.clock()
         age = now - self.started
-        if age > 2 or row.get('manual_audio'):
+        if self.resuming or age > 2 or row.get('manual_audio'):
             self.audio_checked = True
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
@@ -130,6 +173,33 @@ class PlaybackSubtitleController:
         if (default and chosen and chosen['index'] != audio['current']
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc('Player.SetAudioStream', dict(playerid=audio['player'], stream=chosen['index']))
+
+    def _startup_selection(self, table):
+        """A switch after the first real index wins, including a phone selecting a default."""
+        visible, index, rows = table['visible'], table['current'], table['rows']
+        if not rows and self.baseline is None:
+            if self.empty_visible not in (None, visible):
+                self.finish()
+                return False
+            self.empty_visible = visible
+            return True
+        selected = next((r for r in rows if type(index) is int and r['index'] == index), None)
+        if self.baseline is not None:
+            was_visible, previous = self.baseline
+            if visible != was_visible or (selected and index != previous):
+                self.finish()
+                return False
+        if not selected:
+            # The selected index can lag a populated table or briefly disappear.
+            return False
+        self.baseline = visible, index
+        # Kodi may automatically show a non-default forced stream. Without a
+        # declared default only the first ordinary row is a plausible fallback.
+        if (selected.get('isforced') is not True and selected.get('isdefault') is not True
+                and (selected is not rows[0] or any(r.get('isdefault') is True for r in rows))):
+            self.finish()
+            return False
+        return True
 
     def _check(self, owner, row, age):
         from bobbi_platform.kodi import rpc
@@ -190,7 +260,9 @@ class PlaybackSubtitleController:
 
         def permitted(language):
             if (not language or self.subtitle_language not in (None, language) or self.stop.is_set()
-                    or row.get('manual_subtitle') or data.get('_manual_subtitles') or data.get('subtitles_path')):
+                    or (self.resuming and language.casefold() not in CHINESE_CODES)
+                    or row.get('manual_subtitle') or data.get('_manual_subtitles')
+                    or (data.get('subtitles_path') and data.get('_auto_subtitles') is not True)):
                 self.finish()
                 return False
             return True
@@ -200,31 +272,21 @@ class PlaybackSubtitleController:
             return
         self.subtitle_language = language
         before = read('subtitle')
-        state = before['visible'], before['current']
-        # Kodi caches the current index separately from the stream list. A
-        # populated list with no matching index is still initializing.
-        index = before['current']
-        indexed = type(index) is int and any(r['index'] == index for r in before['rows'])
-        if self.baseline is not None:
-            visible, previous = self.baseline
-            if before['visible'] != visible or (indexed and index != previous):
-                self.finish()
-                return
-        if indexed:
-            self.baseline = state
-        elif before['rows'] or self.baseline is not None:
-            return  # A truly empty table can still use external discovery.
-        default_indices = {r['index'] for r in before['rows'] if r.get('isdefault') is True}
-        if before['visible'] and default_indices and before['current'] not in default_indices:
-            self.finish()  # Kodi already has a visible non-default choice.
+        if not self._startup_selection(before):
             return
-        choice = _choice('subtitle', before['rows'], language)
+        chinese = language.casefold() in CHINESE_CODES
+        # A restored hidden dialogue track is remembered Off. An absent
+        # subtitle, foreign default or forced-only stream can still need help.
+        current_index = before['current'] if before['visible'] or self.resuming else None
+        choice = (chinese_track(_chinese_rows(before['rows'], data), current=current_index,
+                                upgrade_traditional=before['visible'])
+                  if chinese else _choice('subtitle', before['rows'], language))
         candidate = row.get('subtitle')
         if choice:
-            if state == (True, choice['index']):
+            if current_index == choice['index']:
                 self.finish()
                 return
-        elif language.casefold() not in CHINESE_CODES:
+        elif not chinese:
             return
         elif not candidate:
             # An empty first table is common with slow demuxers. Overlap the
@@ -235,19 +297,25 @@ class PlaybackSubtitleController:
             return
         elif age < _EMBEDDED_GRACE:
             return
-        if read('subtitle')['proof'] != before['proof']:
-            return
-        if not permitted(preferred_subtitle()) or not current():
-            return
         if not choice:
             from bobbi_core.manual_subtitle import matches
+            if not permitted(preferred_subtitle()) or not current():
+                return
             if (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)
                     or not matches(candidate['file'], candidate)):
                 self.finish()
                 owner.host.report('SUBTITLE_CANDIDATE_CHANGED')
                 return
-            if not current() or not permitted(preferred_subtitle()):
-                return
+        # Read again after file verification. Yatse can switch tracks without
+        # going through the OSD or waiting for the next AVChange callback.
+        after = read('subtitle')
+        if not self._startup_selection(after) or after['proof'] != before['proof']:
+            return
+        if not choice and (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)):
+            self.finish()
+            return
+        if not permitted(preferred_subtitle()) or not current():
+            return
         # Never replay an uncertain setter. A user action after this point wins.
         self.finish()
         if choice:
