@@ -18,7 +18,7 @@ from test_standard_product import handoff, product
 
 
 @pytest.fixture
-def rolling(product, ready, replay, tmp_path, monkeypatch):
+def rolling(product, ready, replay, tmp_path, monkeypatch, request):
     """Resolve through the real lane, then cross the real resident owner queue."""
     actor = product.actor
     actor.session.accounts = ready.accounts
@@ -33,13 +33,14 @@ def rolling(product, ready, replay, tmp_path, monkeypatch):
     # actual prepared client before starting the post-AV worker.
     monkeypatch.setattr(preparation_client, 'call', bound_call)
     bridge = Host(tmp_path / 'bridge', plugin_root=tmp_path, profile_current=actor.host.check_profile)
+    request.addfinalizer(bridge.runtime.close)
     bridge.accounts = ready.accounts
     bridge.bind_owner(actor.dispatch)
     state = SimpleNamespace(enabled=True, calls=[], actor=actor, bridge=bridge, playback=playback,
                             intake=Intake(queue.ledger), queue=queue, product=product)
     actor.session.next_policy = lambda prefetch: state.enabled if prefetch else not state.enabled
 
-    def request(method, message, scope):
+    def accept(method, message, scope):
         ready.accounts.require_current(scope)
         state.calls.append((method, deepcopy(message)))
         assert method in ('advance', 'prepare')
@@ -49,7 +50,7 @@ def rolling(product, ready, replay, tmp_path, monkeypatch):
             reply = intake.accept_advance(message) if method == 'advance' else intake.accept(message)
             return dict(component=descriptor(), **reply)
 
-    bridge.bind_preparation(SimpleNamespace(request=request))
+    bridge.bind_preparation(SimpleNamespace(request=accept))
     actor.prepared_session = from_host(bridge, ready.account)
     actor.prepared_request = RID
 
