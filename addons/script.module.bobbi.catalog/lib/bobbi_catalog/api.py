@@ -1,8 +1,11 @@
 """Narrow official share-read API. Credentials never leave the box/API origin."""
+from collections import OrderedDict
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import socket
+from threading import Lock
 import time
 import urllib.error
 import urllib.parse
@@ -12,54 +15,50 @@ from bobbi_platform.paths import profile
 MAX_RESPONSE = 2 * 1024 * 1024
 _SHARE_DIR_TTL = 120
 _SHARE_FLAT_TTL = 7200
-_SHARE_CACHE_MAX = 256
-_SHARE_SLOTS = 64
-_GLOBAL_SHARE_CACHE = {}
+_SHARE_CACHE_MAX = 64
+_SHARE_PAGE_BYTES = 32768
+_PRIVATE = re.compile(r'://|%2f%2f|(?:api[_-]?key|token|authorization|password|cookie)\s*[:=]', re.I)
 
 
-def clear_global_share_cache():
-    _GLOBAL_SHARE_CACHE.clear()
+def share_cache_key(scope, path, share, params):
+    """Partition by the captured account generation. Never store a share password."""
+    parts = [scope['account_id'], scope['epoch'], path, share['code'], share['password'], params]
+    return sha256(json.dumps(parts, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _share_cache_get(cache_key, now):
-    entry = _GLOBAL_SHARE_CACHE.get(cache_key)
-    if entry is not None:
-        exp, payload = entry
-        if now < exp:
-            return payload
-        _GLOBAL_SHARE_CACHE.pop(cache_key, None)
-    try:
-        import hashlib
-        import xbmcgui
-        slot = int(hashlib.sha256(cache_key.encode('utf-8')).hexdigest(), 16) % _SHARE_SLOTS
-        raw = xbmcgui.Window(10000).getProperty('Bobbi.GlobalShare.' + str(slot))
-        if raw:
-            stored_key, exp, payload = json.loads(raw)
-            if stored_key == cache_key and isinstance(exp, (int, float)) and now < exp and isinstance(payload, dict):
-                _GLOBAL_SHARE_CACHE[cache_key] = (exp, payload)
-                return payload
-    except Exception:
-        pass
-    return None
+class ShareReadCache:
+    """One Host, no global window properties. Only normalized display rows enter."""
+    def __init__(self, current):
+        self.current, self.lock = current, Lock()
+        self.pages = OrderedDict()
 
+    def clear(self):
+        with self.lock:
+            self.pages.clear()
 
-def _share_cache_put(cache_key, payload, ttl, now):
-    if not isinstance(payload, dict):
-        return
-    if len(_GLOBAL_SHARE_CACHE) >= _SHARE_CACHE_MAX:
-        oldest = min(_GLOBAL_SHARE_CACHE, key=lambda k: _GLOBAL_SHARE_CACHE[k][0])
-        _GLOBAL_SHARE_CACHE.pop(oldest, None)
-    exp = now + ttl
-    _GLOBAL_SHARE_CACHE[cache_key] = (exp, payload)
-    try:
-        import hashlib
-        import xbmcgui
-        encoded = json.dumps([cache_key, exp, payload], ensure_ascii=False, separators=(',', ':'))
-        if len(encoded) <= 262144:
-            slot = int(hashlib.sha256(cache_key.encode('utf-8')).hexdigest(), 16) % _SHARE_SLOTS
-            xbmcgui.Window(10000).setProperty('Bobbi.GlobalShare.' + str(slot), encoded)
-    except Exception:
-        pass
+    def get(self, key, refresh=False):
+        with self.lock:
+            if refresh:
+                self.pages.pop(key, None)
+                return None
+            entry = self.pages.get(key)
+            if entry is None:
+                return None
+            if time.monotonic() >= entry[0]:
+                del self.pages[key]
+                return None
+            self.pages.move_to_end(key)
+        return json.loads(entry[1])
+
+    def put(self, key, value, ttl):
+        text = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+        if len(text.encode()) > _SHARE_PAGE_BYTES or _PRIVATE.search(text):
+            return
+        with self.lock:
+            self.pages[key] = time.monotonic() + ttl, text
+            self.pages.move_to_end(key)
+            while len(self.pages) > _SHARE_CACHE_MAX:
+                self.pages.popitem(last=False)
 
 
 class ShareError(RuntimeError):
@@ -115,10 +114,11 @@ class Client:
                 raise ValueError()
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
             raise ShareError('login_required') from None
-        self._custom_opener = opener is not None
+        self.read_cache = None
         self.opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def get(self, path, share, params, deadline, cancelled=None, no_cache=False):
+        """Always perform IO here. Caching belongs to parsed listings only."""
         def guard():
             if cancelled is not None and (cancelled.is_set() if hasattr(cancelled, 'is_set') else cancelled()):
                 raise ShareError('cancelled')
@@ -129,14 +129,6 @@ class Client:
         remaining = guard()
         if path not in ('/share/search', '/share/snap', '/os_linux/2.0/share/downurl'):
             raise ShareError('invalid_locator')
-        cacheable = (getattr(self, '_custom_opener', True) is False and not no_cache and path in ('/share/search', '/share/snap'))
-        cache_key = ''
-        if cacheable:
-            param_sig = '&'.join(f'{k}={params[k]}' for k in sorted(params))
-            cache_key = f"{path}|{share['code']}|{share['password']}|{param_sig}"
-            cached = _share_cache_get(cache_key, time.time())
-            if cached is not None:
-                return cached
         values = dict(share_code=share['code'], receive_code=share['password'], **params)
         base = 'https://webapi.115.com'
         if path == '/os_linux/2.0/share/downurl':
@@ -207,13 +199,41 @@ class Client:
         data = result.get('data')
         if not isinstance(data, dict):
             raise ShareError('invalid_response')
-        if cacheable and cache_key:
-            ttl = _SHARE_DIR_TTL if path == '/share/snap' else _SHARE_FLAT_TTL
-            _share_cache_put(cache_key, data, ttl, time.time())
         return data
 
+    def _listing(self, path, share, params, deadline, cancelled, parse, *, fresh=False):
+        cache = getattr(self, 'read_cache', None)
+        if cache is None or self.account_scope is None:
+            return parse(self.get(path, share, params, deadline, cancelled, **({'no_cache': True} if fresh else {})))
+
+        def check():
+            if (not cache.current(self.account_scope) or cancelled is not None and
+                    (cancelled.is_set() if hasattr(cancelled, 'is_set') else cancelled())):
+                raise ShareError('cancelled')
+            if time.monotonic() >= deadline:
+                raise ShareError('deadline')
+
+        check()
+        key = share_cache_key(self.account_scope, path, share, params)
+        result = cache.get(key, refresh=fresh)
+        if result is None:
+            data = self.get(path, share, params, deadline, cancelled, no_cache=fresh)
+            result = parse(data)
+            check()
+            directory = path == '/share/snap'
+            rows = result['rows'] if directory else result
+            # A malformed or partially parsed page is never a warm answer.
+            if len(rows) == len(data['list']):
+                cache.put(key, result, _SHARE_DIR_TTL if directory else _SHARE_FLAT_TTL)
+        check()
+        return result
+
     def search(self, share, query, deadline, cancelled=None):
-        data = self.get('/share/search', share, dict(cid='', search_value=query, offset=0, limit=100), deadline, cancelled)
+        return self._listing('/share/search', share, dict(cid='', search_value=query, offset=0, limit=100),
+                             deadline, cancelled, self._search_rows)
+
+    @staticmethod
+    def _search_rows(data):
         values = data.get('list')
         if not isinstance(values, list):
             raise ShareError('invalid_response')
@@ -228,9 +248,11 @@ class Client:
                 continue
             if not re.fullmatch(r'\d{1,32}', fid) or not isinstance(name, str) or size <= 0:
                 continue
-            if len(name) > 1024 or re.search(r'[\x00-\x1f\x7f]', name):
+            if not name or len(name) > 1024 or re.search(r'[\x00-\x1f\x7f]', name) or _PRIVATE.search(name):
                 continue
             rows.append(dict(fid=fid, name=name, size=size))
+        if values and not rows and any(not isinstance(row, dict) or not row.get('cid') for row in values):
+            raise ShareError('invalid_response')
         return rows
 
     def resolve(self, share, row, deadline):
@@ -284,8 +306,11 @@ class Client:
         if (not re.fullmatch(r'\d{1,32}', str(parent)) or type(offset) is not int or offset < 0
                 or type(limit) is not int or not 1 <= limit <= 100):
             raise ShareError('invalid_locator')
-        data = self.get('/share/snap', share, dict(cid=str(parent), offset=offset, limit=limit),
-                        deadline, cancelled, **({'no_cache': True} if fresh else {}))
+        return self._listing('/share/snap', share, dict(cid=str(parent), offset=offset, limit=limit),
+                             deadline, cancelled, lambda data: self._directory_rows(data, limit), fresh=fresh)
+
+    @staticmethod
+    def _directory_rows(data, limit):
         values = data.get('list')
         if not isinstance(values, list) or len(values) > limit:
             raise ShareError('invalid_response')

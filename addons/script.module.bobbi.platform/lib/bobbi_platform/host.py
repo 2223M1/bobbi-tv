@@ -63,6 +63,7 @@ class Host:
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
         self.shared_directory = None
+        self.share_reads = None
         self.catalog = None  # Opt-in personal directory index; no startup IO.
         self.catalog_open = Lock()
         self.server_inbox, self.index_worker = deque(maxlen=64), None
@@ -127,6 +128,19 @@ class Host:
         # global Stop, so a late account callback must never stop a new film.
         self.account_changes.set()
         self._owner_wake.set()
+        if getattr(self, 'share_reads', None) is not None:
+            self.share_reads.clear()
+
+    def _share_reader(self, expected):
+        """Only the profile owner can share normalized rows between requests."""
+        from bobbi_catalog.api import Client, ShareReadCache
+        client = Client(session=self.accounts.credentials(expected), account_scope=expected)
+        with self.lock:
+            if self.share_reads is None:
+                self.share_reads = ShareReadCache(lambda account: not self.stopping.is_set()
+                    and self.check_profile() and self.accounts.is_current(account))
+            client.read_cache = self.share_reads
+        return client
 
     def _shares(self):
         with self.lock:
@@ -311,9 +325,8 @@ class Host:
             raise AccountError('ACCOUNT_SCOPE_INVALID')
         expected = self.accounts.require_current(body['account'])
         selected = {key: body[key] for key in ('locator', 'guid', 'title', 'size', 'media')}
-        from bobbi_catalog.api import Client
         from bobbi_core.share_subtitles import fetch_candidate
-        client = Client(session=self.accounts.credentials(expected), account_scope=expected)
+        client = self._share_reader(expected)
         candidate = fetch_candidate(selected, context, deadline,
                                    lambda: cancelled() or not self.check_profile(), client=client,
                                    account_guard=lambda: self.accounts.is_current(expected),
@@ -510,7 +523,6 @@ class Host:
         if action == 'share_search' and set(body) == {'account', 'share', 'query'}:
             import json
             import re
-            from bobbi_catalog.api import Client
             expected = self.accounts.require_current(body['account'])
             share, query = body['share'], body['query']
             if (not isinstance(share, dict)
@@ -521,7 +533,7 @@ class Host:
                     or not isinstance(query, str) or not 1 <= len(query) <= 1024
                     or re.search(r'[\x00-\x1f\x7f]', query)):
                 raise ValueError('SHARE_SEARCH_FIELDS')
-            client = Client(session=self.accounts.credentials(expected), account_scope=expected)
+            client = self._share_reader(expected)
             rows = client.search({'code': share['code'], 'password': share['password']}, query,
                 deadline=time.monotonic() + 6,
                 cancelled=lambda: self.stopping.is_set() or not self.accounts.is_current(expected))
@@ -942,6 +954,9 @@ class Host:
         if getattr(self, '_shutdown_complete', False):
             return
         self.stopping.set()
+        if getattr(self, 'share_reads', None) is not None:
+            self.share_reads.clear()
+            self.share_reads = None
         self.idle = False
         errors = []
         def report(code):

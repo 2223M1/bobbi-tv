@@ -1,12 +1,11 @@
 """Indexed public provenance, bounded share reads, and stable selection records."""
-import hashlib
 import json
 from pathlib import Path
 import re
 import sqlite3
 import time
 
-from .api import Client, ShareError
+from .api import Client, ShareError, share_cache_key
 from .identity import matches, normalized, queries, terms
 from .routing import eligible_text, route_order
 
@@ -233,17 +232,17 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
         if not planned or not query_values:
             return []
         guard(work_deadline, cancelled)
-        api = client or (client_factory() if client_factory is not None else Client())
         from bobbi_core.share_failure import account_scope, card_state, card_tuple
+        captured_scope = account_scope(reader=share_reader, timeout=min(.2, max(0, work_deadline-time.monotonic())))
+        if captured_scope:
+            captured_scope = dict(captured_scope)
+        guard(work_deadline, cancelled)
+        api = client or (client_factory() if client_factory is not None else Client())
         cache = Cache(cache_path, deadline, cancelled)
-        # A previously cached search hit can refer to the only link we
-        # already know was revoked. Keep that exact card for manual retry
-        # without letting it consume the group's healthy mirror slot.
+        # A cached revoked card must not consume a healthy mirror's slot.
+        # Use the same account epoch for lookup and recommendation.
         revoked = {}
-        mirror_scope = None
-        if (share_reader is not None and any(len(route['shares']) > 1 for route in planned)
-                and cache.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='share_outcomes'").fetchone()):
-            mirror_scope = account_scope(reader=share_reader, timeout=min(.1, max(0, work_deadline-time.monotonic())))
+        reused = False
         for route in planned:
             missing = set()
             for share in route['shares'][:3]:
@@ -252,15 +251,17 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
                     if time.monotonic() >= work_deadline or requests >= 8:
                         break
                     guard(work_deadline, cancelled)
-                    key = hashlib.sha256((share['code'] + ':' + share['password'] + ':' + query).encode()).hexdigest()
-                    cached = cache.get(key)
+                    key = share_cache_key(captured_scope, '/share/search', share, query) if captured_scope else None
+                    cached = cache.get(key) if key else None
+                    reused |= cached is not None
                     if cached is None:
                         requests += 1
                         try:
                             rows = api.search(share, query, work_deadline, cancelled)
                             guard(work_deadline, cancelled)
                             cached = dict(rows=rows)
-                            searches.append((key, cached, 21600 if rows else 600))
+                            if key:
+                                searches.append((key, cached, 21600 if rows else 600))
                         except ShareError as error:
                             failures.append(error.code)
                             if error.code in ('login_required', 'cancelled', 'deadline'):
@@ -271,8 +272,6 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
                                 if error.code == 'login_required':
                                     work_deadline = time.monotonic()
                                 break
-                            if error.code == 'share_unavailable':
-                                searches.append((key, {'rows': [], 'failure': error.code}, 900))
                             break
                     for row in cached.get('rows', []):
                         if time.monotonic() >= work_deadline or len(result) >= 16:
@@ -290,10 +289,10 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
                         if catalogue == CATALOG:
                             from .collection_labels import membership
                             entry['sourceLibraries'] = membership(route['group'])
-                        if mirror_scope and len(route['shares']) > 1:
+                        if captured_scope and len(route['shares']) > 1:
                             from bobbi_core.share_failure import known_result
                             evidence = card_tuple(entry, spec['media_key'])
-                            if known_result(cache.db, evidence, mirror_scope) == 'share_revoked':
+                            if known_result(cache.db, evidence, captured_scope) == 'share_revoked':
                                 missing.add(unique)
                                 if len(revoked) < 16:
                                     revoked[entry['guid']] = entry, item
@@ -314,10 +313,16 @@ def search(spec, deadline, cancelled, catalogue=CATALOG, cache_path=CACHE, clien
             selections.append((entry['guid'], spec['media_key'], item))
             result.append(entry)
         guard(deadline, cancelled)
-        cache.persist(searches, selections)
         # Resolve display scope at publication, not before slow network IO.
         scope = account_scope(include_signed_out=True, reader=share_reader,
                               timeout=min(.2, max(0, deadline-time.monotonic())))
+        if scope != captured_scope:
+            # Live public matches can still receive the new account's overlay.
+            # A previous login's cached answers cannot contribute to it.
+            if reused or revoked:
+                return []
+            searches.clear()
+        cache.persist(searches, selections)
         for entry in result:
             state = card_state(cache.db, card_tuple(entry, spec['media_key']), scope)
             if state:

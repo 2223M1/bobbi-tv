@@ -132,8 +132,10 @@ def test_real_qq_cached_failure_uses_supplied_reader_without_platform_lookup(tmp
     with closing(qq.Cache(cache_path)) as cache:
         failure.record_result(cache.db, IDENTITY, SCOPE, time.time(), 'share_revoked')
     assert search(reader)[0]['shareFailure'] == 'share_revoked'
-    assert not search(None)[0].get('shareFailure')  # Unknown scope cannot expose another account's overlay.
     assert calls == ['remote']
+    assert not search(None)[0].get('shareFailure')  # Unknown scope cannot expose another account's overlay.
+    # Unknown scope must not reuse a previous reader's account-bound search.
+    assert calls == ['remote', 'remote']
 
 
 def test_diagnostic_query_is_bound_and_cannot_recapture_after_profile_change(tmp_path):
