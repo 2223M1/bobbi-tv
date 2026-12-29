@@ -247,6 +247,16 @@ class PreparationHost:
         result = lease.playback_subtitles.read(key, root, deadline, stopped)
         return result if result and not stopped() else None
 
+    def playback_hdr(self, row, cancelled):
+        """Only the resident information dialog can request static video facts."""
+        lease = self._playback_lease(row['account'])
+        if lease is None:
+            return None
+        stopped = lambda: self.stop.is_set() or cancelled() or not lease.valid()
+        source = lease.playback_subtitles
+        result = source.qualifier.playback_hdr(row, source.provider_factory, stopped)
+        return result if not stopped() else None
+
     def request(self, method, body, scope):
         from .capabilities import descriptor
         if self.stop.is_set() or self.current() is not True:

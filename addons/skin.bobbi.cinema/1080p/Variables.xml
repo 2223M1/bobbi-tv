@@ -541,7 +541,15 @@
     <value condition="Integer.IsGreater(Player.Process(video.bit.depth),0)">$INFO[VideoPlayer.VideoCodec] · $INFO[Player.Process(video.bit.depth)] bit</value>
     <value>$INFO[VideoPlayer.VideoCodec]</value>
   </variable>
+  <expression name="ProcessNativeDV">Integer.IsGreater(Player.Process(video.dovi.profile),0) | String.IsEqual(Player.Process(video.dovi.el.type),FEL) | String.IsEqual(Player.Process(video.dovi.el.type),MEL) | String.StartsWith(Player.Process(video.dovi.el.type),Full) | String.StartsWith(Player.Process(video.dovi.el.type),Minimum)</expression>
+  <expression name="ProcessL6Light">!String.IsEqual(Player.Process(video.dovi.has.l6),0) + Integer.IsGreater(Player.Process(video.dovi.l6.max.cll),0)</expression>
+  <expression name="ProcessHDRLight">!String.IsEqual(Player.Process(video.hdr.type),SDR) + !String.IsEqual(Player.Process(video.hdr.has.cll),0) + Integer.IsGreater(Player.Process(video.hdr.max.cll),0)</expression>
+  <variable name="ProcessStaticLabel">
+    <value condition="String.IsEqual($LOCALIZE[31459],en)">Static light levels</value>
+    <value>静态亮度</value>
+  </variable>
   <variable name="BobbiSourceHDR">
+    <value condition="String.IsEmpty(Player.Process(video.source.hdr.type))">$INFO[VideoPlayer.HdrType]</value>
     <value condition="!String.IsEmpty(Player.Process(video.source.additional.hdr.type)) + !String.IsEqual(Player.Process(video.source.hdr.type),Player.Process(video.source.additional.hdr.type))">$INFO[Player.Process(video.source.hdr.type)]$INFO[Player.Process(video.source.additional.hdr.type),  +  ,]</value>
     <value>$INFO[Player.Process(video.source.hdr.type)]</value>
   </variable>

@@ -111,6 +111,9 @@ class OsdProperties:
     INTRO_END = "Bobbi.OSD.IntroEnd"
     AUDIO_BADGE = "Bobbi.OSD.AudioBadge"
     SOURCE_AUDIO = "Bobbi.OSD.SourceAudio"
+    DV_CONFIG = "Bobbi.OSD.DVConfig"
+    STATIC_LIGHT = "Bobbi.OSD.StaticLight"
+    HDMI_SIGNAL = "Bobbi.OSD.HDMISignal"
     CAST_ART = "Bobbi.OSD.CastArt."
     STREAM_VIEW = "Bobbi.OSD.StreamView"
     STREAM_STATUS = "Bobbi.OSD.StreamStatus"
@@ -278,6 +281,9 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.INTRO_END, "osd", transient=True, description="Intro end in seconds"),
     HomePropertyKey(OsdProperties.AUDIO_BADGE, "osd", transient=True, description="Current audio track format"),
     HomePropertyKey(OsdProperties.SOURCE_AUDIO, "osd", transient=True, description="Formats available on this file"),
+    HomePropertyKey(OsdProperties.DV_CONFIG, "osd", transient=True, description="Verified HEVC Dolby configuration"),
+    HomePropertyKey(OsdProperties.STATIC_LIGHT, "osd", transient=True, description="File MaxCLL and MaxFALL in nits"),
+    HomePropertyKey(OsdProperties.HDMI_SIGNAL, "osd", transient=True, description="HDMI EOTF at process dialog open"),
     HomePropertyKey(OsdProperties.CAST_ART, "osd", transient=True, is_prefix=True, description="Cached cast portraits for the current video"),
     HomePropertyKey(OsdProperties.STREAM_VIEW, "osd", transient=True, description="Current track page token"),
     HomePropertyKey(OsdProperties.STREAM_STATUS, "osd", transient=True, description="Track page count or empty status"),

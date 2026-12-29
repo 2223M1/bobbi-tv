@@ -12,6 +12,27 @@ _MAX_AUDIO = 24
 _TITLE_BYTES = 1800
 
 
+def hdmi_signal():
+    """Snapshot the transmitter only when its two read-only reports agree."""
+    from pathlib import Path
+    from .power_menu import _read_sysfs_line
+
+    hdmi = Path('/sys/class/amhdmitx/amhdmitx0')
+    status = _read_sysfs_line(hdmi / 'hdmi_hdr_status')
+    value = {'DolbyVision-Std': 'DV-Std', 'DolbyVision-Lowlatency': 'DV-LL',
+             'HDR10-GAMMA_ST2084': 'HDR10', 'HDR10Plus-VSIF': 'HDR10+',
+             'HDR10-GAMMA_HLG': 'HLG', 'SDR': 'SDR'}.get(status)
+    if not value:
+        return ''
+    try:
+        with (hdmi / 'config').open(encoding='ascii', errors='replace') as stream:
+            config = stream.read(4097)
+    except OSError:
+        return ''
+    formats = [line[5:].strip() for line in config.splitlines() if line.startswith('EOTF:')]
+    return value if len(config) <= 4096 and formats == [value] else ''
+
+
 def _text(value, limit=128):
     if not isinstance(value, str):
         return ''

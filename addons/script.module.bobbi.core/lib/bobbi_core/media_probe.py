@@ -170,14 +170,20 @@ class _HeaderRanges:
 
 
 def _container_headers(budget):
-    from bobbi_core.matroska_qualification import inspect_headers, UnsupportedLayout
+    from bobbi_core.matroska_qualification import Headers, UnsupportedLayout
     ranges = _HeaderRanges(budget)
     prefix = b''.join(ranges.chunks(0, min(8, budget.size) - 1))
     if prefix.startswith(b'\x1a\x45\xdf\xa3'):
         try:
-            return inspect_headers(ranges, 0, native=True)
+            headers = Headers(ranges, 0, native=True)
+            result = headers.inspect()
         except UnsupportedLayout as error:
+            error.stage, error.element_id = headers.stage, headers.last_element
             raise ProbeError('MATROSKA_HEADER_UNSUPPORTED') from error
+        if headers.hevc:
+            from .matroska_hdr import static_hdr
+            result['static_hdr'] = static_hdr(headers, ranges.windows)
+        return result
     if prefix[4:] == b'ftyp':
         from bobbi_core.mp4_qualification import inspect_movie
         return inspect_movie(ranges)

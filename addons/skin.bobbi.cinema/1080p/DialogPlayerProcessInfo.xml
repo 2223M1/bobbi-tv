@@ -1,6 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
   <depth>DepthOSD</depth>
+  <onload>ClearProperty(Bobbi.OSD.DVConfig,Home)</onload>
+  <onload>ClearProperty(Bobbi.OSD.StaticLight,Home)</onload>
+  <onload>ClearProperty(Bobbi.OSD.HDMISignal,Home)</onload>
+  <onload condition="Player.HasVideo + $EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiProcessInfo)</onload>
+  <onunload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiCloseInfo)</onunload>
   <include content="PanelOpen"><param name="slide">0,18</param></include>
   <controls>
     <control type="image">
@@ -134,7 +139,7 @@
             <param name="h">34</param>
             <param name="label">$LOCALIZE[31877]</param>
             <param name="value">$VAR[BobbiSourceHDR]</param>
-            <param name="visible">!String.IsEmpty(Player.Process(video.source.hdr.type))</param>
+            <param name="visible">!String.IsEmpty(Player.Process(video.source.hdr.type)) | !String.IsEmpty(VideoPlayer.HdrType)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
@@ -146,13 +151,19 @@
             <param name="h">34</param>
             <param name="label">$LOCALIZE[31799]</param>
             <param name="value">$INFO[Player.Process(video.dovi.profile),Profile , ]$VAR[BobbiEnhancementLayer]$INFO[Player.Process(video.dovi.meta.version),  ·  CM ,]</param>
-            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0) | String.IsEqual(Player.Process(video.dovi.el.type),FEL) | String.IsEqual(Player.Process(video.dovi.el.type),MEL) | String.StartsWith(Player.Process(video.dovi.el.type),Full) | String.StartsWith(Player.Process(video.dovi.el.type),Minimum)</param>
+            <param name="visible">$EXP[ProcessNativeDV]</param>
+          </include>
+          <include content="OSDTelemetryRow">
+            <param name="h">34</param>
+            <param name="label">$LOCALIZE[31799]</param>
+            <param name="value">$INFO[Window(Home).Property(Bobbi.OSD.DVConfig)]</param>
+            <param name="visible">!$EXP[ProcessNativeDV] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.DVConfig))</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
             <param name="label">$LOCALIZE[31879]</param>
             <param name="value">$INFO[Player.Process(video.dovi.l1.min.nits),最小 , nits]$INFO[Player.Process(video.dovi.l1.avg.nits),  ·  平均 , nits]$INFO[Player.Process(video.dovi.l1.max.nits),  ·  最大 , nits]</param>
-            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0)</param>
+            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0) + !String.IsEmpty(Player.Process(video.dovi.l1.max.nits)) + [Integer.IsGreater(Player.Process(video.dovi.l1.max.nits),0) | Integer.IsGreater(Player.Process(video.dovi.l1.max.pq),0)]</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
@@ -164,25 +175,37 @@
             <param name="h">34</param>
             <param name="label">L6 / MaxCLL</param>
             <param name="value">$INFO[Player.Process(video.dovi.l6.max.cll),MaxCLL , nits]$INFO[Player.Process(video.dovi.l6.max.fall),  ·  MaxFALL , nits]</param>
-            <param name="visible">Integer.IsGreater(Player.Process(video.dovi.profile),0)</param>
+            <param name="visible">$EXP[ProcessL6Light]</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
             <param name="label">$LOCALIZE[31881]</param>
             <param name="value">$INFO[Player.Process(video.hdr.min.lum),, ]$INFO[Player.Process(video.hdr.max.lum),– , nits]$INFO[Player.Process(video.hdr.colour.primaries),  ·  ,]</param>
-            <param name="visible">!String.IsEqual(Player.Process(video.hdr.type),SDR) + !String.IsEmpty(Player.Process(video.hdr.max.lum))</param>
+            <param name="visible">!String.IsEqual(Player.Process(video.hdr.type),SDR) + !String.IsEqual(Player.Process(video.hdr.has.mdcv),0) + Integer.IsGreater(Player.Process(video.hdr.max.lum),0)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
             <param name="label">MaxCLL / FALL</param>
             <param name="value">$INFO[Player.Process(video.hdr.max.cll),,]$INFO[Player.Process(video.hdr.max.fall), / , nits]</param>
-            <param name="visible">!String.IsEqual(Player.Process(video.hdr.type),SDR) + !String.IsEmpty(Player.Process(video.hdr.max.cll))</param>
+            <param name="visible">$EXP[ProcessHDRLight]</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">34</param>
-            <param name="label">$LOCALIZE[31882]</param>
+            <param name="label">$VAR[ProcessStaticLabel]</param>
+            <param name="value">$INFO[Window(Home).Property(Bobbi.OSD.StaticLight)]</param>
+            <param name="visible">!$EXP[ProcessL6Light] + !$EXP[ProcessHDRLight] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StaticLight))</param>
+          </include>
+          <include content="OSDTelemetryRow">
+            <param name="h">34</param>
+            <param name="label">HDMI</param>
             <param name="value">$INFO[Player.Process(amlogic.eoft_gamut)]</param>
             <param name="visible">!String.IsEmpty(Player.Process(amlogic.eoft_gamut))</param>
+          </include>
+          <include content="OSDTelemetryRow">
+            <param name="h">34</param>
+            <param name="label">HDMI</param>
+            <param name="value">$INFO[Window(Home).Property(Bobbi.OSD.HDMISignal)]</param>
+            <param name="visible">String.IsEmpty(Player.Process(amlogic.eoft_gamut)) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.HDMISignal))</param>
           </include>
         </control>
       </control>

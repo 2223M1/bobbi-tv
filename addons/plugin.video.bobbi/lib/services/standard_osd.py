@@ -17,6 +17,7 @@ from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
 from lib.services.osd_playback import can_seek, confirm_stop, numeric_target, play_pause, seek_value, step_chapter
 from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
+from lib.services.osd_signal import FIELDS as SIGNAL_FIELDS, ProcessInfo
 
 _CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
 _PUBLISHED = (Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
@@ -76,6 +77,7 @@ class StockOSD:
         self.rpc, self.kodi, self.gui, self.dialog = rpc, kodi, gui, gui.Dialog
         self.lease = uuid4().hex
         self.events = deque()
+        self.info = ProcessInfo()
         self.generation = 0
         self.video = self.tracks = self.worker = self.finished = None
         self.track_due = self.track_revision = 0
@@ -84,7 +86,7 @@ class StockOSD:
         self.closed = False
 
     def start(self):
-        self._clear(*_PUBLISHED, *_TRACK, Keys.TAP_SCOPE, Keys.PREPARING)
+        self._clear(*_PUBLISHED, *_TRACK, *SIGNAL_FIELDS, Keys.TAP_SCOPE, Keys.PREPARING)
         self._seed()
         self.window.setProperty(Keys.MODE, 'standard')
         self.window.setProperty(Keys.STOCK, self.lease)
@@ -108,12 +110,15 @@ class StockOSD:
             return
         owned = self._ours()
         self.closed = True
+        self.info.retire()
         self.chapter = None
         self.events.clear()
         self.monitor.bind_input(None)
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
-                        Keys.STREAM_PANEL, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK)
+                        Keys.STREAM_PANEL, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK, *SIGNAL_FIELDS)
+        if self.info.worker:
+            self.info.worker.join()
         if self.worker:
             self.worker.join()
         if self.finished:
@@ -126,6 +131,7 @@ class StockOSD:
                 'Player.OnPlay', 'Player.OnResume', 'Player.OnPause', 'Player.OnStop', 'Player.OnAVStart')):
             self.chapter = None
         if sender == 'xbmc' and method in ('Player.OnAVStart', 'Player.OnStop'):
+            self.info.retire()
             self.generation += 1
             self.events.clear()
             self.events.append('retire')
@@ -144,10 +150,12 @@ class StockOSD:
         return self.owner.host.wait_for_work(self.monitor, self._pending)
 
     def _pending(self):
-        return bool(self.events or self.finished)
+        return bool(self.events or self.finished or self.info.finished)
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
+        if self.info.finished:
+            self.info.publish(self)
         if self.chapter and self.chapter.due(time.monotonic()):
             self._check_chapter()
         if not self.events and not self.finished:
@@ -241,7 +249,7 @@ class StockOSD:
             old_panel = self.window.getProperty(Keys.STREAM_PANEL_READ)
             self.video = self.tracks = None
             self.scope = ''
-            self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING)
+            self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING, *SIGNAL_FIELDS)
             if old_panel and self.window.getProperty(Keys.STREAM_PANEL) == old_panel:
                 number = next((n for n in WINDOWS.values() if self._visible(n)), None)
                 if number and not self.owner.player.isPlayingVideo():
@@ -252,6 +260,13 @@ class StockOSD:
                 self.kodi.executebuiltin('Dialog.Close(1126,true)')
             if not opening and not opening_tracks:
                 self._seed()
+            return
+        if method == 'ProcessInfo':
+            self.info.show(self)
+            return
+        if method == 'CloseInfo':
+            self.info.retire()
+            self._clear(*SIGNAL_FIELDS)
             return
         if method in ('Hide', 'CloseTracks'):
             if not self.window.getProperty(Keys.STREAM_PANEL):
@@ -318,6 +333,8 @@ class StockOSD:
             if isinstance(window, int):
                 return top() == 10000 + window
             if window == 'videoosd' and top() == 12901:
+                return True
+            if window == 'playerprocessinfo' and top() == 10116:
                 return True
         return self.kodi.getCondVisibility('Window.IsActive(' + str(window) + ')')
 

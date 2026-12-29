@@ -74,6 +74,7 @@ class Headers:
         self.element_limit = 4096 if native else 512
         self.elements = self.metadata_bytes = self.atoms = 0
         self.chapter_times = ()
+        self.hevc = self.first_cluster = None
         self.initial_requests,self.initial_bytes=budget.requests,budget.count
         self.initial_time=budget.clock()
         self.stage,self.last_element='prefix',None
@@ -195,6 +196,7 @@ class Headers:
                 or uint(fields.get(0x41f0, b'\x00')) != 0
                 or len(record) != 24 or record[0] != 1):
             unsupported('BLOCK_ADDITION_UNSUPPORTED')
+        return record
 
     def audio_track(self, values):
         # Direct cloud playback needs an enabled audio stream. Do not infer
@@ -262,10 +264,11 @@ class Headers:
             if maximum and not (self.native and maximum == 1 and 0x41e4 in values):
                 self.last_element=0x55ee
                 unsupported('BLOCK_ADDITION_UNSUPPORTED')
+            configuration = None
             if 0x41e4 in values:
                 if kind != 1 or values.get(0x86) != b'V_MPEGH/ISO/HEVC':
                     unsupported('BLOCK_ADDITION_UNSUPPORTED')
-                self.dolby_configuration(values[0x41e4])
+                configuration = self.dolby_configuration(values[0x41e4])
             if self.native and kind == 2:
                 stream = self.audio_track(values)
                 if stream:
@@ -287,6 +290,8 @@ class Headers:
             width,height=uint(dimensions[0xb0]),uint(dimensions[0xba])
             if not 1<=width<=16384 or not 1<=height<=16384:
                 unsupported()
+            if self.native and codec == 'hevc':
+                self.hevc = (number, configuration, values.get(0x63a2, b''), dimensions.get(0x55b0, b''))
             videos.append(dict(codec_type='video',codec_name=codec,width=width,height=height))
         if len(videos)!=1:
             unsupported()
@@ -429,6 +434,7 @@ class Headers:
                 unsupported()
             covered.setdefault(ident,set()).add(offset)
             if ident==CLUSTER:
+                self.first_cluster = (payload, upper)
                 break
             if ident in {INFO,TRACKS,CHAPTERS}:
                 metadata[ident]=(payload,upper)
