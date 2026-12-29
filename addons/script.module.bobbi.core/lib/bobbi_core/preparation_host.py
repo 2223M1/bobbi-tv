@@ -143,12 +143,30 @@ class ScopedProvider:
 class IntentValidationError(ValueError):
     """A safe stage receipt, without provider text, URLs or credentials."""
     def __init__(self, stage, error):
+        from .source_intent import SourceIntentError
         from .torrent_metadata import MetadataUnavailable
+        from .torrent_selection import ExactSelectionError
         if stage not in ('metadata', 'catalog', 'identity', 'metadata_cache'):
             raise ValueError('PREPARATION_VALIDATION_STAGE')
         super().__init__('PREPARATION_' + stage.upper())
-        self.stage, self.error_type = stage, type(error).__name__
-        self.reason = error.reason if isinstance(error, MetadataUnavailable) else 'validation_failed'
+        self.stage = stage
+        # Exception names and attributes supplied by adapters are not receipts.
+        known = (SourceIntentError, ExactSelectionError, MetadataUnavailable, TimeoutError,
+                 ConnectionError, OSError, RuntimeError, ValueError, KeyError, TypeError)
+        self.error_type = next((cls.__name__ for cls in known if isinstance(error, cls)), 'Exception')
+        self.reason = 'validation_failed'
+        if type(error) is MetadataUnavailable:
+            if type(error.reason) is str and error.reason in (
+                    'torrent_missing', 'torrent_authentication', 'torrent_backend', 'torrent_http_status'):
+                self.reason = error.reason
+        elif stage == 'identity' and type(error) is ExactSelectionError:
+            if type(error.category) is str and error.category in ('target_unresolved', 'no_candidate', 'invalid_binding'):
+                self.reason = 'selector_' + error.category
+        elif stage == 'identity' and type(error) is SourceIntentError:
+            if type(error.reason) is str and error.reason in (
+                    'intent_invalid', 'source_hash_mismatch', 'file_table_invalid', 'episode_order_unresolved',
+                    'selected_file_mismatch', 'work_identity_unresolved', 'release_family_unresolved'):
+                self.reason = error.reason
 
 
 # Internal completion of an acknowledged 115 task deletion. The external

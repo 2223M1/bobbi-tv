@@ -26,6 +26,13 @@ _PACK = re.compile(r'(?i)\b(?:complete(?:\s+(?:tv\s+)?series|\s+collection)?|bat
 _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms|evo|f4v|'
     r'fli|flv|h264|m2t|m2ts|m2v|m4v|mk3d|mkv|mov|mp4|mpeg|mpg|mts|nuv|ogm|ogv|pva|qt|'
     r'rcv|rec|rmvb|svq3|tp|trp|ts|ty|vc1|vdr|viv|vob|vp3|webm|wmv|xvid)$')
+_WEB_EPISODE = re.compile(
+    r"(?i)\.(?P<name>(?:[a-z][a-z'’-]{0,31}\.){0,16})"
+    r"(?P<tech>(?:2160|1080|720|576|480)[pi]\.(?:(?:hmax|amzn)\.)?web(?:-?dl|rip)"
+    r"(?:\.[a-z0-9.+-]{1,256})?)(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
+_WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
+                            r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
+                            r'remake|remastered|repack|proper|cut|preview|featurette|interview)\b')
 
 
 def _alias_patterns(aliases):
@@ -73,6 +80,27 @@ def _consume_aliases(text, aliases):
     return text, found
 
 
+def _web_episode(text, marker, original, aliases):
+    """A dotted episode title can only occupy the gap from SxxEyy to quality.
+
+    Require the work before that marker and a complete technical WEB suffix.
+    Keep the original basename for selection, file handoff and version keys.
+    """
+    from .anime_range_candidates import _technical
+    if not marker[0].lower().startswith('s') or text[:marker.start()].strip(' ._-'):
+        return False
+    tail = _WEB_EPISODE.fullmatch(text, marker.end())
+    if not tail or _WEB_QUALIFIER.search(tail['name']):
+        return False
+    # A group directly attached to HDR10+ is distinct from an arbitrary
+    # bracketed title, season, episode or bonus block elsewhere in the name.
+    if tail['group'] and (not tail['tech'].lower().endswith('hdr10+')
+                          or _WEB_QUALIFIER.search(tail['group'])):
+        return False
+    _, named = _consume_aliases(original.partition(marker[0])[0], aliases)
+    return named and _technical(tail['tech'], None, web=True)
+
+
 def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=False):
     """Return matched/conflict/unknown without inventing a release identity."""
     from .anime_range_candidates import _season_label, _technical, _tokens
@@ -97,6 +125,7 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
         if not named and not _BONUS.search(group[1]) and not _season_label(group[1]):
             text = text[group.end():]
     text = re.sub(r'^[★☆*\s]*(?:[1-9]|1[0-2]|[一二三四五六七八九十]{1,3})\s*月新番[★☆*\s]*', '', text, count=1)
+    original = text
     text, named = _consume_aliases(text, aliases)
     # The width of a complete 1920×1080 token is not an asserted year.
     text = re.sub(r'(?i)(?<![a-z0-9])(\d{3,4})×(\d{3,4})(?![a-z0-9])', r'\1x\2', text)
@@ -142,6 +171,8 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     parsed = parse_filename(text)
     if any(int(marker['season']) != season for marker in parsed.strong):
         return 'conflict'
+    if season and named and len(parsed.strong) == 1 and _web_episode(text, parsed.strong[0], original, aliases):
+        return 'matched'
     spans = [(m.start(), m.end()) for m in parsed.markers]
     spans += [(start, end) for start, end, number in release_season_markers(text) if number == season]
     for start, end in sorted(set(spans), reverse=True):
@@ -221,7 +252,22 @@ def release_scope(title, aliases, season, year=None, allow_pack=True, filename=F
     return _release_scope(title, names, season, year, allow_pack, filename)
 
 
-def check_episode_scope(path, releases, aliases, season, year=None, require_work=True, range_episode=None):
+def _single_episode_conflict(text, episode):
+    """A single explicit SxEy/NxM label constrains the requested local episode.
+
+    Bare numbers can follow a verified absolute order. A range or multiple
+    labels belong to the pack and do not identify a single file on their own.
+    """
+    parsed = parse_filename(text)
+    if len(parsed.strong) != 1:
+        return False
+    marker = parsed.strong[0]
+    return (int(marker['episode']) != episode and not parsed.range_after(marker)
+            and not _EP_RANGE.search(text) and not _RANGE.search(text))
+
+
+def check_episode_scope(path, releases, aliases, season, year=None, require_work=True, range_episode=None,
+                        episode=None):
     """Check the selected file and every semantically relevant ancestor.
 
     Pure episode basenames may inherit a complete work alias from their
@@ -264,6 +310,8 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         related = index < len(releases) or inside_work_branch or scoped
         if index >= len(releases) and scoped:
             inside_work_branch = True
+        if related and episode is not None and _single_episode_conflict(residual, episode):
+            raise ValueError('Selected release or directory names another episode')
         if related and (context == 'conflict' or (require_work and context == 'unknown')):
             raise ValueError('Selected release or directory contradicts the episode identity')
         work_matched = work_matched or context == 'matched'

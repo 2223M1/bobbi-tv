@@ -17,6 +17,13 @@ VIDEO_SUFFIXES = {'.mkv', '.mp4', '.m4v', '.avi', '.ts', '.m2ts', '.mov', '.webm
 NEXT_OFFSETS = (1, 2)
 
 
+class SourceIntentError(ValueError):
+    """Local failure category. Never copy a file, release or upstream error."""
+    def __init__(self, reason):
+        super().__init__('SOURCE_INTENT_INVALID')
+        self.reason = reason
+
+
 def checked_target_offset(value):
     """A service-derived window position, never recursive next discovery."""
     if type(value) is not int or value not in NEXT_OFFSETS:
@@ -74,32 +81,41 @@ def checked_body(body):
 
 
 def verified_intents(body, metadata, account, destination, selector, catalog, include_next=True):
-    media, selected, source_hash = checked_body(body)
-    if metadata.get('hash', '').lower() != source_hash:
-        raise ValueError('Fresh metadata belongs to another torrent')
+    try:
+        media, selected, source_hash = checked_body(body)
+    except ValueError:
+        raise SourceIntentError('intent_invalid') from None
+    if (not isinstance(metadata, dict) or not isinstance(metadata.get('hash'), str)
+            or metadata['hash'].lower() != source_hash):
+        raise SourceIntentError('source_hash_mismatch')
     files = metadata.get('file_stats')
     if not isinstance(files, list) or not 1 <= len(files) <= 4096:
-        raise ValueError('Complete bounded torrent file metadata required')
+        raise SourceIntentError('file_table_invalid')
     seen_ids, seen_paths = set(), set()
     total, videos = 0, []
     for item in files:
+        if not isinstance(item, dict):
+            raise SourceIntentError('file_table_invalid')
         file_id, path, length = item.get('id'), item.get('path'), item.get('length')
         if type(file_id) is not int or file_id < 0 or type(length) is not int or length < 0:
-            raise ValueError('Malformed torrent file identity')
+            raise SourceIntentError('file_table_invalid')
         if (not isinstance(path, str) or not path or '\\' in path or '\x00' in path
                 or PurePosixPath(path).is_absolute() or any(p in ('', '.', '..') for p in path.split('/'))
                 or file_id in seen_ids or path in seen_paths):
-            raise ValueError('Nonunique or unsafe torrent metadata')
+            raise SourceIntentError('file_table_invalid')
         seen_ids.add(file_id)
         seen_paths.add(path)
         total += length
         if length and PurePosixPath(path).suffix.lower() in VIDEO_SUFFIXES:
             videos.append(dict(id=file_id, path=path, length=length))
     if total <= 0:
-        raise ValueError('Empty torrent')
+        raise SourceIntentError('file_table_invalid')
     is_tv = media['kind'] == 'tv'
     from bobbi_core.catalog_identity import release_context, release_binding
-    current_pair = release_context(media, catalog) if is_tv else None
+    try:
+        current_pair = release_context(media, catalog) if is_tv else None
+    except ValueError:
+        raise SourceIntentError('episode_order_unresolved') from None
     # Match the exact playback input: TorrServer's display title may
     # contain only the catalog name, while the selected release carries the
     # season. Keep both so conflicting seasons still fail closed. This context
@@ -123,13 +139,19 @@ def verified_intents(body, metadata, account, destination, selector, catalog, in
     current = choose(media['episode'])
     expected = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])
     if any(type(selected[key]) is not int for key in ('torrent_file_id', 'torrent_file_bytes')) or current != expected:
-        raise ValueError('Handoff selection does not match authoritative exact target')
+        raise SourceIntentError('selected_file_mismatch')
     from bobbi_core.catalog_identity import prove_work
-    work_identity = prove_work(media, current['path'], catalog)
-    release_family = (mapped_family(media, current['path'], catalog)
-                      if is_tv else family(PurePosixPath(current['path']).name))
+    try:
+        work_identity = prove_work(media, current['path'], catalog)
+    except ValueError:
+        raise SourceIntentError('work_identity_unresolved') from None
+    try:
+        release_family = (mapped_family(media, current['path'], catalog)
+                          if is_tv else family(PurePosixPath(current['path']).name))
+    except ValueError:
+        raise SourceIntentError('release_family_unresolved') from None
     if not release_family:
-        raise ValueError('Release version unavailable')
+        raise SourceIntentError('release_family_unresolved')
     version = hashlib.sha256(release_family.encode('utf-8')).hexdigest()
     targets = [(media['episode'], current, body['purpose'])]
     if is_tv and include_next and body['purpose'] in ('current', 'manual'):

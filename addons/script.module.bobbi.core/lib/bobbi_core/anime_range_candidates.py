@@ -39,6 +39,9 @@ _TECH = re.compile(
     r'hdr(?:10\+?)?|dv|dovi|chs|cht|sc|tc|gb|gbk|big5|zh(?:-cn|-tw|-hk)?|'
     r'jpn|jp|eng|en|chinese|japanese|english|dual-audio|multi-audio|'
     r'mp4|mkv|avi|ts|m2ts|fin|end|[a-f0-9]{8})')
+# Only enabled inside a recognized WEB release tail following SxxEyy. Do not
+# consume provider names or language tags as work aliases or anime pack labels.
+_WEB_TECH = re.compile(r'(?i)(?:hmax|amzn|ita|atmos|(?:dd[p+]?|e-?ac-?3)(?:[1257]\.[01])?)')
 _SUBTITLE = re.compile(
     r'(?:(?:简|簡|繁|简繁|簡繁)(?:体|體)?)?'
     r'(?:(?:内封|內封|内嵌|內嵌|外挂|外掛))?'
@@ -144,7 +147,7 @@ def _bound_title(value, aliases, year):
     return bool(dated and int(dated[2]) == year and complete(dated[1]))
 
 
-def _technical(value, year, allow_bonus=False):
+def _technical(value, year, allow_bonus=False, *, web=False):
     if not value or _SPECIAL.search(value):
         return False
     if allow_bonus and value in ('特典', '映像特典', '+特典', '+映像特典', '全', '合集', '全集'):
@@ -159,16 +162,18 @@ def _technical(value, year, allow_bonus=False):
     # Lex the full token first; never turn h.265, 5.1 or an unknown 01.5
     # episode suffix into apparently harmless independent numbers.
     tokens = []
-    for segment in re.split(r'[\s_/&+]+', value):
+    # WEB labels can contain an embedded plus (DD+5.1, HDR10+.H.265).
+    for segment in re.split(r'[\s_/&]+' if web else r'[\s_/&+]+', value):
         while segment:
-            match = _TECH.match(segment)
+            match = (web and _WEB_TECH.match(segment)) or _TECH.match(segment)
             if match and (match.end() == len(segment) or segment[match.end()] == '.'):
                 tokens.append(match[0])
                 segment = segment[match.end():].lstrip('.')
             else:
                 tokens.append(segment)
                 break
-    return bool(tokens and all(_TECH.fullmatch(token) or (token and _SUBTITLE.fullmatch(token))
+    return bool(tokens and all(_TECH.fullmatch(token) or (web and _WEB_TECH.fullmatch(token))
+        or (token and _SUBTITLE.fullmatch(token))
         or re.fullmatch(r'(?i)BD-(?:MP4|MKV)', token) for token in tokens))
 
 

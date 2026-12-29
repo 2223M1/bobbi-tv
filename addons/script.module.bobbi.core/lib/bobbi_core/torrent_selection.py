@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import unicodedata
 from bobbi_core.filename_semantics import parse_filename
 
 from .torrent_episode_matching import (
@@ -32,6 +33,22 @@ def is_sample_or_trailer(path):
         return True
     stem = os.path.splitext(parts[-1])[0]
     return bool(re.search(r"(?:^|[ ._\-\[(])(?:sample|trailer)(?:[\])])?$", stem, re.IGNORECASE))
+
+
+_TV_EXTRA = r"(?:menus?|ncop|nced)(?:[ ._-]*[0-9]{1,3})?"
+_TV_EXTRA_TAG = re.compile(r"\[\s*" + _TV_EXTRA + r"\s*\]", re.IGNORECASE)
+_TV_EXTRA_DIRECTORY = re.compile(_TV_EXTRA + r"(?:[ &+,_-]+" + _TV_EXTRA + r")*", re.IGNORECASE)
+
+
+def _regular_episode_extra(path):
+    """Disc menus and creditless openings/endings can have episode numbers.
+
+    Only a complete bracketed label or directory is evidence. Neither a word
+    in a title such as The Menu nor a small file size identifies a supplement.
+    """
+    parts = re.split(r"[/\\]", unicodedata.normalize("NFKC", path))
+    return (_TV_EXTRA_TAG.search(parts[-1]) is not None
+            or any(_TV_EXTRA_DIRECTORY.fullmatch(part.strip()) for part in parts[:-1]))
 
 
 _MOVIE_EXTRA_DIRECTORIES = frozenset({
@@ -126,7 +143,8 @@ def play_once_candidates(files, season, episode, releases, request_id, selection
     candidates = []
     for file in (movie_candidates(files) if season else files):
         path = file['path']
-        if is_sample_or_trailer(path) or _path_season_contexts(path, season) - {season}:
+        if (is_sample_or_trailer(path) or (season and _regular_episode_extra(path))
+                or _path_season_contexts(path, season) - {season}):
             continue
         if envelope.get('version') in (1, 2):
             try:
@@ -234,6 +252,8 @@ def select_exact_file(candidate_files, season="", episode="", torrent_title="", 
     normalized_season, normalized_episode = _normalize_number(season), _normalize_number(episode)
     if normalized_season is None or normalized_episode is None:
         raise ExactSelectionError("target_unresolved")
+    if normalized_season:
+        files = [f for f in files if not _regular_episode_extra(f["path"])]
     if binding is not None:
         chosen = _bound_episode_match(files, normalized_season, normalized_episode,
                                       binding["absolute_episode"], str(torrent_title or ""),
