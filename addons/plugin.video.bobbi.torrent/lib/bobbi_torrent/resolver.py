@@ -319,8 +319,9 @@ class Resolver:
                 # and bodies without touching the control or media sockets.
                 local = getattr(owner, 'check_cancelled', owner.active)
                 with RequestIO(self.session, check_download, poll=lambda: check_download(local)):
+                    options = {'torrent_policy': owner.torrent_policy} if getattr(owner, 'torrent_policy', None) else {}
                     raw, info_hash, magnet = resolve_http(locator, self.session.get, check_download,
-                        self.clock, deadline)
+                        self.clock, deadline, **options)
         except BackendError:
             raise
         except (TimeoutError, RequestTimeout):
@@ -334,6 +335,8 @@ class Resolver:
         owner.active()
         try:
             resolution = owner.protocol.resolve_torrent(owner.request_id, locator, info_hash, info_hash)
+            if request['action'] == 'play_url' and getattr(owner, 'offline_data', None) is not None:
+                owner.bind_offline_torrent(info_hash, raw)
         except BackendError:
             raise
         except (ValueError, RuntimeError):
