@@ -361,6 +361,17 @@ def main():
                 first_state = first_install()
         except (OSError, RuntimeError, ValueError):
             pass
+    elif sys.argv[1:] in ([], ['wizard']) and xbmc.getSkinDir() == 'skin.bobbi.cinema':
+        # In-place updates may never switch skins. Offer on explicit setup
+        # visits only, not when Settings refreshes its labels on load.
+        try:
+            from bobbi_platform.sound_theme import upgrade_offer
+            offer = upgrade_offer(menu_profile)
+            if offer is not None:
+                from bobbi_platform.ui_sounds import show_theme
+                show_theme(dialog, binding=menu_profile, first=offer)
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+            pass  # Optional sounds cannot prevent access to setup.
     helper = None
     while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
         remote = ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))

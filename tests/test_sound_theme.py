@@ -206,6 +206,44 @@ def test_missing_sound_module_during_upgrade_cannot_prevent_entry(upgraded, monk
     assert p.skin == CINEMA and not p.asks and not p.writes and not p.dialogs
 
 
+@pytest.mark.parametrize('args', [[], ['wizard']])
+@pytest.mark.parametrize('consent', [False, True])
+def test_in_place_upgrade_can_offer_once_in_setup_without_switching_skin(upgraded, monkeypatch, args, consent):
+    p = upgraded
+    p.skin, p.approved = CINEMA, consent
+    monkeypatch.setattr(sys, 'argv', ['default.py', *args])
+    monkeypatch.setattr(p.module, 'rpc', lambda *_: pytest.fail('No skin switch requested'))
+    monkeypatch.setattr(p.dialog, 'select', lambda title, rows: p.selections.append(title) or -1)
+    p.enter()
+    p.enter()
+    assert p.selections == ['影院设置', '影院设置'] and not p.dialogs
+    assert len(p.asks) == 1 and p.receipt()['status'] == ('active' if consent else 'declined')
+    assert p.writes == ([BOBBI] if consent else []) and p.clock == 0 and not p.builtins
+
+
+@pytest.mark.parametrize('reason', ['new_install', 'playing', 'modal', 'muted', 'other', 'status_refresh'])
+def test_in_place_upgrade_only_prompts_at_an_eligible_setup_visit(upgraded, monkeypatch, reason):
+    p = upgraded
+    p.skin = CINEMA
+    monkeypatch.setattr(p.dialog, 'select', lambda *_: -1)
+    if reason == 'new_install':
+        p.state['items'][0]['had_old'] = False
+        p.journal.write_text(json.dumps(p.state))
+    elif reason == 'muted':
+        p.settings[GAIN] = 0
+    elif reason == 'other':
+        p.settings[THEME] = 'resource.uisounds.other'
+    elif reason == 'status_refresh':
+        monkeypatch.setattr(sys, 'argv', ['default.py', 'liquid_glass_status'])
+        monkeypatch.setattr('bobbi_platform.glass_settings.sync_runtime_property', lambda: None)
+        monkeypatch.setattr(ui_sounds, 'sync_volume_label', lambda: None)
+        monkeypatch.setattr('bobbi_platform.ce_update_notice.sync_update_properties', lambda: None)
+    else:
+        setattr(p, reason, True)
+    p.enter()
+    assert not p.asks and not p.writes and not p.dialogs and not p.receipt_path.exists()
+
+
 @pytest.mark.parametrize('status', ['active', 'released', 'declined', 'off', 'pending', 'uncertain'])
 def test_no_upgrade_reprompts_or_retires_an_existing_receipt(upgraded, status):
     p = upgraded
@@ -222,7 +260,7 @@ def test_no_upgrade_reprompts_or_retires_an_existing_receipt(upgraded, status):
 
 
 @pytest.mark.parametrize('case', ['decline', 'profile', 'playing', 'abort', 'modal', 'generation', 'receipt',
-                                  'custom', 'muted', 'disabled', 'missing', 'corrupt', 'already_in_cinema'])
+                                  'custom', 'muted', 'disabled', 'missing', 'corrupt'])
 def test_upgrade_does_not_interrupt_or_override_existing_choices(upgraded, case):
     p = upgraded
     if case == 'custom':
@@ -233,8 +271,6 @@ def test_upgrade_does_not_interrupt_or_override_existing_choices(upgraded, case)
         p.settings[MODE] = 0
     elif case == 'missing':
         p.resource = False
-    elif case == 'already_in_cinema':
-        p.skin = CINEMA
     elif case == 'corrupt':
         p.root.mkdir(exist_ok=True, parents=True)
         p.receipt_path.write_text('{')
