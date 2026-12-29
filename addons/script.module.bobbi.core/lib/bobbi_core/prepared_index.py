@@ -1,5 +1,7 @@
 """Atomic bounded UI projection of qualified bindings, not the whole 115 drive."""
+from itertools import groupby
 import json
+from operator import itemgetter
 import os
 from pathlib import Path
 import re
@@ -7,11 +9,47 @@ import sqlite3
 import tempfile
 
 from bobbi_core.preparation import scope_path
-from bobbi_core.prepared_qualification import qualification_token
+from bobbi_core.prepared_qualification import binding_token
 from bobbi_core.video_context import video_identity, checked_video, migrate_entry
 
 MAX_BYTES = 4 * 1024 * 1024
 MOUNT_ROOT = '/storage/videos/Clouddrive/CloudDrive'
+
+
+def _qualified_rows(queue, account):
+    # Order by the ledger's media identity so even a conflicting binding is
+    # checked alongside the other claims for this file. Keep output order
+    # independent of the resolver's task order used to hash the evidence.
+    rows = queue.db.execute('''SELECT b.task,b.resource,b.media_id,b.version_key,b.evidence,t.account,t.source_hash,
+        p.payload,r.payload AS resource_payload
+        FROM prepared_bindings b JOIN tasks t ON b.task=t.id
+        JOIN preparation_targets p ON p.task=b.task AND p.media_id=b.media_id AND p.version_key=b.version_key
+        LEFT JOIN resources r ON r.id=b.resource
+        WHERE t.account=? ORDER BY json_extract(r.payload,'$.media_id'),b.resource LIMIT 8193''', (account,))
+    count = 0
+    for resource, group in groupby(rows, itemgetter('resource')):
+        bindings = list(group)
+        count += len(bindings)
+        if count > 8192:
+            raise ValueError('Prepared projection exceeds source budget')
+        if bindings[0]['resource_payload'] is None:
+            raise KeyError(resource)
+        item = json.loads(bindings[0]['resource_payload'])
+        if item['state'] != 'ready' or item['suppressed']:
+            continue
+        by_source, tokens = {}, {}
+        for row in bindings:
+            by_source.setdefault(row['source_hash'], []).append(row)
+        for row in bindings:
+            selected = json.loads(row['payload']).get('_selection')
+            if not selected:
+                continue  # Historical/manual rows are not generic-service proof.
+            if item['account'] != account or item['resource_id'] != resource:
+                raise ValueError('Mismatched qualified resource')
+            digest = row['source_hash']
+            if digest not in tokens:
+                tokens[digest] = binding_token(item, digest, sorted(by_source[digest], key=itemgetter('task')))
+            yield row, item, selected, tokens[digest]
 
 
 def document(queue, account):
@@ -24,21 +62,7 @@ def document(queue, account):
         subtitle_revision = subtitle_generation(queue.db)
     except (ValueError, TypeError, KeyError, AttributeError, sqlite3.Error):
         subtitles, subtitle_revision = {}, 0
-    rows = queue.db.execute('''SELECT b.resource,b.media_id,b.version_key,b.evidence,t.account,t.source_hash,p.payload
-        FROM prepared_bindings b JOIN tasks t ON b.task=t.id
-        JOIN preparation_targets p ON p.task=b.task AND p.media_id=b.media_id AND p.version_key=b.version_key
-        WHERE t.account=? ORDER BY b.media_id,b.resource''', (account,))
-    count = 0
-    for row in rows:
-        count += 1
-        if count > 8192:
-            raise ValueError('Prepared projection exceeds source budget')
-        item = queue.ledger.get(row['resource'])
-        if item['state'] != 'ready' or item['suppressed']:
-            continue
-        selected = json.loads(row['payload']).get('_selection')
-        if not selected:
-            continue  # Historical/manual rows are not generic-service proof.
+    for row, item, selected, token in _qualified_rows(queue, account):
         match = re.fullmatch(r'tmdb:(movie|tv):([1-9]\d*)(?::s(\d+):e([1-9]\d*))?', row['media_id'])
         if not match or (match[1] == 'tv') != bool(match[3]):
             raise ValueError('Invalid bound media identity')
@@ -52,7 +76,7 @@ def document(queue, account):
                       origin='bt-anime' if selected['anime'] else 'bt-video', subtitles=[],
                       prepared_version_key=row['version_key'], prepared_source_info_hash=row['source_hash'],
                       prepared_account=row['account'], prepared_file_id=item['file_id'], state='qualified')
-        source['prepared_qualification'] = qualification_token(queue, item, row['source_hash'])
+        source['prepared_qualification'] = token
         if item['qualification'].get('media_profile'):
             from bobbi_core.release_media_profile import checked_profile
             source['prepared_media_profile'] = checked_profile(item['qualification']['media_profile'])
@@ -71,7 +95,8 @@ def document(queue, account):
                 mount_root=MOUNT_ROOT, titles=list(titles.values()))
 
 
-def publish(queue, destination, account, account_scope=None):
+def publish(queue, destination, account, account_scope=None, *, commit=None):
+    """Stage both files before the optional synchronous commit guard."""
     target = Path(destination)
     value = document(queue, account)
     if account_scope is not None:
@@ -80,35 +105,42 @@ def publish(queue, destination, account, account_scope=None):
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
     if len(raw) > MAX_BYTES:
         raise ValueError('Prepared snapshot exceeds byte budget')
+    stamp = '{}:{}'.format(account, value['generation'])
+    if value['subtitle_generation']:
+        stamp += ':sub:{}'.format(value['subtitle_generation'])
+    if account_scope is not None:
+        stamp += ':epoch:{}'.format(value['account_scope']['epoch'])
     target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=target.name + '.', suffix='.pending', dir=str(target.parent))
+    pending = []
     try:
-        with os.fdopen(descriptor, 'wb') as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, target)
-        stamp_fd, stamp_temp = tempfile.mkstemp(prefix=target.name + '.generation.', dir=str(target.parent))
-        with os.fdopen(stamp_fd, 'wb') as stream:
-            stamp = '{}:{}'.format(account, value['generation'])
-            if value['subtitle_generation']:
-                stamp += ':sub:{}'.format(value['subtitle_generation'])
-            if account_scope is not None:
-                stamp += ':epoch:{}'.format(account_scope['epoch'])
-            stream.write(stamp.encode('utf-8'))
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(stamp_temp, str(target) + '.generation')
-        if os.name != 'nt':
-            directory = os.open(str(target.parent), os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+        for path, data in ((target, raw), (target.with_name(target.name + '.generation'), stamp.encode('utf-8'))):
+            descriptor, temporary = tempfile.mkstemp(prefix=path.name + '.', suffix='.pending', dir=str(path.parent))
+            pending.append((temporary, path))
+            with os.fdopen(descriptor, 'wb') as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+
+        # Recheck the lease once for both renames. The invalidation stamp
+        # must never become visible before the snapshot it announces.
+        def replace():
+            for temporary, path in pending:
+                os.replace(temporary, path)
+
+        if commit is None:
+            replace()
+        else:
+            commit(replace)
     except BaseException:
-        # Preserve the uniquely named partial for diagnostics. Never replace a
-        # last valid snapshot with an empty/error response or truncate in place.
+        for temporary, _ in pending:
+            Path(temporary).unlink(missing_ok=True)
         raise
+    if os.name != 'nt':
+        directory = os.open(str(target.parent), os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
     return value['generation']
 
 

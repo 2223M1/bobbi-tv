@@ -21,6 +21,11 @@ def qualification_token(queue, item, source_hash):
         JOIN preparation_targets p ON p.task=b.task AND p.media_id=b.media_id AND p.version_key=b.version_key
         WHERE b.resource=? AND t.account=? AND t.source_hash=? ORDER BY b.task,b.media_id,b.version_key''',
         (item['resource_id'], item['account'], source_hash)).fetchmany(17)
+    return binding_token(item, source_hash, rows)
+
+
+def binding_token(item, source_hash, rows):
+    """Digest the complete, task-ordered set of exact bindings."""
     if not rows or len(rows) > 16:
         raise ValueError('Missing or excessive exact source bindings')
     bindings = []

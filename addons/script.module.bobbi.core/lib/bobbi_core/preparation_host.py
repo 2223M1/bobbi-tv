@@ -737,12 +737,13 @@ class Session:
         changes = ledger.db.total_changes if ledger is not None else None
         if changes is not None and self.generation >= 0 and getattr(self, '_published_changes', None) == changes:
             return
+        self.lease.check()
         from .prepared_index import publish
         from .subtitle_projection import generation
         revision = generation(self.queue.db)
         if self.queue.generation() != self.generation or revision != self.subtitle_revision:
             self.generation = publish(self.queue, self.snapshot_path, self.config['account'],
-                                      account_scope=self.lease.scope)
+                                      account_scope=self.lease.scope, commit=self.lease.commit)
             self.subtitle_revision = revision
         if ledger is not None:
             self._published_changes = ledger.db.total_changes
@@ -830,11 +831,7 @@ class Session:
             return
         now = time.monotonic()
         if self.readiness.ready and now >= self.next_publish:
-            ledger = getattr(self, 'ledger', None)
-            if ledger is None or self.generation < 0 or getattr(self, '_published_changes', None) != ledger.db.total_changes:
-                self.lease.commit(self._publish)
-            else:
-                self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
+            self._publish()
         work_due = now >= self.next_work
         delay = getattr(self, '_idle_backoff', 1.0)
         if work_due:
