@@ -223,6 +223,8 @@ class SelectedOpening:
     def continued(self, deadline):
         with self.lock:
             self.deadline = deadline
+            if self.delivery:
+                self.delivery.resume(self.clock())
             self.decision.set()
 
     def _active(self):
@@ -272,9 +274,8 @@ class SelectedOpening:
                     self.base_ready = True
                     self.target = self.received
                     return False
-            if state in ('slow', 'hold'):
-                if state == 'slow':
-                    self.ask.set()
+            if state == 'slow':
+                self.ask.set()
                 self.decision.wait()
                 self._check_read()
             return True
@@ -340,6 +341,11 @@ class SelectedOpening:
             if self.base_ready:
                 break
             start = end
+            if start < tail and not self.decision.is_set():
+                # The bounded response has closed. Wait outside the read,
+                # retaining its last measured rate for the decision timer.
+                self.decision.wait()
+                self._check_read()
 
     def _run(self):
         try:

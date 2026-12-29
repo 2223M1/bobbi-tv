@@ -473,9 +473,14 @@ def test_probe_crossing_idle_gap_counts_only_recent_bytes():
 
 def test_reaching_byte_limit_does_not_authorize_read_or_prompt_before_underfeed():
     d = Delivery(10*MIB, 0, MIB)
-    assert d.observe(4.6, 23*MIB, False) == 'hold'
-    assert d.observe(14.9, 23*MIB, False) == 'hold'
+    for step in range(1, 47):
+        assert d.observe(step/10, step*MIB//2, False) == 'probe'
+    assert d.observe(14.9, 23*MIB, False) == 'probe'
     assert d.observe(15, 23*MIB, False) == 'slow'
+    assert d.rate == pytest.approx(5*MIB)
+    d.resume(25)
+    assert d.observe(26, 28*MIB, True) == 'probe'
+    assert d.rate == pytest.approx(5*MIB)
 
 
 @pytest.mark.parametrize('ratio,expected',[(.70, 'probe'), (1.15, 'ready')])
@@ -569,3 +574,27 @@ def test_mandatory_reads_cannot_trigger_rate_prompt_or_authorize_handoff():
     clock.now = 17
     opened.reads['head'].record(65536)
     assert not opened.snapshot()[0] and not opened.ask.is_set()
+
+
+def test_confirmed_shortfall_cannot_spend_elapsed_short_budget_on_partial_recovery():
+    # Measured on the box: 6,094,849 adjacent bytes after 21.45 s,
+    # five-second delivery 327,680 B/s. Kodi ran out at 37.861 s.
+    flow = Delivery(459571, 0, MIB, slow_since=-10)
+    assert flow.observe(5, 1310000, False) == 'slow'
+    for tick in range(6, 17):
+        assert flow.observe(tick, 1310000 + int((tick-5)*3146449/11.45), True) == 'probe'
+    assert flow.observe(16.45, 4456449, True) == 'probe'
+    for tick in range(1, 6):
+        assert flow.observe(16.45 + tick, 4456449 + tick*327680, True) == 'probe'
+    assert flow.rate == pytest.approx(327680)
+    assert flow.observe(26.45, 6094849 + 5*772000, True) == 'ready'
+
+
+def test_steady_marginal_after_consent_can_use_contiguous_coverage():
+    flow = Delivery(500000, 0, MIB, slow_since=-10)
+    assert flow.observe(5, 1200000, False) == 'slow'
+    for second in range(6, 121):
+        state = flow.observe(second, 1200000 + (second-5)*405000, True)
+        if state == 'ready':
+            break
+    assert state == 'ready' and 65 < second < 120

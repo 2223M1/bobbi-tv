@@ -28,6 +28,7 @@ class Delivery:
         self.samples = deque([(start, 0)])
         self.rate = 0
         self.underfed = False
+        self.paused_at = None
         self.slow_since = start if slow_since is None else slow_since
         self.target = SHORT_LIMIT
 
@@ -63,40 +64,51 @@ class Delivery:
                 previous += (value - previous) * (edge - t) / (end - t)
         return (count - previous) / min(WINDOW, max(.001, now - self.start))
 
+    def resume(self, now):
+        """Exclude time stopped by our own cap or the viewer's decision."""
+        if self.paused_at is not None:
+            pause = now - self.paused_at
+            self.samples = deque((at + pause, size) for at, size in self.samples)
+            self.start += pause
+            self.paused_at = None
+
     def observe(self, now, count, consent):
         """One policy for incoming bytes and idle timer ticks."""
         elapsed = now - self.start
         buffered = self.prefix + count
-        self.rate = self._recent(now, count)
         full = buffered >= SHORT_LIMIT
+        if self.paused_at is None or consent:
+            self.rate = self._recent(now, count)
+            if full and not consent:
+                self.paused_at = now
         if now < self.start + WINDOW:
             if not full:
                 return 'probe'
-            # Byte cap can release a healthy stream early. Underfeed still
-            # needs the full window even when this HTTP span is exhausted.
+            # Hitting the request cap cannot spend a cold seek as a sample.
             if _at_least(self.rate, .70 * self.demand):
                 return 'ready'
-            if not consent:
-                return 'hold'
-        else:
-            if _at_least(self.rate, 1.15 * self.demand):
-                return 'ready'
+            return 'probe'
+        if _at_least(self.rate, 1.15 * self.demand):
+            return 'ready'
+
+        if not (self.underfed and consent):
             if _at_least(self.rate, .70 * self.demand):
                 self.slow_since = None
-                self.target = SHORT_LIMIT
                 return 'ready' if elapsed >= SHORT_WAIT or full else 'probe'
             if self.slow_since is None:
                 self.slow_since = max(self.start, now - WINDOW)
-        if elapsed < SHORT_WAIT and (self.slow_since is None or now < self.slow_since + SLOW_WAIT):
-            if not full:
+            if elapsed < SHORT_WAIT and now < self.slow_since + SLOW_WAIT:
                 return 'probe'
+            if not count:
+                return 'probe'  # an idle socket has a separate timeout
+            self.underfed = True
             if not consent:
-                return 'hold'
-        if not count:
-            return 'probe'  # an idle socket has a separate timeout
-        self.underfed = True
-        if not consent:
-            return 'slow'
+                if self.paused_at is None:
+                    self.paused_at = now
+                return 'slow'
+
+        # A confirmed slow file has left the short path. Crossing 70% once
+        # still consumes storage faster than it can be replenished.
         # Explicitly keeping a weak source: cover the next 150 seconds of
         # deficit with headroom for the more expensive opening scenes. Do
         # not use a single burst to extrapolate a long sustainable rate.
