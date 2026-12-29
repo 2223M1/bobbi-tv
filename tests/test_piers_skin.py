@@ -133,6 +133,10 @@ def test_home_actions_use_same_selected_item_and_reachable_exit():
         assert int(hint.findtext('top')) + int(hint.findtext('height')) <= 710
         assert button.find('texturefocus').get('colordiffuse') == 'focus'
     motion = [node for node in home.iter('animation') if 'HomeStageOpen' in node.get('condition', '')]
-    assert {node.get('time') for node in motion} == {'125', '0'}
+    slides = [node for node in motion if node.get('effect') == 'slide']
+    assert len(slides) == 10
+    assert {(node.get('end'), node.get('time')) for node in slides} == {
+        (f'0,{y}', time) for y in (80, 52, 132, 166, 137) for time in ('180', '0')}
     assert all(('!Skin.HasSetting(BobbiReduceMotion)' in node.get('condition')) ==
-               (node.get('time') == '125') for node in motion)
+               (node.get('time') == '180') for node in motion)
+    assert all(node.get('time') == '0' for node in motion if node.get('effect') != 'slide')
