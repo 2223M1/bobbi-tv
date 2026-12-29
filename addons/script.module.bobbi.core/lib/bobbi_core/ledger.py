@@ -134,6 +134,10 @@ class Ledger:
                     media_id TEXT NOT NULL, version_key TEXT NOT NULL, evidence TEXT NOT NULL,
                     PRIMARY KEY(task,resource))''')
                 self.db.execute('PRAGMA user_version=2')
+        # Existing v2 ledgers also need exact episode probes during scheduling
+        # and publication. Several resources may qualify for the same target.
+        self.db.execute('''CREATE INDEX IF NOT EXISTS prepared_binding_target
+            ON prepared_bindings(task,media_id,version_key)''')
 
     def close(self):
         self._playback_observation = None

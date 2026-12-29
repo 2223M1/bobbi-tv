@@ -141,6 +141,49 @@ def test_publish_exact_binding_and_generation_and_next_episode(queue):
     assert q.status(task)['state'] == 'ready'
 
 
+def test_due_and_publish_probe_the_complete_pack_target(queue):
+    q, clock = queue
+    task = mapped(q)
+    rid, proof = qualified(q)
+    clock[0] = q.status(task)['next_poll']
+    statements = []
+    q.db.set_trace_callback(statements.append)
+    try:
+        assert q.due()[0]['id'] == task
+        assert q.publish(task, rid, proof) == 1
+    finally:
+        q.db.set_trace_callback(None)
+    probes = [sql for sql in statements if 'NOT EXISTS' in sql and 'prepared_bindings' in sql]
+    assert len(probes) == 2
+    for sql in probes:
+        plan = [row[-1] for row in q.db.execute('EXPLAIN QUERY PLAN ' + sql)]
+        assert any('prepared_binding_target' in step and 'media_id' in step and 'version_key' in step
+                   for step in plan), plan
+
+
+def test_existing_v2_adds_target_index_without_collapsing_ambiguous_resources(tmp_path):
+    path = tmp_path / 'existing.sqlite'
+    with Ledger(path) as ledger:
+        q = PreparationQueue(ledger)
+        q.db.execute('DROP INDEX IF EXISTS prepared_binding_target')
+        task = mapped(q)
+        for n in ('one', 'two'):
+            q.publish(task, *qualified(q, n=n))
+        before = q.db.execute('SELECT * FROM prepared_bindings ORDER BY resource').fetchall()
+        assert len(before) == 2
+
+    for _ in range(2):
+        with Ledger(path) as ledger:
+            q = PreparationQueue(ledger)
+            assert ledger.migration_backup is None
+            assert q.db.execute('PRAGMA user_version').fetchone()[0] == 2
+            assert [row[2] for row in q.db.execute('PRAGMA index_info(prepared_binding_target)')] == [
+                'task', 'media_id', 'version_key']
+            assert q.db.execute('SELECT * FROM prepared_bindings ORDER BY resource').fetchall() == before
+            assert q.generation() == 2 and q.status(task)['state'] == 'ready'
+            assert q.resolve('account-a', 'tmdb:tv:123:s1:e1', 'release-a') is None
+
+
 @pytest.mark.parametrize('changes', [dict(source_info_hash='c' * 40), dict(cloud_root_id='wrong'),
     dict(cloud_file_id='wrong'), dict(bytes=999), dict(cloud_path='/115open/other.mkv'),
     dict(torrent_path='../other.mkv'), dict(torrent_file_id=True)])
@@ -176,6 +219,7 @@ def test_v1_migration_preserves_tasks_and_a_verified_backup(tmp_path):
         db.execute('INSERT INTO tasks VALUES(?,?,?,?,?,?)', ('old-task', 'a' * 40, '{}', 'uncertain', 1000, 10))
     with Ledger(path) as ledger:
         assert ledger.db.execute('PRAGMA user_version').fetchone()[0] == 2
+        assert ledger.db.execute('PRAGMA index_info(prepared_binding_target)').fetchone()
         assert ledger.db.execute("SELECT state FROM tasks WHERE id='old-task'").fetchone()[0] == 'uncertain'
         with sqlite3.connect(ledger.migration_backup) as original:
             assert original.execute('PRAGMA user_version').fetchone()[0] == 1
