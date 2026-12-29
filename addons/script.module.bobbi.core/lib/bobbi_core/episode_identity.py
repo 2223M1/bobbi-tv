@@ -176,22 +176,35 @@ def catalog_names(details):
     return names
 
 
-def catalog_identity(details, tmdb_id):
+def catalog_identity(details, tmdb_id, *, season=None):
     """Extract title evidence only from an independently ID-checked TV detail."""
     if (not isinstance(details, dict) or _number(details.get('id')) != _number(tmdb_id)
             or _number(tmdb_id) is None):
         return None
     names = catalog_names(details)
     aliases = list(dict.fromkeys(name.strip() for name in names
-        if isinstance(name, str) and 2 <= len(name.strip()) <= 128))[:16]
+        if isinstance(name, str) and 2 <= len(name.strip()) <= 128))
     if not aliases:
         return None
+    # Keep an independently listed title for the selected season ahead of
+    # unrelated translations. A season heading alone never adds a work alias.
+    seasons = details.get('seasons')
+    selected = _number(season)
+    if selected and isinstance(seasons, list):
+        for row in seasons:
+            if (not isinstance(row, dict) or type(row.get('season_number')) is not int
+                    or row['season_number'] != selected):
+                continue
+            title = row['name'].strip() if isinstance(row.get('name'), str) else None
+            if title in aliases[2:]:
+                aliases.remove(title)
+                aliases.insert(2, title)
+            break
     date = details.get('first_air_date')
     year = int(date[:4]) if isinstance(date, str) and re.fullmatch(r'[12][0-9]{3}-[0-9]{2}-[0-9]{2}', date) else None
-    identity = dict(tmdb_id=_number(tmdb_id), aliases=aliases, year=year)
+    identity = dict(tmdb_id=_number(tmdb_id), aliases=aliases[:16], year=year)
     # An ended, single regular season can admit a candidate without asserting
     # an AniDB/absolute numbering map. The real file must still name SxxExx.
-    seasons = details.get('seasons')
     regular = [row for row in seasons if isinstance(row, dict) and row.get('season_number') != 0] if isinstance(seasons, list) else []
     total = details.get('number_of_episodes')
     if (details.get('status') == 'Ended' and type(details.get('number_of_seasons')) is int

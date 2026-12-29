@@ -25,7 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def _producer_code():
     source = ROOT / 'addons/plugin.video.bobbi/lib/utils/player/utils.py'
     definitions = [n for n in ast.parse(source.read_text(encoding='utf-8')).body
-        if isinstance(n, ast.FunctionDef) and n.name in ('_jacktorr_cached_tv_identity', 'get_jacktorr_url')]
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in (
+            '_jacktorr_cached_tv_identity', 'get_jacktorr_url', 'TorrentException')]
     return compile(ast.Module(body=definitions, type_ignores=[]), str(source), 'exec')
 
 
@@ -59,7 +60,7 @@ def produced_request(request_id, info_hash, season, episode, release_title,
     namespace = dict(Optional=Optional, Dict=Dict, Any=Any, json=json, re=re, quote=quote,
         cache=SimpleNamespace(get=cached), kodilog=lambda *a, **k: None, LOGDEBUG=0,
         summarize_locator_for_log=lambda value: '[synthetic fixture locator]',
-        is_bobbi_torrent_addon=lambda: True, TorrentException=RuntimeError,
+        is_bobbi_torrent_addon=lambda: True, notification=lambda message: None,
         _jacktorr_movie_binding=movie_binding, _save_jacktorr_playback_metadata=lambda *a: None,
         _get_jacktorr_category=lambda mode: 'tv', _log_jacktorr_episode_binding=lambda *a: None)
     modules = {

@@ -408,7 +408,7 @@ def _jacktorr_movie_binding(data, *, playback_client=None):
     return json.dumps(binding, ensure_ascii=False, separators=(',', ':')) if binding else ''
 
 
-def _jacktorr_cached_tv_identity(ids, diagnostic=None, require_anime=False):
+def _jacktorr_cached_tv_identity(ids, diagnostic=None, season=None, *, require_anime=False):
     """Read only the existing validated cache; resolving must not fetch TMDb."""
     import time
     from lib.clients.tmdb.detail_cache import STALE, valid
@@ -445,7 +445,7 @@ def _jacktorr_cached_tv_identity(ids, diagnostic=None, require_anime=False):
             if isinstance(details, AsObj):
                 details = details.to_dict()
             if valid('tv_details', params, details):
-                catalog = catalog_identity(details, tmdb_id)
+                catalog = catalog_identity(details, tmdb_id, season=season)
                 if require_anime and (not catalog or type(catalog.get('year')) is not int
                         or not isinstance(details.get('genres'), list)
                         or not any(isinstance(row, dict) and row.get('id') == 16 for row in details['genres'])):
@@ -578,7 +578,8 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
         elif (data or {}).get('mode') == 'tv':
             from bobbi_core.episode_identity import (bind_transport_episode,
                 bind_selected_episode, bind_catalog_episode)
-            catalog = _jacktorr_cached_tv_identity((data or {}).get('ids'), episode_diagnostic)
+            selected_season = tv_data.get('season') if isinstance(tv_data, dict) else None
+            catalog = _jacktorr_cached_tv_identity(data.get('ids'), episode_diagnostic, selected_season)
             if selection_identity.startswith('bt:') or data.get('info_hash'):
                 # A known BTIH can supply numbering for a selected URL. Keep the
                 # URL's transport identity in the catalogue envelope until verification.
@@ -686,7 +687,7 @@ def get_torrest_url(magnet: str, url: str) -> Optional[str]:
     return _url
 
 
-class TorrentException(Exception):
+class TorrentException(RuntimeError):
     def __init__(self, message: str, status_code: Optional[int] = None, error_content: Any = None):
         self.message = message
         self.status_code = status_code

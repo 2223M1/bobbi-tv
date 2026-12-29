@@ -97,6 +97,30 @@ def test_release_or_season_title_alone_cannot_supply_a_missing_work_alias():
         prepare(details, 2, NAME, info, info['file_stats'][0])
 
 
+def test_season_title_corroborates_a_late_alias_before_the_bounded_episode_handoff():
+    # A real television detail contained 56 different names. The season's
+    # full English alias followed 18 alternatives and translations.
+    other = [dict(title='Other spelling %d' % i) for i in range(22)]
+    details = dict(DETAILS, alternative_titles=dict(results=other + [dict(title=FULL)]))
+    request, info, protocol = case(details=details)
+    aliases = json.loads(request['episode_binding'])['catalog_aliases']
+    assert aliases[:2] == ['哈利·波特', 'Harry Potter'] and FULL in aliases
+    assert len(aliases) == 16 and len(request['episode_binding'].encode()) <= 2048
+    assert select_file(info, request, HASH, {}, protocol) == info['file_stats'][0]
+    # A different season or a name absent from the catalogue must not
+    # displace any of the independently known names.
+    details['seasons'] = [dict(season_number=2, name=FULL)]
+    wrong, _, _ = case(details=details)
+    assert FULL not in json.loads(wrong['episode_binding'])['catalog_aliases']
+    with pytest.raises(BackendError):
+        select_file(info, wrong, HASH, {}, protocol)
+
+
+def test_a_range_from_the_wrong_season_returns_a_recoverable_error_to_the_picker():
+    with pytest.raises(RuntimeError, match='range requires a current exact TV request'):
+        produced_request(RID, HASH, 2, 2, NAME, details=DETAILS, restricted_range=True)
+
+
 @pytest.mark.parametrize('alias, compact', [
     ("O'Brien Road", 'OBrien.Road'), ("We Can't Stop", 'We.Cant.Stop'),
     ('King S Road', 'Kings.Road'), ('King-S Road', 'Kings.Road'),
