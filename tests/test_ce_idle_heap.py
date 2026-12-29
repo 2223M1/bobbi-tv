@@ -30,6 +30,22 @@ def test_short_burst_can_release_before_a_third_start(monkeypatch):
     assert heap.threshold == heap.HIGH_KIB
 
 
+def test_late_release_rearms_the_next_burst_without_polling_the_gui(monkeypatch):
+    monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
+    sizes = iter([240, 225, 224, 90, 170, 120])
+    monkeypatch.setattr(ce_memory, '_anonymous_kib', lambda: next(sizes)*1024)
+    release = Mock()
+    monkeypatch.setattr(ce_memory, '_release_pages', release)
+    heap = ce_memory.IdleHeap()
+    heap.check(lambda: True)
+    assert heap.threshold == 273 * 1024
+    for _ in range(2):
+        heap.check(lambda: pytest.fail('falling pressure'))
+    assert heap.threshold == heap.HIGH_KIB
+    heap.check(lambda: True)
+    assert release.call_count == 2
+
+
 def test_only_anon_pages_trigger_and_a_large_live_set_does_not_keep_triggering(monkeypatch):
     monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
     sizes = iter([108, 467, 241, 241, 251, 311, 110])

@@ -39,6 +39,9 @@ def bounded_sql(conn, deadline=None, cancelled=None):
 def readonly(path):
     conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=1)
     conn.row_factory = sqlite3.Row
+    # CoreELEC can map the entire bundled directory on a single search.
+    # Read through the page cache without mapping all 65 MiB into Kodi.
+    conn.execute('PRAGMA mmap_size=0')
     conn.execute('PRAGMA query_only=ON')
     return conn
 

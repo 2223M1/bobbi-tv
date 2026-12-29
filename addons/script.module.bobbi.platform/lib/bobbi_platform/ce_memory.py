@@ -37,7 +37,13 @@ class IdleHeap:
         if self.threshold is None:
             return
         try:
-            if _anonymous_kib() < self.threshold or not idle():
+            current = _anonymous_kib()
+            if current < self.threshold:
+                # Some allocations outlive the first trim. Follow the low
+                # point after they drain so a smaller later burst can qualify.
+                self.threshold = max(self.HIGH_KIB, min(self.threshold, current + self.GROWTH_KIB))
+                return
+            if not idle():
                 return
             _release_pages()
             # A large live library can legitimately remain above the floor.

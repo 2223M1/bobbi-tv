@@ -28,3 +28,24 @@ def test_cache_is_two_mib_and_does_not_map_each_database(tmp_path):
     finally:
         connection.close()
 
+
+
+def test_share_routes_opt_out_of_the_hosts_default_mapping(tmp_path, monkeypatch):
+    from contextlib import closing
+    from bobbi_catalog import catalog
+
+    path = tmp_path / 'catalog.sqlite3'
+    connect = sqlite3.connect
+    with closing(connect(path)) as db:
+        db.execute('CREATE TABLE entries(id INTEGER PRIMARY KEY)')
+
+    def mapped(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.execute('PRAGMA mmap_size=67108864')
+        return conn
+
+    monkeypatch.setattr(sqlite3, 'connect', mapped)
+    with closing(catalog.readonly(path)) as db:
+        assert db.execute('PRAGMA query_only').fetchone()[0] == 1
+        assert db.execute('PRAGMA mmap_size').fetchone()[0] == 0
+        assert db.execute('SELECT COUNT(*) FROM entries').fetchone()[0] == 0
