@@ -18,6 +18,8 @@ DEFAULT_LIMIT = 20
 MAX_LIMIT = 32
 REPLY_BYTES = 15000
 CURSOR_SECONDS = 600
+DIRECTORY_TTL = 20
+DETAIL_TTL = 60
 PROJECTION_SCHEMA = 8  # Public work keys, private file identity and review evidence.
 VIEWS = ('works', 'seasons', 'episodes', 'files', 'supplements')
 AVAILABILITY = ('observed_present', 'observed_absent', 'source_unavailable', 'unverified')
@@ -31,6 +33,33 @@ ROW_SCHEMA = ('id TEXT PRIMARY KEY,provider TEXT NOT NULL,account TEXT NOT NULL,
 
 def wire(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8')
+
+
+class _DisplayCache:
+    """Private to one MediaIndex, under its lock. Never stores grants or cursors."""
+    def __init__(self, ttl, limit, max_bytes):
+        self.ttl, self.limit, self.max_bytes = ttl, limit, max_bytes
+        self.entries = OrderedDict()
+
+    def get(self, key, now):
+        entry = self.entries.get(key)
+        if entry is None:
+            return None
+        if not 0 <= now - entry[0] < self.ttl:
+            del self.entries[key]
+            return None
+        self.entries.move_to_end(key)
+        return json.loads(entry[1])
+
+    def put(self, key, value, now):
+        data = wire(value)
+        if len(data) > self.max_bytes or re.search(
+                rb'://|%2f%2f|(?:api[_-]?key|token|authorization|password|cookie)\s*[:=]', data, re.I):
+            return
+        self.entries[key] = (now, data)
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.limit:
+            self.entries.popitem(last=False)
 
 
 def normalized(value):
@@ -207,6 +236,8 @@ class CatalogQuery:
         self.index = index
         self.cursors = OrderedDict()
         self.clock = time.monotonic
+        self.directories = _DisplayCache(DIRECTORY_TTL, 32, 32768)
+        self.details = _DisplayCache(DETAIL_TTL, 256, 4096)
 
     @staticmethod
     def _partition(expected):
@@ -241,21 +272,47 @@ class CatalogQuery:
         if (type(file_ids) is not list or not 1 <= len(file_ids) <= DEFAULT_LIMIT or
                 any(type(value) is not str or not re.fullmatch('[0-9a-f]{64}', value) for value in file_ids)):
             raise ValueError('CATALOG_PAGE_INVALID')
-        where, args = self._partition(expected)
         with self.index.lock:
-            rows = self.index.db.execute('SELECT p.*,p.id AS entity_id FROM catalog_rows p WHERE ' +
-                where + ' AND p.id IN (' + ','.join('?' for _ in file_ids) + ') ORDER BY p.id',
-                args + file_ids).fetchall()
-            details = self._file_details(self.index.db, rows, {}, expected)
+            db = self.index.db
+            ids = sorted(set(file_ids))
+            use_cache = expected.get('authenticated') is True and not db.in_transaction
+            now = self.clock()
+            items = {}
+            if use_cache:
+                meta = db.execute('SELECT generation,revision FROM catalog_meta WHERE singleton=1').fetchone()
+                binding = scope_key(expected), meta['generation'], meta['revision']
+                for key in ids:
+                    cached = self.details.get((binding, key), now)
+                    if cached is not None:
+                        items[key] = cached
+            missing = [key for key in ids if key not in items]
+            refs = []
+            # Reload history evidence on every read, including a warm poster
+            # page. Keep FileRefs out of the display cache.
+            if items and self.index.file_facts is not None:
+                refs = [json.loads(row[0]) for row in db.execute(
+                    'SELECT ref FROM objects WHERE id IN (' + ','.join('?' for _ in items) + ')', list(items))]
+            if missing:
+                where, args = self._partition(expected)
+                rows = db.execute('SELECT p.*,p.id AS entity_id FROM catalog_rows p WHERE ' +
+                    where + ' AND p.id IN (' + ','.join('?' for _ in missing) + ') ORDER BY p.id',
+                    args + missing).fetchall()
+                details = self._file_details(db, rows, {}, expected, defer_facts=refs)
+                for row in rows:
+                    detail = details[row['id']]
+                    detail.pop('_detail_truncated', None)
+                    item = dict(detail, entity_id=row['id'], entity_kind='file',
+                        display_title=row['filename'][:160], work_title=row['title'][:160],
+                        media_kind=row['media_kind'], metadata_key=row['metadata_key'],
+                        season=row['season'], episode=row['episode'], review_state=row['review_state'],
+                        parent_entity_id=(row['episode_id'] or row['work_id']) if row['metadata_key'] else None)
+                    items[row['id']] = item
+                    if use_cache:
+                        self.details.put((binding, row['id']), item, now)
+            self._attach_facts(items, refs)
             result = dict(items=[], truncated=False)
-            for row in rows:
-                detail = details[row['id']]
-                detail.pop('_detail_truncated', None)
-                item = dict(detail, entity_id=row['id'], entity_kind='file',
-                    display_title=row['filename'][:160], work_title=row['title'][:160],
-                    media_kind=row['media_kind'], metadata_key=row['metadata_key'],
-                    season=row['season'], episode=row['episode'], review_state=row['review_state'],
-                    parent_entity_id=(row['episode_id'] or row['work_id']) if row['metadata_key'] else None)
+            for key in sorted(items):
+                item = items[key]
                 if len(wire(dict(result, items=result['items'] + [item]))) > REPLY_BYTES:
                     result['truncated'] = True
                     break
@@ -328,12 +385,20 @@ class CatalogQuery:
                 result['stamp'] = wall.stamp
                 if not wall.owners:
                     return result
-            sql, args = self._sql(expected, query, after, limit + 1, wall)
-            rows = db.execute(sql, args).fetchall()
+            file_view = query['view'] in ('files', 'supplements')
+            # Reuse only grouped display rows after validating the caller's
+            # cursor. File selection, live availability and facts stay fresh.
+            cacheable = not file_view and not db.in_transaction and (
+                wall is not None or expected.get('authenticated') is True)
+            key = binding, after, limit
+            rows = self.directories.get(key, self.clock()) if cacheable else None
+            miss = rows is None
+            if miss:
+                sql, args = self._sql(expected, query, after, limit + 1, wall)
+                rows = db.execute(sql, args).fetchall()
             continuation = uuid4().hex
             size = len(wire(dict(result, next_cursor=continuation)))
             last = None
-            file_view = query['view'] in ('files', 'supplements')
             details = self._file_details(db, rows[:limit], source_names or {}, expected, wall) if file_view else {}
             descriptions = self._server_descriptions(db, rows[:limit], expected) if not wall and query['view'] == 'works' else {}
             for row in rows[:limit]:
@@ -360,6 +425,8 @@ class CatalogQuery:
                     self.cursors.popitem(last=False)
             if len(wire(result)) > REPLY_BYTES:
                 raise ValueError('CATALOG_REPLY_LIMIT')
+            if miss and cacheable and rows:
+                self.directories.put(key, [dict(row) for row in rows], self.clock())
             return result
 
     @staticmethod
@@ -382,7 +449,7 @@ class CatalogQuery:
                 result[ids[row['file']]] = value
         return result
 
-    def _file_details(self, db, rows, source_names, expected, wall=None):
+    def _file_details(self, db, rows, source_names, expected, wall=None, *, defer_facts=None):
         # Decode only the bounded file page. Works/seasons/episodes retain the
         # scalar read path; no new schema or second metadata authority is needed.
         ids = [row['entity_id'] for row in rows]
@@ -452,6 +519,13 @@ class CatalogQuery:
             if relation:
                 detail['supplement'] = summary(self.index, expected, relation)
             result[row['id']] = detail
+        if defer_facts is not None:
+            defer_facts.extend(native_refs)
+        else:
+            self._attach_facts(result, native_refs)
+        return result
+
+    def _attach_facts(self, result, native_refs):
         if native_refs and self.index.file_facts is not None:
             # One captured-profile history snapshot for this bounded page, not
             # per-file IO. Optional unavailable/corrupt evidence stays unknown.
@@ -469,7 +543,6 @@ class CatalogQuery:
                         result[ref['id']]['media_facts'] = checked(evidence, result[ref['id']]['observation_key'])
                 except (ValueError, TypeError, KeyError):
                     pass  # No fallback to a filename, work runtime or other file.
-        return result
 
     @staticmethod
     def _summary(row, view):

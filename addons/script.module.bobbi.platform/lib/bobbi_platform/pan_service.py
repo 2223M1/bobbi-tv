@@ -664,7 +664,8 @@ class PanService:
                 if (value is None or value[1] != cache_key or value[2] != self.directory_revision(expected, parent)
                         or not 0 < int(offset) < len(value[3]['items'])):
                     raise PanError('PAN_PAGE_EXPIRED')
-                return self._slice_directory(value[3], cache_key, value[2], snapshot, int(offset))
+                return self.accounts.run_if_current(expected, lambda:
+                    self._slice_directory(value[3], cache_key, value[2], snapshot, int(offset)))
             if refresh:
                 # A new first page invalidates the entire folder's previous
                 # page/marker chain, not just the one page being requested.
@@ -676,9 +677,10 @@ class PanService:
                         del self.directory_cache[key]
             revision = self.directory_revision(expected, parent, refresh=refresh)
             cached = self.directory_cache.get(cache_key)
-            if not refresh and cached is not None and self.clock() - cached[0] < 20:
+            if not refresh and cached is not None and 0 <= self.clock() - cached[0] < DIRECTORY_TTL:
                 self.directory_cache.move_to_end(cache_key)
-                return self._slice_directory(cached[1], cache_key, revision)
+                return self.accounts.run_if_current(expected, lambda:
+                    self._slice_directory(cached[1], cache_key, revision))
         context = (nullcontext(operation) if operation is not None else
                    self.scan_operation(expected, operation_id, kind='directory', seconds=24,
                                        max_pages=1, max_items=100, max_requests=16))
