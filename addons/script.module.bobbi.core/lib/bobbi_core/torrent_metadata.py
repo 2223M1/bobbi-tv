@@ -11,7 +11,7 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from bobbi_core.metadata_cache import BACKEND, LIMIT, normalized
+from bobbi_core.metadata_cache import BACKEND, SELECTED_BACKEND, LIMIT, normalized
 
 
 class MetadataUnavailable(ValueError):
@@ -61,7 +61,7 @@ def registered_metadata(session, endpoint, info_hash, cancelled=lambda: False,
     with session.get(endpoint + '/echo', timeout=(timeout, timeout), stream=True,
                      allow_redirects=False) as response:
         backend = read(response, 128).decode('utf-8').strip()
-        if backend != BACKEND and not (selected is True and backend == 'MatriX.147'):
+        if backend != BACKEND and not (selected is True and backend == SELECTED_BACKEND):
             raise ValueError('TorrServer file-ID backend changed')
     # Finite calls as well as a monotonic deadline. A closed saved torrent is
     # given time to supply its real file list, not replaced by a partial ledger.

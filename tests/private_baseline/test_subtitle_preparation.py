@@ -10,7 +10,7 @@ from bobbi_core.ledger import Ledger
 from bobbi_core.preparation import PreparationQueue
 from bobbi_core.subtitle_preparation import SubtitlePreparation
 from bobbi_core.subtitle_store import SubtitleStore
-from bobbi_core.metadata_cache import MetadataCache
+from bobbi_core.metadata_cache import MetadataCache, file_table_digest
 from bobbi_core.prepared_protection import PreparedProtection
 from bobbi_core.prepared_resolver import PreparedResolver
 from test_subtitle_pack import data, metadata, matcher
@@ -26,7 +26,7 @@ def subject(tmp_path, monkeypatch, matcher):
                        media_id='tmdb:tv:1:s1:e1', version_key='b' * 64, bytes_required=1000, purpose='current')
         selection = dict(file=dict(id=7, path='Series S01E01.mkv', length=1000), title='Series',
                          release_title='Series', anime=False, request_id='f' * 32,
-                         metadata_sha256='c' * 64, work_identity={'provider': 'tmdb'})
+                         metadata_sha256=file_table_digest(metadata(raw)['file_stats']), work_identity={'provider': 'tmdb'})
         task = queue.request(request, selection)['task_id']
         queue.begin_submission(task, 100000, 90000)
         queue.submitted(task, True)

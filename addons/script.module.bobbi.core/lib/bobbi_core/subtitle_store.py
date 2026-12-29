@@ -61,9 +61,11 @@ class SubtitleStore:
         from bobbi_core.subtitle_pack import select
         if self.metadata_cache is None or self.release_matcher is None:
             raise ValueError('Same-release membership requires the immutable metadata cache')
-        metadata = self.metadata_cache.load(video['selected']['source_info_hash'])
+        metadata = self.metadata_cache.load_release(video['selected']['source_info_hash'],
+                                                    timing['selection']['metadata_sha256'])
         if metadata is None or select(video, metadata, self.release_matcher) != timing['selection']:
             raise ValueError('Release membership or unique sidecar selection changed')
+        return metadata
 
     def put(self, video, raw, extension, language, full_dialogue, forced, origin,
             timing=None, font_result=None, manual_intent=0):

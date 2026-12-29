@@ -185,6 +185,8 @@ def verified_intents(body, metadata, account, destination, selector, catalog, in
                 # A gap/conflict cannot cancel the other targets or authorize
                 # skipping an episode. Only a new current intent moves this window.
                 pass
+    from bobbi_core.metadata_cache import file_table_digest
+    table_digest = file_table_digest(files)
     result = []
     for episode, item, purpose in targets:
         # Each variant retains its OWN exact key. Preparing an additional-track
@@ -198,6 +200,6 @@ def verified_intents(body, metadata, account, destination, selector, catalog, in
         selection = dict(file=item, title=media['title'], release_title=PurePosixPath(item['path']).name,
                          anime=media['anime'], request_id=body['request_id'],
                          work_identity=work_identity,
-                         metadata_sha256=hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest())
+                         metadata_sha256=table_digest)
         result.append((request, selection))
     return result

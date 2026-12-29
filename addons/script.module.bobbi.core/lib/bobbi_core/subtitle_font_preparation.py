@@ -111,7 +111,8 @@ class SubtitleFontPreparation:
                 current = prepared_video(self.queue,row['resource'],task['source_hash'])
                 if current != binding['video'] or binding['key'] != row['binding_key']:
                     raise ValueError('Font binding identity changed')
-                metadata = self.subtitles.cache.load(task['source_hash'])
+                metadata = (self.store._release_proof(current, binding['timing'])
+                            or self.subtitles.cache.load(task['source_hash']))
                 if metadata is None:
                     raise ValueError('Immutable font release metadata missing')
                 plan.update(binding=binding, revision=row['revision'], video=current, metadata=metadata,

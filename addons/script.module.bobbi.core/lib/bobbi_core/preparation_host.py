@@ -463,6 +463,7 @@ class Session:
         self.catalog = Catalog(catalog_session, project_key or
                                (_private(c['tmdb_api_key_file']) if c.get('tmdb_api_key_file') else ''))
         self.metadata_cache = MetadataCache(state / 'torrent-file-metadata')
+        self.resources.callback(self.metadata_cache.close)
         self.ledger = self.resources.enter_context(Ledger(state / 'resources.sqlite'))
         self.queue, self.intake = PreparationQueue(self.ledger), Intake(self.ledger)
         from .media_probe import qualification_probe
@@ -472,7 +473,8 @@ class Session:
         store = SubtitleStore(self.ledger, state / 'subtitles', metadata_cache=self.metadata_cache,
                               release_matcher=matching_chinese_sidecars)
         self.subtitles = SubtitlePreparation(self.queue, store, self.metadata_cache,
-            matching_chinese_sidecars, self.provider, qualifier, cancelled, exporter=self.subtitle_exporter)
+            matching_chinese_sidecars, self.provider, qualifier, cancelled,
+            exporter=self.subtitle_exporter, recover_metadata=self._recover_subtitle_metadata)
         self.font_cache = self.font_work = None
         if c.get('font_tool'):
             from .font_cache import FontCache
@@ -569,12 +571,14 @@ class Session:
             self.next_publish = 0
         if method in ('prepare_selected', 'resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
-        if method in ('prepare_selected', 'prepare'):
+        if method in ('prepare_selected', 'prepare', 'advance'):
             if method == 'prepare_selected' and (not isinstance(body, dict) or body.get('purpose') != 'manual'):
                 raise ValueError('PREPARATION_MANUAL_REQUIRED')
-            return self.intake.accept(body)
-        if method == 'advance':
-            return self.intake.accept_advance(body)
+            reply = self.intake.accept_advance(body) if method == 'advance' else self.intake.accept(body)
+            if reply['state'] in ('queued', 'validating') and getattr(self, 'future', None) is not None:
+                selected = body if method == 'advance' else body['selected']
+                self.metadata_cache.pin(selected['source_info_hash'])
+            return reply
         if method == 'status' and isinstance(body, dict) and set(body) == {'request_id'}:
             import re
             identifier = body['request_id']
@@ -592,7 +596,10 @@ class Session:
         if method == 'catalog_resolve':
             return self.direct_resolve.request(body)
         if method == 'resolve':
-            return self.resolve_lane.request(body)
+            reply = self.resolve_lane.request(body)
+            if reply['state'] in ('pending', 'ready') and getattr(self, 'future', None) is not None:
+                self.metadata_cache.pin(body['source_info_hash'])
+            return reply
         if method == 'font_preflight':
             return (self.font_preflight.request(body) if self.font_cache else
                     dict(state='unavailable', reason='FONT_CACHE_DISABLED'))
@@ -600,6 +607,12 @@ class Session:
 
     def _submit(self, kind, value, operation, *args):
         self.lease.check()
+        writes_metadata = kind == 'discovery' or (kind == 'subtitle' and value.get('kind') == 'metadata_recovery')
+        if kind == 'intent':
+            writes_metadata = value['purpose'] == 'manual' or not self.metadata_cache.indexed(
+                value['selected']['source_info_hash'])
+        if writes_metadata and self.metadata_cache.full:
+            self.metadata_cache.set_pins(self.subtitles.metadata_pins(fonts=self.font_work is not None))
         self.future, self.owner = self.executor.submit(operation, *args), (kind, value)
 
     def _complete(self, kind, value, result):
@@ -659,6 +672,12 @@ class Session:
             if component is not None:
                 component.pending = None
 
+    def _recover_subtitle_metadata(self, source, *, selected):
+        # Existing registered hash only. No candidate add or media reads.
+        from .torrent_metadata import registered_metadata
+        return registered_metadata(self.torrent_session, self.config['torrserver_endpoint'], source,
+            lambda: self.playing or not self.lease.valid(), budget=2.0, selected=selected)
+
     def _validate(self, value):
         from .torrent_metadata import registered_metadata
         from .source_intent import verified_intents
@@ -672,7 +691,8 @@ class Session:
             # the exact IDs on the backend serving this selection.
             manual = value['purpose'] == 'manual'
             metadata = None if manual else self.metadata_cache.load(value['selected']['source_info_hash'])
-            if metadata is None:
+            live = metadata is None
+            if live:
                 metadata = registered_metadata(self.torrent_session, self.config['torrserver_endpoint'],
                     value['selected']['source_info_hash'], lambda: not self.lease.valid(), selected=manual)
             self.lease.check()
@@ -683,9 +703,11 @@ class Session:
             result = verified_intents(value, metadata, self.config['account'], self.config['destination'],
                                       self.selector, catalog, include_next=not manual)
             stage = 'metadata_cache'
-            # The existing cache is pinned to the original file-ID backend.
-            if 'backend' not in metadata:
-                self.lease.commit(lambda: self.metadata_cache.store(metadata))
+            # The 147 file table stays separate and is only available for the
+            # already selected subtitle target. Default loads remain 144.1.
+            if live and not self.lease.commit(lambda: self.metadata_cache.store(metadata)):
+                self.report('PREPARATION_METADATA_CACHE_PINNED')
+            self.lease.check()
             return result
         except Exception as error:
             raise IntentValidationError(stage, error) from None
