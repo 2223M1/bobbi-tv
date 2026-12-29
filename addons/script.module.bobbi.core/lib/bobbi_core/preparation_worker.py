@@ -130,13 +130,16 @@ class PreparationWorker:
                 observed = {'account': value['account'], 'destination': value['destination'],
                             'source_info_hash': value['source_hash'], 'state': 'missing',
                             'file_id': '', 'parent_id': ''}
+                result = {'ok': True, 'observation': observed}
                 if len(rows) == 1:
                     row = rows[0]
                     observed.update(state={0: 'downloading', 1: 'downloading', 2: 'finished', 3: 'failed'}.get(row['status'], 'unknown'),
                                     file_id=row.get('file_id', ''), parent_id=row.get('parent_id', ''))
+                    if row['status'] == 1 and 'progress_percent' in row:
+                        result.update(progress_percent=row['progress_percent'], total_bytes=row.get('bytes'))
                 elif rows:
                     observed['state'] = 'unknown'
-                return {'ok': True, 'observation': observed}
+                return result
             if action.kind == 'qualify':
                 # This callback is a service-owned adapter, never an IPC field.
                 return {'ok': True, 'qualified': self.qualifier(self.provider, deepcopy(value))}
@@ -188,7 +191,8 @@ class PreparationWorker:
             else:
                 self._defer(action.task, 30, 'preparation_wait_capacity_or_slot')
         elif action.kind == 'poll':
-            self.queue.observe(action.task, result['observation'])
+            self.queue.observe(action.task, result['observation'],
+                               progress_percent=result.get('progress_percent'), total_bytes=result.get('total_bytes'))
         elif action.kind == 'qualify':
             value = result['qualified']
             if not isinstance(value, dict) or set(value) != {'file', 'qualification', 'mapping'}:

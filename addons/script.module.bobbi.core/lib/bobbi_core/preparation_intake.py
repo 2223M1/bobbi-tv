@@ -3,6 +3,7 @@ import json
 import re
 
 from bobbi_core.ledger import encode
+from bobbi_core.preparation import download_status
 from bobbi_core.source_intent import checked_body
 
 
@@ -47,8 +48,11 @@ class Intake:
                 # The admission receipt is immutable. Report the live state of
                 # this task so the waiting picker can stop on terminal failure.
                 for task in result['tasks']:
-                    current = self.db.execute('SELECT state FROM tasks WHERE id=?', (task['task_id'],)).fetchone()
-                    task['state'] = current[0] if current else 'failed'
+                    current = self.db.execute('SELECT state,payload,updated,next_poll FROM tasks WHERE id=?',
+                                              (task['task_id'],)).fetchone()
+                    task['state'] = current['state'] if current else 'failed'
+                    if current:
+                        task.update(download_status(current, self.now()))
                 return dict(request_id=identifier, state=row[0], result=result)
             from .next_source import project
             proof = project(self.db, body, result)

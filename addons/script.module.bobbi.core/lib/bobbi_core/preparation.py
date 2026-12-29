@@ -15,6 +15,8 @@ from bobbi_core.retention import required_free_bytes
 PRIORITY = {'current': 0, 'next': 1, 'manual': 2, 'recommendation': 3}
 IN_FLIGHT = ('submitting', 'submitted', 'uncertain', 'downloading', 'mapping', 'checking')
 TERMINAL = ('ready', 'failed', 'suppressed')
+MANUAL_WINDOW = 100
+DOWNLOAD_POLL = 15
 MEDIA = re.compile(r'tmdb:(?:movie:[1-9]\d*|tv:[1-9]\d*:s\d+:e[1-9]\d*)\Z')
 
 
@@ -47,6 +49,47 @@ def checked_request(request):
         raise ValueError('Positive bounded reservation required')
     if result['purpose'] not in PRIORITY:
         raise ValueError('Unknown preparation purpose')
+    return result
+
+
+def _manual_poll(payload, now, delay):
+    deadline = payload.get('_manual_until')
+    return type(deadline) in (int, float) and now + delay < deadline <= now + MANUAL_WINDOW
+
+
+def _valid_percent(value):
+    return type(value) in (int, float) and 0 <= value <= 100
+
+
+def _download_sample(row, now, percent, size):
+    """Estimate bytes/sec between adjacent observations of the same CD2 task."""
+    sample = {'progress_percent': percent}
+    if type(size) is not int or not 0 < size < 2**64:
+        return sample
+    sample['bytes'] = size
+    previous = row['payload'].get('_download')
+    if not isinstance(previous, dict):
+        return sample
+    before = previous.get('progress_percent')
+    elapsed = now - row['updated']
+    if (row['state'] == 'downloading' and previous.get('bytes') == size
+            and _valid_percent(before) and before <= percent and 1 <= elapsed <= 2 * DOWNLOAD_POLL):
+        sample['download_bps'] = round((percent - before) * size / (100 * elapsed))
+    return sample
+
+
+def download_status(row, now):
+    """Only fresh numeric display data can cross IPC. A deferred poll invalidates it."""
+    if (row['state'] != 'downloading' or row['next_poll'] > row['updated'] + DOWNLOAD_POLL
+            or not row['updated'] <= now <= row['next_poll'] + DOWNLOAD_POLL):
+        return {}
+    sample = json.loads(row['payload']).get('_download', {})
+    if not isinstance(sample, dict) or not _valid_percent(sample.get('progress_percent')):
+        return {}
+    result = {'progress_percent': sample['progress_percent']}
+    speed = sample.get('download_bps')
+    if type(speed) is int and 0 <= speed < 2**64:
+        result['download_bps'] = speed
     return result
 
 
@@ -108,7 +151,7 @@ class PreparationQueue:
         key = hashlib.sha256(encode([request[k] for k in
             ('provider', 'account', 'destination', 'source_info_hash')]).encode()).hexdigest()
         with self.ledger.transaction():
-            row = self.db.execute('SELECT id,reserved_bytes,state FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+            row = self.db.execute('SELECT id,reserved_bytes,state,payload FROM tasks WHERE dedup_key=?', (key,)).fetchone()
             if row is not None:
                 if row['reserved_bytes'] != request['bytes_required']:
                     raise ValueError('Same torrent changed size; reconcile metadata first')
@@ -126,6 +169,16 @@ class PreparationQueue:
                     (task, request['source_info_hash'], encode(request), 'queued', request['bytes_required'],
                      self.now(), request['provider'], request['account'], request['destination'], key, PRIORITY[request['purpose']]))
                 self.ledger._audit('preparation_requested', None, {'task': task, 'dedup_key': key})
+            if request['purpose'] == 'manual' and (not existing or row['state'] not in TERMINAL):
+                # Selecting an existing transfer can also bring it to the foreground.
+                # Never shorten a retry backoff or change its submission state.
+                now = self.now()
+                active = json.loads(row['payload']) if existing else dict(request)
+                active['_manual_until'] = now + MANUAL_WINDOW
+                self.db.execute('''UPDATE tasks SET payload=?,next_poll=CASE
+                    WHEN state IN ('submitted','downloading') AND next_poll<=updated+?
+                    THEN MIN(next_poll,?) ELSE next_poll END WHERE id=?''',
+                    (encode(active), DOWNLOAD_POLL, now + 1, task))
             inserted = self.db.execute('INSERT OR IGNORE INTO preparation_targets VALUES(?,?,?,?)',
                                        (task, request['media_id'], request['version_key'], encode(payload))).rowcount
             if not inserted and selection is not None:
@@ -173,10 +226,13 @@ class PreparationQueue:
 
     def submitted(self, task, accepted):
         with self.ledger.transaction():
-            if self.status(task)['state'] != 'submitting':
+            row = self.status(task)
+            if row['state'] != 'submitting':
                 raise ValueError('Late/duplicate submission result')
             state = 'submitted' if accepted is True else 'uncertain'
-            self.db.execute('UPDATE tasks SET state=?,updated=?,next_poll=? WHERE id=?', (state, self.now(), self.now() + 5, task))
+            now = self.now()
+            delay = 1 if accepted is True and _manual_poll(row['payload'], now, 1) else 5
+            self.db.execute('UPDATE tasks SET state=?,updated=?,next_poll=? WHERE id=?', (state, now, now + delay, task))
             self.ledger._audit('preparation_' + state, None, {'task': task})
 
     def recover(self):
@@ -184,7 +240,7 @@ class PreparationQueue:
             self.db.execute("UPDATE tasks SET state='uncertain',next_poll=?,updated=? WHERE state='submitting'", (self.now(), self.now()))
             self.db.execute("UPDATE tasks SET state='mapping',next_poll=? WHERE state='checking'", (self.now(),))
 
-    def observe(self, task, observation):
+    def observe(self, task, observation, *, progress_percent=None, total_bytes=None):
         # Provider responses enter only through the service's reviewed decoder.
         allowed = {'account', 'destination', 'source_info_hash', 'state', 'file_id', 'parent_id'}
         if set(observation) != allowed or observation['state'] not in ('missing', 'downloading', 'finished', 'failed', 'unknown'):
@@ -201,11 +257,19 @@ class PreparationQueue:
             if state == 'mapping' and (not observation['file_id'] or not observation['parent_id']):
                 state = 'uncertain'  # A name/size is not a cloud object identity.
             payload = dict(row['payload'], provider_observation=observation)
-            delay = 60 if state == 'uncertain' else 15
-            if state == 'mapping' and payload.get('purpose') == 'manual':
+            now = self.now()
+            # Keep telemetry separate from the exact completion-evidence schema.
+            payload.pop('_download', None)
+            delay = 60 if state == 'uncertain' else DOWNLOAD_POLL
+            if state == 'downloading':
+                if _manual_poll(payload, now, 2):
+                    delay = 2
+                if _valid_percent(progress_percent):
+                    payload['_download'] = _download_sample(row, now, progress_percent, total_bytes)
+            if state == 'mapping' and (payload.get('purpose') == 'manual' or _manual_poll(payload, now, 0)):
                 delay = 0  # A foreground viewer can verify a finished task immediately.
             self.db.execute('UPDATE tasks SET state=?,payload=?,next_poll=?,updated=? WHERE id=?',
-                            (state, encode(payload), self.now() + delay, self.now(), task))
+                            (state, encode(payload), now + delay, now, task))
             self.ledger._audit('preparation_observed', None, {'task': task, 'state': state})
         return state
 

@@ -53,7 +53,7 @@ def field(number, value):
     return varint(number << 3) + varint(int(value))
 
 
-def fields(data):
+def fields(data, *, doubles=()):
     result, offset = {}, 0
     if len(data) > LIMIT:
         raise ValueError("Oversized protobuf message")
@@ -74,6 +74,8 @@ def fields(data):
             if size > len(data) - offset:
                 raise ValueError("Truncated protobuf field")
             value = data[offset:offset + size]
+            if kind == 1 and number in doubles:
+                value = struct.unpack("<d", value)[0]
             offset += size
         result.setdefault(number, []).append(value)
     return result
@@ -275,12 +277,18 @@ class CD2:
             raise CD2Error("offline-list-bound-exceeded")
         result = []
         for entry in entries:
-            data = fields(entry)
+            # OfflineFile.percendDone is a double in percentage points.
+            # Field 10 is the peer count. CD2 provides no byte rate here.
+            data = fields(entry, doubles=(9,))
             def text(number):
                 return data.get(number, [b""])[0].decode("utf-8")
-            result.append({"name": text(1), "bytes": data.get(2, [0])[0],
-                           "status": data.get(4, [0])[0], "info_hash": text(5).lower(),
-                           "file_id": text(6), "parent_id": text(8)})
+            task = {"name": text(1), "bytes": data.get(2, [0])[0],
+                    "status": data.get(4, [0])[0], "info_hash": text(5).lower(),
+                    "file_id": text(6), "parent_id": text(8)}
+            values = data.get(9, [])
+            if len(values) == 1 and type(values[0]) is float and 0 <= values[0] <= 100:
+                task["progress_percent"] = values[0]
+            result.append(task)
         return result
 
 
