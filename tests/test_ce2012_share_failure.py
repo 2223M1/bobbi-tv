@@ -15,6 +15,12 @@ from bobbi_core.share_stream import observation_error, observation_fields
 
 @pytest.mark.parametrize('raw,expected', [
     (b'{"state":false,"errno":4100010,"error":"private body"}', 'share_revoked'),
+    (b'{"state":0,"code":"4100010"}', 'share_revoked'),
+    (b'{"errno":4100010}', 'invalid_response'),
+    (b'{"state":null,"errno":4100010}', 'invalid_response'),
+    (b'{"state":false,"errno":4100010,"code":403}', 'invalid_response'),
+    (b'{"state":false,"errno":403}', 'share_unavailable'),
+    (b'{"state":false,"errno":429}', 'share_unavailable'),
     (b'{"state":false,"errno":99}', 'login_required'),
     (b'{"state":false,"errno":12345}', 'share_unavailable'),
     (b'not-json-private-body', 'invalid_response'),
@@ -35,6 +41,20 @@ def test_actual_api_rejection_categories(raw, expected):
     assert expected in receipt
     assert not any(secret in receipt for secret in ('private','sensitive','Cookie','http://'))
     if expected == 'share_revoked': assert fields['api_code'] == 4100010
+
+
+@pytest.mark.parametrize('field,value,category', [
+    ('fid', None, 'invalid_response'), ('fn', '', 'invalid_response'), ('fs', True, 'invalid_response'),
+    ('fs', 'quota', 'invalid_response'), ('fid', 2, 'identity_changed'),
+    ('fn', 'different.mkv', 'identity_changed'), ('fs', '124', 'identity_changed'),
+])
+def test_only_complete_file_evidence_can_change_identity(field, value, category):
+    client = Client.__new__(Client)
+    data = dict(fid=1, fn='original.mkv', fs=123)
+    data[field] = value
+    client.get = lambda *args: data
+    with pytest.raises(ShareError, match=category):
+        client.resolve({}, dict(fid='1', name='original.mkv', size=123), time.monotonic()+1)
 
 
 @pytest.mark.parametrize('error,expected', [

@@ -268,7 +268,7 @@ class SourceListSession:
 
     def invalidate_share(self, epoch, source, code='', state=None):
         """Downgrade only the captured exact card; do not remove any candidate."""
-        from bobbi_core.share_failure import valid_card_state, tuple_hash
+        from bobbi_core.share_failure import PERMANENT, valid_card_state, tuple_hash
         key = self.key(source)
         with self.lock:
             retained = self.entries.get(key)
@@ -276,8 +276,13 @@ class SourceListSession:
             if (epoch != self.epoch or self.cancelled or self.confirmed != key or retained is None
                     or any(getattr(retained, name, None) != getattr(source, name, None) for name in fields)):
                 return False
-            if code in ('share_revoked', 'identity_changed'):
+            if code:
+                if code not in PERMANENT:
+                    return False
                 if valid_card_state(state):
+                    scope = (state['epoch'], state['account'])
+                    if self.share_scope is not None and scope != self.share_scope:
+                        return False
                     media = json.loads(self.media)
                     media_id = media.get('media_key')
                     if not media_id and isinstance(media.get('ids'), dict):
@@ -290,7 +295,8 @@ class SourceListSession:
                     expected = old.get('tuple') or tuple_hash(selected)
                     if state['tuple'] != expected or state['code'] != code:
                         return False
-                    self._merge_share_state(retained, source, state)
+                    if not self._merge_share_state(retained, source, state):
+                        return False
                 elif state is not None:
                     return False
                 elif (getattr(retained, 'shareState', {}) and self.share_scope ==

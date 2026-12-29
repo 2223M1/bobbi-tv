@@ -36,7 +36,8 @@ def test_only_captured_exact_card_can_lose_verified_and_publish_cannot_revive_it
 
 
 @pytest.mark.parametrize('change', [
-    'same', 'other_tuple', 'other_account', 'unknown_code', 'untyped', 'cancel', 'replacement', 'stale_window',
+    'same', 'other_tuple', 'other_account', 'other_epoch', 'missing_receipt', 'unknown_code',
+    'untyped', 'cancel', 'replacement', 'stale_window',
 ])
 def test_resolver_failure_never_starts_playback_or_revives_a_stale_selection(picker, monkeypatch, change):
     monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.catalog/lib'))
@@ -60,11 +61,15 @@ def test_resolver_failure_never_starts_playback_or_revives_a_stale_selection(pic
             picker.window_props[picker.module.SELECTION] = 'b' * 32
         elif change == 'untyped':
             raise RuntimeError('share_revoked private media URL')
+        elif change == 'missing_receipt':
+            raise ShareError('identity_changed')
         code = 'private media URL' if change == 'unknown_code' else 'share_revoked'
         error = ShareError(code)
         if change == 'other_tuple':
             selected['size'] += 1
         owner = dict(account, account_id='115:' + 'f'*64) if change == 'other_account' else account
+        if change == 'other_epoch':
+            owner = dict(account, epoch=4)
         error.share_state = failure.resolution_state(selected, owner, error.code, 2)
         raise error
 
@@ -84,3 +89,4 @@ def test_resolver_failure_never_starts_playback_or_revives_a_stale_selection(pic
     [(visible_key, visible)] = session.snapshot()['entries']
     assert visible_key == key
     assert getattr(visible, 'shareFailure', '') == ('share_revoked' if change == 'same' else '')
+    assert visible.verifiedShareFile == (change != 'same')

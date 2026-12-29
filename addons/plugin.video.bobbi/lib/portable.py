@@ -57,7 +57,10 @@ def _share_error_message(error, window, source):
             session = getattr(window, 'source_session', None)
             if session is not None and error.code in PERMANENT:
                 failure = failure_value(error)
-                session.invalidate_share(session.epoch, source, error.code, state=failure.get('share_state'))
+                # A registration error has no resolver receipt. Never turn it
+                # into a new verdict using an earlier card's account evidence.
+                if 'share_state' in failure:
+                    session.invalidate_share(session.epoch, source, error.code, state=failure['share_state'])
             return message(error.code)
     except ImportError:
         pass

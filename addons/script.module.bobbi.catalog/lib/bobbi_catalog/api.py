@@ -192,8 +192,15 @@ class Client:
         if not isinstance(result, dict):
             raise ShareError('invalid_response')
         guard()
-        if not result.get('state'):
+        # Only an explicit failure can revoke a share. A broken envelope or
+        # conflicting gateway code is not a verdict on this file.
+        state = result.get('state')
+        if type(state) not in (bool, int) or state not in (0, 1):
+            raise ShareError('invalid_response')
+        if not state:
             code = str(result.get('errno', result.get('code', '')))
+            if code == '4100010' and str(result.get('code', code)) != code:
+                raise ShareError('invalid_response')
             category = ('login_required' if code in ('99', '990001', '40101004')
                         else 'share_revoked' if code == '4100010' else 'share_unavailable')
             raise ShareError(category, api_code=int(code) if re.fullmatch('[0-9]{1,10}',code) else None)
@@ -228,8 +235,13 @@ class Client:
 
     def resolve(self, share, row, deadline):
         data = self.get('/os_linux/2.0/share/downurl', share, dict(file_id=row['fid'], dl=1), deadline)
-        if (str(data.get('fid')) != row['fid'] or data.get('fn') != row['name']
-                or str(data.get('fs')) != str(row['size'])):
+        fid, name, size = data.get('fid'), data.get('fn'), data.get('fs')
+        if (type(fid) not in (str, int) or not re.fullmatch(r'[0-9]{1,32}', str(fid))
+                or not isinstance(name, str) or not name.strip() or len(name) > 1024
+                or re.search(r'[\x00-\x1f\x7f/\\]', name)
+                or type(size) not in (str, int) or not re.fullmatch(r'[1-9][0-9]{0,19}', str(size))):
+            raise ShareError('invalid_response')
+        if str(fid) != row['fid'] or name != row['name'] or str(size) != str(row['size']):
             raise ShareError('identity_changed')
         value = data.get('url')
         url = value.get('url') if isinstance(value, dict) else value
