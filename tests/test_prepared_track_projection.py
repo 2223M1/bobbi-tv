@@ -14,7 +14,7 @@ from bobbi_platform import kodi
 from bobbi_platform.standard_subtitle_ui import SubtitleVisit
 from fake_kodi_host import ListItem
 from test_manual_subtitle_ui import context
-from test_prepared_cd2_subtitles import ASS, ENDPOINT, ROOT, file_row, ready, replay
+from test_prepared_cd2_subtitles import ASS, ENDPOINT, ROOT, file_row, prepare_export, ready, replay
 from test_startup_track_preferences import AUDIO, SUBTITLE, handoff, pad, product, tracks
 
 
@@ -138,6 +138,107 @@ def test_prepared_receipt_without_sidecars_supports_both_panels(episode, replay,
         'Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))
     assert p.changes() == [expected] and p.row['manual_' + kind]
     assert replay.read(replay.key(data)) is None and not replay.http
+
+
+@pytest.mark.parametrize('embedded', [2, 46])
+def test_replay_restores_the_same_automatic_caption_when_kodi_moves_it_to_the_front(
+        episode, product, replay, ready, monkeypatch, embedded):
+    import xbmc
+    p = episode
+    p.settings['auto_audio'] = False
+    entry = replay.entry
+    replay.data.update(request_id='3' * 32, tv_data=dict(season=1, episode=1), prepared_resource_id=entry['key'],
+                       prepared_source_info_hash=entry['prepared_source_info_hash'])
+    base = ENDPOINT + '/static/http/127.0.0.1:19798/False/'
+    base += 'x' * (380 - len(base) - 4) + '.mkv'
+    p.label = url = base + '?fixture=' + 'f' * 57
+    assert len(url) == 446
+    ready.lane.resolver.address = lambda *_: url
+    header, text = ASS.split('Dialogue:')
+    raw = (header + ('Dialogue:' + text) * 458).encode('utf-16')
+    replay.add('.sc.ass', raw)
+    p.sub_rows = [dict(index=i, language='eng' if i else 'jpn', isdefault=i == 0) for i in range(embedded)]
+    p.play(replay.resolve())
+    product.clock[0] += 1.6
+    p.actor.tick()
+    p.actor.subtitle_worker.join(2)
+    p.actor.tick()
+    path, = p.state.subtitles
+    assert Path(path).read_bytes().count(b'Dialogue:') == 458
+
+    # The cached copy is now on the ListItem, ahead of every embedded track.
+    prepare_export(replay, ready, '.ass', raw)
+    replay.data['request_id'] = '4' * 32
+    data = replay.resolve()
+    assert data['_auto_subtitles'] and data['subtitles_path'] == [path]
+    monkeypatch.setattr(xbmc, 'getLocalizedString', lambda _: '（外挂）', raising=False)
+    p.label, p.sub, p.visible = base, embedded, True
+    p.sub_rows = [dict(index=0, language='chi', name=Path(path).name[:32] + ' （外挂）')] + [
+        dict(track, index=track['index'] + 1) for track in p.sub_rows]
+    p.actor.player.onAVStarted()
+    p.play(data)
+    assert verified_playback(p.row) and p.state.item.episode == 1
+    assert p.changes() == [('Player.SetSubtitle', dict(playerid=1, subtitle=0, enable=True))]
+    p.visible = False
+    p.actor.player.onAVChange()
+    p.actor.tick()
+    assert len(p.changes()) == 1 and p.state.subtitles == [path] and len(replay.http) == 1
+
+
+@pytest.mark.parametrize('case', ['hidden', 'manual', 'other_chinese', 'another_full', 'foreign_preference',
+                                  'middle', 'different_file', 'multiple', 'forced', 'unverified', 'no_default',
+                                  'off_during_read', 'switch_during_read', 'pick_last', 'replace_caption'])
+def test_a_preloaded_caption_cannot_displace_a_choice_or_an_unproven_track(episode, replay, monkeypatch, case):
+    from lib.services import startup_tracks
+    p = episode
+    p.settings['auto_audio'] = False
+    digest = 'a' * 32
+    data = replay.resolve()
+    data.update(_auto_subtitles=True, subtitles_path=['/profile/' + digest + '.zh.ass'])
+    p.sub_rows = [dict(index=0, language='chi', name=digest + ' (External)'),
+                  dict(index=1, language='jpn', isdefault=True), dict(index=2, language='eng')]
+    p.sub, p.visible = 2, case != 'hidden'
+    if case == 'manual':
+        data['_manual_subtitles'] = True
+    if case == 'other_chinese':
+        p.sub_rows[2].update(language='cht', name='繁体')
+    if case == 'another_full':
+        p.sub_rows[1]['language'] = 'zh-cn'
+    if case == 'unverified':
+        p.label, p.actor.host.preparation = data['url'], None
+    if case == 'no_default':
+        p.sub_rows[1]['isdefault'] = False
+    if case == 'foreign_preference':
+        monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'eng')
+    if case == 'middle':
+        p.sub_rows.append(dict(index=3, language='fra'))
+    if case == 'different_file':
+        p.sub_rows[0]['name'] = 'b' * 32 + ' (External)'
+    if case == 'multiple':
+        data['subtitles_path'].append('/profile/other.zh.ass')
+    if case == 'forced':
+        p.sub_rows[0]['isforced'] = True
+    if case == 'pick_last':
+        p.sub = 1
+    if case in ('off_during_read', 'switch_during_read', 'pick_last', 'replace_caption'):
+        original, reads = kodi.rpc, []
+
+        def change(method, params):
+            if method == 'Player.GetProperties':
+                reads.append(True)
+                if len(reads) == 2:
+                    if case == 'off_during_read':
+                        p.visible = False
+                    elif case == 'replace_caption':
+                        p.actor.session.current['data']['subtitles_path'] = ['/profile/' + 'b' * 32 + '.zh.ass']
+                    else:
+                        p.sub = 2 if case == 'pick_last' else 1
+            return original(method, params)
+
+        monkeypatch.setattr(kodi, 'rpc', change)
+    p.play(data)
+    p.start()
+    assert not p.changes() and not p.state.subtitles and p.actor.subtitle_worker is None
 
 
 @pytest.mark.parametrize('fault', [

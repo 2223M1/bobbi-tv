@@ -10,6 +10,7 @@ _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeEr
 _AUDIO_WINDOW = 2.0
 _EMBEDDED_GRACE = 1.5
 _COMMENTARY = re.compile(r'\bcommentary\b|评论音轨|評論音軌|导演解说|導演解說', re.I)
+_CAPTION_FILE = re.compile(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', re.I)
 
 
 def preferred_subtitle():
@@ -48,7 +49,7 @@ def _chinese_rows(rows, data):
     marker = (getattr(xbmc, 'getLocalizedString', lambda _: '')(21602) or '(External)').casefold()
     files = (data.get('subtitles_path') or []) if data.get('_auto_subtitles') is True else []
     attached = {path.replace('\\', '/').rsplit('/', 1)[-1].casefold() for path in files if isinstance(path, str)}
-    hashes = {name[:32] for name in attached if re.fullmatch(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', name)}
+    hashes = {name[:32] for name in attached if _CAPTION_FILE.fullmatch(name)}
     tv = data.get('tv_data')
     episode = None
     if isinstance(tv, dict) and all(re.fullmatch('[0-9]{1,5}', str(tv.get(k))) for k in ('season', 'episode')):
@@ -89,6 +90,27 @@ def _chinese_rows(rows, data):
         if index in supplied or (label + ' tc').strip() in labels:
             eligible[index] = dict(eligible[index], language='sc')
     return list(eligible.values()), supplied
+
+
+def _reordered_caption(row, table, supplied):
+    """A worker appends its caption last. Kodi puts the same ListItem attachment first on replay."""
+    rows = table['rows']
+    if (not supplied or not table['visible'] or supplied != {rows[0]['index']}
+            or table['current'] != len(rows) - 1 or any(r['index'] != i for i, r in enumerate(rows))
+            or not any(r.get('isdefault') is True for r in rows[1:-1])):
+        return False
+    paths = row['data'].get('subtitles_path') or []
+    if len(paths) != 1 or not isinstance(paths[0], str):
+        return False
+    filename = paths[0].replace('\\', '/').rsplit('/', 1)[-1].casefold()
+    language = str(rows[-1].get('language') or '').casefold().replace('_', '-')
+    if (not _CAPTION_FILE.fullmatch(filename)
+            or not str(rows[0].get('name') or '').strip().casefold().startswith(filename[:32])
+            or language in ('', 'und', 'unknown') or language in CHINESE_CODES or rows[-1].get('isimpaired') is True
+            or not chinese_track(rows[:1]) or chinese_track(rows[1:])):
+        return False
+    from bobbi_core.prepared_transport import verified_playback
+    return verified_playback(row)
 
 
 def _audio():
@@ -168,7 +190,7 @@ class PlaybackSubtitleController:
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc('Player.SetAudioStream', dict(playerid=audio['player'], stream=chosen['index']))
 
-    def _startup_selection(self, table, supplied):
+    def _startup_selection(self, row, table, supplied):
         """A switch after the first real index wins, including a phone selecting a default."""
         visible, index, rows = table['visible'], table['current'], table['rows']
         # Off wins even if the first tracks arrive in that same observation.
@@ -194,6 +216,8 @@ class PlaybackSubtitleController:
         # declared default only the first ordinary row is a plausible fallback.
         if (selected.get('isforced') is not True and selected.get('isdefault') is not True
                 and (selected is not rows[0] or any(r.get('isdefault') is True for r in rows))):
+            if _reordered_caption(row, table, supplied):
+                return True
             self.finish()
             return False
         return True
@@ -266,7 +290,7 @@ class PlaybackSubtitleController:
         before = read('subtitle')
         chinese = language.casefold() in CHINESE_CODES
         rows, supplied = _chinese_rows(before['rows'], data) if chinese else (before['rows'], ())
-        if not self._startup_selection(before, supplied):
+        if not self._startup_selection(row, before, supplied):
             return
         # A restored hidden dialogue track is remembered Off. An absent
         # subtitle, foreign default or forced-only stream can still need help.
@@ -306,7 +330,7 @@ class PlaybackSubtitleController:
         # Read again after file verification. Yatse can switch tracks without
         # going through the OSD or waiting for the next AVChange callback.
         after = read('subtitle')
-        if not self._startup_selection(after, supplied) or after['proof'] != before['proof']:
+        if not self._startup_selection(row, after, supplied) or after['proof'] != before['proof']:
             return
         if not choice and (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)):
             self.finish()
