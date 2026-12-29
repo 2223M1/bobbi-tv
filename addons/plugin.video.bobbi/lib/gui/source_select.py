@@ -913,7 +913,7 @@ class SourceSelect(BaseWindow):
         selected_key = self._source_cursor()[0] if incremental else getattr(self, '_restore_key', None)
         selected_position = list(previous_keys).index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
-        ordered = cinema_quality_order(context)
+        film_quality = cinema_quality_order(context)
         hold_order = bool(getattr(self, '_source_interacted', False))
         if (session and incremental and not hold_order and not filter_change
                 and not selected_position and not getattr(session, 'focus_key', None)):
@@ -990,7 +990,7 @@ class SourceSelect(BaseWindow):
             card_props = source_presenter.format_source_card(
                 source,
                 context=context,
-                ordered=ordered,
+                film_quality=film_quality,
                 recommended=recommended,
                 aliases=aliases,
                 fields=card_fields,

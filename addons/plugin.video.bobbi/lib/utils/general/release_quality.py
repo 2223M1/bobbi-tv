@@ -15,6 +15,7 @@ def anime_context(context):
 
 
 def cinema_quality_order(context):
+    """Select the film release parser. Only navigation can freeze list order."""
     return context.get('mode') in ('movie', 'movies', 'tv') and not anime_context(context)
 
 

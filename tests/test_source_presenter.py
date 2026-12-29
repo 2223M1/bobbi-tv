@@ -57,7 +57,7 @@ def test_format_source_card_projects_cinema_and_legacy_fields():
     cinema = presenter.format_source_card(
         stream,
         context={"mode": "movies", "title": "Sample Movie"},
-        ordered=True,
+        film_quality=True,
         recommended=True,
         fields=presenter.CINEMA_CARD_FIELDS,
         source_key="k1",
@@ -75,7 +75,7 @@ def test_format_source_card_projects_cinema_and_legacy_fields():
     legacy = presenter.format_source_card(
         stream,
         context={"mode": "movies", "title": "Sample Movie"},
-        ordered=False,
+        film_quality=False,
         fields=None,
     )
     assert {"codec", "display_title", "guid", "quality", "isPack", "fullLanguages"} <= set(legacy)

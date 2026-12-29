@@ -480,7 +480,7 @@ def format_source_card(
     source: TorrentStream,
     *,
     context: Optional[Dict] = None,
-    ordered: bool = False,
+    film_quality: bool = False,
     recommended: bool = False,
     aliases: Optional[Dict] = None,
     fields=None,
@@ -508,7 +508,7 @@ def format_source_card(
             values[prop] = val
 
     release = release_filename(source.title, ctx)
-    video = release_quality(release) if ordered else None
+    video = release_quality(release) if film_quality else None
     info = parse_badges_fn(release, video_tags=(video.codec, video.hdr) if video else None)
 
     if source_key is not None:
@@ -568,13 +568,13 @@ def format_source_card(
     put("provider", random_color(release_group) if release_group else "")
     put("publishDate", publish_date_fn(source.publishDate))
 
-    if ordered:
+    if film_quality:
         facts = source_resolution(source, release=release)
         quality = source_resolution_label(source, facts, release=release)
     else:
         facts = None
         quality = source_resolution_label(source, release=release)
-    put("quality", quality if ordered else source.quality)
+    put("quality", quality if film_quality else source.quality)
     put("quality_plain", quality)
     put("type_plain", type_plain)
     put("languages_plain", " ".join(languages))
@@ -589,7 +589,7 @@ def format_source_card(
     put("recommendation_reason", preference["reason"] if preference else "")
 
     hint = []
-    if ordered and facts is not None and facts.dimensions:
+    if film_quality and facts is not None and facts.dimensions:
         hint.append(probe_hint.format(facts.dimensions))
     if getattr(source, "sourceReleaseNote", "") and library_names:
         note = (
