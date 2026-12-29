@@ -52,7 +52,7 @@ def checked_request(request):
     return result
 
 
-def _manual_poll(payload, now, delay):
+def in_manual_window(payload, now, delay=0):
     deadline = payload.get('_manual_until')
     return type(deadline) in (int, float) and now + delay < deadline <= now + MANUAL_WINDOW
 
@@ -175,16 +175,6 @@ class PreparationQueue:
                     (task, request['source_info_hash'], encode(request), 'queued', request['bytes_required'],
                      self.now(), request['provider'], request['account'], request['destination'], key, PRIORITY[request['purpose']]))
                 self.ledger._audit('preparation_requested', None, {'task': task, 'dedup_key': key})
-            if request['purpose'] == 'manual' and (not existing or row['state'] not in TERMINAL):
-                # Selecting an existing transfer can also bring it to the foreground.
-                # Never shorten a retry backoff or change its submission state.
-                now = self.now()
-                active = json.loads(row['payload']) if existing else dict(request)
-                active['_manual_until'] = now + MANUAL_WINDOW
-                self.db.execute('''UPDATE tasks SET payload=?,next_poll=CASE
-                    WHEN state IN ('submitted','downloading') AND next_poll<=updated+?
-                    THEN MIN(next_poll,?) ELSE next_poll END WHERE id=?''',
-                    (encode(active), DOWNLOAD_POLL, now + 1, task))
             inserted = self.db.execute('INSERT OR IGNORE INTO preparation_targets VALUES(?,?,?,?)',
                                        (task, request['media_id'], request['version_key'], encode(payload))).rowcount
             if not inserted and selection is not None:
@@ -206,8 +196,21 @@ class PreparationQueue:
                     self.db.execute("INSERT INTO settings VALUES('prepared_generation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                     (str(generation),))
                     self.ledger._audit('prepared_target_changed', None, {'task': task, 'generation': generation})
-            if inserted and existing and row['state'] == 'ready':
+            new_target = inserted and existing and row['state'] == 'ready'
+            if new_target:
                 self.db.execute("UPDATE tasks SET state='mapping',next_poll=0 WHERE id=?", (task,))
+            if request['purpose'] == 'manual' and (not existing or new_target or row['state'] not in TERMINAL):
+                # Promote the exact target of this click, including another episode
+                # in a completed pack. Keep submission state and IO error backoff.
+                now = self.now()
+                active = json.loads(row['payload']) if existing else dict(request)
+                active['_manual_until'] = now + MANUAL_WINDOW
+                active['_manual_target'] = [request['media_id'], request['version_key']]
+                poll_at = now if existing and row['state'] == 'mapping' else now + 1
+                self.db.execute('''UPDATE tasks SET payload=?,next_poll=CASE
+                    WHEN state IN ('submitted','downloading','mapping') AND next_poll<=updated+?
+                    THEN MIN(next_poll,?) ELSE next_poll END WHERE id=?''',
+                    (encode(active), DOWNLOAD_POLL, poll_at, task))
         return {'task_id': task, 'state': self.status(task)['state'], 'existing': existing}
 
     def retire_offline(self, account, destination, source_hash, files):
@@ -256,7 +259,7 @@ class PreparationQueue:
                 raise ValueError('Late/duplicate submission result')
             state = 'submitted' if accepted is True else 'uncertain'
             now = self.now()
-            delay = 1 if accepted is True and _manual_poll(row['payload'], now, 1) else 5
+            delay = 1 if accepted is True and in_manual_window(row['payload'], now, 1) else 5
             self.db.execute('UPDATE tasks SET state=?,updated=?,next_poll=? WHERE id=?', (state, now, now + delay, task))
             self.ledger._audit('preparation_' + state, None, {'task': task})
 
@@ -292,22 +295,39 @@ class PreparationQueue:
             payload.pop('_download', None)
             delay = 60 if state == 'uncertain' else DOWNLOAD_POLL
             if state == 'downloading':
-                if _manual_poll(payload, now, 2):
+                if in_manual_window(payload, now, 2):
                     delay = 2
                 if _valid_percent(progress_percent):
                     payload['_download'] = _download_sample(row, now, progress_percent, total_bytes)
-            if state == 'mapping' and (payload.get('purpose') == 'manual' or _manual_poll(payload, now, 0)):
+            if state == 'mapping' and (payload.get('purpose') == 'manual' or in_manual_window(payload, now)):
                 delay = 0  # A foreground viewer can verify a finished task immediately.
             self.db.execute('UPDATE tasks SET state=?,payload=?,next_poll=?,updated=? WHERE id=?',
                             (state, encode(payload), now + delay, now, task))
             self.ledger._audit('preparation_observed', None, {'task': task, 'state': state})
         return state
 
+    def manual_delay(self):
+        """Keep the owner's idle backoff from postponing the next foreground poll."""
+        now = self.now()
+        poll = self.db.execute('''SELECT MIN(next_poll) FROM tasks
+            WHERE provider='115' AND state IN ('queued','space_blocked','submitting',
+                'submitted','uncertain','downloading','mapping')
+            AND json_extract(payload,'$._manual_until')>?
+            AND json_extract(payload,'$._manual_until')<=?''', (now, now + MANUAL_WINDOW)).fetchone()[0]
+        return None if poll is None else max(0, poll - now)
+
     def due(self, playing=False, limit=16):
         if type(limit) is not int or not 1 <= limit <= 64:
             raise ValueError('Bounded task page required')
-        rows = self.db.execute("SELECT id FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed') AND next_poll<=? AND (?=0 OR priority<=1) ORDER BY priority,updated,id LIMIT ?",
-                               (self.now(), int(bool(playing)), limit)).fetchall()
+        # Rank before paging. The latest click temporarily outranks current/next,
+        # then the persisted priority resumes even across an owner restart.
+        now = self.now()
+        rows = self.db.execute('''SELECT id,json_extract(payload,'$._manual_until') AS deadline
+            FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')
+            AND next_poll<=? AND (?=0 OR priority<=?)
+            ORDER BY CASE WHEN deadline>? AND deadline<=? THEN deadline END DESC,
+                priority,updated,id LIMIT ?''',
+            (now, int(bool(playing)), PRIORITY['manual'], now, now + MANUAL_WINDOW, limit)).fetchall()
         return [self.status(row[0]) for row in rows]
 
     def publish(self, task, resource, evidence):

@@ -108,9 +108,14 @@ class Intake:
                           torrent_path=file['path'], torrent_file_bytes=file['length']))
         return self.accept(body)
 
+    def pending(self, *, manual_only=False):
+        return self.db.execute('''SELECT 1 FROM preparation_intents WHERE state='queued'
+            AND (?=0 OR json_extract(payload,'$.purpose')='manual') LIMIT 1''', (manual_only,)).fetchone() is not None
+
     def take(self):
         with self.ledger.transaction():
-            row = self.db.execute("SELECT id,payload FROM preparation_intents WHERE state='queued' ORDER BY updated,id LIMIT 1").fetchone()
+            row = self.db.execute('''SELECT id,payload FROM preparation_intents WHERE state='queued'
+                ORDER BY (json_extract(payload,'$.purpose')='manual') DESC,updated,rowid LIMIT 1''').fetchone()
             if row is None:
                 return None
             self.db.execute("UPDATE preparation_intents SET state='validating',updated=? WHERE id=?", (self.now(), row[0]))

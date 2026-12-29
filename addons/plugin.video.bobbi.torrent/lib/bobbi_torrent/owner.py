@@ -32,7 +32,7 @@ class Owner:
             protocol.bind_cancel_check(self.check_cancelled)
 
     def prepared_source_ready(self, request, info_hash, file, deadline):
-        if 'ready_context' not in request or self.prepared_session is None:
+        if self.prepared_session is None or (self.ready_probe is None and 'ready_context' not in request):
             return False
         self.active()
         try:

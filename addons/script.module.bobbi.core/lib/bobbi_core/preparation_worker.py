@@ -11,6 +11,15 @@ import math
 import re
 from uuid import uuid4
 
+from .preparation import in_manual_window
+
+
+def _target_key(value):
+    if (type(value) is list and len(value) == 2
+            and all(type(item) is str and 1 <= len(item) <= 256 for item in value)):
+        return value
+    return ('', '')
+
 
 def next_qualification_target(db, task, payload):
     """Read the next unbound target; the cursor is scheduling, not proof.
@@ -18,15 +27,15 @@ def next_qualification_target(db, task, payload):
     A missing/deleted/already-bound cursor still divides the canonical ordering.
     New targets participate on the next round and a single target wraps to itself.
     """
-    cursor = payload.get('_qualification_cursor') if isinstance(payload, dict) else None
-    if (type(cursor) is not list or len(cursor) != 2
-            or any(type(item) is not str or not 1 <= len(item) <= 256 for item in cursor)):
-        cursor = ['', '']
+    payload = payload if isinstance(payload, dict) else {}
+    preferred = _target_key(payload.get('_manual_target'))
+    cursor = _target_key(payload.get('_qualification_cursor'))
     row = db.execute('''SELECT t.payload FROM preparation_targets t WHERE t.task=?
         AND NOT EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.task
             AND b.media_id=t.media_id AND b.version_key=t.version_key)
-        ORDER BY CASE WHEN (t.media_id,t.version_key)>(?,?) THEN 0 ELSE 1 END,
-            t.media_id,t.version_key LIMIT 1''', (task, *cursor)).fetchone()
+        ORDER BY CASE WHEN (t.media_id,t.version_key)=(?,?) THEN 0
+                      WHEN (t.media_id,t.version_key)>(?,?) THEN 1 ELSE 2 END,
+            t.media_id,t.version_key LIMIT 1''', (task, *preferred, *cursor)).fetchone()
     return json.loads(row[0]) if row else None
 
 
@@ -77,12 +86,16 @@ class PreparationWorker:
             # Failure/None retains the original task backoff but cannot keep
             # every other episode behind a permanently unreadable first file.
             with self.queue.ledger.transaction():
-                current = self.queue.status(row['id'])
-                target = next_qualification_target(self.queue.db, row['id'], current['payload'])
+                payload = self.queue.status(row['id'])['payload']
+                if not in_manual_window(payload, self.queue.now()):
+                    payload.pop('_manual_target', None)
+                target = next_qualification_target(self.queue.db, row['id'], payload)
                 value['targets'] = [target] if target else []
                 if target:
-                    payload = dict(current['payload'],
-                                   _qualification_cursor=[target['media_id'], target['version_key']])
+                    # A click promotes one file, never the rest of its pack.
+                    payload.pop('_manual_target', None)
+                    payload.pop('_manual_until', None)
+                    payload['_qualification_cursor'] = [target['media_id'], target['version_key']]
                     self.queue.db.execute('UPDATE tasks SET payload=? WHERE id=?',
                                           (encode(payload), row['id']))
         self.pending = Action(uuid4().hex, kind, row['id'], json.dumps(value, sort_keys=True))
@@ -107,9 +120,8 @@ class PreparationWorker:
             if state in ('submitted', 'uncertain', 'downloading'):
                 return self._action('poll', row)
             if state == 'mapping':
-                # due(playing=True) excludes recommendation/manual work. Only
-                # current/next exact-file header probes use this one IO lane;
-                # otherwise an E1 BT session could never prepare E2 before EOF.
+                # Exact user selections and current/next may qualify while
+                # another video is playing. Recommendations stay paused.
                 return self._action('qualify', row)
         return None
 

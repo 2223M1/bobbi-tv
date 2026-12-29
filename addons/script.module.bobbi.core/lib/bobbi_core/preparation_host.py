@@ -727,6 +727,15 @@ class Session:
             return True
         return queue.db.execute(sql, params).fetchone() is not None
 
+    def _start_transfer(self, now):
+        action = self.lease.commit(lambda: self.worker.next_action(self.playing))
+        if not action:
+            return False
+        self._idle_backoff = 1.0
+        self.next_work = now + 1.0
+        self._submit('worker', action, self.worker.perform, action)
+        return True
+
     def tick(self):
         self.lease.check()
         now = time.monotonic()
@@ -764,6 +773,28 @@ class Session:
             self._submit('account', None, self.provider.account_scope)
             return
         now = time.monotonic()
+        if self.readiness.ready and now >= self.next_publish:
+            ledger = getattr(self, 'ledger', None)
+            if ledger is None or self.generation < 0 or getattr(self, '_published_changes', None) != ledger.db.total_changes:
+                self.lease.commit(self._publish)
+            else:
+                self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
+        work_due = now >= self.next_work
+        delay = getattr(self, '_idle_backoff', 1.0)
+        if work_due:
+            # A due selection owns the next free IO turn. Between polls keep
+            # accepting other work, including local validation during outages.
+            manual_delay = self.queue.manual_delay() if self.readiness.ready else None
+            self.next_work = now + min(delay, manual_delay or delay)
+            if self.intake.pending(manual_only=manual_delay == 0):
+                intent = self.lease.commit(self.intake.take)
+                if intent:
+                    self._idle_backoff = 1.0
+                    self.next_work = now + 1.0
+                    self._submit('intent', intent, self._validate, intent)
+                    return
+            if manual_delay == 0 and self._start_transfer(now):
+                return
         font_work = getattr(self, 'font_work', None)
         if (self.font_cache and not self.playing and hasattr(self.font_cache, 'needs_prune')
                 and now >= getattr(self, 'next_font_prune', 0)):
@@ -783,30 +814,10 @@ class Session:
                     self._submit('font_bytes', action, self.font_cache.warm_bytes, action,
                                  lambda: self.lease.valid() and not self.playing)
                     return
-        # Durable local intent validation must not wait for cloud readiness:
-        # unsaved TorrServer metadata can retire during a CD2 outage. This
-        # admits a pending plan only, never a ready file or cloud submission.
-        work_due = now >= self.next_work
-        delay = getattr(self, '_idle_backoff', 1.0)
-        if work_due:
-            self.next_work = now + delay
-            if self._has_row("SELECT 1 FROM preparation_intents WHERE state='queued' LIMIT 1"):
-                intent = self.lease.commit(self.intake.take)
-                if intent:
-                    self._idle_backoff = 1.0
-                    self.next_work = now + 1.0
-                    self._submit('intent', intent, self._validate, intent)
-                    return
         if not self.readiness.ready:
             if work_due:
                 self._idle_backoff = min(10.0, delay * 2.0)
             return
-        if now >= self.next_publish:
-            ledger = getattr(self, 'ledger', None)
-            if ledger is None or self.generation < 0 or getattr(self, '_published_changes', None) != ledger.db.total_changes:
-                self.lease.commit(self._publish)
-            else:
-                self.next_publish = now + getattr(self, '_idle_backoff', 1.0)
         if not work_due:
             return
         direct = self.lease.commit(self.direct_queue.next_action)
@@ -815,13 +826,9 @@ class Session:
             self.next_work = now + 1.0
             self._submit('direct', direct, self.direct_queue.perform, direct)
             return
-        if self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1"):
-            action = self.lease.commit(lambda: self.worker.next_action(self.playing))
-            if action:
-                self._idle_backoff = 1.0
-                self.next_work = now + 1.0
-                self._submit('worker', action, self.worker.perform, action)
-                return
+        if (self._has_row("SELECT 1 FROM tasks WHERE state NOT IN ('ready','failed','suppressed') LIMIT 1")
+                and self._start_transfer(now)):
+            return
         has_bindings = self._has_row('SELECT 1 FROM prepared_bindings LIMIT 1')
         if not self.playing:
             if has_bindings:

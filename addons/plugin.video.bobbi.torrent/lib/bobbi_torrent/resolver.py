@@ -414,10 +414,11 @@ class Resolver:
                 if error.category not in ('offline_timeout', 'offline_unavailable'):
                     raise
                 owner.active()
-                # A late cloud result must not take over a local fallback. Recheck
-                # the same hash/file after the wait without a second add or click.
-                owner.prepared_session = None
-                owner.ready_probe = None
+                # A timeout keeps the original read-only verification alive
+                # during buffering. Never submit again or revive a rejection.
+                if error.category == 'offline_unavailable':
+                    owner.prepared_session = None
+                    owner.ready_probe = None
                 info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
                 if evidence == 'AUTO_VERIFIED_FILE':
                     if select_file(info, request, info_hash, resolution, owner.protocol) != file:
@@ -431,10 +432,13 @@ class Resolver:
         owner.progress('local' if offline else 'buffering')
         self.phase('buffering')
         deadline = self.clock() + backend.config['buffering_seconds']
+        can_probe = evidence == 'AUTO_VERIFIED_FILE'
+        if offline:
+            can_probe = evidence != 'USER_CONFIRMED_FILE' and getattr(owner, 'ready_probe', None) is not None
+        callback = getattr(owner, 'prepared_source_ready', None) if can_probe else None
+
         def prefer_ready(limit=None):
-            callback = getattr(owner, 'prepared_source_ready', None)
-            if (evidence == 'AUTO_VERIFIED_FILE' and callback
-                    and callback(request, info_hash, file, deadline if limit is None else limit)):
+            if callback and callback(request, info_hash, file, deadline if limit is None else limit):
                 raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
         from .opening import SMALL_FILE
         prefer_ready()
@@ -451,6 +455,8 @@ class Resolver:
             raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing')
         if evidence != 'AUTO_VERIFIED_FILE':
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
+        if offline:
+            prefer_ready()  # The final local read may itself have taken several seconds.
         report = getattr(owner, 'diagnostic', None)
         if report:
             report(dict(stage='final_selection', stage_ms=self.stages, metadata_polls=self.metadata_polls,

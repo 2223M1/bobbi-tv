@@ -1,4 +1,5 @@
-"""One viewer-confirmed offline request. Only a verified ready file may leave this wait."""
+"""One confirmed 115 request. The same read-only probe can outlive the initial wait."""
+from bobbi_core.preparation import MANUAL_WINDOW
 from bobbi_core.preparation_client import source_intent
 from bobbi_core.prepared_retry import ReadyProbe, eligible
 from .backend import BackendError
@@ -61,7 +62,7 @@ def wait_for_ready(owner, info_hash, file, clock, keep_alive=None):
     intent['purpose'] = 'manual'
     probe = owner.ready_probe = ReadyProbe(data, clock, verify=session.verified_entry)
     started = clock()
-    deadline = started + 100
+    deadline = started + MANUAL_WINDOW
     submitted = existing = False
     next_status = started
     next_refresh = started + 10
@@ -87,8 +88,8 @@ def wait_for_ready(owner, info_hash, file, clock, keep_alive=None):
             # this exact file. Never turn a slow read into another upload.
             existing = existing or bool(probe.binding)
             if not submitted and not existing and probe.nonce is None and clock() < deadline:
-                if not session.account_current(data['_account']):
-                    raise BackendError('TORRENT_OFFLINE_ACCOUNT_CHANGED', 'offline_unavailable')
+                if session.account_current(data['_account']) is not True:
+                    raise BackendError('TORRENT_OFFLINE_ACCOUNT_CHANGED', 'superseded')
                 owner.active()
                 submitted = True
                 next_status = clock() + 2
