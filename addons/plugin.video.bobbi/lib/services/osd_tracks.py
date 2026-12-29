@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
-from lib.services.native_streams import snapshot
+from lib.services.native_streams import PROPERTIES, snapshot
 
 PAGE = 6
 # Each button keeps the full spoken caption. Its visual columns and checkmark
@@ -94,13 +94,44 @@ class Tracks:
     def __init__(self, rpc, window, kind, panel, video):
         self.rpc, self.window, self.kind, self.panel = rpc, window, kind, panel
         self.number = WINDOWS[kind]
-        self.seen = snapshot(rpc, kind, 'standard', observed=(video.player_id, video.file_key))
-        current = None if self.seen['visible'] is False else self.seen['current']
+        self.video = video
+        self.observed = video.player_id, video.file_key
         self.en = is_english()
-        self.rows = [_row(row, current, self.en, audio=kind == 'audio') for row in self.seen['rows']]
-        self.filtered = self.rows
-        self.page = next((i // PAGE for i, row in enumerate(self.rows) if row.current), 0)
+        self.words = ()
+        self.page = 0
         self.view = ''
+        self._replace(snapshot(rpc, kind, 'standard', observed=self.observed))
+
+    def _replace(self, seen):
+        self.seen = seen
+        current = None if seen['visible'] is False else seen['current']
+        self.rows = [_row(row, current, self.en, audio=self.kind == 'audio') for row in seen['rows']]
+        self._filter()
+        last = max(0, (len(self.filtered) - 1) // PAGE)
+        self.page = next((i // PAGE for i, row in enumerate(self.filtered) if row.current), min(self.page, last))
+
+    def refresh(self, require_current, *, poll=False):
+        if poll:
+            # Kodi can change subtitle visibility without announcing AVChange.
+            # Check only the active choice until there is evidence of a change.
+            key = PROPERTIES[self.kind][1]
+            fields = [key] + (['subtitleenabled'] if self.kind == 'subtitle' else [])
+            props = self.rpc('Player.GetProperties', dict(playerid=self.observed[0], properties=fields))
+            current = (props.get(key) or {}).get('index')
+            if (type(current) is type(self.seen['current']) and current == self.seen['current']
+                    and (self.kind == 'audio' or props.get('subtitleenabled') is self.seen['visible'])):
+                return False
+        seen = snapshot(self.rpc, self.kind, 'standard', observed=self.observed)
+        if seen['proof'] != self.seen['proof']:
+            require_current()
+            self._replace(seen)
+            self.publish(require_current)
+            return True
+        return False
+
+    def selected_stream(self):
+        current = self.seen['current']
+        return next((row for row in self.seen['rows'] if type(current) is int and row['index'] == current), {})
 
     def publish(self, require_current):
         start = self.page * PAGE
@@ -132,9 +163,13 @@ class Tracks:
         self.window.setProperty(Keys.STREAM_PANEL_READ, self.panel)
         self.window.setProperty(Keys.STREAM_VIEW, self.view)
 
+    def _filter(self):
+        self.filtered = ([row for row in self.rows if all(w in row.search for w in self.words)]
+                         if self.words else self.rows)
+
     def filter(self, query, require_current):
-        words = query.strip().casefold().split()
-        self.filtered = [row for row in self.rows if all(w in row.search for w in words)] if words else self.rows
+        self.words = query.casefold().split()
+        self._filter()
         self.page = 0
         self.publish(require_current)
 
@@ -160,6 +195,8 @@ class Tracks:
             raise ValueError('OSD_BAD_TRACK')
         current = snapshot(self.rpc, self.kind, 'standard')
         if self.seen['proof'] != current['proof']:
-            raise ValueError('OSD_TRACKS_CHANGED')
+            return False
         require_current()
-        self.rpc(method, dict(params, playerid=current['player']))
+        if self.rpc(method, dict(params, playerid=current['player'])) != 'OK':
+            raise RuntimeError('OSD_TRACK_UNCONFIRMED')
+        return True

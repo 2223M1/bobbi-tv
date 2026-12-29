@@ -6,6 +6,7 @@ import json
 from bobbi_platform.standard_subtitle_ui import request_id
 from bobbi_platform.standard_session import matches_path
 from lib.services.native_streams import current_video, snapshot
+from lib.services.startup_tracks import _local_bt_projection
 
 
 @dataclass(frozen=True)
@@ -17,13 +18,22 @@ class Video:
     path: str
     request: str
     selection: int
+    projection: tuple = None
 
     @classmethod
     def observe(cls, owner, rpc, generation):
         player = owner.player
         player_id, key = current_video(rpc)
+        request, row = request_id(player), owner.session.current
+        projection = None
+        if request and row and row.get('data') and not matches_path(row['data'], key[-1]):
+            # On replay GetItem can omit TorrServer's query. Pin the complete
+            # reservation now so two different files cannot share a bare URL.
+            projection = _local_bt_projection(row, key[-1])
+            if projection is None:
+                raise ValueError('OSD_CHANGED')
         video = cls(generation, owner.av_generation, player_id, key, player.getPlayingFile(),
-                    request_id(player), owner.session.generation)
+                    request, owner.session.generation, projection)
         video.require(owner, generation)
         return video
 
@@ -39,6 +49,12 @@ class Video:
                     or row['generation'] != self.selection
                     or not matches_path(row['data'], self.path)):
                 raise ValueError('OSD_CHANGED')
+            if self.projection is not None:
+                item = player.getPlayingItem()
+                if (_local_bt_projection(row, self.file_key[-1]) != self.projection
+                        or item.getProperty('bobbi.standard.request') != self.request
+                        or not item.getPath() == self.path == self.projection[1]):
+                    raise ValueError('OSD_CHANGED')
         elif row and row['state'] in ('selected', 'submitted', 'playing'):
             # A missing ListItem tag during takeover isn't a foreign player.
             raise ValueError('OSD_TRANSITION')
@@ -121,6 +137,8 @@ def observation(owner, rpc, *, subtitles=False, metadata=False):
                  if subtitles else '')
     data = video.require(owner, owner.stream_revision)
     fields = [owner.stream_epoch, revision, video.selection, video.request, video.path, video.file_key, track_key]
+    if video.projection is not None:
+        fields.append(video.projection)
     if not video.request and subtitles:
         fields.append(owner.host.accounts.snapshot())
     result = dict(proof=sha256(json.dumps(fields).encode()).hexdigest())

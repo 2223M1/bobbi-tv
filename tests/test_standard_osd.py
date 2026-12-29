@@ -76,7 +76,8 @@ def pad(product, monkeypatch):
         if method == 'Player.GetItem':
             return dict(item=dict(type='movie', file=state.url, title='Series', year=2024))
         if method == 'Player.GetProperties':
-            return dict(audiostreams=view.audio_rows, currentaudiostream=view.audio_rows[view.audio],
+            return dict(audiostreams=view.audio_rows,
+                        currentaudiostream=view.audio_rows[view.audio] if view.audio_rows else None,
                         subtitles=view.sub_rows, currentsubtitle={'index': view.sub}, subtitleenabled=view.visible,
                         totaltime=dict(hours=0, minutes=10, seconds=0, milliseconds=0))
         assert current_thread() is view.gui
@@ -255,8 +256,12 @@ def test_missing_or_retired_cast_evidence_keeps_the_text_view_without_a_notice(p
 def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
     pad.open()
     for action in ('toggle_pause', 'seek_back', 'step_forward', 'seek_forward', 'audio_delay', 'subtitle_delay',
-                   'tempo', 'tempo', 'tempo', 'stop'):
+                   'tempo', 'tempo', 'tempo'):
         pad.tap(action)
+    pad.state.paused = True
+    pad.tap('tempo')
+    pad.tap('toggle_pause')
+    pad.tap('stop')
     assert pad.actions == [
         ('Player.PlayPause', dict(playerid=1, play=False)),
         ('Player.Seek', dict(playerid=1, value={'seconds': -10})),
@@ -264,11 +269,8 @@ def test_yatse_transport_and_supported_tempo_cycle_no_pause_side_effect(pad):
         ('Player.Seek', dict(playerid=1, value={'seconds': 30})),
         'Action(AudioDelay)', 'Action(SubtitleDelay)',
         *[('Player.SetTempo', dict(playerid=1, tempo=v)) for v in (1.25, 1.5, 1.)],
+        ('Player.PlayPause', dict(playerid=1, play=True)),
         ('Player.Stop', dict(playerid=1))]
-    pad.state.paused = True
-    pad.tap('tempo')
-    pad.tap('toggle_pause')
-    assert len(pad.actions) == 11 and pad.actions[-1][1]['play'] is True
 
 
 @pytest.mark.parametrize('change', ['account', 'file', 'tag', 'profile', 'replacement', 'retired',
@@ -430,12 +432,21 @@ def test_track_columns_preserve_six_focus_targets_and_leave_the_footer_clear():
     rows = group.findall("include[@content='StockTrack']")
     assert [(item.findtext("param[@name='id']"), item.findtext("param[@name='slot']")) for item in rows] == [
         (str(2031 + i), str(i)) for i in range(6)]
-    outer = skin.find("include[@name='StockTrack']/definition/control")
-    button, = outer.findall("control[@type='button']")
-    assert outer.findtext('defaultcontrol') == button.get('id') == '$PARAM[id]'
+    button, = skin.find("include[@name='StockTrack']/definition")
+    assert button.get('type') == 'button' and button.get('id') == '$PARAM[id]'
     assert button.findtext('label') == '$PARAM[caption]'
+    overlay = picker.find(".//include[@content='StockTrackLabels']/..")
+    for field in ('left', 'top', 'width', 'height'):
+        assert overlay.findtext(field) == group.findtext(field)
+    outer = skin.find("include[@name='StockTrackLabels']/definition/control")
+    assert outer.findtext('visible') == 'Control.IsVisible($PARAM[id])'
+    assert outer.findtext('top') == '$PARAM[top]'
     assert int(button.findtext('width')) == int(outer.findtext('width')) == int(group.findtext('width'))
-    assert 6 * int(outer.findtext('height')) + 5 * int(group.findtext('itemgap')) <= int(group.findtext('height'))
+    height, gap = int(button.findtext('height')), int(group.findtext('itemgap'))
+    assert int(outer.findtext('height')) == height and 6 * height + 5 * gap <= int(group.findtext('height'))
+    assert [(item.findtext("param[@name='id']"), item.findtext("param[@name='slot']"),
+             int(item.findtext("param[@name='top']"))) for item in overlay.findall("include")] == [
+        (str(2031 + i), str(i), i * (height + gap)) for i in range(6)]
     normal, focused = outer.findall("include[@content='StreamRow']")
     assert normal.findtext("param[@name='visible']") == '!' + focused.findtext("param[@name='visible']")
     assert focused.findtext("param[@name='text']") == focused.findtext("param[@name='check']") == 'on_focus'

@@ -85,6 +85,8 @@ def _tr(po_id, zh_text):
 def _notice(status):
     from xbmcgui import Dialog
     messages = {
+        'changed': (91371, '播放状态已变化，操作未执行。'),
+        'pending': (91204, '操作结果待确认，请稍后重新打开面板，不会重复发送'),
         'rejected': (91205, '播放状态已变化，请重新打开面板'),
         'failed': (91206, '播放器未完成操作'),
         'unavailable': (91207, '当前无法安全控制此播放，请稍后重试'),
