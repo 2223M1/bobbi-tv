@@ -169,6 +169,21 @@ class Client:
         matches = [(item, row) for item, row in zip(result['items'], rows) if item.get('key') == key]
         if len(matches) != 1 or matches[0][0].get('revision') != revision:
             raise PanError('PAN_FILE_CHANGED')
+        # The write API accepts a hash, not an instance ID. Check the other
+        # pages only on explicit confirmation, never on ordinary browsing.
+        pages = (result['count'] + 29) // 30
+        if pages > 32:
+            raise PanError('PAN_BUDGET_EXHAUSTED')
+        for number in range(1, pages + 1):
+            if number != page:
+                other = self.offline_tasks(number)
+                if other['count'] != result['count'] or any(r.get('key') == key for r in other['items']):
+                    raise PanError('PAN_FILE_CHANGED')
+        if pages > 1:
+            latest, _ = self._offline_page(page)
+            revisions = [r.get('revision') for r in latest['items'] if r.get('key') == key]
+            if latest['count'] != result['count'] or revisions != [revision]:
+                raise PanError('PAN_FILE_CHANGED')
         # Use only the provider's single-task operation. Never send a folder
         # or file ID, even when the task reports a destination and source IDs.
         operation.check()
@@ -176,7 +191,7 @@ class Client:
             'ac': 'task_del', 'hash[0]': matches[0][1]['info_hash'], 'flag': int(delete_files)}))
         if not _offline_accepted(reply):
             raise PanError('PAN_API_REJECTED')
-        return dict(accepted=True)
+        return matches[0][1]['info_hash'].lower()  # Consumed in the Host, never sent to the picker.
 
     def locate_file(self, parent, file_id):
         """Verified read-only by-ID lookup; caller still enforces full directory admission."""

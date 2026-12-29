@@ -369,6 +369,9 @@ class Session:
                 # into a write, even if the locally saved scope is unchanged.
                 cookies = self.cookie_header(url)
                 if listing:
+                    prior = getattr(self, '_offline_recheck', None)
+                    if prior and prior[0] == self.operation.id and prior[1] != cookies:
+                        raise PanError('PAN_ACCOUNT_CHANGED')
                     self._offline_recheck = (self.operation.id, cookies)
                 elif not cookies or getattr(self, '_offline_recheck', None) != (self.operation.id, cookies):
                     raise PanError('PAN_ACCOUNT_CHANGED')

@@ -152,6 +152,12 @@ class PreparationQueue:
             ('provider', 'account', 'destination', 'source_info_hash')]).encode()).hexdigest()
         with self.ledger.transaction():
             row = self.db.execute('SELECT id,reserved_bytes,state,payload FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+            if (row and row['state'] == 'suppressed' and request['purpose'] == 'manual'
+                    and json.loads(row['payload']).get('_removed_from_cloud')):
+                # A new explicit selection may start fresh. Replies addressed to
+                # the removed task keep its tombstone and cannot open a new job.
+                self.db.execute("UPDATE tasks SET dedup_key='removed:' || id WHERE id=?", (row['id'],))
+                row = None
             if row is not None:
                 if row['reserved_bytes'] != request['bytes_required']:
                     raise ValueError('Same torrent changed size; reconcile metadata first')
@@ -203,6 +209,25 @@ class PreparationQueue:
             if inserted and existing and row['state'] == 'ready':
                 self.db.execute("UPDATE tasks SET state='mapping',next_poll=0 WHERE id=?", (task,))
         return {'task_id': task, 'state': self.status(task)['state'], 'existing': existing}
+
+    def retire_offline(self, account, destination, source_hash, files):
+        # A deleted remote job must not poll forever as 'uncertain' and
+        # reserve a download slot. Never infer a deletion from a missing row.
+        with self.ledger.transaction():
+            rows = self.db.execute('''SELECT id,state,payload FROM tasks WHERE provider='115'
+                AND account=? AND destination=? AND source_hash=? AND state!='suppressed' ''',
+                (account, destination, source_hash)).fetchall()
+            for task, state, raw in rows:
+                if state == 'ready' and not files:
+                    continue
+                payload = dict(json.loads(raw), _removed_from_cloud=True)
+                self.db.execute("UPDATE tasks SET state='suppressed',updated=?,payload=? WHERE id=?",
+                                (self.now(), encode(payload), task))
+                if files:
+                    self.db.execute('DELETE FROM prepared_bindings WHERE task=?', (task,))
+                    self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
+                                    (str(self.generation() + 1),))
+                self.ledger._audit('preparation_task_removed', None, {'task': task, 'files': files})
 
     def begin_submission(self, task, total, free):
         # Persist the uncertainty boundary BEFORE calling AddOfflineFiles.

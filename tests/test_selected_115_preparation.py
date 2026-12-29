@@ -292,3 +292,39 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
     assert probe.poll(HASH, FILES[0], lambda: False, time.monotonic() + 3)
     assert probe.ready[1]['video_context']['selected'] == intent['selected']
     assert probe.ready[2]['state'] == 'selected'
+    # The account still owns the cloud file after task-only deletion.
+    before = service.queue.generation()
+    service.queue.retire_offline(ACCOUNT, DEST, HASH, False)
+    assert service.queue.generation() == before
+    assert service.queue.db.execute('SELECT COUNT(*) FROM prepared_bindings').fetchone()[0] == 1
+    service.queue.retire_offline(ACCOUNT, DEST, HASH, True)
+    assert service.queue.generation() == before + 1
+    assert not service.queue.db.execute('SELECT 1 FROM prepared_bindings').fetchone()
+
+
+def test_retire_acknowledged_task_releases_slot_and_ignores_late_poll(scene):
+    s = scene
+    s.select()
+    s.client.call('prepare_selected', s.intent)
+    intent = s.service.intake.take()
+    targets = s.service._validate(intent)
+    s.service._complete('intent', intent, targets)
+    queue = s.service.queue
+    task, = queue.due()
+    assert queue.begin_submission(task['id'], 1000000, 900000)
+    queue.submitted(task['id'], True)
+    s.clock[0] += 6
+    worker = PreparationWorker(queue, None, lambda *_: None)
+    pending = worker.next_action()
+    assert pending.kind == 'poll'
+    queue.retire_offline(ACCOUNT, DEST, 'f'*40, True)
+    assert queue.status(task['id'])['state'] == 'submitted'
+    queue.retire_offline(ACCOUNT, DEST, HASH, False)
+    assert not worker.complete(pending, {'ok': True})
+    assert queue.status(task['id'])['state'] == 'suppressed'
+    assert not list(queue.due())
+    request, selection = targets[0]
+    with pytest.raises(ValueError):
+        queue.request(dict(request, purpose='current'), selection)
+    fresh = queue.request(request, dict(selection, request_id='f'*32))
+    assert not fresh['existing'] and fresh['task_id'] != task['id']

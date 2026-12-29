@@ -190,3 +190,19 @@ def test_hub_task_menu_separate_confirmation_and_refresh(drive, offline, monkeyp
         assert '已接收' in messages[0][1] and '已删除' not in messages[0][1]
     else:
         assert not messages and offline.calls == ['GET', 'GET']
+
+
+def test_cross_page_ambiguity_never_posts(drive, offline):
+    offline.tasks.extend(dict(TASK, info_hash=('%040x' % i)) for i in range(29))
+    offline.tasks.append(dict(TASK, info_hash='a'*40, add_time=1771113333))
+    body = offline.body()
+    with pytest.raises(PanError, match='PAN_FILE_CHANGED'):
+        drive.pans.dispatch(DELETE, body)
+    assert offline.calls == ['GET','GET','GET']
+
+
+def test_confirmed_deletion_notifies_same_account_owner_without_returning_hash(drive, offline):
+    removed = []
+    drive.pans.offline_removed = lambda *args: removed.append(args)
+    assert drive.pans.dispatch(DELETE, offline.body()) == {'accepted': True}
+    assert removed == [(drive.expected, 'a'*40, True)]

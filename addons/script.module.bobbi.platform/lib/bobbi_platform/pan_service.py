@@ -117,6 +117,7 @@ class PanService:
         self.accounts = Accounts(native, legacy, servers)
         self._stream_accounts = _StreamAccounts(self.accounts, self.servers)
         self.legacy, self.clock = legacy, clock
+        self.offline_removed = None
         self.login_factory = login_factory if login_factory is not None else {
             key: value.login for key, value in DESCRIPTORS.items() if value.login is not None}
         self.client_factory, self.lock = client_factory, RLock()
@@ -974,10 +975,10 @@ class PanService:
                 raise PanError('PAN_SELECTION_CANCELLED')
         _, _, page, key, revision = selection
         with self.scan_operation(expected, ticket, kind='offline_delete',
-                                 max_requests=2, seconds=20) as operation:
+                                 max_requests=34, seconds=20) as operation:
             with self._using_client(expected, operation) as client:
                 try:
-                    result = client.delete_offline_task(page, key, revision, delete_files, operation)
+                    removed = client.delete_offline_task(page, key, revision, delete_files, operation)
                 finally:
                     if delete_files:
                         # The task can cover a whole torrent and the reply can
@@ -988,7 +989,10 @@ class PanService:
                                 for cache_key in tuple(cache):
                                     if cache_key[0] == account:
                                         del cache[cache_key]
-        return self.accounts.run_if_current(expected, lambda: result)
+        self.accounts.require_current(expected)
+        if self.offline_removed is not None:
+            self.offline_removed(expected, removed, delete_files)
+        return dict(accepted=True)
 
     def dispatch(self, action, body):
         if self.closed or type(body) is not dict:

@@ -93,7 +93,9 @@ class PreparationWorker:
             return None
         if self.followup is not None:
             task, self.followup = self.followup, None
-            return self._action('submit', self.queue.status(task))
+            current = self.queue.status(task)
+            if current['state'] == 'submitting':
+                return self._action('submit', current)
         for row in self.queue.due(playing=playing):
             state = row['state']
             if state in ('queued', 'space_blocked'):
@@ -168,7 +170,8 @@ class PreparationWorker:
         if self.pending is None or action != self.pending:
             return False
         self.pending = None
-        self.queue.status(action.task)
+        if self.queue.status(action.task)['state'] == 'suppressed':
+            return False  # Late IO after confirmed removal cannot republish.
         if action.kind == 'submit':
             self.queue.submitted(action.task, result.get('ok') is True)
             if result.get('ok') is not True:

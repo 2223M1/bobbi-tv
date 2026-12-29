@@ -151,6 +151,11 @@ class IntentValidationError(ValueError):
         self.reason = error.reason if isinstance(error, MetadataUnavailable) else 'validation_failed'
 
 
+# Internal completion of an acknowledged 115 task deletion. The external
+# JSON transport cannot supply this operation.
+_RETIRE_OFFLINE = object()
+
+
 class _Request:
     def __init__(self, method, body, scope):
         self.method, self.body, self.scope = method, deepcopy(body), deepcopy(scope)
@@ -193,6 +198,9 @@ class PreparationHost:
                         revoke=deepcopy(self.last_revoke),
                         dependency=deepcopy(self.dependency) if self.state == 'RUNNING'
                         and self.lease is not None and not self.lease.revoked.is_set() else None)
+
+    def retire_offline(self, scope, source_hash, files):
+        return self.request(_RETIRE_OFFLINE, (source_hash, files), scope)
 
     def request(self, method, body, scope):
         from .capabilities import descriptor
@@ -514,6 +522,10 @@ class Session:
 
     def dispatch(self, method, body):
         self.lease.check()
+        if method is _RETIRE_OFFLINE:
+            self.queue.retire_offline(self.config['account'], self.config['destination'], *body)
+            self.next_publish = 0
+            return {}
         if method == 'jobs':
             from .job_snapshot import preparation
             from .media_library_index import page, identifier

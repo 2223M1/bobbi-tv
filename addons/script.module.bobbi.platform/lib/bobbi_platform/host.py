@@ -194,8 +194,19 @@ class Host:
                 self.pans = PanService(self.root, self.accounts, servers=ServerAccounts(
                     self.root, plex=self.plex_binding,
                     current=lambda: not self.stopping.is_set() and self.check_profile()))
+                self.pans.offline_removed = self._offline_removed
                 self.pan_unsubscribe = self.pans.accounts.subscribe(self._account_changed)
             return self.pans
+
+    def _offline_removed(self, expected, source_hash, files):
+        from .pan_115_accounts import legacy_scope
+        preparation = self.preparation
+        if preparation is not None:
+            try:
+                preparation.retire_offline(legacy_scope(expected), source_hash, files)
+            except (OSError, RuntimeError, ValueError):
+                # The remote write has already succeeded. Never repeat it.
+                self.report('PREPARATION_RETIRE_UNCONFIRMED')
 
     def _catalog(self):
         if self.catalog is not None and not self.stopping.is_set():
