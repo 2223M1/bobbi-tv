@@ -239,6 +239,15 @@ class Resolver:
         finally:
             self.buffer_snapshot['prompt_ms'] = round((self.clock() - start) * 1000)
 
+    def _extend_buffer(self, reason, extended):
+        from bobbi_core.torrent_startup import CONTINUE_SECONDS
+        if extended or not self.wait_more(reason):
+            raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
+        self.owner.active()
+        # Both the local opening and the final cloud check use this one consent.
+        self.buffer_deadline = self.clock() + CONTINUE_SECONDS
+        return self.buffer_deadline
+
     def choose_with_status(self, choose, candidates, info_hash):
         """Keep only this already-added torrent alive while the human chooses.
 
@@ -431,21 +440,21 @@ class Resolver:
             owner.selected(info_hash, file)  # Only automatic identity can seed cloud preparation.
         owner.progress('local' if offline else 'buffering')
         self.phase('buffering')
-        deadline = self.clock() + backend.config['buffering_seconds']
+        self.buffer_deadline = self.clock() + backend.config['buffering_seconds']
         can_probe = evidence == 'AUTO_VERIFIED_FILE'
         if offline:
             can_probe = evidence != 'USER_CONFIRMED_FILE' and getattr(owner, 'ready_probe', None) is not None
         callback = getattr(owner, 'prepared_source_ready', None) if can_probe else None
 
-        def prefer_ready(limit=None):
-            if callback and callback(request, info_hash, file, deadline if limit is None else limit):
+        def prefer_ready(limit):
+            if callback and callback(request, info_hash, file, limit):
                 raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
         from .opening import SMALL_FILE
-        prefer_ready()
+        prefer_ready(self.buffer_deadline)
         if file['length'] <= SMALL_FILE:
-            info = self._small_file(info_hash, file, deadline, prefer_ready)
+            info = self._small_file(info_hash, file, self.buffer_deadline, prefer_ready)
         else:
-            info = self._seekable_opening(info_hash, file, deadline, prefer_ready)
+            info = self._seekable_opening(info_hash, file, self.buffer_deadline, prefer_ready)
         owner.active()
         self.phase('final_selection')
         owner.protocol.validate_torrent_resolution(owner.request_id, resolution, info_hash)
@@ -456,7 +465,7 @@ class Resolver:
         if evidence != 'AUTO_VERIFIED_FILE':
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
         if offline:
-            prefer_ready()  # The final local read may itself have taken several seconds.
+            prefer_ready(self.buffer_deadline)  # The final local read may itself have taken several seconds.
         report = getattr(owner, 'diagnostic', None)
         if report:
             report(dict(stage='final_selection', stage_ms=self.stages, metadata_polls=self.metadata_polls,
@@ -486,7 +495,6 @@ class Resolver:
         return info
 
     def _wait_opening(self, opening, info_hash, file, deadline, prefer_ready):
-        from bobbi_core.torrent_startup import CONTINUE_SECONDS
         from .delivery import WINDOW
         from .opening import STALL_MS, current_span, progress_percent
         backend, owner = self.backend, self.owner
@@ -512,13 +520,8 @@ class Resolver:
                 if slow:
                     self.buffer_snapshot['reserve_seconds'] = WINDOW  # existing native dialog
                 reason = 'deadline' if expired else 'underfed' if slow else 'stalled'
-                if extended or not self.wait_more(reason):
-                    raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
-                owner.active()
+                deadline = self._extend_buffer(reason, extended)
                 extended = True
-                # Mandatory reads still need an exact response. A probe with
-                # verified head and tail ends after at most one more window.
-                deadline = self.clock() + CONTINUE_SECONDS
                 opening.continued(deadline)
                 continue
             resume = getattr(opening, 'resume', None)
@@ -543,7 +546,6 @@ class Resolver:
             opening.wait(min(.4, max(0, deadline - self.clock())))
 
     def _small_file(self, info_hash, file, deadline, prefer_ready):
-        from bobbi_core.torrent_startup import CONTINUE_SECONDS
         from .opening import STALL_MS
         owner, backend = self.owner, self.backend
         last_progress, high_water = self.clock(), 0
@@ -556,13 +558,9 @@ class Resolver:
             expired = self.clock() >= deadline
             stalled = (self.clock() - last_progress) * 1000 >= STALL_MS
             if expired or (stalled and not extended):
-                if not extended and self.wait_more('deadline' if expired else 'stalled'):
-                    extended = True
-                    owner.active()
-                    deadline = self.clock() + CONTINUE_SECONDS
-                    poll_timeouts = 0
-                else:
-                    raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
+                deadline = self._extend_buffer('deadline' if expired else 'stalled', extended)
+                extended = True
+                poll_timeouts = 0
             try:
                 info = backend.status(info_hash, deadline, owner.active)
             except BackendError as error:
