@@ -519,7 +519,7 @@ class StockOSD:
                 self.scope = ''
                 self.video = Video.observe(self.owner, self.rpc, self.generation)
             self.track_revision = self.owner.stream_revision
-            self.tracks = Tracks(self.rpc, self.window, kind, token, self.video)
+            self.tracks = Tracks(self.rpc, self.window, kind, token, self.video, session=self.owner.session.current)
             self.tracks.publish(self._track_guard(self.tracks))
             self.track_due = time.monotonic() + _TRACK_CHECK_SECONDS
         except Exception:
@@ -583,21 +583,29 @@ class StockOSD:
                     and self._track_failed(tracks.panel)):
                 self._reject('changed')
             return
+
+        def redraw(method, value):
+            try:
+                method(value, guard)
+            except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                if self._track_failed(tracks.panel):
+                    self._reject('changed')
+
         if action in ('prev', 'next'):
             # Multiple repeats can arrive before a single frame has painted.
             # Consume only adjacent directions for this exact published page.
             delta = -1 if action == 'prev' else 1
             while self.events and self.events[0] in ('Pick.prev.' + token, 'Pick.next.' + token):
                 delta += -1 if self.events.popleft().startswith('Pick.prev.') else 1
-            tracks.turn(delta, guard)
+            redraw(tracks.turn, delta)
         elif action == 'filter':
             def accept(text):
                 require()
-                tracks.filter(text, guard)
+                redraw(tracks.filter, text)
             self._modal('filter', lambda dialog: dialog.input(('查找轨道', 'Find track')[tracks.en]) or None,
                         accept, require)
         elif action == 'clear':
-            tracks.filter('', guard)
+            redraw(tracks.filter, '')
         elif action == 'find' and tracks.kind == 'subtitle':
             self._find_subtitles(require, panel=tracks.number)
         elif action in ('delay', 'settings'):
@@ -638,7 +646,8 @@ class StockOSD:
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 self._track_failed(tracks.panel)
                 return
-            self._clear(Keys.STREAM_VIEW)
+            # The visit was consumed before the setter. Keep controls stable
+            # until the dialog's own onunload clears the skin's view token.
             self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)
             if tracks.kind == 'audio' and self.scope and self._visible('videoosd'):
                 self._signal(self.video)

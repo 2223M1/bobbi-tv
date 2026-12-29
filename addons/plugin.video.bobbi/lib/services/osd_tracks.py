@@ -14,20 +14,89 @@ ROW_KEYS = tuple(tuple(Keys.STREAM_ROWS + str(i) + field for field in ('', '.Lan
                  for i in range(PAGE))
 WINDOWS = {'subtitle': 1144, 'audio': 1145}
 _LANG = {
-    'chi': ('中文', 'Chinese'), 'zho': ('中文', 'Chinese'), 'zh': ('中文', 'Chinese'),
-    'eng': ('英语', 'English'), 'en': ('英语', 'English'),
-    'jpn': ('日语', 'Japanese'), 'ja': ('日语', 'Japanese'),
-    'kor': ('韩语', 'Korean'), 'ko': ('韩语', 'Korean'),
-    'fra': ('法语', 'French'), 'fre': ('法语', 'French'),
-    'deu': ('德语', 'German'), 'ger': ('德语', 'German'), 'spa': ('西班牙语', 'Spanish'),
-    'yue': ('粤语', 'Cantonese'), 'cmn': ('普通话', 'Mandarin'),
+    code: (zh, en)
+    for codes, zh, en in (
+        ('ar ara', '阿拉伯语', 'Arabic'), ('bg bul', '保加利亚语', 'Bulgarian'),
+        ('ca cat', '加泰罗尼亚语', 'Catalan'), ('cmn', '普通话', 'Mandarin'),
+        ('cs ces cze', '捷克语', 'Czech'), ('da dan', '丹麦语', 'Danish'),
+        ('de deu ger', '德语', 'German'), ('el ell gre', '希腊语', 'Greek'),
+        ('en eng', '英语', 'English'), ('es spa', '西班牙语', 'Spanish'),
+        ('et est', '爱沙尼亚语', 'Estonian'), ('fa fas per', '波斯语', 'Persian'),
+        ('fi fin', '芬兰语', 'Finnish'), ('fr fra fre', '法语', 'French'),
+        ('he heb', '希伯来语', 'Hebrew'), ('hi hin', '印地语', 'Hindi'),
+        ('hr hrv', '克罗地亚语', 'Croatian'), ('hu hun', '匈牙利语', 'Hungarian'),
+        ('id ind', '印尼语', 'Indonesian'), ('is isl ice', '冰岛语', 'Icelandic'),
+        ('it ita', '意大利语', 'Italian'), ('ja jpn', '日语', 'Japanese'),
+        ('ko kor', '韩语', 'Korean'), ('ku kur', '库尔德语', 'Kurdish'),
+        ('lt lit', '立陶宛语', 'Lithuanian'), ('lv lav', '拉脱维亚语', 'Latvian'),
+        ('mk mkd mac', '马其顿语', 'Macedonian'), ('ml mal', '马拉雅拉姆语', 'Malayalam'),
+        ('mn mon', '蒙古语', 'Mongolian'), ('ms msa may', '马来语', 'Malay'),
+        ('nl nld dut', '荷兰语', 'Dutch'), ('no nor nb nob nn nno', '挪威语', 'Norwegian'),
+        ('pl pol', '波兰语', 'Polish'), ('pt por', '葡萄牙语', 'Portuguese'),
+        ('ro ron rum', '罗马尼亚语', 'Romanian'), ('ru rus', '俄语', 'Russian'),
+        ('sk slk slo', '斯洛伐克语', 'Slovak'), ('sl slv', '斯洛文尼亚语', 'Slovenian'),
+        ('sr srp', '塞尔维亚语', 'Serbian'), ('sv swe', '瑞典语', 'Swedish'),
+        ('th tha', '泰语', 'Thai'), ('tr tur', '土耳其语', 'Turkish'),
+        ('uk ukr', '乌克兰语', 'Ukrainian'), ('vi vie', '越南语', 'Vietnamese'),
+        ('yue', '粤语', 'Cantonese'), ('zh chi zho chs cht', '中文', 'Chinese'),
+    )
+    for code in codes.split()
 }
+_PRIVATE = re.compile(r'://|\\|(?:^|[\s:(])/[^ /]|/[^ /]+/|%2f|%5c|[a-f0-9]{32,}', re.I)
+_CACHE_FILE = re.compile(r'([a-f0-9]{32})(?:\.zh)?\.(ass|ssa|srt|vtt)', re.I)
+_CACHE_LABEL = re.compile(r'([a-f0-9]{32})(?:\.zh)?', re.I)
+_SUBTITLE_EXTENSION = re.compile(r'\.(ass|ssa|srt|vtt|sub|idx|sup|ttml)$', re.I)
 
 
 def _text(value):
-    if not isinstance(value, str) or '://' in value:
+    if not isinstance(value, str) or _PRIVATE.search(value):
         return ''
     return ' '.join(value[:100].split()).replace('[', '［').replace(']', '］')
+
+
+def _attachment_formats(session, request):
+    # Stock GetProperties reports a name and flags but no subtitle codec.
+    # Only associate a cache stem with formats from this exact playback.
+    if not session or not request or session.get('request_id') != request:
+        return {}
+    paths = (session.get('data') or {}).get('subtitles_path')
+    paths = list(paths) if isinstance(paths, (list, tuple)) else []
+    if isinstance(session.get('subtitle'), dict):
+        paths.append(session['subtitle'].get('file'))
+    formats = {}
+    for path in paths:
+        if isinstance(path, str):
+            match = _CACHE_FILE.fullmatch(path.replace('\\', '/').rsplit('/', 1)[-1])
+            if match:
+                stem, codec = match[1].lower(), match[2].upper()
+                formats[stem] = codec if formats.get(stem, codec) == codec else ''
+    return formats
+
+
+def _external_marker():
+    try:
+        import xbmc
+        marker = xbmc.getLocalizedString(21602)
+        return marker.strip() if isinstance(marker, str) else ''
+    except (AttributeError, ImportError, RuntimeError):
+        return ''
+
+
+def _subtitle_label(name, codec, marker, formats):
+    title = name.strip() if isinstance(name, str) else ''
+    external = False
+    for suffix in (marker, '(External)'):
+        if suffix and title.casefold().endswith(suffix.casefold()):
+            title = title[:-len(suffix)].strip()
+            external = True
+            break
+    extension = _SUBTITLE_EXTENSION.search(title)
+    if extension:
+        return '', codec or extension[1].upper(), True
+    cached = _CACHE_LABEL.fullmatch(title)
+    if cached:
+        return '', codec or (formats or {}).get(cached[1].lower(), ''), True
+    return _text(title), codec, external
 
 
 # Kodi may add a layout to the supplied title, e.g. "Commentary - FLAC 5.1(side)".
@@ -70,12 +139,18 @@ class TrackRow:
     search: str
 
 
-def _row(row, current, en, *, audio=False):
+def _row(row, current, en, *, audio=False, marker='', formats=None):
     language = _text(row.get('language')) or 'UND'
-    names = _LANG.get(language.casefold().split('-')[0], (language, language))
-    name, codec = _text(row.get('name')), _text(row.get('codec')).upper()
-    channels = row.get('channels')
-    details = _audio_label(name, codec, channels) if audio else (name, codec)
+    names = _LANG.get(language.casefold().replace('_', '-').split('-')[0], (language, language))
+    codec = _text(row.get('codec')).upper()
+    if audio:
+        name = _text(row.get('name'))
+        details = _audio_label(name, codec, row.get('channels'))
+    else:
+        name, codec, external = _subtitle_label(row.get('name'), codec, marker, formats)
+        flag = ((row.get('isforced') is True and name.casefold() in ('forced', '强制', '強制'))
+                or (row.get('isimpaired') is True and name.casefold() in ('sdh', 'hearing impaired')))
+        details = (('外挂字幕', 'External')[en] if external else '', '' if flag else name, codec)
     parts = [names[en], *details]
     if row.get('isforced') is True:
         parts.append(('强制', 'Forced')[en])
@@ -91,21 +166,25 @@ def _row(row, current, en, *, audio=False):
 
 
 class Tracks:
-    def __init__(self, rpc, window, kind, panel, video):
+    def __init__(self, rpc, window, kind, panel, video, *, session=None):
         self.rpc, self.window, self.kind, self.panel = rpc, window, kind, panel
         self.number = WINDOWS[kind]
         self.video = video
         self.observed = video.player_id, video.file_key
         self.en = is_english()
+        self.marker = _external_marker() if kind == 'subtitle' else ''
+        self.formats = _attachment_formats(session, video.request) if kind == 'subtitle' else {}
         self.words = ()
         self.page = 0
         self.view = ''
+        self._published = {}
         self._replace(snapshot(rpc, kind, 'standard', observed=self.observed))
 
     def _replace(self, seen):
         self.seen = seen
         current = None if seen['visible'] is False else seen['current']
-        self.rows = [_row(row, current, self.en, audio=self.kind == 'audio') for row in seen['rows']]
+        self.rows = [_row(row, current, self.en, audio=self.kind == 'audio', marker=self.marker,
+                          formats=self.formats) for row in seen['rows']]
         self._filter()
         last = max(0, (len(self.filtered) - 1) // PAGE)
         self.page = next((i // PAGE for i, row in enumerate(self.filtered) if row.current), min(self.page, last))
@@ -135,32 +214,41 @@ class Tracks:
 
     def publish(self, require_current):
         start = self.page * PAGE
-        self.visible = self.filtered[start:start + PAGE]
+        visible = self.filtered[start:start + PAGE]
         pages = (len(self.filtered) + PAGE - 1) // PAGE
         if not self.rows:
             status = ('没有可选轨道', 'No tracks available')[self.en]
-        elif not self.visible:
+        elif not visible:
             status = ('未找到匹配的轨道', 'No matching tracks')[self.en]
         elif pages > 1:
             status = f'{self.page + 1} / {pages}   ·   ' + ('左右翻页', 'Left or right to turn pages')[self.en]
         else:
             status = ('确定选择   ·   返回关闭', 'Select a track   ·   Back to close')[self.en]
-        require_current()
-        self.window.clearProperty(Keys.STREAM_VIEW)
+        fields = {}
         for slot, keys in enumerate(ROW_KEYS):
-            if slot < len(self.visible):
-                row = self.visible[slot]
+            if slot < len(visible):
+                row = visible[slot]
                 values = (row.caption, row.language, row.detail, 'true' if row.current else '')
             else:
                 values = ('',) * len(keys)
-            for key, value in zip(keys, values):
-                self.window.setProperty(key, value)
-        self.window.setProperty(Keys.STREAM_STATUS, status)
-        self.window.setProperty(Keys.STREAM_PAGED, 'true' if pages > 1 else '')
-        self.window.setProperty(Keys.STREAM_FILTERED, 'true' if self.filtered is not self.rows else '')
+            fields.update(zip(keys, values))
+        fields[Keys.STREAM_STATUS] = status
+        fields[Keys.STREAM_PAGED] = 'true' if pages > 1 else ''
+        fields[Keys.STREAM_FILTERED] = 'true' if self.words else ''
+
         require_current()
+        # Retire the owner token before painting. Clearing Home's StreamView
+        # here would hide rows 2-6 and route Down to the Online button.
+        # In-flight OK presses still carry the old, already retired token.
+        self.view = ''
+        for key, value in fields.items():
+            if self._published.get(key) != value:
+                self.window.setProperty(key, value)
+        require_current()
+        if not self._published:
+            self.window.setProperty(Keys.STREAM_PANEL_READ, self.panel)
+        self._published, self.visible = fields, visible
         self.view = uuid4().hex
-        self.window.setProperty(Keys.STREAM_PANEL_READ, self.panel)
         self.window.setProperty(Keys.STREAM_VIEW, self.view)
 
     def _filter(self):

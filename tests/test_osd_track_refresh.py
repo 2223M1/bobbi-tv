@@ -18,6 +18,146 @@ def presses(pad, *actions):
     pad.osd.process()
 
 
+@pytest.mark.parametrize('kind', ['subtitle', 'audio'])
+@pytest.mark.parametrize('reverse', [True, False])
+def test_page_turn_keeps_down_on_the_second_button_at_every_kodi_write(pad, monkeypatch, kind, reverse):
+    # 44 streams, two rows on page eight. Kodi can paint a frame between
+    # any pair of Home property writes, including at the next D-pad event.
+    table = [dict(index=i, name='', language='ita', codec='') for i in range(44)]
+    table[-1].update(language='chi', name='b' * 32 + ' (External)')
+    pad.sub_rows = pad.audio_rows = table
+    pad.sub = pad.audio = 2 if reverse else 43
+    old = pad.panel(kind)
+    window = pad.osd.window
+    write, clear = window.setProperty, window.clearProperty
+    frames = []
+
+    def sample(key):
+        view = window.getProperty(K.STREAM_VIEW)
+        ready = view and window.getProperty(K.STREAM_PANEL) == window.getProperty(K.STREAM_PANEL_READ)
+        second = ready and window.getProperty(K.STREAM_ROWS + '1')
+        frames.append((key, view, bool(second), pad.osd.tracks.view))
+        if len(frames) == 1:
+            # A confirm already in flight cannot select the new page.
+            pad.osd.notify('bobbi.osd', 'Other.BobbiPick.1.' + view)
+
+    def set_property(key, value):
+        write(key, value)
+        sample(key)
+
+    def clear_property(key):
+        clear(key)
+        sample(key)
+
+    monkeypatch.setattr(window, 'setProperty', set_property)
+    monkeypatch.setattr(window, 'clearProperty', clear_property)
+    pad.pick('prev' if reverse else 'next')
+    monkeypatch.setattr(window, 'setProperty', write)
+    monkeypatch.setattr(window, 'clearProperty', clear)
+    assert frames and all(second for _, _, second, _ in frames)
+    assert all(token == old and not active for _, token, _, active in frames[:-1])
+    assert frames[-1][:2] == (K.STREAM_VIEW, pad.props[K.STREAM_VIEW]) and pad.props[K.STREAM_VIEW] != old
+    assert len(frames) < 24 and not pad.actions and not pad.notices
+    pad.pick('1')
+    target = 43 if reverse else 1
+    assert pad.actions[0][1]['subtitle' if kind == 'subtitle' else 'stream'] == target
+
+
+def test_a_retired_page_turn_never_arms_partially_replaced_buttons(pad, monkeypatch):
+    old = pad.panel('subtitle')
+    window = pad.osd.window
+    write = window.setProperty
+    def replace(key, value):
+        write(key, value)
+        if key == K.STREAM_ROWS + '1':
+            pad.state.url = '/new.mkv'
+    monkeypatch.setattr(window, 'setProperty', replace)
+    pad.pick('next')
+    pad.notify('Other.BobbiPick.1.' + old)
+    assert not pad.actions and K.STREAM_VIEW not in pad.props
+    assert pad.props[K.FAILED_STREAM_PANEL] == pad.props[K.STREAM_PANEL]
+
+
+def test_online_fallback_never_activates_between_confirm_and_unload(pad, monkeypatch):
+    token = pad.panel('subtitle')
+    closing = []
+    def close(command):
+        closing.append((command, pad.props.get(K.STREAM_VIEW), pad.osd.tracks))
+        pad.osd.notify('bobbi.osd', 'Other.BobbiPick.find.' + token)
+    monkeypatch.setattr(pad.osd.kodi, 'executebuiltin', close)
+    pad.pick('1')
+    assert closing == [('Dialog.Close(1144,true)', token, None)]
+    assert pad.actions == [('Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))]
+    pad.props.pop(K.STREAM_PANEL)
+    pad.notify('Other.BobbiCloseTracks')
+    assert K.STREAM_VIEW not in pad.props
+
+
+def test_44_stream_table_uses_spoken_names_and_preserves_language_search(pad):
+    from lib.services.osd_tracks import _row
+    # The real eight-page table includes both ISO 639-2/B and 639-2/T.
+    codes = ('ita ita eng eng bul cat cze dan ger gre spa spa spa est fin fre heb hrv hun ind ice jpn '
+             'lit lav mac mon may nor dut pol por por por rum rus slo slv srp swe tha tur ukr vie chi').split()
+    for i, code in enumerate(codes):
+        raw = dict(index=i, language=code)
+        zh, en = (_row(raw, None, english) for english in (False, True))
+        assert zh.language != en.language and code in zh.search and code in en.search
+        assert any('\u4e00' <= c <= '\u9fff' for c in zh.language)
+        assert en.language.startswith(f'{i + 1}   ') and not en.language.endswith(' ' + code)
+    italian = _row(dict(index=0, language='ita', name='Forced', isforced=True), 0, False)
+    assert italian.language == '1   意大利语' and italian.detail == '强制'
+    assert 'italian' in italian.search and 'forced' in italian.search
+    vietnamese = _row(dict(index=42, language='vi_VN', name='SDH', isimpaired=True), 43, False)
+    assert vietnamese.language == '43   越南语' and vietnamese.detail == 'SDH'
+    assert 'vietnamese' in vietnamese.search
+    assert _row(dict(index=1, language='ita'), 1, False, audio=True).language == '2   意大利语'
+
+
+@pytest.mark.parametrize('source,expected', [
+    ('listitem', '外挂字幕 · ASS'), ('candidate', '外挂字幕 · SRT'),
+    ('ambiguous', '外挂字幕'), ('other', '外挂字幕'),
+])
+def test_kodi_external_cache_label_uses_only_a_matching_attachment_format(pad, monkeypatch, source, expected):
+    from lib.services import osd_tracks
+    monkeypatch.setattr(osd_tracks, 'is_english', lambda: False)
+    monkeypatch.setattr(pad.osd.kodi, 'getLocalizedString', lambda code: '（外部）', raising=False)
+    digest = 'e' * 32
+    row = pad.actor.session.current
+    if source in ('listitem', 'ambiguous'):
+        row['data']['subtitles_path'] = ['/private/subtitles/' + digest + '.zh.ass']
+    if source in ('candidate', 'ambiguous'):
+        row['subtitle'] = dict(file='C:\\private\\' + digest + '.srt')
+    if source == 'other':
+        row['data']['subtitles_path'] = ['/private/' + 'f' * 32 + '.zh.ass']
+    pad.sub_rows = [dict(index=43, language='chi', name=digest + ' （外部）')]
+    pad.sub = 43
+    pad.panel('subtitle')
+    key = K.STREAM_ROWS + '0'
+    assert pad.props[key + '.Language'] == '44   中文'
+    assert pad.props[key + '.Detail'] == expected and pad.props[key + '.Current'] == 'true'
+    assert pad.props[key] == '当前 · 44   中文 · ' + expected
+    assert digest not in str(pad.props) and 'private' not in str(pad.props)
+    assert digest not in pad.osd.tracks.visible[0].search
+    pad.pick('0')
+    assert pad.actions[0] == ('Player.SetSubtitle', dict(playerid=1, subtitle=43, enable=True))
+
+
+@pytest.mark.parametrize('name,expected', [
+    ('1' * 32, 'External'),
+    ('d' * 32 + '.zh.vtt', 'External · VTT'),
+    ('/storage/private/file.ass (External)', 'External · ASS'),
+    ('C:\\private\\file.srt', 'External · SRT'),
+    ('smb://private/subtitle.ssa', 'External · SSA'),
+    ('Bilingual (External)', 'External · Bilingual'),
+    ('/private/label', ''), ('private%2Flabel', ''),
+])
+def test_external_labels_never_publish_paths_or_cache_names(pad, name, expected):
+    from lib.services.osd_tracks import _row
+    result = _row(dict(index=1, language='eng', name=name), 0, True)
+    assert result.detail == expected
+    assert 'private' not in str(result) and '1' * 32 not in str(result) and 'd' * 32 not in str(result)
+
+
 @pytest.mark.parametrize('kind', ['audio', 'subtitle'])
 @pytest.mark.parametrize('count', [0, 1, 3, 6])
 def test_native_arrows_and_ok_reach_the_footer_from_the_displayed_page(pad, kind, count):
