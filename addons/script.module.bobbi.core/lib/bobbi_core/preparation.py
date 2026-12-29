@@ -12,7 +12,8 @@ from uuid import uuid4
 from bobbi_core.ledger import encode
 from bobbi_core.retention import required_free_bytes
 
-PRIORITY = {'current': 0, 'next': 1, 'manual': 2, 'recommendation': 3}
+PRIORITY = {'manual': -1, 'current': 0, 'next': 1, 'recommendation': 3}
+BACKGROUND_TRANSFER = 2
 IN_FLIGHT = ('submitting', 'submitted', 'uncertain', 'downloading', 'mapping', 'checking')
 TERMINAL = ('ready', 'failed', 'suppressed')
 MANUAL_WINDOW = 100
@@ -135,10 +136,15 @@ class PreparationQueue:
             raise KeyError(task)
         result = dict(row)
         result['payload'] = json.loads(result['payload'])
+        if in_manual_window(result['payload'], self.now()):
+            result['priority'] = PRIORITY['manual']
         return result
 
     def request(self, request, selection=None):
         request = checked_request(request)
+        # A click temporarily promotes one file. The stored rank belongs to
+        # the transfer, including any other episodes sharing the same hash.
+        rank = BACKGROUND_TRANSFER if request['purpose'] == 'manual' else PRIORITY[request['purpose']]
         payload = dict(request)
         if selection is not None:
             # Service-private output from verified_intents; never accepted as
@@ -165,7 +171,7 @@ class PreparationQueue:
                     raise ValueError('Cleaned resource requires an explicit user re-prepare')
                 task, existing = row['id'], True
                 self.db.execute('UPDATE tasks SET priority=MIN(priority,?) WHERE id=?',
-                                (PRIORITY[request['purpose']], task))
+                                (rank, task))
             else:
                 if self.db.execute("SELECT COUNT(*) FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')").fetchone()[0] >= 256:
                     raise ValueError('Bounded task queue is full')
@@ -173,7 +179,7 @@ class PreparationQueue:
                 self.db.execute('''INSERT INTO tasks(id,source_hash,payload,state,reserved_bytes,updated,
                     provider,account,destination,dedup_key,priority) VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
                     (task, request['source_info_hash'], encode(request), 'queued', request['bytes_required'],
-                     self.now(), request['provider'], request['account'], request['destination'], key, PRIORITY[request['purpose']]))
+                     self.now(), request['provider'], request['account'], request['destination'], key, rank))
                 self.ledger._audit('preparation_requested', None, {'task': task, 'dedup_key': key})
             inserted = self.db.execute('INSERT OR IGNORE INTO preparation_targets VALUES(?,?,?,?)',
                                        (task, request['media_id'], request['version_key'], encode(payload))).rowcount
@@ -327,7 +333,7 @@ class PreparationQueue:
             AND next_poll<=? AND (?=0 OR priority<=?)
             ORDER BY CASE WHEN deadline>? AND deadline<=? THEN deadline END DESC,
                 priority,updated,id LIMIT ?''',
-            (now, int(bool(playing)), PRIORITY['manual'], now, now + MANUAL_WINDOW, limit)).fetchall()
+            (now, int(bool(playing)), BACKGROUND_TRANSFER, now, now + MANUAL_WINDOW, limit)).fetchall()
         return [self.status(row[0]) for row in rows]
 
     def publish(self, task, resource, evidence):

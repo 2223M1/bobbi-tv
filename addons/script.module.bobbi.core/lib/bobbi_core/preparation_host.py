@@ -178,7 +178,7 @@ class _Request:
     def __init__(self, method, body, scope):
         self.method, self.body, self.scope = method, deepcopy(body), deepcopy(scope)
         self.deadline, self.done = time.monotonic() + .23, Event()
-        self.result, self.failed = None, False
+        self.result, self.failed, self.expired = None, False, False
 
 
 class PreparationHost:
@@ -231,10 +231,10 @@ class PreparationHost:
         try:
             self.calls.put_nowait(job)
         except Full:
-            raise RuntimeError('PREPARATION_BUSY') from None
+            raise BlockingIOError('PREPARATION_BUSY') from None
         self.wake.set()
-        if not job.done.wait(.23):
-            raise RuntimeError('PREPARATION_OWNER_TIMEOUT')
+        if not job.done.wait(.23) or job.expired:
+            raise TimeoutError('PREPARATION_OWNER_TIMEOUT')
         self.accounts.require_current(scope)
         if job.failed:
             raise RuntimeError('PREPARATION_UNAVAILABLE')
@@ -247,12 +247,12 @@ class PreparationHost:
             except Empty:
                 break
             try:
-                if (time.monotonic() >= job.deadline or session is None or lease is None
-                        or job.scope != lease.scope):
+                if session is None or lease is None or job.scope != lease.scope:
                     raise RuntimeError('PREPARATION_STALE_REQUEST')
                 def dispatch():
                     if time.monotonic() >= job.deadline:
-                        raise RuntimeError('PREPARATION_STALE_REQUEST')
+                        job.expired = True
+                        raise TimeoutError('PREPARATION_OWNER_TIMEOUT')
                     return session.dispatch(job.method, job.body)
                 job.result = lease.commit(dispatch)
             except Exception:

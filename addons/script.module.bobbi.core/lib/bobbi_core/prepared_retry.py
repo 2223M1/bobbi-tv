@@ -9,6 +9,14 @@ from uuid import uuid4
 FAILURES = {'buffer_timeout', 'preload_error', 'prepared_ready'}
 
 
+def transient_read_failure(error):
+    """Only transport outages, never a different session or a rejected choice."""
+    from urllib.error import URLError
+    cause = error.reason if isinstance(error, URLError) else error
+    return (isinstance(cause, (ConnectionError, TimeoutError)) or
+            type(cause) is OSError and str(cause) == 'Local service temporarily unavailable')
+
+
 def eligible(snapshot, data, category):
     if (not isinstance(snapshot, dict) or not isinstance(data, dict)
             or data.get('selection_policy') != 'exact' or not data.get('is_torrent')

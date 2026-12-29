@@ -163,6 +163,43 @@ def test_unknown_prepare_reply_is_not_retried_and_account_probe_has_no_owner_loc
     assert calls.count('preparation') == 1  # A read cannot replay a mutation.
 
 
+@pytest.mark.parametrize('failure', [TimeoutError(), ConnectionResetError(),
+                                     OSError('Local service temporarily unavailable')])
+def test_only_account_read_is_retried_on_a_bound_transient(tmp_path, failure):
+    calls = []
+    def invoke(action, body, timeout):
+        calls.append(action)
+        assert 0 < timeout <= .3
+        if len(calls) == 1:
+            raise failure
+        if action == 'account_status':
+            return ACCOUNT
+        assert body['account'] == ACCOUNT
+        raise TimeoutError('submit reply lost')
+    session = prepared_sessions.PreparedSession(tmp_path, invoke, ACCOUNT, lambda: True)
+    with pytest.raises(TimeoutError, match='reply lost'):
+        session.call('prepare_selected', {'request_id': 'c' * 32})
+    assert calls == ['account_status', 'account_status', 'preparation']
+    assert session.account_current(ACCOUNT)
+
+
+@pytest.mark.parametrize('fault', ['profile', 'account', 'outage'])
+def test_read_retry_requires_the_original_binding_and_never_accepts_uncertainty(tmp_path, fault):
+    calls = []
+    def invoke(action, body, timeout):
+        assert action == 'account_status'
+        calls.append(action)
+        if len(calls) == 1 or fault == 'outage' and len(calls) == 2:
+            raise TimeoutError
+        if fault == 'account' and len(calls) == 2:
+            return dict(ACCOUNT, epoch=ACCOUNT['epoch']+1)
+        return ACCOUNT
+    session = prepared_sessions.PreparedSession(tmp_path, invoke, ACCOUNT, lambda: not calls or fault!='profile')
+    assert not session.account_current(ACCOUNT)
+    assert len(calls) == (1 if fault == 'profile' else 2)
+    assert session.account_current(ACCOUNT) is (fault == 'outage')
+
+
 def test_missing_or_false_account_checker_cannot_advertise_prepared_rows(tmp_path):
     path = tmp_path / 'prepared.json'
     projection(path)

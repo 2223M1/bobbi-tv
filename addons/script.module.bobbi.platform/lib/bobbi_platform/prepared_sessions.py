@@ -8,6 +8,7 @@ from pathlib import Path
 import time
 
 from bobbi_core.account_scope import validate_snapshot
+from bobbi_core.prepared_retry import transient_read_failure
 _BOUND_ACCOUNT = object()
 
 
@@ -35,15 +36,33 @@ class PreparedSession:
             self._revoked = True
             raise RuntimeError('PREPARED_SESSION_REVOKED') from None
 
+    def _read_account(self, timeout):
+        # Retry only the read within its existing budget, on the captured Host.
+        deadline = time.monotonic() + timeout
+        try:
+            return self._call('account_status', {}, timeout=timeout * .65)
+        except OSError as error:
+            if not transient_read_failure(error):
+                raise
+            self._profile()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            return self._call('account_status', {}, timeout=remaining)
+
     def _account(self, timeout=.1):
         self._profile()
         try:
-            scope = validate_snapshot(self._call('account_status', {}, timeout=timeout))
+            scope = validate_snapshot(self._read_account(timeout))
             self._profile()
             if scope != self.account:
                 raise RuntimeError('PREPARED_SESSION_REVOKED')
             return dict(scope)
-        except (OSError, RuntimeError, ValueError, TypeError):
+        except (OSError, RuntimeError, ValueError, TypeError) as error:
+            if isinstance(error, OSError) and transient_read_failure(error):
+                # No permission for this operation. A later poll must prove
+                # the original account and epoch again before using any result.
+                raise
             self._revoked = True
             raise RuntimeError('PREPARED_SESSION_REVOKED') from None
 

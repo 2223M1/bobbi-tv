@@ -305,7 +305,7 @@ def _playing_request():
         player = xbmc.Player()
         if player.isPlayingVideo():
             return request_id(player)
-    except (AttributeError, RuntimeError):
+    except (AttributeError, RuntimeError, OSError, ValueError):
         return None  # A transition is not permission to stop another player.
 
 

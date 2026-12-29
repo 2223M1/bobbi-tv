@@ -17,6 +17,7 @@ def test_click_leads_the_page_then_releases_priority_and_can_promote_the_same_ta
     for n in range(17):
         queue.request(dict(request, purpose='current', source_info_hash=f'{n:040x}'), selection)
     task = queue.request(request, selection)['task_id']
+    assert queue.status(task)['priority'] <= 0
     assert queue.due(playing=True, limit=1)[0]['id'] == task
     assert queue.due(playing=False, limit=1)[0]['id'] == task
     assert queue.begin_submission(task, 1000000, 900000)
@@ -33,6 +34,22 @@ def test_click_leads_the_page_then_releases_priority_and_can_promote_the_same_ta
     action = worker.next_action(playing=True)
     assert action.task == task and action.kind == 'poll'
     assert queue.status(task)['attempts'] == 1
+
+
+@pytest.mark.parametrize('failure', ['full', 'timeout'])
+def test_foreground_owner_delay_is_recoverable_io_not_rejection(failure):
+    from queue import Queue
+    from threading import Event
+    from bobbi_core.preparation_host import PreparationHost
+    host = PreparationHost.__new__(PreparationHost)
+    host.current = lambda: True
+    host.accounts = SimpleNamespace(require_current=lambda _: None)
+    host.stop, host.wake, host.calls = Event(), Event(), Queue(maxsize=1)
+    if failure == 'full':
+        host.calls.put(object())
+    with pytest.raises(OSError):
+        host.request('status', {'request_id':'b'*32}, ACCOUNT)
+    assert host.calls.qsize() == 1
 
 
 @pytest.mark.parametrize('state', ['downloading', 'finished', 'expired'])

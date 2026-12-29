@@ -89,6 +89,16 @@ def handoff(product, data):
     return item
 
 
+def test_picker_cannot_retire_a_newer_video_that_won_during_the_click(product):
+    actor = product.actor
+    actor.session.next_loader = None
+    handoff(product, selected(product, 'c'))
+    assert not actor.dispatch(dict(operation='select', request_id='b'*32,
+                                   account=product.account, replace_request='a'*32))
+    assert actor.session.current_request('c'*32)
+    assert actor.session.current['state'] == 'playing'
+
+
 @pytest.mark.parametrize('case', ['replace', 'background', 'changed_item', 'changed_path',
                                   'changed_profile', 'missing_tag', 'late_stop', 'lost_reply'])
 def test_picker_stops_only_the_attached_video_once_before_resolving(product, monkeypatch, case):

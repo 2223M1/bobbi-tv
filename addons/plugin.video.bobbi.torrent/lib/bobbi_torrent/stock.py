@@ -1,20 +1,13 @@
 """Bind a controlled BT request to the existing stock Kodi playback selection."""
 from time import monotonic, sleep
-from urllib.error import URLError
 from urllib.parse import urlsplit
 from weakref import WeakMethod
 import re
 
 from bobbi_core.playback_request import digest, torrent_file_identity
+from bobbi_core.prepared_retry import transient_read_failure
 from .backend import BackendError
 from .torrent_identity import magnet_hash
-
-
-def _transient_read_failure(error):
-    # A loopback reset may reach urllib while connecting or sending.
-    cause = error.reason if isinstance(error, URLError) else error
-    return (isinstance(cause, (ConnectionError, TimeoutError)) or
-            type(cause) is OSError and str(cause) == 'Local service temporarily unavailable')
 
 
 def selected_source(locator, expected_hash=''):
@@ -89,7 +82,7 @@ class Selection:
             state = self.call('standard_playback', dict(body))
         except OSError as error:
             check = self._cancel_check()
-            if check is None or not _transient_read_failure(error):
+            if check is None or not transient_read_failure(error):
                 raise
             check()
             for pause in (.05, .1):
@@ -103,7 +96,7 @@ class Selection:
                 try:
                     state = self.call('standard_playback', dict(body), timeout=remaining)
                 except OSError as retry:
-                    if not _transient_read_failure(retry):
+                    if not transient_read_failure(retry):
                         raise
                 else:
                     break

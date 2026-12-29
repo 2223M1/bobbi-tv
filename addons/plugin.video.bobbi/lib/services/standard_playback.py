@@ -546,6 +546,13 @@ class StandardPlayback:
             return dict(request_id=request, generation=row['generation'], state=row['state'],
                         selection_identity=chosen, account=deepcopy(row['account']))
         if operation == 'select':
+            prior = self.session.current
+            target = body.get('replace_request')
+            if (target and prior and prior['state'] in ('selected', 'submitted', 'playing')
+                    and target != prior['request_id']):
+                return {}  # Another selection won while the picker was closing.
+            replacing = (prior and prior['state'] == 'playing' and target == prior['request_id']
+                         and body['request_id'] != target and prior['account'] == body['account'])
             self.clear_subtitle_state()
             from bobbi_platform.prepared_sessions import from_host
             self.prepared_request = body.get('request_id')
@@ -619,12 +626,8 @@ class StandardPlayback:
                 if row and row.get('torrent_selection'):
                     self._attach_seek_gate(row, result)
             return result
-        prior = self.session.current
-        replacing = (operation == 'select' and prior and prior['state'] == 'playing'
-                     and body.get('replace_request') == prior['request_id']
-                     and body['request_id'] != prior['request_id'] and prior['account'] == body['account'])
         result = self.session.dispatch(body)
-        if replacing and result.get('request_id') == body['request_id']:
+        if operation == 'select' and replacing and result.get('request_id') == body['request_id']:
             self._stop_replaced_video(prior, body['request_id'])
         self._publish_next_summary()
         return result
