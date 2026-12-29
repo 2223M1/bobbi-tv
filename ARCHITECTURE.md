@@ -62,6 +62,7 @@ CoreELEC 正式发布包只包含 `addons/` 中的 13 个自研插件（外加 `
 | 在线浏览 | `server_online.py` 选择服务器适配器。`emby_dynamic.py` 交付当前页。`emby_ws_client.py` 共享一个事件循环。进度上报与目录读取分开，后者不能授权写入。 |
 | 搜片与选源 | `search.py` 捕获档案、设置和作品。`catalog_picker.py` 查询已索引候选。`SourceListSession` 维护可见行、推荐与用户选择。失败时留在同一列表，切档案后旧选择失效。 |
 | 播放和字幕 | `stock_player.py` 和 `portable.py` 复核选择后交给 `playback.py`。常驻 `standard_playback.py` 观察 Kodi，按实际进度触发已授权的准备工作。`standard_osd.py` 在当前播放上下文处理轨道、章节、倍速与切版本。 |
+| [整季准备与续播](docs/architecture/continuity.md) | `episode_sequence.py` 解释集序，`preparation_pack.py` 复用已完成任务，`prepared_continuity.py` 选择相邻文件，`standard_session.py` 只在自然结束后交接。 |
 | 继续观看 | `HistoryWriter` 按捕获的档案写入。服务器上报按版本与初始状态核验。`continue_watching.py` 先展示本机和已缓存的服务器记录，再按同一档案和页面补齐。 |
 | 开启实时折射 | 主档案同意后，`glass_settings.py` 管理可撤销的用户区启动配置。`ce_glass_boot.py` 核对安装状态、宿主和材质。`RendererWatch` 在当前窗口核对绘制进展。无法验证时保留静态材质。 |
 

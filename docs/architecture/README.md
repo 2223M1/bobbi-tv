@@ -14,6 +14,7 @@
 - [ADR-0005 · 主插件解释器复用与档案隔离](../adr/0005-stock-kodi-plugin-invocations.md)
 - [静态依赖图工具](graph-tool.md)
 - [能力与验收基线](current-capabilities.md)
+- [整季准备与续播](continuity.md)
 - [静态归属清单](ownership-manifest.json) / [依赖债务清单](dependency-debt.json) / [交互覆盖索引](interaction-coverage.json)
 - [R18 真机验收基线](r18-device-acceptance.md) / [R19 液态玻璃记录](r19-glass.md)
 
