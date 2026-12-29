@@ -33,7 +33,7 @@ _ORIGINAL_147 = {'BitTorr': dict(CacheSize=67108864, PreloadCache=50, Connection
     EnableDLNA=False, EnableRutorSearch=False, EnableTorznabSearch=False, DisableUPNP=True,
     EnableDebug=False, EnableIPv6=False)}
 SETTINGS = {'BitTorr': dict(_ORIGINAL_147['BitTorr'], CacheSize=128 * 1024 ** 2,
-                            ReaderReadAHead=80, ConnectionsLimit=48)}
+                            ReaderReadAHead=50, ConnectionsLimit=48)}
 _BACKUP_147 = 'settings.before-128MiB-MatriX.147.json'
 
 

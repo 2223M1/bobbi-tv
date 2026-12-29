@@ -56,7 +56,7 @@ def test_install_sets_only_new_engine_defaults(engine_dir):
     native.install()
     settings = json.loads((engine_dir / 'settings.json').read_bytes())['BitTorr']
     assert settings['CacheSize'] == 128 * 1024 ** 2
-    assert settings['ReaderReadAHead'] == 80
+    assert settings['ReaderReadAHead'] == 50
     assert settings['ConnectionsLimit'] == 48
     assert settings['RetrackersMode'] == 0
     assert settings['UseDisk'] is False and settings['DisableUPNP'] is True
@@ -123,6 +123,7 @@ def test_cold_start_upgrades_original_147_once_and_preserves_rollback(legacy):
     native.Engine().tick()
     expected = json.dumps(native.SETTINGS).encode()
     assert legacy.starts == [expected]
+    assert json.loads(expected)['BitTorr']['ReaderReadAHead'] == 50
     assert legacy.backup.read_bytes() == legacy.before and legacy.path.read_bytes() == expected
     assert not (legacy.root / 'config.db').exists()
     legacy.path.write_bytes(legacy.backup.read_bytes())
@@ -130,11 +131,14 @@ def test_cold_start_upgrades_original_147_once_and_preserves_rollback(legacy):
     assert legacy.starts == [expected, legacy.before] and legacy.backup.read_bytes() == legacy.before
 
 
-@pytest.mark.parametrize('variant', ['changed', 'other', 'duplicate', 'wrong-type', 'account',
+@pytest.mark.parametrize('variant', ['changed', 'previous-128', 'other', 'duplicate', 'wrong-type', 'account',
                                      'pairing', 'version', 'hardlink', 'backup'])
 def test_cold_start_does_not_infer_old_defaults_from_cache_size_alone(legacy, variant, monkeypatch):
     if variant == 'changed':
         legacy.path.write_bytes(legacy.before.replace(b'"PreloadCache": 50', b'"PreloadCache": 49'))
+    elif variant == 'previous-128':
+        previous = dict(native.SETTINGS['BitTorr'], ReaderReadAHead=80)
+        legacy.path.write_bytes(json.dumps({'BitTorr': previous}).encode())
     elif variant == 'other':
         legacy.path.write_bytes(legacy.before[:-1] + b', "Other": {}}')
     elif variant == 'duplicate':
