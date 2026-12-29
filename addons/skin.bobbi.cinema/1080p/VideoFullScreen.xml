@@ -53,6 +53,44 @@
       </control>
     </control>
 
+    <!-- Read-only. Kodi owns time, transport and focus. The resident checks the file again at EOF. -->
+    <control type="group" id="9850">
+      <visible>!String.IsEmpty(Window(Home).Property(Bobbi.Next.Card)) + $EXP[StockOSD] + String.IsEqual(Window(Home).Property(Bobbi.Next.Adapter),standard) + Player.HasVideo + !Player.Paused + !Player.Caching + !Player.Seeking + !Player.DisplayAfterSeek + !Player.HasPerformedSeek(3) + !Player.Forwarding + !Player.Rewinding + String.IsEmpty(Player.SeekNumeric) + !String.IsEmpty(Player.TimeRemaining(secs)) + Integer.IsGreater(Player.TimeRemaining(secs),0) + !System.HasVisibleModalDialog + !Window.IsVisible(videoosd) + !Window.IsVisible(seekbar) + !Window.IsVisible(1144) + !Window.IsVisible(1145) + !Window.IsVisible(OSDSubtitleSettings) + !Window.IsVisible(DialogSubtitles.xml) + !Window.IsVisible(DialogFullScreenInfo.xml)</visible>
+      <left>1240</left><top>54</top><width>600</width><height>114</height>
+      <control type="image" id="9851">
+        <left>-36</left><top>-36</top><width>672</width><height>186</height>
+        <texture border="64">bobbi/glass/modal-shadow.png</texture>
+      </control>
+      <control type="image" id="9852">
+        <left>0</left><top>0</top><width>600</width><height>114</height>
+        <texture colordiffuse="EC17181D" border="46">bobbi/glass/modal-glass.png</texture>
+      </control>
+      <control type="image" id="9853">
+        <left>0</left><top>0</top><width>600</width><height>114</height>
+        <texture colordiffuse="glass_rim" border="46">bobbi/glass/modal-glass-rim.png</texture>
+      </control>
+      <control type="label" id="9854">
+        <left>30</left><top>15</top><width>408</width><height>44</height>
+        <label>$INFO[Window(Home).Property(Bobbi.Next.Label)]</label>
+        <font>Card26</font><textcolor>text</textcolor><aligny>center</aligny>
+      </control>
+      <control type="label" id="9855">
+        <left>30</left><top>59</top><width>408</width><height>38</height>
+        <label>$VAR[BobbiNextHint]</label>
+        <font>CardSub22</font><textcolor>D9EBEBF5</textcolor><aligny>center</aligny>
+      </control>
+      <control type="label" id="9856">
+        <left>450</left><top>14</top><width>128</width><height>36</height>
+        <label>$LOCALIZE[31915]</label>
+        <font>NavClock20</font><textcolor>D9EBEBF5</textcolor><align>center</align><aligny>center</aligny>
+      </control>
+      <control type="label" id="9857">
+        <left>450</left><top>50</top><width>128</width><height>48</height>
+        <label>$VAR[BobbiNextClock]</label>
+        <font>Head30</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
+      </control>
+    </control>
+
     <control type="group" id="9841">
       <visible>Player.Caching</visible>
       <animation effect="fade" time="160" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">VisibleChange</animation>

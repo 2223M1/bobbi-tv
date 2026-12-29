@@ -407,8 +407,8 @@ msgid "Auto-Play"
 msgstr "Reprodução automática"
 
 msgctxt "#30719"
-msgid "Enable Next Episode Dialog"
-msgstr "Ativar diálogo de próximo episódio"
+msgid "Show next episode notice"
+msgstr "Mostrar aviso do próximo episódio"
 
 msgctxt "#30720"
 msgid "Seconds left before show Next Episode Dialog"
@@ -467,12 +467,12 @@ msgid "The percentage at which the next-episode dialog appears (e.g. 95 means 95
 msgstr "A porcentagem em que o diálogo do próximo episódio aparece (por exemplo, 95 significa 95% do vídeo)."
 
 msgctxt "#30944"
-msgid "Auto-Play Timeout"
-msgstr "Tempo limite da reprodução automática"
+msgid "Notice and countdown duration (seconds)"
+msgstr "Duração do aviso e da contagem regressiva (segundos)"
 
 msgctxt "#30945"
-msgid "Seconds before auto-playing next episode. 0 = disabled, dialog waits for user input."
-msgstr "Segundos antes de reproduzir automaticamente o próximo episódio. 0 = desativado, o diálogo aguarda a entrada do usuário."
+msgid "Show the notice for this long and count down the same number of seconds at the end. Autoplay waits for the episode to finish."
+msgstr "Mostra o aviso por esse tempo e a contagem regressiva nos últimos segundos do episódio. A reprodução automática aguarda o fim do episódio."
 
 
 msgctxt "#30946"
@@ -683,8 +683,8 @@ msgid "Zilean Host"
 msgstr "Host Zilean"
 
 msgctxt "#30773"
-msgid "Number of consecutive auto-played episodes before asking 'Still Watching?'. Set to 0 to disable."
-msgstr "Número de episódios reproduzidos automaticamente em sequência antes de perguntar 'Ainda assistindo?'. Defina como 0 para desativar."
+msgid "Count only episodes started by autoplay. Choose Keep playing in the playback menu to continue. Without a reply, playback stops at the end of the episode, even if notices are hidden. Set 0 to turn this off."
+msgstr "Conta apenas os episódios iniciados automaticamente. Para continuar, confirme no menu de reprodução. Sem resposta, a reprodução para no fim do episódio, mesmo com o aviso oculto. Use 0 para desativar."
 
 msgctxt "#30774"
 msgid "Zilean Timeout"
@@ -1311,8 +1311,8 @@ msgid "Trakt refresh token (auto-managed)."
 msgstr "Token de atualização do Trakt (gerenciado automaticamente)."
 
 msgctxt "#30834"
-msgid "Show confirmation dialog before playing next episode."
-msgstr "Mostrar diálogo de confirmação antes de reproduzir o próximo episódio."
+msgid "Show a reminder near the end. Press OK to open the playback menu and choose Stop at end."
+msgstr "Mostra um aviso perto do fim. Pressione OK e escolha parar no fim do episódio no menu de reprodução."
 
 msgctxt "#30835"
 msgid "Authorize add-on to access Real-Debrid account."

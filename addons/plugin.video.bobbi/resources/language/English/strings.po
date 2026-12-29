@@ -408,11 +408,11 @@ msgid "Auto-Play"
 msgstr ""
 
 msgctxt "#30719"
-msgid "Enable Next Episode Dialog"
+msgid "Show next episode notice"
 msgstr ""
 
 msgctxt "#30720"
-msgid "Seconds left before show Next Episode Dialog"
+msgid "Seconds remaining when the notice appears"
 msgstr ""
 
 msgctxt "#30721"
@@ -456,23 +456,23 @@ msgid "Use Percentage Trigger"
 msgstr ""
 
 msgctxt "#30941"
-msgid "Show Dialog at Playback Percentage"
+msgid "Show notice at this percentage"
 msgstr ""
 
 msgctxt "#30942"
-msgid "Trigger the next-episode dialog based on percentage of video played instead of seconds remaining."
+msgid "Use playback progress to decide when the next episode notice appears."
 msgstr ""
 
 msgctxt "#30943"
-msgid "The percentage at which the next-episode dialog appears (e.g. 95 means 95% of the video)."
+msgid "For example, 95 shows the notice when playback reaches 95%."
 msgstr ""
 
 msgctxt "#30944"
-msgid "Auto-Play Timeout"
+msgid "Notice and countdown duration (seconds)"
 msgstr ""
 
 msgctxt "#30945"
-msgid "Seconds before auto-playing next episode. 0 = disabled, dialog waits for user input."
+msgid "Show the notice for this long and count down the same number of seconds at the end. Autoplay waits for the episode to finish."
 msgstr ""
 
 msgctxt "#30946"
@@ -532,7 +532,7 @@ msgid "Enable"
 msgstr ""
 
 msgctxt "#30735"
-msgid "Still Watching? Threshold"
+msgid "Ask “Still watching?” after this many episodes"
 msgstr ""
 
 msgctxt "#30736"
@@ -684,7 +684,7 @@ msgid "Zilean Host"
 msgstr ""
 
 msgctxt "#30773"
-msgid "Number of consecutive auto-played episodes before asking 'Still Watching?'. Set to 0 to disable."
+msgid "Count only episodes started by autoplay. Choose Keep playing in the playback menu to continue. Without a reply, playback stops at the end of the episode, even if notices are hidden. Set 0 to turn this off."
 msgstr ""
 
 msgctxt "#30774"
@@ -1424,7 +1424,7 @@ msgid "Trakt refresh token (auto-managed)."
 msgstr ""
 
 msgctxt "#30834"
-msgid "Show confirmation dialog before playing next episode."
+msgid "Show a reminder near the end. Press OK to open the playback menu and choose Stop at end."
 msgstr ""
 
 msgctxt "#30835"
@@ -4944,11 +4944,11 @@ msgid "System & Maintenance"
 msgstr ""
 
 msgctxt "#91106"
-msgid "Same-Release Auto-Continue & Prefetch"
+msgid "Autoplay the next episode of the same release"
 msgstr ""
 
 msgctxt "#91107"
-msgid "Auto-continue only verified same-release 115 next episodes. Stops when no reliable match exists without downgrading quality or skipping episodes."
+msgid "Check the next episode again at the end. Playback stops if the release cannot be verified. Existing files from the same pack can be checked without background preparation."
 msgstr ""
 
 msgctxt "#91108"

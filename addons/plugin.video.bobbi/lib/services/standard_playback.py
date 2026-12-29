@@ -285,7 +285,10 @@ def _is_valid_standard_emby_url(data):
 def next_data(current, cancelled, *, session=None, host=None):
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
+    same_pack = current.get('_continuation_same_pack') is True
     if isinstance(current.get('_owned_next'), dict):
+        if same_pack:
+            return None
         from bobbi_platform import owned_playback as op
         owned_next = deepcopy(current['_owned_next'])
         is_final = bool(current.get('_continuation_final'))
@@ -305,6 +308,8 @@ def next_data(current, cancelled, *, session=None, host=None):
             request_id=req_id if is_final else None,
         )
         if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
+            if res.outcome == 'confirmed_end' and not cancelled():
+                current['_continuation_order'] = []
             if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
                 host.source_streams.revoke(req_id)
             return None
@@ -324,6 +329,8 @@ def next_data(current, cancelled, *, session=None, host=None):
         return next_item
     from lib.utils.player.direct_continuity import is_catalog_source, next_direct_data
     if is_catalog_source(current):
+        if same_pack:
+            return None
         data, _ = next_direct_data(current, cancelled)
         previous = current.get('_continuation_direct_source')
         if data and previous is not None and data['direct_source'] != previous:
@@ -331,11 +338,18 @@ def next_data(current, cancelled, *, session=None, host=None):
     else:
         from lib.utils.player.continuity import next_cloud_data
         from lib.utils.player.bt_continuity import applies, choose_next
+        if same_pack and not applies(current):
+            return None
         try:
             from lib.clients.bobbi_library import load_prepared_index
             index = load_prepared_index(session=session)
         except (OSError, ValueError, RuntimeError):
             index = {'titles': []}
+        if same_pack:
+            # Index/status only. Do not age a transport, probe a video, prepare
+            # captions or reserve a stream on the strength of a countdown.
+            candidate = choose_next(current, index, cancelled, session=session, same_pack_only=True)
+            return dict(candidate, _next_recheck=True) if candidate and not cancelled() else None
         data = (choose_next(current, index, cancelled, fresh=bool(current.get('_continuation_final')), fresh_budget=3.0,
                             session=session)
                 if applies(current) else next_cloud_data(current, index))
@@ -367,8 +381,25 @@ def _next_enabled(prefetch):
         if prefetch:
             return get_setting('autoscrape_next_episode', False) is True
         return get_setting('cinema_continuity_enabled', False) is True
-    except (ImportError, OSError, ValueError, RuntimeError):
+    except (ImportError, AttributeError, OSError, TypeError, ValueError, RuntimeError):
         return False
+
+
+def _next_prompt():
+    from bobbi_core.next_episode_summary import NextPrompt
+    try:
+        from lib.utils.kodi.utils import get_setting
+        return NextPrompt.read(get_setting)
+    except (ImportError, AttributeError, OSError, TypeError, ValueError, RuntimeError):
+        return NextPrompt(enabled=False, threshold=1)
+
+
+def _visible_next(data):
+    episode = data.get('tv_data')
+    if isinstance(episode, dict) and episode.get('season') in (0, '0'):
+        from lib.utils.player.continuity import specials_visible
+        return specials_visible()
+    return True
 
 
 def _verified_bt_next(data):
@@ -428,6 +459,7 @@ class StandardPlayback:
         self.history = HistoryWriter(host.report, profile_root=getattr(host, 'plugin_root', None))
         self.session = StandardSession(getattr(host, 'playback_accounts', host.accounts), history=self.history.save,
             next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
+            next_prompt=_next_prompt,
             paused=lambda: xbmc.getCondVisibility('Player.Paused'),
             observer=getattr(host, 'notify_playback_event', None), trace=_trace_bt)
         parent = self
@@ -738,6 +770,14 @@ class StandardPlayback:
         # Observe the next item's embedded tracks before spending provider quota.
         return data if not guard() else None
 
+    def decide_next(self, request, choice):
+        row = self.session.current
+        if (not row or self.bound != request or self.bound_epoch != row['generation']
+                or row.get('clock_revision') != (self.stream_revision, self.last_seek[0])
+                or not self.session.decide_next(request, choice)):
+            raise ValueError('NEXT_DECISION_STALE')
+        self._publish_next_summary()
+
     def _candidate_current(self, candidate):
         scope = candidate.get('account_scope')
         return scope is None or self.host.accounts.is_current(scope) is True
@@ -836,7 +876,8 @@ class StandardPlayback:
                     streams.revoke(request)
                 return
             self.clear_subtitle_state()
-            self.session.select(request, data['_account'])
+            self.session.select_successor(data)
+            self.session.current['expected_av'] = self.av_generation + 1
             self.prepared_request = request  # Carry the same account/Host binding to its child.
             receipt = self.session.register(request, data)
             if not receipt['accepted']:
@@ -849,8 +890,8 @@ class StandardPlayback:
                 apply_registration(data, receipt)
             identity = selected_identity(data['url'])
             def ready():
-                return (not self.player.isPlaying() and self.session.current_request(request)
-                        and getattr(self.host, 'check_profile', lambda: True)())
+                return (self.session.next_policy(False) and _visible_next(data) and not self.player.isPlaying()
+                        and self.session.current_request(request) and getattr(self.host, 'check_profile', lambda: True)())
 
             handoff = standard_handoff(identity, -1, ready=ready)
             result = handoff.submit(identity, data)
@@ -975,8 +1016,11 @@ class StandardPlayback:
                     if self.session.observe(request, url, position, duration):
                         row['clock_revision'] = revision
                         if (self.av_started_at is not None and row['submitted_at'] <= self.av_started_at
+                                and self.av_generation >= row.get('expected_av', 0)
                                 and not row.get('av_reported')):
                             row['av_reported'] = True
+                            if 'auto_from' in row:
+                                row['auto_count'] = row['auto_from'] + 1
                             self.session.trace_event(row, 'AV_STARTED', self.av_started_at)
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
@@ -991,6 +1035,10 @@ class StandardPlayback:
         row = self.session.current
         if not playing:
             self._item_key = None
+        if row and row['state'] == 'playing':
+            # A callback may follow an idle poll. Hide the notice immediately
+            # without discarding the short-lived EOF evidence it will need.
+            row['inactive'] = not playing
         if not playing and row and row['state'] == 'submitted' and row.get('picker'):
             streams = getattr(self.host, 'streams', None)
             selection = row['data'].get('_share_selection')

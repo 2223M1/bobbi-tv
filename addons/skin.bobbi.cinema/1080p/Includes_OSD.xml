@@ -2,6 +2,25 @@
 <includes>
   <expression name="StockOSD">String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.Stock))</expression>
   <expression name="BoundOSD">$EXP[StockOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))</expression>
+  <expression name="BobbiNextAsk">String.IsEqual(Window(Home).Property(Bobbi.Next.Choice),ask)</expression>
+  <expression name="BobbiNextStop">String.IsEqual(Window(Home).Property(Bobbi.Next.Choice),stop)</expression>
+  <expression name="BobbiNextConfirmed">String.IsEqual(Window(Home).Property(Bobbi.Next.Choice),confirmed)</expression>
+  <variable name="BobbiNextContinueLabel">
+    <value condition="$EXP[BobbiNextConfirmed]">$LOCALIZE[31913]</value>
+    <value>$LOCALIZE[31911]</value>
+  </variable>
+  <variable name="BobbiNextStopLabel">
+    <value condition="$EXP[BobbiNextStop]">$LOCALIZE[31914]</value>
+    <value>$LOCALIZE[31912]</value>
+  </variable>
+  <variable name="BobbiNextHint">
+    <value condition="$EXP[BobbiNextAsk]">$LOCALIZE[31917]</value>
+    <value>$LOCALIZE[31918]</value>
+  </variable>
+  <variable name="BobbiNextClock">
+    <value condition="String.IsEqual(Window(Home).Property(Bobbi.Next.Card),countdown)">$INFO[Player.TimeRemaining(secs)] $LOCALIZE[31916]</value>
+    <value>$INFO[Player.TimeRemaining]</value>
+  </variable>
   <expression name="ShowIntroSkip">$EXP[BoundOSD] + Player.SeekEnabled + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.IntroStart)) + Integer.IsGreaterOrEqual(Player.Time(secs),Window(Home).Property(Bobbi.OSD.IntroStart)) + Integer.IsLess(Player.Time(secs),Window(Home).Property(Bobbi.OSD.IntroEnd))</expression>
   <expression name="StockTracksReady">!String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamView)) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) + String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))</expression>
   <include name="OSDScrim">

@@ -27,6 +27,8 @@ class Display:
         if value is None:
             if window.getProperty(OsdProperties.NEXT_ADAPTER) == self.adapter:
                 for prop in (
+                    OsdProperties.NEXT_CARD,
+                    OsdProperties.NEXT_CHOICE,
                     OsdProperties.NEXT_LABEL,
                     OsdProperties.NEXT_STATE,
                     OsdProperties.NEXT_REVISION,
@@ -35,13 +37,21 @@ class Display:
                     window.clearProperty(prop)
             self.previous = None
             return
-        caption = label(value)
+        from bobbi_platform.i18n import is_english
+        caption = label(value, english=is_english())
         # Window properties intentionally contain no owner IDs, account refs,
         # URLs or action tokens. The complete envelope remains process-local.
         window.setProperty(OsdProperties.NEXT_ADAPTER, self.adapter)
+        window.clearProperty(OsdProperties.NEXT_CARD)
+        if not value.get('choice'):
+            window.clearProperty(OsdProperties.NEXT_CHOICE)
         window.setProperty(OsdProperties.NEXT_STATE, value['state'])
         window.setProperty(OsdProperties.NEXT_LABEL, caption)
         window.setProperty(OsdProperties.NEXT_REVISION, str(self.revision + 1))
+        if value.get('choice'):
+            window.setProperty(OsdProperties.NEXT_CHOICE, value['choice'])
+        if value.get('card'):
+            window.setProperty(OsdProperties.NEXT_CARD, value['card'])
         self.previous = deepcopy(value)
         self.revision += 1
 

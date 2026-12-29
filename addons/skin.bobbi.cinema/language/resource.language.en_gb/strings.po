@@ -739,6 +739,38 @@ msgctxt "#31910"
 msgid "Maps"
 msgstr ""
 
+msgctxt "#31911"
+msgid "Keep playing"
+msgstr ""
+
+msgctxt "#31912"
+msgid "Stop at end"
+msgstr ""
+
+msgctxt "#31913"
+msgid "Confirmed"
+msgstr ""
+
+msgctxt "#31914"
+msgid "Autoplay off"
+msgstr ""
+
+msgctxt "#31915"
+msgid "Time left"
+msgstr ""
+
+msgctxt "#31916"
+msgid "sec"
+msgstr ""
+
+msgctxt "#31917"
+msgid "OK · Choose “Keep playing” to continue"
+msgstr ""
+
+msgctxt "#31918"
+msgid "OK · Choose “Stop at end” to cancel"
+msgstr ""
+
 msgctxt "#31950"
 msgid "WEATHER"
 msgstr ""

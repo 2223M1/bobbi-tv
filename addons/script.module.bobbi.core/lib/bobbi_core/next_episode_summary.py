@@ -42,6 +42,51 @@ OUTCOMES = frozenset({
 
 
 @dataclass(frozen=True)
+class NextPrompt:
+    """Media-time presentation preferences. Nothing here fires a handoff."""
+
+    enabled: bool = True
+    seconds: int = 50
+    percentage: int = 0
+    countdown: int = 10
+    threshold: int = 3
+
+    @classmethod
+    def read(cls, setting):
+        def number(key, default, low, high):
+            value = setting(key, default)
+            if type(value) in (str, int) and re.fullmatch('[0-9]{1,3}', str(value)):
+                value = int(value)
+                if low <= value <= high:
+                    return value
+            return default
+
+        return cls(
+            enabled=setting('playnext_dialog_enabled', cls.enabled) is True,
+            seconds=number('playnext_time', cls.seconds, 5, 180),
+            percentage=(number('playnext_percentage', 95, 75, 99)
+                        if setting('playnext_use_percentage', False) is True else 0),
+            countdown=number('playnext_auto_timeout', cls.countdown, 5, 30),
+            threshold=number('playnext_threshold', cls.threshold, 0, 10),
+        )
+
+    def lead(self, duration):
+        if not self.enabled:
+            return 0
+        return duration * (100 - self.percentage) / 100 if self.percentage else self.seconds
+
+    def card(self, position, duration, first_seen=None):
+        lead, remaining = self.lead(duration), duration - position
+        if not 0 < remaining <= lead:
+            return ''
+        if remaining <= self.countdown:
+            return 'countdown'
+        # A percentage trigger may be many minutes before the end.
+        start = duration - lead if first_seen is None else first_seen
+        return 'notice' if 0 <= position - start < self.countdown else ''
+
+
+@dataclass(frozen=True)
 class NextResolution:
     """Structured next-episode resolver outcome shared by summary prefetch and EOF admission."""
 
@@ -88,6 +133,11 @@ def media(data):
         return 'tmdb:tv:%d:s%d:e%d' % (tmdb, season, episode)
     except (ValueError, TypeError):
         return None
+
+
+def same_series(current_ref, next_ref):
+    return bool(current_ref and next_ref and current_ref != next_ref
+                and current_ref.rsplit(':', 2)[0] == next_ref.rsplit(':', 2)[0])
 
 
 def project(current, candidate=None, *, preparing=False, failed=False, selection=None, resolution=None):
@@ -138,9 +188,10 @@ def project(current, candidate=None, *, preparing=False, failed=False, selection
         result.update(state='error', reason_code='PREPARATION_FAILED')
     if selection and media(selection) and media(selection) != current_ref:
         result.update(state='needs_selection', reason_code='MANUAL_SOURCE_REQUIRED', next_media_ref=media(selection))
-    if candidate and media(candidate) and media(candidate) != current_ref:
+    candidate_ref = media(candidate)
+    if same_series(current_ref, candidate_ref):
         family = candidate.get('prepared_version_key')
-        result.update(state='preparing', reason_code='FINAL_CHECK_REQUIRED', next_media_ref=media(candidate))
+        result.update(state='preparing', reason_code='FINAL_CHECK_REQUIRED', next_media_ref=candidate_ref)
         if type(family) is str and re.fullmatch('[0-9a-f]{64}', family):
             result['release_family_ref'] = family
         # Existing prepared/direct routes revalidate on final submit. BT remains
@@ -177,19 +228,27 @@ def envelope(summary, adapter, identity, account, generation):
     return value
 
 
-def label(summary):
+def label(summary, *, english=False):
     value = checked({key: summary[key] for key in FIELDS})
     labels = {
-        'unavailable': '',
-        'preparing': '正在准备下一集',
-        'ready': '同版下一集已就绪',
-        'needs_selection': '下一集需手动选源',
-        'complete': '已到当前播放序列末尾',
-        'error': '下一集准备失败 · 可手动选源',
-        'offline': '下一集来源暂不可达 · 可手动选源',
-        'auth_required': '下一集来源需重新授权 · 可手动选源',
+        'unavailable': ('', ''),
+        'preparing': ('正在准备下一集', 'Preparing next episode'),
+        'ready': ('同版下一集已就绪', 'Next episode ready'),
+        'needs_selection': ('下一集需手动选源', 'Choose a source for the next episode'),
+        'complete': ('已到当前播放序列末尾', 'End of this series'),
+        'error': ('下一集准备失败 · 可手动选源', 'Could not prepare the next episode'),
+        'offline': ('下一集来源暂不可达 · 可手动选源', 'Next source offline · Choose a source'),
+        'auth_required': ('下一集来源需重新授权 · 可手动选源', 'Next source needs a new login'),
     }
-    text = labels[value['state']]
+    text = labels[value['state']][english]
+    if summary.get('card') and value['reason_code'] == 'FINAL_CHECK_REQUIRED':
+        text = ('片尾核对下一集', 'Up next if verified')[english]
+    if summary.get('choice') == 'stop':
+        return ('本集结束后将停止连播', 'Autoplay stops after this episode')[english]
+    if summary.get('choice') == 'ask':
+        text = ('还在看吗？', 'Still watching?')[english]
+    if summary.get('choice') == 'confirmed':
+        text = ('已确认继续连播', 'Autoplay confirmed')[english]
     if text and value['next_media_ref']:
         match = re.search(r':s([0-9]+):e([0-9]+)$', value['next_media_ref'])
         text += ' · S%02dE%02d' % tuple(map(int, match.groups()))

@@ -408,8 +408,8 @@ msgid "Auto-Play"
 msgstr "Redare automată"
 
 msgctxt "#30719"
-msgid "Enable Next Episode Dialog"
-msgstr "Activează dialogul pentru episodul următor"
+msgid "Show next episode notice"
+msgstr "Afișează notificarea pentru episodul următor"
 
 msgctxt "#30720"
 msgid "Seconds left before show Next Episode Dialog"
@@ -468,12 +468,12 @@ msgid "The percentage at which the next-episode dialog appears (e.g. 95 means 95
 msgstr "Procentul la care apare dialogul episodului următor (de ex. 95 înseamnă 95% din video)."
 
 msgctxt "#30944"
-msgid "Auto-Play Timeout"
-msgstr "Timeout redare automată"
+msgid "Notice and countdown duration (seconds)"
+msgstr "Durata notificării și a numărătorii inverse (secunde)"
 
 msgctxt "#30945"
-msgid "Seconds before auto-playing next episode. 0 = disabled, dialog waits for user input."
-msgstr "Secunde înainte de redarea automată a episodului următor. 0 = dezactivat, dialogul așteaptă intervenția utilizatorului."
+msgid "Show the notice for this long and count down the same number of seconds at the end. Autoplay waits for the episode to finish."
+msgstr "Afișează notificarea pentru acest interval și numărătoarea inversă în ultimele secunde ale episodului. Redarea automată așteaptă sfârșitul episodului."
 
 msgctxt "#30946"
 msgid "Offcloud Configuration"
@@ -684,8 +684,8 @@ msgid "Zilean Host"
 msgstr "Host Zilean"
 
 msgctxt "#30773"
-msgid "Number of consecutive auto-played episodes before asking 'Still Watching?'. Set to 0 to disable."
-msgstr "Numărul de episoade redate automat consecutiv înainte de întrebarea 'Încă vizionezi?'. Setează la 0 pentru dezactivare."
+msgid "Count only episodes started by autoplay. Choose Keep playing in the playback menu to continue. Without a reply, playback stops at the end of the episode, even if notices are hidden. Set 0 to turn this off."
+msgstr "Sunt numărate doar episoadele pornite automat. Confirmă în meniul de redare pentru a continua. Fără confirmare, redarea se oprește la sfârșitul episodului, chiar dacă notificările sunt ascunse. Setează 0 pentru dezactivare."
 
 msgctxt "#30774"
 msgid "Zilean Timeout"
@@ -1312,8 +1312,8 @@ msgid "Trakt refresh token (auto-managed)."
 msgstr "Token refresh Trakt (gestionat automat)."
 
 msgctxt "#30834"
-msgid "Show confirmation dialog before playing next episode."
-msgstr "Afișează confirmare înainte de episodul următor."
+msgid "Show a reminder near the end. Press OK to open the playback menu and choose Stop at end."
+msgstr "Afișează o notificare spre final. Apasă OK și alege oprirea la sfârșitul episodului din meniul de redare."
 
 msgctxt "#30835"
 msgid "Authorize add-on to access Real-Debrid account."

@@ -1,0 +1,583 @@
+"""Exercise the stock owner, ListItem, Kodi callbacks and scoped remote input."""
+from copy import deepcopy
+import importlib.util
+from pathlib import Path
+import sys
+from threading import Event
+from types import SimpleNamespace
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from bobbi_core.next_episode_summary import NextPrompt
+from bobbi_core.ui_properties import OsdProperties as K
+from test_standard_osd import pad
+from test_standard_product import handoff, product, selected
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SKIN = ROOT / 'addons/skin.bobbi.cinema/1080p'
+
+
+@pytest.fixture
+def episodes(product, pad, monkeypatch):
+    """Use the real resident OSD. Only the prepared-index lookup returns fixture episodes."""
+    actor, state, session = product.actor, product.state, product.actor.session
+    settings = dict(cinema_continuity_enabled=True, autoscrape_next_episode=False,
+                    playnext_threshold='1')
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=settings.get))
+    session.next_policy = product.module._next_enabled
+    state.total, state.position = 1000., 10.
+    calls = []
+
+    def load(current, cancelled):
+        assert not cancelled()
+        calls.append(deepcopy(current))
+        episode = current['tv_data']['episode'] + 1
+        return dict(request_id=f'{episode:032x}', _account=deepcopy(current['_account']),
+                    url=f'https://media.example/{episode}.mkv', mode='tv', ids={'tmdb_id': 123},
+                    tv_data={'season': 1, 'episode': episode}, selection_policy='exact',
+                    file_evidence='AUTO_VERIFIED_FILE', _next_recheck=True, _next_transport='115',
+                    prepared_version_key='b'*64, prepared_source_info_hash='c'*40,
+                    video_context={'selected': {'torrent_file_id': episode}})
+
+    session.next_loader = load
+
+    def manual(letter='b', **extra):
+        data = selected(product, letter)
+        data.update(ids={'tmdb_id': 123}, prepared_source_info_hash='c'*40,
+                    prepared_version_key='b'*64)
+        data.update(extra)
+        state.position = 10.
+        handoff(product, data)
+        actor.player.onAVStarted()
+        actor.tick()
+        assert 'auto_count' not in session.current
+        return data
+
+    def settle():
+        if session.worker:
+            session.worker.join(1)
+            assert not session.worker.is_alive()
+            actor.tick()
+
+    def move(position):
+        state.position = position
+        actor.tick()
+        settle()
+
+    def finish():
+        move(999.5)
+        state.playing = False
+        actor.player.onPlayBackEnded()
+        actor.tick()
+        settle()
+        product.clock[0] += .3
+        actor.tick()
+        assert state.saved[-1]['terminal_reason'] == 'NATURAL_EOF'
+        assert not any(k.startswith(K.NEXT_PREFIX) for k in state.props)
+
+    def start_child(count, *, report=True):
+        row = session.current
+        assert row['state'] == 'submitted'
+        state.url, state.item = state.opened[-1]
+        state.playing, state.position = True, 1.
+        actor.tick()
+        assert row['state'] == 'playing' and 'auto_count' not in row
+        if report:
+            actor.player.onAVStarted()
+            actor.tick()
+            assert row['auto_count'] == count
+
+    state.opened.clear()  # The OSD fixture originally played an unrelated film.
+    manual()
+    return SimpleNamespace(actor=actor, view=pad, state=state, settings=settings, calls=calls,
+                           props=state.props, session=session, manual=manual, move=move,
+                           finish=finish, child=start_child, clock=product.clock)
+
+
+def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, monkeypatch):
+    e = episodes
+    row = e.session.current
+    row['advance_request_id'] = 'd'*32
+    row['data'].update(_continuation_final=True, _continuation_order=[], _continuation_request_id='e'*32,
+                       _continuation_video_context={'foreign': True})
+    e.move(879)
+    assert not e.calls and K.NEXT_CARD not in e.props
+    e.move(880)
+    first, = e.calls
+    assert first['_continuation_same_pack'] and first['_continuation_request_id'] == 'd'*32
+    assert not {'_continuation_final', '_continuation_order', '_continuation_video_context'} & first.keys()
+    assert K.NEXT_CARD not in e.props
+    e.move(950)
+    assert e.props[K.NEXT_CARD] == 'notice' and e.props[K.NEXT_CHOICE] == 'auto'
+    assert e.props[K.NEXT_STATE] == 'preparing' and e.props[K.NEXT_LABEL] == '片尾核对下一集 · S01E02'
+    assert not any('media.example' in v or 'd'*32 in v for v in e.props.values())
+    e.move(990)
+    assert e.props[K.NEXT_CARD] == 'countdown'
+    rev = e.props[K.NEXT_REVISION]
+    writes = []
+    setter = e.state.home.setProperty
+    monkeypatch.setattr(e.state.home, 'setProperty', lambda k, v: (writes.append(k), setter(k, v)))
+    for i in range(1, 10):
+        e.clock[0] += 5
+        e.move(990 + i)
+    assert not writes and e.props[K.NEXT_REVISION] == rev
+    assert len(e.calls) == len(e.state.opened) == 1
+    e.move(1000)
+    assert K.NEXT_CARD not in e.props and len(e.calls) == 1
+    e.finish()
+    assert len(e.calls) == 2 and e.calls[1]['_continuation_final'] is True
+    assert e.calls[1]['_continuation_video_context'] == {'selected': {'torrent_file_id': 2}}
+    assert '_continuation_same_pack' not in e.calls[1]
+    assert len(e.state.opened) == 2 and e.state.opened[-1][0].endswith('/2.mkv')
+
+
+@pytest.mark.parametrize('response', ['none', 'arbitrary', 'forged', 'stop', 'confirm', 'confirm_then_stop'])
+def test_quota_and_explicit_responses_do_not_control_the_current_player(episodes, response):
+    e = episodes
+    e.finish()
+    e.child(1)
+    e.actor.player.onAVStarted()  # Duplicate callback is not another automatic episode.
+    e.move(993)
+    row = e.session.current
+    row['picker'] = dict(media={'mode': 'tv'})
+    assert row['auto_count'] == 1 and e.props[K.NEXT_CHOICE] == 'ask'
+    assert '还在看吗' in e.props[K.NEXT_LABEL]
+    if response != 'none':
+        e.view.open()
+    if response == 'arbitrary':
+        e.view.notify('Other.BobbiHide')
+    if response == 'forged':
+        e.props[K.NEXT_CHOICE] = 'confirmed'
+        e.view.notify('Other.BobbiTap.continue_next.' + 'e'*32)
+    if response.startswith('confirm'):
+        e.view.tap('continue_next')
+        assert e.props[K.NEXT_CHOICE] == 'confirmed'
+        assert '已确认' in e.props[K.NEXT_LABEL]
+    if response.endswith('stop'):
+        e.view.tap('stop_after')
+        assert K.NEXT_CARD not in e.props and e.props[K.NEXT_CHOICE] == 'stop'
+        assert '停止连播' in e.props[K.NEXT_LABEL]
+    assert row['state'] == 'playing' and len(e.state.opened) == 2
+    assert not e.view.actions and not e.view.notices
+    before = len(e.calls)
+    e.finish()
+    if response == 'confirm':
+        assert len(e.calls) == before + 1 and len(e.state.opened) == 3
+        e.child(1)
+        e.move(994)
+        assert e.props[K.NEXT_CHOICE] == 'ask'
+    else:
+        assert row['state'] == 'retired' and 'picker' not in row
+        assert row['next_choice'] == ('stop' if response.endswith('stop') else 'expired')
+        assert not e.state.commands and len(e.calls) == before and len(e.state.opened) == 2
+
+
+@pytest.mark.parametrize('loss', ['pause', 'seek', 'visit', 'profile', 'selection', 'account', 'video', 'off'])
+def test_queued_confirm_is_lost_with_its_scope(episodes, loss):
+    e = episodes
+    e.finish()
+    e.child(1)
+    e.move(995)
+    row = e.session.current
+    token = e.view.open()
+    if loss == 'pause':
+        e.state.paused = True
+        e.actor.tick()
+    elif loss == 'seek':
+        e.actor.player.onPlayBackSeek(10000, -985000)
+        e.move(10)
+    elif loss == 'visit':
+        assert token != e.view.open()
+    elif loss == 'profile':
+        e.view.profile = False
+    elif loss == 'selection':
+        e.manual('e')
+    elif loss == 'account':
+        e.actor.host.accounts.is_current = lambda _: False
+        e.actor.tick()
+    elif loss == 'video':
+        e.state.url += '.replacement'
+        e.actor.tick()
+    else:
+        e.settings['cinema_continuity_enabled'] = False
+    e.view.notify('Other.BobbiTap.continue_next.' + token)
+    assert 'next_choice' not in row and not e.view.actions
+    if loss in ('pause', 'seek', 'selection', 'account', 'video'):
+        assert K.NEXT_CARD not in e.props
+
+
+@pytest.mark.parametrize('limit', ['0', '3', None])
+def test_default_three_and_explicit_zero_count_only_automatic_starts(episodes, limit):
+    e = episodes
+    if limit is None:
+        del e.settings['playnext_threshold']
+    else:
+        e.settings['playnext_threshold'] = limit
+    for count in range(1, 4):
+        e.finish()
+        e.child(count)
+    e.move(994)
+    assert e.props[K.NEXT_CHOICE] == ('auto' if limit == '0' else 'ask')
+    e.finish()
+    if limit == '0':
+        e.child(4)
+    else:
+        assert e.session.current['state'] == 'retired'
+        assert len(e.state.opened) == 4
+
+
+def test_missing_av_and_hidden_notice_do_not_bypass_protection(episodes):
+    e = episodes
+    e.finish()
+    e.child(1, report=False)
+    e.move(994)
+    assert K.NEXT_CARD not in e.props
+    e.finish()
+    assert len(e.state.opened) == 2
+    e.settings['playnext_dialog_enabled'] = False
+    e.manual('c')
+    e.finish()
+    e.child(1)
+    e.move(994)
+    assert K.NEXT_CARD not in e.props
+    e.finish()
+    assert len(e.state.opened) == 4 and e.session.current['state'] == 'retired'
+
+
+def test_manual_selection_resets_quota_and_cannot_import_a_private_choice(episodes):
+    e = episodes
+    e.finish()
+    e.child(1)
+    e.move(995)
+    assert e.props[K.NEXT_CHOICE] == 'ask'
+    e.manual('c', next_choice='confirmed', auto_count=50, auto_from=49, av_reported=True,
+             _continuation_same_pack=False, _continuation_order=[], _continuation_request_id='f'*32)
+    e.move(995)
+    assert e.props[K.NEXT_CHOICE] == 'auto' and '_continuation_request_id' not in e.calls[-1]
+    assert '_continuation_order' not in e.calls[-1] and e.calls[-1]['_continuation_same_pack']
+    e.finish()
+    e.child(1)
+    e.move(995)
+    assert e.props[K.NEXT_CHOICE] == 'ask'
+
+
+def test_stop_after_without_candidate_never_asks_to_find_a_source(episodes):
+    e = episodes
+    row = e.session.current
+    row['picker'] = dict(media={'mode': 'tv'})
+    e.view.open()
+    e.view.tap('stop_after')
+    assert row['next_choice'] == 'stop' and row['picker_blocked'] and 'picker' not in row
+    assert not e.view.actions and not e.view.notices and not e.calls
+    e.finish()
+    assert len(e.state.opened) == 1 and not e.calls
+
+
+def test_repeated_cancel_discards_a_late_preview_and_its_order(episodes):
+    e = episodes
+    started, release = Event(), Event()
+    cancelled = []
+
+    def slow(current, guard):
+        started.set()
+        release.wait(2)
+        cancelled.append(guard())
+        current['_continuation_order'] = []
+        return {'url': 'https://media.example/late'}
+
+    e.session.next_loader = slow
+    e.state.position = 995.
+    e.actor.tick()
+    assert started.wait(1)
+    try:
+        e.view.open()
+        e.view.tap('stop_after')
+        e.view.tap('stop_after')
+    finally:
+        release.set()
+    e.session.worker.join(1)
+    e.actor.tick()
+    row = e.session.current
+    assert cancelled == [True] and not e.view.actions and not e.view.notices
+    assert row['next_data'] is None and '_continuation_order' not in row
+    assert e.props[K.NEXT_CHOICE] == 'stop' and K.NEXT_CARD not in e.props
+    e.finish()
+    assert len(e.state.opened) == 1
+
+
+def test_osd_can_renew_a_limit_without_prefetch_or_an_unverified_card(episodes):
+    e = episodes
+    e.finish()
+    e.child(1)
+    e.session.current['data'].pop('prepared_source_info_hash')
+    e.session.next_loader = lambda current, cancelled: e.calls.append(current)
+    e.move(998)
+    assert K.NEXT_CARD not in e.props and e.props[K.NEXT_CHOICE] == 'ask'
+    before = len(e.calls)
+    e.view.open()
+    e.view.tap('continue_next')
+    assert e.props[K.NEXT_CHOICE] == 'confirmed' and len(e.calls) == before
+    e.finish()
+    assert len(e.calls) == before + 1 and e.calls[-1]['_continuation_final']
+    assert len(e.state.opened) == 2
+
+
+def test_idle_tick_withdraws_the_card_without_inventing_an_end(episodes):
+    e = episodes
+    e.move(999)
+    assert e.props[K.NEXT_CARD] == 'countdown'
+    e.state.playing = False
+    e.actor.tick()
+    assert e.session.current['state'] == 'playing' and K.NEXT_CARD not in e.props
+    assert len(e.calls) == 1 and e.state.saved[-1]['terminal_reason'] == 'STARTED'
+    e.clock[0] += .25
+    e.actor.player.onPlayBackEnded()
+    e.actor.tick()
+    assert e.state.saved[-1]['terminal_reason'] == 'NATURAL_EOF'
+
+
+def test_disable_during_kodi_item_creation_still_prevents_submission(episodes, monkeypatch):
+    from bobbi_platform import kodi
+    e = episodes
+    original = kodi.make_item
+
+    def disable(url, data):
+        item = original(url, data)
+        e.settings['cinema_continuity_enabled'] = False
+        return item
+
+    monkeypatch.setattr(kodi, 'make_item', disable)
+    e.finish()
+    assert len(e.state.opened) == 1 and e.actor.last_handoff['status'] == 'cancelled'
+
+
+@pytest.mark.parametrize('foreign', [False, True])
+def test_a_duplicate_episode_or_different_show_cannot_start_another_run(episodes, foreign):
+    e = episodes
+    original = e.session.next_loader
+
+    def changed(current, cancelled):
+        candidate = original(current, cancelled)
+        if foreign:
+            candidate['ids'] = {'tmdb_id': 456}
+        else:
+            candidate['tv_data'] = current['tv_data']
+        return candidate
+
+    e.session.next_loader = changed
+    e.move(994)
+    assert K.NEXT_CARD not in e.props and not e.props[K.NEXT_LABEL]
+    e.finish()
+    assert len(e.state.opened) == 1
+
+
+@pytest.mark.parametrize('event', ['onPlayBackStopped', 'onPlayBackError', 'early'])
+def test_reaching_countdown_is_not_completion_or_a_play_permit(episodes, event):
+    e = episodes
+    e.move(993 if event == 'early' else 999)
+    assert e.props[K.NEXT_CARD] == 'countdown'
+    e.state.playing = False
+    getattr(e.actor.player, 'onPlayBackEnded' if event == 'early' else event)()
+    e.actor.tick()
+    e.clock[0] += 1
+    e.actor.tick()
+    assert not e.state.saved[-1]['completed'] and len(e.state.opened) == 1
+    assert not any(k.startswith(K.NEXT_PREFIX) for k in e.props)
+
+
+@pytest.mark.parametrize('withdraw', ['before_preview', 'before_eof', 'before_handoff'])
+def test_prepared_playback_binding_is_checked_before_each_stage(episodes, monkeypatch, withdraw):
+    from bobbi_core import prepared_transport
+    e = episodes
+    row = e.session.current
+    row['data'].update(prepared_resource_id='a'*64, video_context={'selected': {}})
+    calls = []
+
+    def verified(current):
+        assert current is row
+        calls.append(current['state'])
+        return len(calls) < {'before_preview': 1, 'before_eof': 2, 'before_handoff': 3}[withdraw]
+
+    monkeypatch.setattr(prepared_transport, 'verified_playback', verified, raising=False)
+    e.move(984)
+    assert (K.NEXT_CARD in e.props) == (withdraw != 'before_preview')
+    e.finish()
+    expected = {'before_preview': 0, 'before_eof': 1, 'before_handoff': 2}[withdraw]
+    assert calls == ['playing'] + ['ended'] * expected
+    assert len(e.calls) == expected and len(e.state.opened) == 1
+
+
+def test_same_pack_preview_never_reserves_a_transport_or_contacts_a_direct_provider(product, monkeypatch):
+    from lib.utils.player import bt_continuity, direct_continuity
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('a same-pack preview can only read the index and status')
+
+    index = {'titles': []}
+    client = SimpleNamespace(load_prepared_index=lambda *, session: index)
+    monkeypatch.setitem(sys.modules, 'lib.clients.bobbi_library', client)
+    monkeypatch.setattr(product.module, 'resolve_selected', forbidden)
+    monkeypatch.setattr(product.module, '_prepare_caption', forbidden)
+    monkeypatch.setattr(direct_continuity, 'next_direct_data', forbidden)
+    monkeypatch.setattr(bt_continuity, 'resolve_standard', forbidden)
+    calls = []
+
+    def choose(current, snapshot, cancelled, **kw):
+        assert snapshot is index and not cancelled()
+        calls.append(kw)
+        return dict(_next_transport='115', prepared_resource_id='b'*64)
+
+    monkeypatch.setattr(bt_continuity, 'choose_next', choose)
+    current = dict(selected(product), _continuation_same_pack=True, prepared_source_info_hash='d'*40)
+    preview = product.module.next_data(current, lambda: False)
+    assert preview['_next_recheck'] is True and 'url' not in preview
+    for foreign in (dict(direct_source={}), dict(_owned_next={}), dict(file_evidence='USER_CONFIRMED_FILE')):
+        assert product.module.next_data(dict(current, **foreign), lambda: False) is None
+    assert calls == [dict(session=None, same_pack_only=True)]
+
+
+@pytest.mark.parametrize('visible', [True, False])
+def test_special_visibility_is_rechecked_after_the_worker_returns(episodes, monkeypatch, visible):
+    from lib.utils.player import continuity
+    e = episodes
+    original = e.session.next_loader
+
+    def special(current, cancelled):
+        return dict(original(current, cancelled), tv_data={'season': 0, 'episode': 1})
+
+    e.session.next_loader = special
+    monkeypatch.setattr(continuity, 'specials_visible', lambda: True, raising=False)
+    e.move(995)
+    assert 'S00E01' in e.props[K.NEXT_LABEL]
+    monkeypatch.setattr(continuity, 'specials_visible', lambda: visible)
+    e.finish()
+    assert len(e.state.opened) == 1 + int(visible)
+
+
+def test_confirmed_end_and_transient_miss_are_distinct(episodes):
+    e = episodes
+    def lookup(current, cancelled):
+        e.calls.append(current['request_id'])
+        if len(e.calls) > 1:
+            current['_continuation_order'] = []
+    e.session.next_loader = lookup
+    e.move(920)
+    assert e.props[K.NEXT_STATE] == 'unavailable' and K.NEXT_CARD not in e.props
+    e.clock[0] += 6
+    e.move(926)
+    assert e.props[K.NEXT_STATE] == 'complete' and K.NEXT_CHOICE not in e.props
+    e.session.current['picker'] = dict(media={'mode': 'tv'})
+    e.finish()
+    assert len(e.calls) == 2 and len(e.state.opened) == 1 and not e.state.commands
+
+
+@pytest.mark.parametrize('seconds,percentage,duration,begin', [
+    (50, None, 1000, 950), (180, None, 1200, 1020), (10, 75, 2400, 1800), (120, 99, 600, 594)])
+def test_trigger_modes_use_media_seconds_not_elapsed_wall_time(seconds, percentage, duration, begin):
+    prompt = NextPrompt.read(dict(playnext_time=str(seconds), playnext_use_percentage=percentage is not None,
+                                  playnext_percentage=str(percentage), playnext_auto_timeout='5').get)
+    assert not prompt.card(begin - .01, duration)
+    assert prompt.card(begin, duration) == 'notice'
+    if duration - begin > 10:
+        assert not prompt.card(begin + 5, duration)
+    assert prompt.card(duration - 5, duration) == 'countdown'
+    assert not prompt.card(duration, duration)
+
+
+def test_early_percentage_miss_reserves_retries_for_the_tail(episodes):
+    e = episodes
+    e.settings.update(playnext_use_percentage=True, playnext_percentage=75)
+    e.manual('c')
+    original = e.session.next_loader
+    e.session.next_loader = lambda current, cancelled: e.calls.append(current)
+    e.move(750)
+    e.clock[0] += 20
+    e.move(770)
+    assert len(e.calls) == 1
+    e.session.next_loader = original
+    e.move(880)
+    assert len(e.calls) == 2 and e.props[K.NEXT_CARD] == 'notice'
+    e.move(890)
+    assert K.NEXT_CARD not in e.props
+    e.move(991)
+    assert e.props[K.NEXT_CARD] == 'countdown'
+
+
+def test_new_settings_keep_explicit_opt_out_and_reject_invalid_limit():
+    values = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/settings.xml')
+    limit = values.find(".//setting[@id='playnext_threshold']")
+    assert limit.findtext('default') == '3' and limit.findtext('constraints/minimum') == '0'
+    for raw in (None, False, True, '-1', '11', 'bad'):
+        assert NextPrompt.read(dict(playnext_threshold=raw).get).threshold == 3
+    assert NextPrompt.read(dict(playnext_threshold='0').get).threshold == 0
+
+
+@pytest.mark.parametrize('saved,expected', [('', 3), (' default="true">0', 3), ('>0', 0), ('>6', 6)])
+def test_profile_distinguishes_old_default_from_an_explicit_zero(product, tmp_path, monkeypatch, saved, expected):
+    root = ROOT / 'addons/plugin.video.bobbi'
+    settings = ET.parse(root / 'resources/settings.xml')
+    defaults = {item.get('id'): item.findtext('default') for item in settings.iter('setting')}
+    addon = SimpleNamespace(getSetting=defaults.get, getAddonInfo=lambda _: str(tmp_path))
+    monkeypatch.setattr(sys.modules['xbmc'], 'LOGINFO', 1, raising=False)
+    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda: addon))
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
+        File=open, listdir=None, delete=None, translatePath=lambda path: path))
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        addDirectoryItems=None, endOfDirectory=None, setResolvedUrl=None))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.logging', SimpleNamespace(kodilog=None))
+    spec = importlib.util.spec_from_file_location('prompt_settings', root / 'lib/utils/kodi/utils.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', module)
+    if saved:
+        (tmp_path / 'settings.xml').write_text(
+            f'<settings><setting id="playnext_threshold"{saved}</setting></settings>', encoding='utf-8')
+    assert product.module._next_prompt().threshold == expected
+
+
+def test_no_idle_settings_or_player_work(product, monkeypatch):
+    actor = product.actor
+    def unexpected(*args):
+        pytest.fail('idle playback should not check settings or start work')
+    actor.session.next_prompt = actor.session.next_policy = actor.session.next_loader = unexpected
+    with monkeypatch.context() as idle:
+        idle.setattr(sys.modules['xbmcgui'], 'Window', unexpected)
+        for _ in range(500):
+            actor.tick()
+    assert actor.session.worker is None and not product.state.opened
+
+
+def test_card_is_read_only_and_uses_native_remaining_time_without_focus_or_id_zero():
+    full = ET.parse(SKIN / 'VideoFullScreen.xml')
+    card = full.find("./controls/control[@id='9850']")
+    assert full.findtext('defaultcontrol') == '-'
+    assert not any(card.findall('.//' + tag) for tag in ('onfocus', 'onload', 'onunload', 'onclick', 'onback'))
+    controls = list(card.iter('control'))
+    assert all(node.get('type') in ('label', 'image', 'group') for node in controls)
+    ids = [int(node.get('id', 0)) for node in controls]
+    assert 0 not in ids and len(set(ids)) == len(ids)
+    visible = card.findtext('visible')
+    for term in ('Player.Paused', 'Player.Seeking', 'Player.Forwarding', 'Player.Rewinding', 'Player.Caching',
+                 'System.HasVisibleModalDialog', 'Window.IsVisible(videoosd)', 'Window.IsVisible(seekbar)',
+                 'Window.IsVisible(1144)', 'Window.IsVisible(1145)', 'Window.IsVisible(DialogSubtitles.xml)',
+                 'Window.IsVisible(DialogFullScreenInfo.xml)'):
+        assert '!' + term in visible
+    assert 'Integer.IsGreater(Player.TimeRemaining(secs),0)' in visible and 'String.IsEmpty(Player.SeekNumeric)' in visible
+    variables = ET.parse(SKIN / 'Includes_OSD.xml')
+    clock = variables.find("variable[@name='BobbiNextClock']")
+    assert '$INFO[Player.TimeRemaining(secs)]' in clock[0].text
+    assert '$INFO[Player.TimeRemaining]' in clock[1].text
+
+
+def test_choices_are_scoped_native_osd_tools_on_the_existing_five_chip_row():
+    osd = ET.parse(SKIN / 'VideoOSD.xml')
+    tools = osd.find(".//control[@id='720']")
+    assert int(tools.findtext('width')) == 5 * int(tools.find('itemlayout').get('width'))
+    for action in ('continue_next', 'stop_after'):
+        item, = [i for i in tools.findall('content/item')
+                 if any('BobbiTap.' + action + '.' in n.text for n in i.findall('onclick'))]
+        tap, = item.findall('onclick')
+        assert tap.text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])'
+        assert '$EXP[BoundOSD]' in item.findtext('visible') and '$EXP[BoundOSD]' in tap.get('condition')

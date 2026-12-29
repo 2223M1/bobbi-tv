@@ -256,8 +256,11 @@ def _read_settings(path, stamp):
         return {}
     import xml.etree.ElementTree as ET
 
+    # Older Kodi profiles may contain the former default of zero. Let the
+    # installed add-on supply the current default, preserving an explicit 0.
     return {item.get("id"): item.get("value", item.text or "")
-            for item in ET.parse(path).getroot().iter("setting") if item.get("id")}
+            for item in ET.parse(path).getroot().iter("setting") if item.get("id")
+            and not (item.get("id") == "playnext_threshold" and item.get("default") == "true")}
 
 
 def _load_settings_snapshot():

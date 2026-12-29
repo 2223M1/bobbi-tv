@@ -183,7 +183,7 @@
                     </dependencies>
                 </setting>
                 <setting id="playnext_threshold" type="integer" label="30735" help="30773">
-                    <default>0</default>
+                    <default>3</default>
                     <constraints>
                         <minimum>0</minimum>
                         <maximum>10</maximum>
@@ -194,7 +194,7 @@
                     </control>
                     <dependencies>
                         <dependency type="visible">
-                            <condition operator="is" setting="playnext_dialog_enabled">true</condition>
+                            <condition operator="is" setting="cinema_continuity_enabled">true</condition>
                         </dependency>
                     </dependencies>
                 </setting>

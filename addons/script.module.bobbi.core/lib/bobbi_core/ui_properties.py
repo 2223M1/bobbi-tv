@@ -126,6 +126,8 @@ class OsdProperties:
     NEXT_LABEL = "Bobbi.Next.Label"
     NEXT_REVISION = "Bobbi.Next.Revision"
     NEXT_STATE = "Bobbi.Next.State"
+    NEXT_CARD = "Bobbi.Next.Card"
+    NEXT_CHOICE = "Bobbi.Next.Choice"
 
 
 class SearchProperties:
@@ -296,6 +298,8 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.NEXT_LABEL, "osd", transient=True, description="Next-episode OSD display label"),
     HomePropertyKey(OsdProperties.NEXT_REVISION, "osd", transient=True, description="Next-episode summary revision"),
     HomePropertyKey(OsdProperties.NEXT_STATE, "osd", transient=True, description="Next-episode availability state"),
+    HomePropertyKey(OsdProperties.NEXT_CARD, "osd", transient=True, description="Fullscreen next-episode notice or countdown"),
+    HomePropertyKey(OsdProperties.NEXT_CHOICE, "osd", transient=True, description="Current episode's autoplay choice"),
     # Search
     HomePropertyKey(SearchProperties.SOURCE, "search", transient=True, description="Active search source filter"),
     HomePropertyKey(SearchProperties.STATE, "search", transient=True, description="Active search status state"),

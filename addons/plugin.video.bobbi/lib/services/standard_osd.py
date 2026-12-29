@@ -383,6 +383,7 @@ class StockOSD:
         if not self._ours() or not self._visible('videoosd'):
             return
         self.video, self.scope = video, token
+        self.next_seek = self.owner.last_seek[0]
         self.window.setProperty(Keys.TAP_SCOPE, token)
         hints = data.get('_osd') or {}
         count = version_count(data)
@@ -436,6 +437,10 @@ class StockOSD:
             self.kodi.executebuiltin(_DELAY[action.split('_')[0]])
         elif action == 'find_subtitles':
             self._find_subtitles(require)
+        elif action in ('continue_next', 'stop_after'):
+            if not video.request or not self._visible('videoosd') or self.next_seek != self.owner.last_seek[0]:
+                raise ValueError('NEXT_DECISION_STALE')
+            self.owner.decide_next(video.request, 'confirmed' if action == 'continue_next' else 'stop')
         elif action == 'tempo':
             if self.kodi.getCondVisibility('Player.TempoEnabled + !Player.Paused + !Player.Forwarding + !Player.Rewinding'):
                 current = float(self.kodi.getInfoLabel('Player.PlaySpeed'))

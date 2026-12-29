@@ -740,6 +740,38 @@ msgctxt "#31910"
 msgid "Maps"
 msgstr "地图"
 
+msgctxt "#31911"
+msgid "Keep playing"
+msgstr "继续连播"
+
+msgctxt "#31912"
+msgid "Stop at end"
+msgstr "本集后停止"
+
+msgctxt "#31913"
+msgid "Confirmed"
+msgstr "已确认连播"
+
+msgctxt "#31914"
+msgid "Autoplay off"
+msgstr "已取消连播"
+
+msgctxt "#31915"
+msgid "Time left"
+msgstr "本集剩余"
+
+msgctxt "#31916"
+msgid "sec"
+msgstr "秒"
+
+msgctxt "#31917"
+msgid "OK · Choose “Keep playing” to continue"
+msgstr "按确定选“继续连播”，否则播完停止"
+
+msgctxt "#31918"
+msgid "OK · Choose “Stop at end” to cancel"
+msgstr "按确定打开菜单，选择“本集后停止”"
+
 msgctxt "#31950"
 msgid "WEATHER"
 msgstr "天气"
