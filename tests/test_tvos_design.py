@@ -106,9 +106,17 @@ def test_source_controls_have_room_for_focus_without_a_clock(name):
     for kind in ('itemlayout', 'focusedlayout'):
         layout = quality.find(kind)
         assert int(layout.get('height')) == 66
+        # All, 4K, 1080, 720 and Other must fit before the filter button.
+        step = int(layout.get('width'))
+        assert step * 5 <= int(quality.findtext('width'))
+        pill = int(layout.findtext("control[@type='image']/width"))
+        assert pill < step
         for part in layout.findall('control'):
-            _, top, _, bottom = bounds(part, bounds(quality)[:2])
+            left, top, right, bottom = bounds(part, bounds(quality)[:2])
             assert (top, bottom) == (167, 221)
+            assert left + right == 2 * bounds(quality)[0] + pill
+            if part.get('type') == 'label':
+                assert right - left >= 116
     for part in owner.findall('control'):
         _, top, _, bottom = bounds(part, bounds(owner)[:2])
         assert top + bottom == 2 * 194
