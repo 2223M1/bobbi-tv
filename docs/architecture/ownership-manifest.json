@@ -1103,7 +1103,7 @@
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
         "assign": "self.prepared_session",
-        "symbol": "StandardPlayback.dispatch"
+        "symbol": "StandardPlayback._select"
       },
       "note": "Standard playback captures PreparedSession at request admission and keeps that same session for continuation; a missing session is not replaced by an ambient lookup. Reviewed static responsibility, not device execution evidence."
     },
@@ -1382,7 +1382,7 @@
       "evidence": {
         "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
         "assign": "self.prepared_session",
-        "symbol": "StandardPlayback.dispatch"
+        "symbol": "StandardPlayback._select"
       },
       "note": "Capture the active account at playback admission. Later login cannot take over this request."
     },
