@@ -243,14 +243,17 @@ def show_log_export_dialog(params):
                     is_debrid=False,
                 )
                 count = 20
-                progressDialog.show_dialog()
-                while not progressDialog.iscanceled and count >= 0:
-                    try:
-                        count -= 1
-                        progressDialog.update_progress(count)
-                    except Exception:
-                        pass
-                    sleep(1000 * count)
+                try:
+                    progressDialog.show_dialog()
+                    while not progressDialog.iscanceled and count >= 0:
+                        try:
+                            count -= 1
+                            progressDialog.update_progress(count)
+                        except Exception:
+                            pass
+                        sleep(1000 * count)
+                finally:
+                    progressDialog.close_dialog()
             elif choice == 0:
                 dialog_text(translation(90566), content)
         except Exception as e:

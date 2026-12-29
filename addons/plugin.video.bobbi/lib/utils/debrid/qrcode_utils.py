@@ -1,25 +1,40 @@
+from contextlib import suppress
 from os import path
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import xbmcgui
-import xbmcvfs
 
 from bobbi_platform.qr import write_png
 from lib.jacktook.utils import ADDON_PATH, kodilog
 from lib.utils.kodi.utils import ADDON_PROFILE_PATH
 
 
+class _QRPath(str):
+    """Keep an attempt's directory alive until the dialog releases its image."""
+
+    def __new__(cls, folder):
+        root = Path(folder.name)
+        image = super().__new__(cls, str(root / (root.name + ".png")))
+        image.release_qr = folder.cleanup
+        return image
+
+
 def make_qrcode(url):
     if not url:
         return
+    folder = None
     try:
-        if not path.exists(ADDON_PROFILE_PATH):
-            xbmcvfs.mkdir(ADDON_PROFILE_PATH)
-
-        art_path = path.join(ADDON_PROFILE_PATH, "qr.png")
-        kodilog(f"Creating QR code for URL: {art_path}")
-        return write_png(url, art_path, scale=20, border=4, micro=False)
-    except Exception as e:
-        kodilog("Error creating QR code: %s", e)
+        Path(ADDON_PROFILE_PATH).mkdir(parents=True, exist_ok=True)
+        folder = TemporaryDirectory(prefix="auth-qr-", dir=ADDON_PROFILE_PATH)
+        image = _QRPath(folder)
+        write_png(url, image, scale=20, border=4, micro=False)
+        return image
+    except Exception:
+        if folder is not None:
+            with suppress(OSError):
+                folder.cleanup()
+        kodilog("Error creating QR code")
 
 
 class QRProgressDialogLib(xbmcgui.WindowDialog):

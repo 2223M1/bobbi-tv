@@ -112,6 +112,7 @@ def run_realdebrid_auth(client):
             if not progress_dialog.iscanceled:
                 dialog_ok(translation(90548), translation(90547) % "Account verification failed.")
             return
+    progress_dialog.close_dialog()  # Device code expired.
 
 
 def run_alldebrid_auth(client):
@@ -178,6 +179,7 @@ def run_alldebrid_auth(client):
             if not progress_dialog.iscanceled:
                 dialog_ok(translation(90548), translation(90547) % "Account verification failed.")
             return
+    progress_dialog.close_dialog()  # Device code expired.
 
 
 def run_premiumize_auth(client):
@@ -329,6 +331,7 @@ def run_torbox_auth(client):
             progress_dialog.close_dialog()
             dialog_ok(translation(90548), translation(90547) % error)
             return
+    progress_dialog.close_dialog()  # Device code expired.
 
 
 def run_offcloud_auth(client):
@@ -451,3 +454,4 @@ def run_debrider_auth(client):
             progress_dialog.close_dialog()
             dialog_ok(translation(90546), translation(90547) % error)
             return
+    progress_dialog.close_dialog()  # Device code expired.

@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 import xbmcgui
 
 from lib.utils.kodi.utils import translation
@@ -28,6 +30,8 @@ class QRProgressDialog(xbmcgui.WindowXMLDialog):
         custom_message=None,
     ):
         self.title = title
+        if self.qr_image_path is not qr_code:
+            self._release_image()
         self.qr_image_path = qr_code
 
         # If custom message provided, use it directly (bypass translation formatting)
@@ -61,14 +65,27 @@ class QRProgressDialog(xbmcgui.WindowXMLDialog):
     def close_dialog(self):
         self.close()
 
+    def _release_image(self):
+        # Ordinary paths (including CompanionDrop) are owned by the caller.
+        release = getattr(self.qr_image_path, "release_qr", None)
+        self.qr_image_path = ""
+        if release:
+            with suppress(OSError):
+                release()
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            self._release_image()
+
     def onInit(self):
         self.getControl(12001).setLabel(self.title)  # Title label
         self.getControl(12002).setLabel(self.message)  # Message / instructions
         self.getControl(12004).setPercent(self.progress)  # Progress bar
         if getattr(self, 'button_label', None):
             self.getControl(12003).setLabel(self.button_label)
-        if self.qr_image_path:
-            self.getControl(12006).setImage(self.qr_image_path)  # QR image
+        self.getControl(12006).setImage(str(self.qr_image_path or ""), False)
         self.setFocusId(12003)  # Focus on Close button
 
     def update_progress(self, percent, message=None):
