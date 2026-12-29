@@ -13,7 +13,7 @@ MAX_BYTES = 2 * 1024 * 1024
 LANGUAGES = CHINESE_CODES | {'ze'}
 
 
-def _ranked(rows, context, guard):
+def _ranked(rows, context, guard, aliases):
     from .subtitle_io_worker import PUBLIC_SUBTITLES
 
     choices, seen = [], set()
@@ -38,13 +38,19 @@ def _ranked(rows, context, guard):
             continue
         source = dict(videoname=release, filename=name, lang={'desc': '中文双语' if language == 'ze' else '中文'})
         score = rank(source, context, allow_incomplete=True)
+        # Manual jobs receive names only, never the resident cache's typed
+        # evidence. Match them locally without widening the ASSRT query plan.
+        for alias in aliases:
+            if score is not None:
+                break
+            score = rank(source, dict(context, title=alias), allow_incomplete=True)
         if score is not None:
             choices.append((score, source, url))
             seen.add(url)
     return sorted(choices, key=lambda choice: choice[0], reverse=True)[:3]
 
 
-def fetch(context, deadline, cancelled, *, root, clock=time.monotonic):
+def fetch(context, deadline, cancelled, *, root, clock=time.monotonic, aliases=()):
     """Inspect up to three text bodies under one absolute budget. No retries or API keys."""
     from .subtitle_io import read_http, SubtitleIOStopped
 
@@ -86,7 +92,7 @@ def fetch(context, deadline, cancelled, *, root, clock=time.monotonic):
             raise ValueError('INVALID_RESPONSE')
     except (ValueError, RecursionError) as error:
         raise LookupStopped('OPENSUBTITLES_UNAVAILABLE') from error
-    choices = _ranked(rows, context, guard)
+    choices = _ranked(rows, context, guard, aliases)
     guard()
     for _, source, url in choices:
         extension = Path(source['filename']).suffix.lower()
@@ -96,7 +102,7 @@ def fetch(context, deadline, cancelled, *, root, clock=time.monotonic):
         except (LookupError, ValueError):
             guard()
             continue
-        file = publish(raw, extension, root, current=guard)
+        file = publish(raw, extension, root, current=guard, chinese=True)
         guard()
         return dict(media=key, source=source, file=file, bilingual=bilingual,
                     origin='opensubtitles', state='candidate')

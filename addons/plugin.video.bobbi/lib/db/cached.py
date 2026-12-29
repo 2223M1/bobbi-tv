@@ -86,6 +86,30 @@ def utc_now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def read_playback_detail(profile, key, deadline):
+    """Optional, bounded metadata read. Never open the normal cleaning/migrating cache."""
+    import time
+    from contextlib import closing
+    from bobbi_core.runtime_paths import ProfilePath
+
+    if not profile or time.monotonic() >= deadline:
+        return None
+    try:
+        path = Path(ProfilePath('plugin.video.bobbi.cached.sqlite', profile=profile))
+        if not path.is_file():
+            return None
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=0)) as connection:
+            connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
+            row = connection.execute(
+                'SELECT data, CAST(expires AS TEXT) FROM cached WHERE key=? AND length(data)<=524288',
+                (key,)).fetchone()
+        if row and datetime.fromisoformat(row[1]) > utc_now() and time.monotonic() < deadline:
+            return _BaseCache._load_func(row[0])
+    except (sqlite3.Error, OSError, ValueError, TypeError, AttributeError, ImportError,
+            EOFError, pickle.UnpicklingError, RecursionError):
+        return None
+
+
 def pickle_hash(obj):
     data = pickle.dumps(obj)
     h = sha256()

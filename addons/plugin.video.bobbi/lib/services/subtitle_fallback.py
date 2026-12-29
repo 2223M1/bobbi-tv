@@ -28,6 +28,51 @@ def playback_context(data, duration):
     return result
 
 
+def _cached_metadata(mode, tmdb):
+    """Read the same ID-bound local catalog for automatic and manual lookups."""
+    try:
+        if mode == 'series':
+            from lib.clients.tmdb.subtitle_scope import cached_identity
+            evidence = cached_identity(tmdb)
+            if evidence is not None:
+                return dict(_subtitle_titles=evidence['titles'],
+                            _subtitle_single_season=evidence['scope']), evidence.get('imdb_id')
+        if mode == 'movie':
+            from lib.clients.tmdb.movie_years import cached_movie_identity
+            from bobbi_core.subtitle_candidates import titles_from_catalog
+            catalog = cached_movie_identity(tmdb)
+            if catalog is not None and catalog.get('tmdb_id') == tmdb:
+                evidence = catalog['evidence']
+                return dict(year=evidence.primary_year, _movie_years=evidence,
+                            _subtitle_titles=titles_from_catalog('movie', catalog)), catalog.get('imdb_id')
+    except (ImportError, OSError, ValueError, TypeError, AttributeError, KeyError):
+        pass  # Optional local cache never fetches TMDb or holds up playback.
+    return {}, None
+
+
+def manual_catalog(ids, owner_tmdb, series, profile):
+    """Only public names from a verified movie or parent-show cache may cross to the script."""
+    identifier = (ids.get('tmdb.tv') or ids.get('tvshow.tmdb')) if series else ids.get('tmdb')
+    if identifier is None:
+        identifier = owner_tmdb
+    if not re.fullmatch(r'[1-9][0-9]{0,8}', str(identifier)):
+        return None
+    tmdb = int(identifier)
+    if owner_tmdb is not None and owner_tmdb != tmdb:
+        return None
+    mode = 'series' if series else 'movie'
+    from lib.clients.tmdb.detail_cache import playback_lookup
+    with playback_lookup(profile):
+        details, imdb = _cached_metadata(mode, tmdb)
+    titles = details.get('_subtitle_titles')
+    if titles and (titles.tmdb_id != tmdb or titles.kind != ('tv' if series else 'movie')):
+        return None
+    aliases = [title for title in titles.titles if not re.search(r'[/\\=|]', title)] if titles else []
+    imdb = imdb if isinstance(imdb, str) and re.fullmatch(r'tt[0-9]{5,12}', imdb) else None
+    if aliases or imdb:
+        return dict(mode=mode, tmdb=tmdb, imdb=imdb, aliases=aliases)
+
+
 def discover_candidate(context, deadline, cancelled, provider, share_provider=None,
                        torrent_receipt=None, clock=time.monotonic, *, root=None):
     """Discovery is read-only with respect to Kodi playback."""
@@ -35,25 +80,8 @@ def discover_candidate(context, deadline, cancelled, provider, share_provider=No
     context.pop('_movie_years', None)
     context.pop('_subtitle_single_season', None)
     context.pop('_subtitle_titles', None)
-    imdb_hint = None
-    try:
-        if context.get('mode') == 'series':
-            from lib.clients.tmdb.subtitle_scope import cached_identity
-            evidence = cached_identity(context.get('tmdb'))
-            if evidence is not None:
-                context.update(_subtitle_titles=evidence['titles'], _subtitle_single_season=evidence['scope'])
-                imdb_hint = evidence.get('imdb_id')
-        if context.get('mode') == 'movie':
-            from lib.clients.tmdb.movie_years import cached_movie_identity
-            from bobbi_core.subtitle_candidates import titles_from_catalog
-            catalog = cached_movie_identity(context.get('tmdb'))
-            if catalog is not None:
-                evidence = catalog['evidence']
-                context.update(year=evidence.primary_year, _movie_years=evidence,
-                               _subtitle_titles=titles_from_catalog('movie', catalog))
-                imdb_hint = catalog.get('imdb_id')
-    except (ImportError, OSError, ValueError, TypeError, AttributeError):
-        pass  # Optional local cache never fetches TMDb or holds up playback.
+    metadata, imdb_hint = _cached_metadata(context.get('mode'), context.get('tmdb'))
+    context.update(metadata)
     candidate = None
     if context.get('_share') and share_provider is not None:
         try:

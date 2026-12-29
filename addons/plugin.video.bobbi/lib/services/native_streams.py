@@ -6,11 +6,15 @@ PROPERTIES = {'audio': ('audiostreams', 'currentaudiostream'), 'subtitle': ('sub
 TRACK_FIELDS = ('index', 'language', 'name', 'codec', 'channels', 'isforced', 'isdefault', 'isoriginal', 'isimpaired')
 
 
-def _file_key(rpc, player):
-    item = rpc('Player.GetItem', dict(playerid=player, properties=['file']))['item']
+def _file_key(rpc, player, *, catalog_ids=None):
+    properties = ['file'] if catalog_ids is None else ['file', 'uniqueid']
+    item = rpc('Player.GetItem', dict(playerid=player, properties=properties))['item']
     locator = item.get('file')
     if not isinstance(locator, str) or not locator or len(locator) > 32768:
         raise ValueError('VIDEO_FILE_UNKNOWN')
+    if catalog_ids is not None and isinstance(item.get('uniqueid'), dict):
+        for name in ('tmdb', 'tmdb.tv', 'tvshow.tmdb'):
+            catalog_ids[name] = item['uniqueid'].get(name)
     return (item.get('type'), item.get('id'), locator)
 
 
@@ -22,7 +26,7 @@ def current_video(rpc):
     return player, _file_key(rpc, player)
 
 
-def snapshot(rpc, kind, mode, *, observed=None, path_matches=None):
+def snapshot(rpc, kind, mode, *, observed=None, path_matches=None, catalog_ids=None):
     """Bracket the table with the same file, including a preceding OSD read."""
     listing, selected = PROPERTIES[kind]
     player, before = current_video(rpc) if observed is None else observed
@@ -32,7 +36,7 @@ def snapshot(rpc, kind, mode, *, observed=None, path_matches=None):
     props = rpc('Player.GetProperties', dict(playerid=player, properties=fields))
     rows = props.get(listing)
     visible = props.get('subtitleenabled') if kind == 'subtitle' else None
-    if (_file_key(rpc, player) != before or type(rows) is not list or len(rows) > 256
+    if (_file_key(rpc, player, catalog_ids=catalog_ids) != before or type(rows) is not list or len(rows) > 256
             or (kind == 'subtitle' and type(visible) is not bool)):
         raise ValueError('VIDEO_STREAMS_CHANGED')
     tracks, indices = [], set()

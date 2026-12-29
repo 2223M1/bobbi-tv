@@ -812,7 +812,7 @@ class AssrtCandidates:
                         candidate_failed = True
                         continue
                     self.guard(deadline, cancelled)
-                    file = publish(raw, extension, root, current=self.current)
+                    file = publish(raw, extension, root, current=self.current, chinese=True)
                     record = dict(media=key, source={k: file_source.get(k) for k in ('native_name', 'title', 'videoname', 'filename', 'lang')},
                                   file=file, bilingual=bilingual, origin='assrt:' + str(ident), state='candidate')
                     if not choices:

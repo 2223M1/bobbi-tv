@@ -47,7 +47,7 @@ class SearchSession:
             from resources.lib.provider import Provider
             return Provider(directory, api_key=self.api_key)
         from resources.lib.shared_search import SharedSearch
-        return SharedSearch(self.plugin, self.root, self.current)
+        return SharedSearch(self.plugin, self.root, self.current, self.visit.metadata.get('subtitle_catalog'))
 
 
 def main():

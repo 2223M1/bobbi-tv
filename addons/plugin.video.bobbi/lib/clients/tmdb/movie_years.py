@@ -16,11 +16,11 @@ def cached_movie_identity(tmdb_id):
         from bobbi_core.movie_years import from_details
         from lib.api.tmdbv3api.as_obj import AsObj
         from lib.api.tmdbv3api.tmdb import TMDb
-        from lib.db.cached import cache
+        from lib.clients.tmdb.detail_cache import cached_detail
         legacy = 'movie_details|{}|{}'.format(tmdb_id, TMDb().language)
-        detail = cache.get(key='movie-years303|' + legacy)
+        detail = cached_detail('movie-years303|' + legacy)
         if detail is None:
-            detail = cache.get(key=legacy)
+            detail = cached_detail(legacy)
         if isinstance(detail, AsObj):
             detail = detail.to_dict()
         evidence = from_details(detail, int(tmdb_id))

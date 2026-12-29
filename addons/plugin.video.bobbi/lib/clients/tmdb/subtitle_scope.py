@@ -13,13 +13,12 @@ def cached_identity(identifier):
         from bobbi_core.subtitle_candidates import titles_from_catalog
         from lib.api.tmdbv3api.as_obj import AsObj
         from lib.api.tmdbv3api.tmdb import TMDb
-        from lib.clients.tmdb.detail_cache import STALE, valid
-        from lib.db.cached import cache
+        from lib.clients.tmdb.detail_cache import STALE, valid, cached_detail
         records=[]
         now = time.time()
         for key_id in (identifier,str(identifier)):
             key='am6b_details283|'+json.dumps(['tv_details',{'id':key_id},TMDb().language],sort_keys=True)
-            saved=cache.get(key=key)
+            saved=cached_detail(key)
             if not isinstance(saved,dict) or type(saved.get('fetched')) not in (int,float):
                 continue
             # Compare before arithmetic: huge JSON integers cannot be safely

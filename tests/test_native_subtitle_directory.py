@@ -1,10 +1,12 @@
 """Exercise both stock subtitle directory jobs against the actual playback owner."""
 import importlib.util
+from datetime import timedelta
 import json
 from pathlib import Path
 import re
 import sqlite3
 import sys
+import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 import xml.etree.ElementTree as ET
@@ -12,7 +14,8 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from bobbi_core import subtitle_io
-from bobbi_core.subtitle_candidates import publish
+from bobbi_core.movie_years import MovieYears
+from bobbi_core.subtitle_candidates import AssrtCandidates, publish
 from bobbi_platform import kodi, paths, runtime
 from test_manual_subtitle_provider import row as personal_row
 from test_online_subtitles import FILE, INDEX, ROW, RAW
@@ -173,6 +176,101 @@ def test_stock_english_default_does_not_relabel_chinese_or_hide_the_specialized_
     native.search('?action=search&languages=English&preferredlanguage=English')
 
 
+@pytest.mark.parametrize('source', ['player', 'catalog'])
+def test_localized_title_reuses_verified_english_alias_and_public_id_without_more_queries(native, monkeypatch, source):
+    from lib.services import subtitle_fallback
+
+    rpc = kodi.rpc
+    def localized(method, params):
+        result = rpc(method, params)
+        if method == 'Player.GetItem':
+            result['item']['title'] = '测试影片'
+            if source == 'catalog':
+                result['item']['uniqueid'].pop('imdb')
+        return result
+    monkeypatch.setattr(kodi, 'rpc', localized)
+    hint = dict(tmdb_id=1234, imdb_id='tt1234567', aliases=['测试影片', 'Series'],
+                evidence=MovieYears(1234, 2024, (2024,)))
+    reads = []
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.movie_years',
+                        SimpleNamespace(cached_movie_identity=lambda tmdb: reads.append(tmdb) or hint))
+    addon = sys.modules['xbmcaddon'].Addon
+    monkeypatch.setattr(sys.modules['xbmcaddon'], 'Addon', lambda name=None:
+                        SimpleNamespace(getSettingBool=lambda key: True) if name else addon())
+    profile = native.root.parent
+    provider = AssrtCandidates(None, profile / 'subtitle-cache283', token_file=profile / 'assrt-token')
+    context = dict(title='测试影片', mode='movie', year=2024, tmdb=1234,
+                   imdb='tt1234567' if source == 'player' else None, release='Series.2024', duration=600)
+    result = subtitle_fallback.discover_candidate(context, time.monotonic()+15, lambda: False, provider, root=native.root)
+    assert result['origin'] == 'opensubtitles'
+    auto = native.requests[:]
+    native.requests.clear()
+    query = native.search()
+    assert reads == [1234, 1234] and native.requests == auto
+    assert [kind for kind, _ in auto] == ['assrt', 'opensubtitles_index', 'opensubtitles_file']
+    assert 'Series' not in auto[0][1]
+    assert native.invoke(query) and len(native.claims) == 1 and native.requests == auto
+    downloaded = Path(native.results[0][0])
+    assert downloaded == Path(result['file']['path']) and downloaded.read_bytes() == RAW
+    assert downloaded.name.endswith('.zh.srt') and list(native.root.glob('*.srt')) == [downloaded]
+
+
+@pytest.mark.parametrize('fault', ['missing', 'tmdb_mismatch', 'imdb_mismatch', 'invalid_title'])
+def test_no_release_title_or_unverified_alias_can_stand_in_for_a_catalog_match(native, monkeypatch, fault):
+    rpc = kodi.rpc
+    def localized(method, params):
+        result = rpc(method, params)
+        if method == 'Player.GetItem':
+            result['item']['title'] = '测试影片'
+        return result
+    monkeypatch.setattr(kodi, 'rpc', localized)
+    hint = dict(tmdb_id=5678 if fault == 'tmdb_mismatch' else 1234,
+                imdb_id='tt7654321' if fault == 'imdb_mismatch' else 'tt1234567',
+                aliases=['测试影片', 'Series' if fault != 'invalid_title' else 'Series?token=private'],
+                evidence=MovieYears(1234, 2024, (2024,)))
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.movie_years',
+                        SimpleNamespace(cached_movie_identity=lambda _: None if fault == 'missing' else hint))
+    assert not native.invoke() and not native.results and not native.claims
+    assert all(kind != 'opensubtitles_file' for kind, _ in native.requests)
+    assert 'private' not in str(native.requests)
+
+
+@pytest.mark.parametrize('state', ['fresh', 'expired', 'oversized'])
+def test_owner_reads_only_a_small_fresh_catalog_entry_without_cleanup_or_writer_wait(native, visit, monkeypatch, state):
+    from lib.api.tmdbv3api.tmdb import TMDb
+    monkeypatch.setattr(sys.modules['xbmc'], 'LOGDEBUG', 0, raising=False)
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda value: value))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.logging', SimpleNamespace(kodilog=lambda *a, **k: None))
+    spec = importlib.util.spec_from_file_location('lib.db.cached', ROOT.parent / 'plugin.video.bobbi/lib/db/cached.py')
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, 'lib.db.cached', module)
+    spec.loader.exec_module(module)
+    profile = visit.actor.host.plugin_root = native.root.parent
+    path = profile / 'plugin.video.bobbi.cached.sqlite'
+    db = module.cache = module.SQLiteCache(database=path)
+    writer = sqlite3.connect(path)
+    try:
+        key = 'movie-years303|movie_details|1234|' + TMDb().language
+        data = dict(id=1234, title='测试影片', original_title='Series', imdb_id='tt1234567', release_date='2024-01-01')
+        if state == 'oversized':
+            data['overview'] = 'X' * 524288
+        db.set(key, data, timedelta(hours=-1 if state == 'expired' else 1))
+        db._last_cleanup -= timedelta(minutes=16)
+        monkeypatch.setattr(db, 'check_clean_up', lambda: pytest.fail('owner scheduled cache maintenance'))
+        writer.execute('BEGIN IMMEDIATE')
+        started = time.monotonic()
+        result = visit.actor.dispatch(dict(operation='subtitle_context', metadata=True))
+        assert result['proof'] and time.monotonic() - started < .25
+        if state == 'fresh':
+            assert result['subtitle_catalog'] == dict(mode='movie', tmdb=1234, imdb='tt1234567',
+                                                      aliases=['测试影片', 'Series'])
+        else:
+            assert 'subtitle_catalog' not in result
+    finally:
+        writer.close()
+        db.close()
+
+
 def test_valid_empty_directory_ends_once_without_a_download_action(native):
     native.empty = True
     assert native.invoke() and native.ended == [True] and not native.results and not native.claims
@@ -270,7 +368,7 @@ def test_recheck_immutable_bytes_after_kodi_constructs_the_download_item(native,
     assert not native.invoke(query) and not native.claims and not native.results
 
 
-@pytest.mark.parametrize('state', ['ok', 'revoked'])
+@pytest.mark.parametrize('state', ['ok', 'revoked', 'deleted'])
 def test_prepared_sibling_is_rechecked_with_the_playback_owner(native, visit, state):
     descriptor = publish(RAW, '.srt', native.root)
     path = Path(descriptor['path'])
@@ -279,9 +377,20 @@ def test_prepared_sibling_is_rechecked_with_the_playback_owner(native, visit, st
     query = native.search()
     if state == 'revoked':
         visit.actor.session.current.pop('subtitle')
+    if state == 'deleted':
+        path.chmod(0o600)
+        path.unlink()
     assert native.invoke(query) == (state == 'ok')
     assert not native.requests
     assert [row[0] for row in native.results] == ([str(path)] if state == 'ok' else [])
+
+
+def test_missing_prepared_copy_falls_through_to_online_search_for_current_visit(native, visit):
+    path = native.root / ('4' * 32 + '.zh.ass')
+    visit.actor.session.current['subtitle'] = dict(file=str(path), bytes=200, sha256='4' * 64)
+    query = native.search()
+    assert [mode for mode, _ in native.requests] == ['assrt', 'opensubtitles_index', 'opensubtitles_file']
+    assert native.invoke(query) and native.results[0][0] != str(path)
 
 
 @pytest.mark.parametrize('stage', ['opensubtitles_index', 'opensubtitles_file', 'opensubtitles_download'])

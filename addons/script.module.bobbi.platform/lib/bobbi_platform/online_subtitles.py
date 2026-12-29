@@ -29,7 +29,7 @@ def _enabled(settings, automatic):
 
 
 def find_chinese(provider, context, deadline, cancelled, *, root, automatic=False,
-                 clock=time.monotonic, imdb_hint=None):
+                 clock=time.monotonic, imdb_hint=None, public_aliases=()):
     """Local/ASSRT wins. The separate public endpoint never consumes a personal API quota."""
     try:
         result = provider.candidates(context, deadline, cancelled, **({'root': root} if root is not None else {}))
@@ -61,7 +61,8 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
             stats = {}
         stats['opensubtitles_after'] = str(first)
         try:
-            result = fetch(dict(context, imdb=imdb), deadline, stopped, root=root, clock=clock)
+            result = fetch(dict(context, imdb=imdb), deadline, stopped, root=root, clock=clock,
+                           aliases=public_aliases)
             stats['opensubtitles_result'] = 'candidate'
             return result
         except LookupStopped as last:

@@ -133,7 +133,9 @@ def observation(owner, rpc, *, subtitles=False, metadata=False):
     """Read-only stock observation. Neither the playing URL nor account crosses IPC."""
     revision = owner.stream_revision
     video = Video.observe(owner, rpc, revision)
-    track_key = (snapshot(rpc, 'subtitle', 'standard', observed=(video.player_id, video.file_key))['proof']
+    catalog_ids = {} if subtitles and metadata else None
+    track_key = (snapshot(rpc, 'subtitle', 'standard', observed=(video.player_id, video.file_key),
+                          catalog_ids=catalog_ids)['proof']
                  if subtitles else '')
     data = video.require(owner, owner.stream_revision)
     fields = [owner.stream_epoch, revision, video.selection, video.request, video.path, video.file_key, track_key]
@@ -165,6 +167,13 @@ def observation(owner, rpc, *, subtitles=False, metadata=False):
                 result[key] = value
         if context['mode'] == 'series' and 'showtitle' not in result and not data.get('_owned_source'):
             result['showtitle'] = result.get('title', '')
+    if catalog_ids is not None:
+        from lib.services.subtitle_fallback import manual_catalog
+        series = video.file_key[0] == 'episode' or bool(result.get('showtitle'))
+        hint = manual_catalog(catalog_ids, result.get('tmdb'), series, getattr(owner.host, 'plugin_root', None))
+        if hint:
+            video.require(owner, owner.stream_revision)
+            result['subtitle_catalog'] = hint
     return result
 
 

@@ -80,6 +80,7 @@ def test_assrt_falls_back_to_inspected_text_with_no_personal_credentials(online,
     assert len(state.requests) == (3 if cause in ('empty', 'outage') else 2)
     path = Path(state.kodi(record)['file'])
     assert path.read_bytes() == RAW and path.parent == state.root
+    assert path.name.endswith('.zh.srt')
     exposed = json.dumps([record, state.requests, state.logs])
     assert all(value not in exposed for value in ('A' * 32, 'do-not-expose', 'private-filename'))
     assert 'strem.io' not in json.dumps(record) and 'Series' not in json.dumps(state.logs)

@@ -110,5 +110,7 @@ def test_original_provider_and_cancellation_failures_take_priority(probe, stop):
 def test_successful_candidate_after_inspect_note_remains_usable(probe):
     p = probe([ok([EXACT])])
     p.provider.note('inspect', 'NO_EXACT_TORRENT_CHINESE_SIDECAR')
-    assert p.run()['origin'] == 'assrt:100001'
+    found = p.run()
+    assert found['origin'] == 'assrt:100001'
+    assert found['file']['path'].endswith('.zh.srt')
     assert [call[0] for call in p.calls] == ['search', 'detail', 'download']

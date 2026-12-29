@@ -54,14 +54,23 @@ def _reference(record, path, root):
     if (path.parent != Path(root) or path.suffix not in TEXT_EXTENSIONS
             or path.lstat().st_mode & 0o222 or not matches(str(path), record)):
         raise ValueError('DOWNLOAD_DESCRIPTOR_INVALID')
-    return dict(sha256=record['sha256'], bytes=record['bytes'], extension=path.suffix)
+    return dict(sha256=record['sha256'], bytes=record['bytes'], extension=path.suffix,
+                chinese=path.stem.endswith('.zh'))
 
 
 def _search(session, query, store, deadline, guard):
     # A cached sidecar can be offered even for a video without catalogue IDs.
     cached = None if query else _resident(session)
     if cached:
-        selector = _reference(cached, cached['file'], session.root)
+        try:
+            selector = _reference(cached, cached['file'], session.root)
+        except (OSError, KeyError, TypeError, ValueError):
+            # A stale file is a miss only during search. Never substitute
+            # another file for the user's selected download.
+            if guard(force=True):
+                return None
+            cached = None
+    if cached:
         selector['resident'] = True
         selectors = [selector]
         labels = [session.addon.getLocalizedString(32031)]
@@ -122,7 +131,8 @@ def _download(session, token, store, deadline, guard):
         digest, extension = selector['sha256'], selector['extension']
         if not re.fullmatch('[0-9a-f]{64}', digest) or extension not in TEXT_EXTENSIONS:
             return None
-        path = str(Path(session.root) / (digest[:32] + extension))
+        tag = '.zh' if selector.get('chinese') is True else ''
+        path = str(Path(session.root) / (digest[:32] + tag + extension))
     item = xbmcgui.ListItem(label=Path(path).name, offscreen=True)
     if guard(force=True):
         return None

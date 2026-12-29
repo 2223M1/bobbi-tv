@@ -1,5 +1,7 @@
 """Validated 24-hour details with a seven-day last-known-good fallback."""
 from copy import deepcopy
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 import hashlib
 import json
@@ -13,6 +15,26 @@ STALE = 7 * FRESH
 _locks = [threading.Lock() for _ in range(64)]
 _failures = {}
 _failure_lock = threading.Lock()
+_playback_lookup = ContextVar('playback_detail_lookup', default=None)
+
+
+@contextmanager
+def playback_lookup(profile):
+    """The stock player owner cannot wait for locks or scheduled cache cleanup."""
+    token = _playback_lookup.set((profile, time.monotonic() + .08))
+    try:
+        yield
+    finally:
+        _playback_lookup.reset(token)
+
+
+def cached_detail(key):
+    lookup = _playback_lookup.get()
+    if lookup is not None:
+        from lib.db.cached import read_playback_detail
+        return read_playback_detail(lookup[0], key, lookup[1])
+    from lib.db.cached import cache
+    return cache.get(key=key)
 
 
 def value(row, name, default=None):
