@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "orders": {
+    "34121": {
+      "sources": [
+        "https://www.baccano.jp/release/dvd.html",
+        "https://www.aniplex.co.jp/lineup/baccano/products/detail/?id=2255"
+      ],
+      "regular": 13,
+      "anchor": [1, 13, 782453],
+      "specials": [
+        [14, 0, 1, 1445623],
+        [15, 0, 2, 1445624],
+        [16, 0, 3, 1445625]
+      ]
+    }
+  }
+}

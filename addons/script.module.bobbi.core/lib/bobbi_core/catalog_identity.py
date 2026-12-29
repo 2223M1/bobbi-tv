@@ -138,9 +138,19 @@ def prove_work(media, path, catalog):
         raise ValueError('Release year identifies a different work')
     if catalog.get('ambiguous') and year is None:
         raise ValueError('Same-name works require a verified release year')
-    return dict(provider='tmdb', id=catalog['id'], kind=catalog['kind'], matched_title=actual,
-                release_year=year, catalog_year=catalog['year'],
-                response_sha256=catalog['response_sha256'], expected_runtime=catalog.get('runtime_seconds', 0))
+    proof = dict(provider='tmdb', id=catalog['id'], kind=catalog['kind'], matched_title=actual,
+                 release_year=year, catalog_year=catalog['year'],
+                 response_sha256=catalog['response_sha256'], expected_runtime=catalog.get('runtime_seconds', 0))
+    if media['kind'] == 'tv' and 'episode_sequence' in catalog:
+        from .episode_sequence import catalog_following, release_number, sequence_digest
+        pair = media['season'], media['episode']
+        window = catalog_following(catalog, *pair)
+        if window is not None:
+            proof['following'] = window
+        number = release_number(catalog, *pair)
+        if number is not None:
+            proof.update(release_number=number, sequence_sha256=sequence_digest(catalog))
+    return proof
 
 
 def release_context(media, catalog):
