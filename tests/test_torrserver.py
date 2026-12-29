@@ -105,6 +105,16 @@ def test_base32_and_bare_selected_hash(engine):
     assert engine.select()['info_hash'] == HASH
 
 
+def test_paired_magnet_add_preserves_selected_fields_and_only_removes_duplicates(engine):
+    original = ('magnet:?xt=urn:btih:' + HASH +
+                '&tr=udp%3A%2F%2Ft.example%3A80&dn=Episode%20pack&tr=https://example.org/A')
+    supplied = original + '&tr=udp://t.example:80&tr=https://example.org/A'
+    assert selected_magnet(HASH, supplied) == (HASH, supplied)
+    engine.select(magnet=supplied)
+    assert [req[3]['link'] for req in engine.requests
+            if req[3] and req[3].get('action') == 'add'] == [original]
+
+
 @pytest.mark.parametrize('expected,magnet', [('', None), (None, 'magnet:?xt=urn:btih:' + HASH),
     ('b' * 32, None), (HASH, 'https://example.com/a.torrent'),
     (HASH, 'magnet:?xt=urn:btih:' + OTHER), (HASH, 'magnet:?dn=hashless'),

@@ -1,8 +1,10 @@
 """Anime alias supplementation through the real HTTP/fanout/cache chain."""
+import base64
 import json
 from threading import Event
 import time
 from types import SimpleNamespace
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
@@ -14,6 +16,70 @@ def page(token, *, complete=True, malformed=False, empty=False):
     return json.dumps(dict(status='OK', pagination=dict(page=1, pageSize=200, complete=complete),
         resources=[] if empty else [dict(type='动画', title='[ANi] Fixture - 01', size=123,
             provider='mikan', magnet='bad' if malformed else 'magnet:?xt=urn:btih:'+token*40)])).encode()
+
+
+def garden_row(garden, extra='', **changes):
+    data = json.loads(page('a'))
+    item = data['resources'][0]
+    item.update(changes)
+    item['magnet'] += extra
+    rows, complete, rejected = garden.parse_page(json.dumps(data).encode())
+    assert complete and rejected == 0 and len(rows) == 1
+    return rows[0]
+
+
+def test_public_garden_magnet_retains_source_order_and_one_btih(garden):
+    first = 'udp://explodie.org:6969/announce'
+    second = 'udp://tracker.opentrackr.org:1337/announce'
+    btih = base64.b32encode(bytes.fromhex('a'*40)).decode()
+    row = garden_row(garden, '&dn=ignored&tr=' + quote(first, safe='') +
+        '&tr=' + second + '&tr=' + first, magnet='magnet:?xt=urn:btih:' + btih)
+    fields = parse_qs(urlsplit(row.url).query)
+    assert row.infoHash == 'a'*40 and row.guid == 'animegarden:' + row.infoHash
+    assert fields['xt'] == ['urn:btih:' + row.infoHash] and set(fields) == {'xt', 'tr'}
+    assert fields['tr'][:2] == [first, second]
+    assert len(set(fields['tr'])) == len(fields['tr']) == 8
+    assert all(value.startswith('udp://') for value in fields['tr'])
+
+
+@pytest.mark.parametrize('origin', ['dmhy', 'moe', 'mikan', 'ani'])
+def test_public_garden_supplies_bounded_hints_only_at_its_own_source(garden, origin):
+    row = garden_row(garden, provider=origin)
+    assert len(parse_qs(urlsplit(row.url).query)['tr']) == 8
+
+
+def test_garden_separate_tracker_field_shares_order_and_limit(garden):
+    first, second = 'udp://explodie.org:6969/announce', 'udp://tr.bangumi.moe:6969/announce'
+    suffix = '&tr=' + first + '&tr=' + quote(second, safe='')
+    row = garden_row(garden, '&tr=' + first, provider='moe', tracker=suffix)
+    trackers = parse_qs(urlsplit(row.url).query)['tr']
+    assert trackers[:2] == [first, second] and len(trackers) == len(set(trackers)) == 8
+
+
+@pytest.mark.parametrize('extra,changes', [
+    ('', dict(provider='unknown')), ('', dict(private=True)), ('', dict(isPrivate=True)),
+    ('', dict(public=False)), ('&private=1', {}), ('&ws=http://localhost/file', {}),
+    ('', dict(passkey='sensitive')), ('', dict(isPublic=False)), ('', dict(access='private')),
+    ('', dict(tracker='&tr=udp://explodie.org:6969/announce&xt=urn:btih:' + 'b'*40)),
+    ('', dict(tracker='&tr=udp://explodie.org:6969/announce'*64)),
+    ('', dict(tracker='&tr=http://localhost/')), ('', dict(tracker=['&tr=untrusted'])),
+    ('&tr=http://127.0.0.1:8090/announce', {}), ('&tr=udp://[::1]:80/announce', {}),
+    ('&tr=udp://tracker.opentrackr.org:1337/announce%3Fpasskey%3Dsecret', {}),
+    ('&tr=udp://user:secret@tracker.opentrackr.org:1337/announce', {}),
+    ('&tr=udp://tracker.opentrackr.org.invalid:1337/announce', {}),
+    ('&tr=https://tracker.invalid/secret/announce', {}),
+    ('&tr=udp://tracker.opentrackr.org:1337/announce&tr=https://tracker.invalid/secret', {}),
+])
+def test_garden_never_bootstraps_ambiguous_or_private_magnets(garden, extra, changes):
+    row = garden_row(garden, extra, **changes)
+    assert row.url == 'magnet:?xt=urn:btih:' + 'a'*40
+
+
+@pytest.mark.parametrize('extra', ['&xt=urn:btih:'+'b'*40, '&tr=x'*64, '&dn='+'x'*8192])
+def test_garden_rejects_conflicting_and_oversized_magnets(garden, extra):
+    data = json.loads(page('a'))
+    data['resources'][0]['magnet'] += extra
+    assert garden.parse_page(json.dumps(data).encode()) == ([], True, 1)
 
 
 def test_partial_alias_search_reuses_real_response_binding_and_receipt(garden, chain, monkeypatch):

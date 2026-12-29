@@ -19,6 +19,8 @@ from threading import Event, Timer
 from time import monotonic, sleep
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from bobbi_core.torrent_trackers import delivery_magnet
+
 ENDPOINT = 'http://127.0.0.1:8090'
 ENGINE_VERSION = 'MatriX.147'
 MAX_RESPONSE = 1024 * 1024
@@ -325,7 +327,7 @@ class TorrServerClient:
         self._ready(deadline, cancelled)
         # Never retry add, including a lost HTTP reply after possible acceptance.
         status, raw = self._request('POST', '/torrents', deadline, cancelled,
-            {'action': 'add', 'link': magnet, 'save_to_db': False})
+            {'action': 'add', 'link': delivery_magnet(magnet), 'save_to_db': False})
         if status != 200:
             raise TorrServerError('TORRENT_ADD_REJECTED')
         files = checked_files(_json(raw), expected_hash)

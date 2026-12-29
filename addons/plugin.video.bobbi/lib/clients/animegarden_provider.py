@@ -16,6 +16,7 @@ import requests
 
 from lib.cinema import _shared  # load the declared shared-core dependency
 from bobbi_core.search_completion import SearchCompletion, SearchResults
+from bobbi_core.torrent_trackers import public_magnet
 from lib.domain.torrent import TorrentStream
 
 
@@ -23,6 +24,9 @@ ENDPOINT = 'https://api.animes.garden/resources'
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 200
 BUDGET_SECONDS = 4.0
+# AnimeGarden's public API providers (packages/client/src/constants.ts).
+# Never extend this decision to user-configured indexers with similar labels.
+_PUBLIC_ORIGINS = frozenset(('dmhy', 'moe', 'mikan', 'ani'))
 
 
 def _network_proxy(path=None):
@@ -77,7 +81,42 @@ def query_plan(anime_queries):
             pageSize=MAX_ROWS, duplicate='true')) for title in ordered[:2]]
 
 
-def _info_hash(magnet):
+def _public_trackers(entry, pairs):
+    """Only the fixed HTTPS feed can establish public origin, before caching."""
+    if (entry['provider'] not in _PUBLIC_ORIGINS
+            or any(entry.get(k, False) is not False for k in ('private', 'isPrivate', 'is_private'))
+            or any(entry.get(k, True) is not True for k in ('public', 'isPublic', 'is_public'))
+            or any(entry.get(k, 'public') != 'public' for k in ('access', 'visibility', 'privacy'))
+            or any(k in entry for k in ('passkey', 'token', 'auth', 'password'))):
+        return None
+    trackers = []
+    for key, value in pairs:
+        if key.lower() == 'tr':
+            trackers.append(value)
+        elif key.lower() == 'dn' or (key.lower() == 'xt' and value.lower().startswith('urn:btih:')):
+            continue
+        else:
+            return None  # Private marker, secondary locator or unknown field.
+    # AnimeGarden may split '&tr=...' into a sibling field. It cannot supply
+    # another identity or extend the original magnet's field/size budget.
+    suffix = entry.get('tracker', '')
+    if suffix != '':
+        if (not isinstance(suffix, str) or not suffix.startswith('&tr=')
+                or len(suffix) + len(entry['magnet']) > 8192):
+            return None
+        try:
+            extra = parse_qsl(suffix[1:], keep_blank_values=True, strict_parsing=True,
+                              max_num_fields=64 - len(pairs))
+        except ValueError:
+            return None
+        if any(key != 'tr' for key, _ in extra):
+            return None
+        trackers.extend(value for _, value in extra)
+    return trackers
+
+
+def _magnet(entry):
+    magnet = entry.get('magnet')
     if (not isinstance(magnet, str) or len(magnet) > 8192
             or any(ord(char) < 33 or ord(char) == 127 for char in magnet)):
         raise ValueError('Invalid magnet')
@@ -85,7 +124,8 @@ def _info_hash(magnet):
     if (parts.scheme != 'magnet' or parts.netloc or parts.path or parts.fragment):
         raise ValueError('Invalid magnet')
     hashes = []
-    for key, value in parse_qsl(parts.query, keep_blank_values=True, max_num_fields=64):
+    pairs = parse_qsl(parts.query, keep_blank_values=True, max_num_fields=64)
+    for key, value in pairs:
         if key.lower() != 'xt' or not value.lower().startswith('urn:btih:'):
             continue
         raw = value[9:]
@@ -97,7 +137,11 @@ def _info_hash(magnet):
             raise ValueError('Invalid BTIH')
     if not hashes or len(set(hashes)) != 1:
         raise ValueError('Missing or conflicting BTIH')
-    return hashes[0]
+    info_hash = hashes[0]
+    trackers = _public_trackers(entry, pairs)
+    if trackers is None:
+        return info_hash, 'magnet:?xt=urn:btih:' + info_hash
+    return info_hash, public_magnet(info_hash, trackers)
 
 
 def parse_page(content):
@@ -134,14 +178,14 @@ def parse_page(content):
                     or not isinstance(origin, str)
                     or not re.fullmatch('[a-z][a-z0-9_-]{0,31}', origin)):
                 raise ValueError('Invalid resource fields')
-            info_hash = _info_hash(entry.get('magnet'))
+            info_hash, magnet = _magnet(entry)
             published = entry.get('createdAt', '')
             if not isinstance(published, str) or len(published) > 40:
                 published = ''
             rows.append(TorrentStream(title=title.strip(), type='Torrent',
                 indexer='AnimeGarden', subindexer=origin, provider='AnimeGarden',
                 guid='animegarden:' + info_hash, infoHash=info_hash, size=size,
-                url='magnet:?xt=urn:btih:' + info_hash, publishDate=published))
+                url=magnet, publishDate=published))
         except (ValueError, TypeError):
             rejected += 1
     return rows, pagination['complete'], rejected

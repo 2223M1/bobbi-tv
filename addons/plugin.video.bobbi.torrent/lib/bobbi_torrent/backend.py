@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 from urllib.parse import quote, urlencode, urlsplit
 
+from bobbi_core.torrent_trackers import delivery_magnet
 from . import ADDON_ID
 from .http_io import RequestIO
 
@@ -258,7 +259,7 @@ class Backend:
         try:
             if magnet:
                 value = self.request('POST', '/torrents', deadline, active,
-                    body={'action': 'add', 'link': magnet, 'save_to_db': False})
+                    body={'action': 'add', 'link': delivery_magnet(magnet), 'save_to_db': False})
             else:
                 value = self.request('POST', '/torrent/upload', deadline, active,
                     # MatriX tests form-field presence, not its boolean text.

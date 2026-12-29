@@ -216,6 +216,18 @@ def test_add_unknown_outcome_never_retries():
     assert session.calls[0][2]['json']['save_to_db'] is False
 
 
+def test_add_deduplicates_original_trackers_without_extending_unknown_sources():
+    session = Session([Response({'hash': HASH})])
+    backend = Backend(config(), session, Clock())
+    first = '&tr=https%3A%2F%2Ftracker.example%2Fprivate%3Fkey%3Dx'
+    last = '&tr=udp://tracker.opentrackr.org:1337/announce'
+    original = MAGNET + '&dn=Example%20pack' + first + '&tr=https://tracker.example/private?key=x' + last
+    backend.add(HASH, original, None, 10, lambda: None)
+    assert len(session.calls) == 1
+    assert session.calls[0][2]['json'] == dict(action='add',
+        link=MAGNET + '&dn=Example%20pack' + first + last, save_to_db=False)
+
+
 def test_add_different_hash_is_rejected():
     backend = Backend(config(), Session([Response({'hash': '2' * 40})]), Clock())
     with pytest.raises(BackendError) as error:
