@@ -174,7 +174,10 @@ def _ownership_request(action, body):
         return (set(body) == {'operation', 'request_id', 'selection_identity'} and isinstance(chosen, str)
                 and re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen) is not None)
     if operation == 'select':
-        return set(body) == {'operation', 'request_id', 'account'} and isinstance(body.get('account'), dict)
+        fields = {'operation', 'request_id', 'account'}
+        if body.get('offline_115') is True:
+            fields.add('offline_115')
+        return set(body) == fields and isinstance(body.get('account'), dict)
     if operation == 'register':
         data = body.get('data')
         return (set(body) == {'operation', 'request_id', 'data'} and isinstance(data, dict)

@@ -201,8 +201,11 @@ class PreparationQueue:
             if state == 'mapping' and (not observation['file_id'] or not observation['parent_id']):
                 state = 'uncertain'  # A name/size is not a cloud object identity.
             payload = dict(row['payload'], provider_observation=observation)
+            delay = 60 if state == 'uncertain' else 15
+            if state == 'mapping' and payload.get('purpose') == 'manual':
+                delay = 0  # A foreground viewer can verify a finished task immediately.
             self.db.execute('UPDATE tasks SET state=?,payload=?,next_poll=?,updated=? WHERE id=?',
-                            (state, encode(payload), self.now() + (60 if state == 'uncertain' else 15), self.now(), task))
+                            (state, encode(payload), self.now() + delay, self.now(), task))
             self.ledger._audit('preparation_observed', None, {'task': task, 'state': state})
         return state
 

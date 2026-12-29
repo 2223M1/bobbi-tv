@@ -508,16 +508,18 @@ class Session:
                 ' ORDER BY updated DESC,id DESC LIMIT ? OFFSET ?', tuple(args + [limit + 1, offset])).fetchall()
             return dict(items=[preparation(row, self.lease.scope) for row in rows[:limit]],
                 next_offset=offset + limit if len(rows) > limit else None)
-        # Local durable intake/status and immutable subtitle/font reads must
-        # remain available during a transient CD2 health failure. Cloud IO is
-        # still gated here and in tick(), and this account lease stays required.
-        if method in ('prepare', 'advance', 'catalog_prepare', 'resolve', 'catalog_resolve', 'font_preflight'):
+        # Keep automatic intake available during a transient CD2 outage. A new
+        # foreground transfer requires a healthy account at admission.
+        if method in ('prepare', 'prepare_selected', 'advance', 'catalog_prepare',
+                      'resolve', 'catalog_resolve', 'font_preflight'):
             self._idle_backoff = 1.0
             self.next_work = 0
             self.next_publish = 0
-        if method in ('resolve', 'catalog_resolve') and not self.readiness.ready:
+        if method in ('prepare_selected', 'resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
-        if method == 'prepare':
+        if method in ('prepare_selected', 'prepare'):
+            if method == 'prepare_selected' and (not isinstance(body, dict) or body.get('purpose') != 'manual'):
+                raise ValueError('PREPARATION_MANUAL_REQUIRED')
             return self.intake.accept(body)
         if method == 'advance':
             return self.intake.accept_advance(body)
@@ -555,7 +557,7 @@ class Session:
             accepted = [dict(self.queue.request(request, selection), version_key=request['version_key'],
                              media_id=request['media_id']) for request, selection in result]
             self.intake.finish(value['request_id'], {'tasks': accepted}, True)
-            if self.discovery:
+            if self.discovery and value['purpose'] != 'manual':
                 try:
                     self.discovery.after_intent(result, accepted)
                 except Exception:
@@ -614,19 +616,24 @@ class Session:
         self.lease.check()
         stage = 'metadata'
         try:
-            metadata = self.metadata_cache.load(value['selected']['source_info_hash'])
+            # A foreground transfer must match the live file table, including
+            # the exact IDs on the backend serving this selection.
+            manual = value['purpose'] == 'manual'
+            metadata = None if manual else self.metadata_cache.load(value['selected']['source_info_hash'])
             if metadata is None:
                 metadata = registered_metadata(self.torrent_session, self.config['torrserver_endpoint'],
-                    value['selected']['source_info_hash'], lambda: not self.lease.valid())
+                    value['selected']['source_info_hash'], lambda: not self.lease.valid(), selected=manual)
             self.lease.check()
             stage = 'catalog'
             catalog = self.catalog.lookup(value['media'])
             self.lease.check()
             stage = 'identity'
             result = verified_intents(value, metadata, self.config['account'], self.config['destination'],
-                                      self.selector, catalog)
+                                      self.selector, catalog, include_next=not manual)
             stage = 'metadata_cache'
-            self.lease.commit(lambda: self.metadata_cache.store(metadata))
+            # The existing cache is pinned to the original file-ID backend.
+            if 'backend' not in metadata:
+                self.lease.commit(lambda: self.metadata_cache.store(metadata))
             return result
         except Exception as error:
             raise IntentValidationError(stage, error) from None

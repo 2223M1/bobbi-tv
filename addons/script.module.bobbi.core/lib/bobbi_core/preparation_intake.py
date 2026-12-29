@@ -42,8 +42,16 @@ class Intake:
             raise KeyError(identifier)
         result = json.loads(row[1])
         if row[0] == 'accepted':
+            body = json.loads(row[2])
+            if body['purpose'] == 'manual':
+                # The admission receipt is immutable. Report the live state of
+                # this task so the waiting picker can stop on terminal failure.
+                for task in result['tasks']:
+                    current = self.db.execute('SELECT state FROM tasks WHERE id=?', (task['task_id'],)).fetchone()
+                    task['state'] = current[0] if current else 'failed'
+                return dict(request_id=identifier, state=row[0], result=result)
             from .next_source import project
-            proof = project(self.db, json.loads(row[2]), result)
+            proof = project(self.db, body, result)
             if proof is not None:
                 result['source_proof'] = proof
         return dict(request_id=identifier, state=row[0], result=result)

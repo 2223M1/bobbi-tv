@@ -31,7 +31,7 @@ def capture_account(data, allow_capture=True, *, host_call=None):
 def call(method, body, socket_path=SOCKET_PATH, timeout=0.3, expected_account=_CURRENT_ACCOUNT, *, host_call=None):
     if socket_path is not None:
         raise ValueError('Account-scoped preparation requires host transport; legacy Unix transport is retired')
-    if method not in {'prepare', 'advance', 'status', 'ping', 'resolve', 'font_preflight',
+    if method not in {'prepare', 'prepare_selected', 'advance', 'status', 'ping', 'resolve', 'font_preflight',
                       'catalog_prepare', 'catalog_status', 'catalog_resolve', 'share_open'}:
         raise ValueError('Unsupported preparation command')
     if type(timeout) not in (int, float) or not 0 < timeout <= 0.3:

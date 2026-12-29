@@ -697,9 +697,9 @@ class Host:
             # The preparation implementation owns its own deadline/queue. This
             # bridge never fabricates a completed file, subtitle or font proof.
             scope = self.accounts.require_current(body['account'])
-            if body['method'] in ('prepare', 'advance'):
-                # This exact automatic selection must already have a matching
-                # Kodi item and playback clock. Never adopt a replacement login.
+            if body['method'] in ('prepare', 'advance', 'prepare_selected'):
+                # Automatic requests need an observed playback clock. Explicit
+                # pre-play requests need the actor's own selected BT reservation.
                 check = dict(operation='preparation_current', method=body['method'], account=scope, intent=body['body'])
                 if self._owner_request(check) is not True:
                     raise ValueError('PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED')

@@ -133,6 +133,23 @@ class StandardSession:
         return (type(generation) is int and generation == self.generation and not self.closed
                 and (self.current is None or self.current['state'] == 'retired'))
 
+    @staticmethod
+    def _allow_offline_selection(row, body):
+        """Pin one explicit pre-play choice. A retry cannot change its file or media."""
+        from bobbi_core.source_intent import checked_body
+        intent = body.get('intent')
+        if (row['state'] != 'selected' or body.get('method') != 'prepare_selected'
+                or not isinstance(intent, dict) or intent.get('purpose') != 'manual'
+                or intent.get('request_id') != row['request_id']):
+            return False
+        try:
+            _, selected, source = checked_body(intent)
+        except (ValueError, TypeError):
+            return False
+        if selected['torrent_file_id'] < 1 or row.get('torrent_selection') != 'bt:' + source:
+            return False
+        return row.setdefault('offline_intent', deepcopy(intent)) == intent
+
     def dispatch(self, body):
         operation = body.get('operation')
         if operation == 'login_checkpoint':
@@ -140,7 +157,16 @@ class StandardSession:
         if operation == 'select':
             if 'after_login' in body and not self.can_select_after_login(body['after_login']):
                 return {}
-            return self.select(body['request_id'], body['account'])
+            offline = body.get('offline_115') is True
+            if offline:
+                from bobbi_core.account_scope import validate_snapshot
+                validate_snapshot(body['account'], authenticated=True)
+            result = self.select(body['request_id'], body['account'])
+            if offline:
+                # This one explicit transfer never authorizes rolling preparation
+                # of other episodes when playback subsequently starts.
+                self.current.update(offline_115=True, prepare_checked=True)
+            return result
         if operation == 'register':
             return self.register(body['request_id'], body['data'])
         if operation == 'current':
@@ -155,8 +181,11 @@ class StandardSession:
         if operation == 'preparation_current':
             from bobbi_core.preparation_client import playback_intent
             row = self.current
-            if (not row or row['state'] != 'playing' or row['progress_observed'] is None
-                    or row['account'] != body.get('account') or not self.current_request(row['request_id'])):
+            if not row or row['account'] != body.get('account') or not self.current_request(row['request_id']):
+                return False
+            if row.get('offline_115'):
+                return self._allow_offline_selection(row, body)
+            if row['state'] != 'playing' or row['progress_observed'] is None:
                 return False
             target = playback_intent(row['data'])
             return bool(target and target == body.get('intent')
