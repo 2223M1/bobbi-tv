@@ -48,6 +48,23 @@ def _changed(status, settings):
             or (status == 'released' and not _enabled(settings)))
 
 
+def upgrade_offer(binding, state=None):
+    """Pin a completed Cinema upgrade before the attended skin change."""
+    from .ce_installer import installed_sequence, read_installation
+    from .profile_files import ProfileFile
+    try:
+        if state is None:
+            state = read_installation(installation_root())
+        if not installed_sequence(state) or state['phase'] != 'complete':
+            return None
+        items = {row['id']: row['had_old'] for row in state['items']}
+        if (items.get(CINEMA) and BOBBI in items and 'plugin.video.bobbi' in items
+                and binding.is_current() and ProfileFile(binding.root(), RECEIPT).read() is None):
+            return state
+    except (OSError, RuntimeError, ValueError):
+        pass  # Optional prompts cannot block entry or replace an unreadable receipt.
+
+
 class SoundTheme:
     def __init__(self, host, binding=None, *, current=lambda: True):
         from hashlib import sha256
@@ -151,7 +168,7 @@ class SoundTheme:
         return result
 
     def preview(self, first=None):
-        """Read before a foreground choice. Never hold an installation lock over a dialog."""
+        """For a first sound choice, require the same installation and no receipt."""
         from .ce_installer import installed_sequence, read_installation
         from .updates import _Lock
         state = read_installation(self.work)
@@ -246,6 +263,51 @@ class SoundTheme:
         if status == 'active' and _theme() == BOBBI:
             raw = self._switch(raw, skin, KODI, 'off', removing=True)
         self.file.replace(raw, None, self.valid)
+
+
+def prompt_theme(dialog, host, binding, text, *, entry=None):
+    """An entry offers sounds once. Only the settings menu can revise a choice."""
+    title = text(32117, '影院导航音效', 'Cinema navigation sounds')
+    asked = False
+    try:
+        binding = binding or ProfileBinding()
+        theme = SoundTheme(host, binding)
+        preview = theme.preview(entry)
+        if preview is None:
+            if entry is None and theme.valid() and host.xbmc.getSkinDir() == CINEMA:
+                if theme.selected():
+                    message = text(32128, 'Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。',
+                                    'Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi.')
+                else:
+                    message = text(32122, '已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。',
+                                    'Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume.')
+                if theme.valid() and host.xbmc.getSkinDir() == CINEMA:
+                    dialog.ok(title, message)
+            return
+        if preview[0] == BOBBI:
+            message = text(32118, '在影院使用波比导航音效？切换到其他皮肤时恢复 Kodi 音效，再次进入影院时沿用此选择。',
+                            'Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit.')
+            no = text(32119, '保留 Kodi', 'Keep Kodi')
+            yes = text(32120, '使用波比', 'Use Bobbi')
+        else:
+            message = text(32121, '恢复 Kodi 导航音效？下次进入影院时也会保留 Kodi 音效。',
+                            'Restore Kodi sounds? Cinema will keep them on future visits too.')
+            no = text(32124, '保留波比', 'Keep Bobbi')
+            yes = text(32125, '恢复 Kodi', 'Restore Kodi')
+        # Translations can race another dialog, playback or a profile switch.
+        theme._check(CINEMA)
+        if entry is not None and theme.file.read() is not None:
+            return
+        asked = True
+        consent = dialog.yesno(title, message, no, yes)
+        if theme.valid() and host.xbmc.getSkinDir() == CINEMA:
+            theme.choose(preview, consent, first=entry is not None)
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        if ((asked or entry is None) and not host.monitor.abortRequested()
+                and binding is not None and binding.is_current() and host.xbmc.getSkinDir() == CINEMA
+                and not host.xbmc.Player().isPlaying() and not host.xbmc.getCondVisibility('System.HasVisibleModalDialog')):
+            dialog.ok(title, text(32123, '无法确认音效包。请在 Kodi 的“系统 → 音频”中检查界面音效。',
+                                  'Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi.'))
 
 
 def visit(root, current, *, entered):

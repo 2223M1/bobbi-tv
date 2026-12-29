@@ -11,7 +11,7 @@ from .ce_install_errors import diagnosis, failure_message
 from .ce_install_language import ensure_host_language, readable_text
 from .ce_installer import Installer, MANAGED, PlaybackActive, installed_sequence, installed_watermark
 from .ce_kodi_host import KodiHost, _StartProfileBinding
-from .paths import installation_root, profile
+from .paths import ProfileBinding, installation_root, profile
 from .updates import UpdateError, _Lock, auto_update_enabled
 
 
@@ -405,7 +405,20 @@ def _return_skin(host, state):
     return 'skin.estuary'
 
 
-def _switch_skin(host, state, expected):
+def _sound_offer_profile(host, state, skin):
+    """Bind the optional choice to the profile that saw the launcher menu."""
+    if not skin or skin == 'skin.bobbi.cinema' or getattr(host, 'unattended', False):
+        return
+    try:
+        from .sound_theme import upgrade_offer
+        binding = ProfileBinding()
+        if upgrade_offer(binding, state) is not None:
+            return binding
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        pass  # A missing optional resource must never prevent launcher recovery.
+
+
+def _switch_skin(host, state, expected, *, sound_profile=None):
     """Only Kodi can keep the change. A skin switch never stops the player."""
     current = host.skin()
     if current != expected:
@@ -416,11 +429,28 @@ def _switch_skin(host, state, expected):
         target = 'skin.bobbi.cinema'
         if not (host.details(target) or {}).get('enabled'):
             raise UpdateError('COMPONENT_ENABLE_FAILED:' + target)
+    if sound_profile is not None and not sound_profile.is_current():
+        return
     if host.skin() == current and not host.monitor.abortRequested():
         if kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
             raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
         if target == 'skin.estuary' and host.wait_for_skin(target):
             host.restore_stock_font()
+        if target == 'skin.bobbi.cinema' and sound_profile is not None:
+            # The standalone launcher includes the receipt reader, not the
+            # full setup UI. Use its own locale reader for the same prompt.
+            try:
+                from .sound_theme import prompt_theme
+
+                def active():
+                    return (sound_profile.is_current() and not host.monitor.abortRequested()
+                            and not host.xbmc.Player().isPlaying())
+
+                if host.kept_cinema(active):
+                    english = active_locale(host=host) == 'en_gb'
+                    prompt_theme(host.dialog, host, sound_profile, lambda code, zh, en: en if english else zh, entry=state)
+            except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+                pass  # Optional navigation sounds cannot fail the skin change.
 
 
 def _remove_interactive(installer, host, dialog, state):
@@ -511,7 +541,8 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             if installed_sequence(state) is None:
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             if action == 'skin':
-                _switch_skin(host, state, host.skin())
+                skin = host.skin()
+                _switch_skin(host, state, skin, sound_profile=_sound_offer_profile(host, state, skin))
             else:
                 _remove_interactive(installer, host, dialog, state)
             return
@@ -540,6 +571,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                   and not (installer.addons / 'skin.bobbi.cinema').exists())
         attach = manual and not repair and _profile_activation_needed(host, state)
         menu_skin = host.skin() if manual and active else ''
+        sound_profile = _sound_offer_profile(host, state, menu_skin)
         switch = 'menu_return_kodi' if not active or menu_skin == 'skin.bobbi.cinema' else 'menu_enter'
         first_action = 'menu_enable' if attach else 'menu_settings'
         actions = [
@@ -648,7 +680,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             return
         elif choice == 3:
             if active:
-                _switch_skin(host, state, menu_skin)
+                _switch_skin(host, state, menu_skin, sound_profile=sound_profile)
             else:
                 # A pre-journal install has no verified cinema to switch to.
                 host.check_idle()

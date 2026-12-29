@@ -337,6 +337,12 @@ class KodiHost:
             if now >= deadline or self.monitor.waitForAbort(.1):
                 return False
 
+    def kept_cinema(self, current):
+        """The native dialog may close just before Kodi rolls the skin back."""
+        target = 'skin.bobbi.cinema'
+        return (self.wait_for_skin(target, current=current) and not self.monitor.waitForAbort(.35)
+                and current() and self.xbmc.getSkinDir() == target and self.skin() == target)
+
     def prepare_install_skin(self):
         if self.skin() != 'skin.bobbi.cinema':
             return

@@ -20,7 +20,7 @@ def first_install():
         return state
 
 
-def after_switch(profile, dialog, *, first=None, optics=None, live=False):
+def after_switch(profile, dialog, *, first=None, upgrade=None, optics=None, live=False):
     """Observe the single native keep-skin decision before optional changes."""
     from .ce_install_ui import KodiHost
     kodi = KodiHost()
@@ -34,10 +34,7 @@ def after_switch(profile, dialog, *, first=None, optics=None, live=False):
         return current() and xbmc.getSkinDir() == glass.SKIN
 
     try:
-        if not kodi.wait_for_skin(glass.SKIN, current=current):
-            return
-        # Kodi can close a declined confirmation just before rolling back.
-        if monitor.waitForAbort(.35) or not kept() or kodi.skin() != glass.SKIN:
+        if not kodi.kept_cinema(current):
             return
         if first is not None:
             try:
@@ -48,9 +45,12 @@ def after_switch(profile, dialog, *, first=None, optics=None, live=False):
                     xbmc.log('[bobbi] AUDIO_PREFERENCE_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
             if not kept() or kodi.skin() != glass.SKIN:
                 return
+        # An older Cinema may predate the sound pack. Only the sound choice
+        # is eligible on upgrade, never first-install track initialization.
+        if first is not None or upgrade is not None:
             try:
                 from .ui_sounds import show_theme
-                show_theme(dialog, host=kodi, binding=profile, first=first)
+                show_theme(dialog, host=kodi, binding=profile, first=first or upgrade)
             except Exception:
                 # A missing optional resource cannot cancel the user's
                 # independent choice of appearance. Recheck the visit below.

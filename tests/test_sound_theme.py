@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from bobbi_platform import ce_kodi_host, kodi, sound_theme, ui_sounds
+from bobbi_platform import ce_install_ui, ce_kodi_host, kodi, sound_theme, ui_sounds
 from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.sound_theme import BOBBI, CINEMA, GAIN, KODI, MODE, THEME, SoundTheme
 from bobbi_platform.updates import _Lock
@@ -33,7 +33,7 @@ def sounds(first, monkeypatch):
 
     def rpc(method, params):
         if method == 'Addons.GetAddonDetails':
-            assert params['addonid'] in (KODI, BOBBI)
+            assert params['addonid'] in (KODI, BOBBI, CINEMA)
             return dict(addon=dict(version='1.0.0', enabled=p.resource))
         key = params['setting']
         if key == 'lookandfeel.skin':
@@ -80,7 +80,7 @@ def sounds(first, monkeypatch):
 
 @pytest.mark.parametrize('live', [True, False, None])
 @pytest.mark.parametrize('consent', [True, False])
-def test_only_an_attended_kept_new_install_can_offer_bobbi_once(sounds, live, consent):
+def test_attended_kept_new_install_can_offer_bobbi_once(sounds, live, consent):
     p = sounds
     if live is None:
         p.available = False
@@ -104,14 +104,14 @@ def test_only_an_attended_kept_new_install_can_offer_bobbi_once(sounds, live, co
 
 
 @pytest.mark.parametrize('fault', ['decline', 'profile', 'playing', 'abort', 'modal', 'generation',
-                                  'repair', 'upgrade', 'reinstall', 'missing_resource', 'unknown_gain'])
+                                  'repair', 'reinstall', 'missing_resource', 'unknown_gain'])
 def test_unsettled_skin_or_installation_never_asks_or_writes(sounds, fault):
     p = sounds
-    if fault in ('repair', 'upgrade', 'reinstall'):
+    if fault in ('repair', 'reinstall'):
         if fault == 'reinstall':
             p.state['previous_tx'] = 'b' * 32
         else:
-            p.state['items'][0 if fault == 'upgrade' else 2]['had_old'] = True
+            p.state['items'][2]['had_old'] = True
         p.journal.write_text(json.dumps(p.state))
     elif fault == 'missing_resource':
         p.resource = False
@@ -126,6 +126,135 @@ def test_unsettled_skin_or_installation_never_asks_or_writes(sounds, fault):
         p.during_wait = interrupt
     p.enter()
     assert not p.asks and not p.writes and not p.receipt_path.exists()
+
+
+@pytest.fixture
+def upgraded(sounds, monkeypatch):
+    p = sounds
+    p.available = False
+    p.state['items'][0]['had_old'] = True  # The existing skin predates the sound pack.
+    p.journal.write_text(json.dumps(p.state))
+    original = p.dialog.yesno
+
+    def yesno(*args):
+        if args[0] == '切换到波比影院？':
+            return True
+        return original(*args)
+
+    p.dialog.yesno = yesno
+    monkeypatch.setattr('bobbi_platform.track_preferences.initialize_original',
+                        lambda *_: pytest.fail('An upgrade cannot initialize first-install track preferences'))
+    monkeypatch.setattr(p.module, 'helper_state', lambda *_: 'ready')
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.library_ui', NS(
+        registry=lambda *args: NS(sources=lambda: [], close=lambda: None)))
+    monkeypatch.setattr(p.dialog, 'select', lambda title, rows: rows.index('进入波比影院'))
+    monkeypatch.setattr(sys, 'argv', ['default.py'])
+    return p
+
+
+@pytest.mark.parametrize('route', ['setup', 'first_run', 'launcher'])
+@pytest.mark.parametrize('consent', [False, True])
+def test_upgrade_offers_once_on_explicit_entry_and_keeps_the_manual_return_path(upgraded, monkeypatch, route, consent):
+    p = upgraded
+    if route == 'first_run':
+        monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
+    elif route == 'launcher':
+        p.enter = lambda: ce_install_ui.main(action='skin')
+        monkeypatch.setattr(ce_kodi_host.KodiHost, 'locale', lambda self: 'resource.language.zh_cn')
+    p.approved = consent
+    p.settings.update({GAIN: 43, MODE: 2})
+    assert p.watch(True) is None
+    p.enter()
+    assert len(p.asks) == 1 and p.clock >= 1 and not p.dialogs
+    assert p.asks[0][2:] == ('保留 Kodi', '使用波比')
+    assert p.settings == {THEME: BOBBI if consent else KODI, MODE: 2, GAIN: 43}
+    assert p.writes == ([BOBBI] if consent else []) and not p.builtins
+    assert p.receipt()['status'] == ('active' if consent else 'declined')
+    p.skin = STOCK
+    p.enter()
+    assert len(p.asks) == 1 and not p.dialogs
+    p.approved = True
+    p.show()
+    assert p.receipt()['status'] == ('off' if consent else 'active')
+    assert p.writes == ([BOBBI, KODI] if consent else [BOBBI])
+
+
+def test_launcher_menu_can_ask_in_english_without_full_setup_modules(upgraded, monkeypatch):
+    p = upgraded
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.ui_sounds', None)
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.cinema_start', None)
+    monkeypatch.setattr(ce_install_ui, 'ensure_host_language', lambda *a, **kw: None)
+    monkeypatch.setattr(ce_install_ui, 'readable_text', lambda *a, **kw: True)
+    monkeypatch.setattr(ce_install_ui, 'recover_interactive', lambda *a, **kw: True)
+    monkeypatch.setattr(ce_kodi_host.KodiHost, 'locale', lambda self: 'resource.language.en_gb')
+    monkeypatch.setattr(ce_kodi_host.KodiHost, 'details', lambda self, name: dict(enabled=True))
+    monkeypatch.setattr(p.dialog, 'select', lambda title, rows: rows.index('Switch to Bobbi TV'))
+    p.approved = False
+    ce_install_ui.main()
+    assert p.asks[0][2:] == ('Keep Kodi', 'Use Bobbi')
+    assert p.receipt()['status'] == 'declined' and not p.writes and not p.dialogs
+
+
+@pytest.mark.parametrize('launcher', [True, False])
+def test_missing_sound_module_during_upgrade_cannot_prevent_entry(upgraded, monkeypatch, launcher):
+    p = upgraded
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.sound_theme', None)
+    if launcher:
+        ce_install_ui.main(action='skin')
+    else:
+        p.enter()
+    assert p.skin == CINEMA and not p.asks and not p.writes and not p.dialogs
+
+
+@pytest.mark.parametrize('status', ['active', 'released', 'declined', 'off', 'pending', 'uncertain'])
+def test_no_upgrade_reprompts_or_retires_an_existing_receipt(upgraded, status):
+    p = upgraded
+    owner = SoundTheme(p.host)
+    extra = {}
+    if status in ('active', 'released'):
+        before, target = (KODI, BOBBI) if status == 'active' else (BOBBI, KODI)
+        extra = dict(before=before, target=target, accepted=True, readback=target)
+    raw = owner._record(status, **extra)
+    owner.file.replace(None, raw, owner.valid)
+    p.enter()
+    assert not p.asks and not p.writes and not p.dialogs and not p.probes
+    assert owner.file.read() == raw
+
+
+@pytest.mark.parametrize('case', ['decline', 'profile', 'playing', 'abort', 'modal', 'generation', 'receipt',
+                                  'custom', 'muted', 'disabled', 'missing', 'corrupt', 'already_in_cinema'])
+def test_upgrade_does_not_interrupt_or_override_existing_choices(upgraded, case):
+    p = upgraded
+    if case == 'custom':
+        p.settings[THEME] = 'resource.uisounds.other'
+    elif case == 'muted':
+        p.settings[GAIN] = 0
+    elif case == 'disabled':
+        p.settings[MODE] = 0
+    elif case == 'missing':
+        p.resource = False
+    elif case == 'already_in_cinema':
+        p.skin = CINEMA
+    elif case == 'corrupt':
+        p.root.mkdir(exist_ok=True, parents=True)
+        p.receipt_path.write_text('{')
+    else:
+        def interrupt():
+            if case == 'generation':
+                p.journal.write_text(json.dumps(dict(p.state, tx='b' * 32)))
+            elif case == 'receipt':
+                p.root.mkdir(exist_ok=True, parents=True)
+                p.receipt_path.write_text('other')
+            else:
+                setattr(p, 'switched' if case == 'profile' else case, True)
+        p.during_wait = interrupt
+    before = dict(p.settings)
+    p.enter()
+    assert not p.asks and not p.writes and not p.dialogs and p.settings == before
+    if case in ('corrupt', 'receipt'):
+        assert p.receipt_path.read_text() == ('{' if case == 'corrupt' else 'other')
+    else:
+        assert not p.receipt_path.exists()
 
 
 @pytest.mark.parametrize('key,value', [(THEME, 'resource.uisounds.custom'), (THEME, BOBBI), (THEME, ''),
@@ -147,10 +276,14 @@ def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value
     assert p.settings == before
 
 
+@pytest.mark.parametrize('upgrade', [False, True])
 @pytest.mark.parametrize('cause', ['profile', 'skin', 'playback', 'abort', 'modal', 'installation',
                                    'disabled', 'zero', 'theme', 'resources', 'concurrent'])
-def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause):
+def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause, upgrade):
     p = sounds
+    if upgrade:
+        p.state['items'][0]['had_old'] = True
+        p.journal.write_text(json.dumps(p.state))
     def change():
         if cause == 'installation':
             p.journal.write_text(json.dumps(dict(p.state, tx='c' * 32)))

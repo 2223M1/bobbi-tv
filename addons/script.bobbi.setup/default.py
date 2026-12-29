@@ -499,10 +499,21 @@ def main():
             ):
                 if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
                     return
+                first = first_state if first_run else None
+                optics = glass_start if first_run else None
+                upgrade = None
+                if first is None and xbmc.getSkinDir() != 'skin.bobbi.cinema':
+                    try:
+                        from bobbi_platform.sound_theme import upgrade_offer
+                        upgrade = upgrade_offer(menu_profile)
+                    except ImportError:
+                        pass  # A previous platform may still be loaded during handoff.
+                    if not menu_profile.is_current() or xbmc.Player().isPlaying():
+                        return
                 changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
-                if changed is True and first_run and (first_state is not None or glass_start is not None):
+                if changed is True and (first is not None or optics is not None or upgrade is not None):
                     from bobbi_platform.cinema_start import after_switch
-                    after_switch(menu_profile, dialog, first=first_state, optics=glass_start,
+                    after_switch(menu_profile, dialog, first=first, upgrade=upgrade, optics=optics,
                                  live=action == 'live_cinema')
                 return
         elif action == 'updates':
