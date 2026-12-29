@@ -617,15 +617,18 @@ def manual_modal(window, base_modal):
                 if data and data.get('provider_file_key'):
                     identity = selected_identity(identity + ':' + data['provider_file_key'])
             elif source.type == 'Torrent':
-                manual_options = {'offline_115': True} if offline else {}
-                if not offline and getattr(window, 'prepared_session', None) is not None:
-                    manual_options['defer_prepared'] = True
-                if offline and _offline_candidate(window, source) != options['offline_choice']:
-                    raise ValueError('OFFLINE_SOURCE_CHANGED')
-                if options.get('local_bt'):
+                prepared = getattr(window, 'prepared_session', None)
+                if offline:
+                    if _offline_candidate(window, source) != options['offline_choice']:
+                        raise ValueError('OFFLINE_SOURCE_CHANGED')
+                    source_data = window._ensure_playback_info(source, offline_115=True)
+                elif options.get('local_bt'):
+                    prepared = None
                     source_data = window._ensure_playback_info(source, local_bt=True)
+                elif prepared is not None:
+                    source_data = window._ensure_playback_info(source, defer_prepared=True)
                 else:
-                    source_data = window._ensure_playback_info(source, **manual_options)
+                    source_data = window._ensure_playback_info(source)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')
                 if str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
@@ -638,9 +641,8 @@ def manual_modal(window, base_modal):
                         source_data['_offline_choice'] = options['offline_choice']
                     def bt_call(action, body, *, timeout=None):
                         return _control(window, action, body, timeout=timeout)
-                    data = resolve_bt_selection(source_data, bt_call,
-                                                lambda: not still_selected(), None if options.get('local_bt') else getattr(window, 'prepared_session', None),
-                                                choose_file=options.get('pack_select', False), **manual_options)
+                    data = resolve_bt_selection(source_data, bt_call, lambda: not still_selected(), prepared,
+                                                choose_file=options.get('pack_select', False), offline_115=offline)
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
                 elif offline:
                     raise UnsupportedPlayback('无法确认这条磁力，请返回选源。')
