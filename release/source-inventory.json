@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "f007baf5a9d18fe1210e7fa8bc885255f7cd9b2d3b7a5b9290e2f46d795b290c",
+      "addon.xml": "93b5c8460c8d1278c3957075b6f1b117482375bd3d25b7e34ea8d1f03c5fa9f3",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "617048f323946b1bacfa0f82add560a3376b14a57ee92c87eb95657777ba6729",
+      "CHANGELOG.md": "98a4e8028bf09a158110451d5c8d0e265d7d7e393cd57072b1d8781d20bbb954",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -264,7 +264,7 @@
       "lib/utils/directory_failure.py": "4d89b2fb69357adeacf7a1f3510c146cbe20d845ca65e3fcebcdbf0e1c177338",
       "lib/utils/general/anime_identity.py": "172b9d0042b1261ef38187b362f4e1e7939df2398eff47abcf2aee34b02eeb82",
       "lib/utils/general/cinema_source_dedupe.py": "df3f031d82f6d0b767e3aa94a3b7578a65c50f3a2ee50e53217cdfa11b5dec5a",
-      "lib/utils/general/cinema_source_rank.py": "7a03d2291ac9ea765ff0191530fe6990024f8808c188b4ad8b0159251675641c",
+      "lib/utils/general/cinema_source_rank.py": "6b15fca37e6d16bcef0ec2f8afb95fd3372eaefd0598768942a3fee0867f9d10",
       "lib/utils/general/history_helpers.py": "29b73b180ff3a1e4af50c5d5377a5ef007f747dfec12207b2a6e59cc4c932700",
       "lib/utils/general/items_menus.py": "c8ef2890106133e06e541ba66e576d4d7cd3da90c429f04d74c15db125d95489",
       "lib/utils/general/media_helpers.py": "a55bdb2fbc468d27be3f6d2dd6d1ca5a5e88cfea85c5ce282417e25d775ee953",
@@ -387,7 +387,7 @@
       "resources/skins/Default/1080i/resolver.xml": "2d31073315e71b18f1b63161e8dbbe6fffd7857a9c3a5a83d817f35a24aa22f6",
       "resources/skins/Default/1080i/resume_dialog.xml": "3c8040afa4680d25470081abeccf806f6a059694e2d020b51304c7e5d7d406ed",
       "resources/skins/Default/1080i/search_status.xml": "1a4e822e6b66a7eff755132ef05fc0e85a243f91557f3ddf2dcf83890e9eb1e6",
-      "resources/skins/Default/1080i/source_pack_select.xml": "624ffdd58e9402c3767a62e80102da7f3d2749ca1b0929addc1ec71c32fcb8f6",
+      "resources/skins/Default/1080i/source_pack_select.xml": "d319676a862581cf358f98e4b4d7dd5d7020540f43886805c3dd3cb414e33f39",
       "resources/skins/Default/1080i/source_select.xml": "c6d92d6dc1695ad15ca4acc2c89579352629c6cb95a760ca2828f6bac212a5f9",
       "resources/skins/Default/1080i/source_select_direct.xml": "90c33236a9fb9a9e54c16f4985cc418c8d63919cc92b971ec50a9b3c6660da93",
       "resources/skins/Default/1080i/terminal-actions.xml": "383be8f41f92b44056738d34004fa086b1661e8feddac49afeca80927f35c9dd",
@@ -403,15 +403,15 @@
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
     },
     "plugin.video.bobbi.torrent": {
-      "addon.xml": "fa71aef1f3806e0dc3bd544cb7ddb0e0a16fb761b5ec7ae3f9fa8f331d27345c",
+      "addon.xml": "65b21878911c40fc2b23977907d4b9e38ceb067ab311854fd99597b46e98e2f5",
       "default.py": "afa389cc519498ac473b679811380971304dc90de9a87d82d10f49b6f850e571",
       "lib/bobbi_torrent/__init__.py": "10979390e1dd6391dc9eafad434efe8a0abf15554b8bf8510c5f1f366d8c9739",
       "lib/bobbi_torrent/backend.py": "30bcedf0092a416bf4f15644d30c7ae8a57e34693d62e3fcae66b4c2b46888eb",
-      "lib/bobbi_torrent/delivery.py": "0ffac1ccb212e0c51243bbe18cdb087c344845fa943816158420b6d12a872665",
+      "lib/bobbi_torrent/delivery.py": "1582f05a733ac7306d30baaecaf952f5200d5ca7959439e34be51b333d01d008",
       "lib/bobbi_torrent/entry.py": "15ca551975ca451af678e4d46a61aca49d3c19a79ceef7f4860ef9c34b64f2cf",
       "lib/bobbi_torrent/http_io.py": "7ad706bd840cfe01b761f060401a599b9d5815aae2063dc2da4fe6db12effae2",
       "lib/bobbi_torrent/mp4.py": "8025f395ffd6608bf35846a5ff63ac2788a483df28b3175bd8401169196fa74d",
-      "lib/bobbi_torrent/opening.py": "2ab68f53007516e6495ec86e89f0f05b0c9698a2e9a402c51fa11d462e88627a",
+      "lib/bobbi_torrent/opening.py": "bd002cffe33db2745d0e0960fb3c62a9adc1194a2f15f7372a7321e560c75612",
       "lib/bobbi_torrent/owner.py": "557ccc90b812f20a5dc3f99b7a73f2246fac9a04d88bc82d6264c1016dd85cbf",
       "lib/bobbi_torrent/resolver.py": "6b771afea74db767b93945834d38b8ac071cb8a2c0a37b13eb67e5bb0e6fe5cd",
       "lib/bobbi_torrent/stock.py": "69dfc132919e553bf67a3cfd6ef6d31b3f82030646e03e0fcb68a883ad997941",
@@ -451,8 +451,8 @@
       "script.py": "fc8b909b4d4507afe0084a641e64f002be317e486ad5b581a87ff5e126b36907"
     },
     "script.bobbi.setup": {
-      "addon.xml": "8243403061d323be4749c563c19119a7ad3850acc723d2cdb0027e7dc39c7ced",
-      "default.py": "ab481c137b2a9abc5aead43608ddbf917de7abe0eb738813bddcd8cfded179a3",
+      "addon.xml": "1b513f9bd98536f805894cd49af339c8ff5311f10f90b448085c281ddeb16ad8",
+      "default.py": "2e0449558a9d5e490e3a038d8d9e3db617b6e3fa3ec5eea38c2c3fafdbf001e4",
       "metadata_credits.py": "f3f7c3a9df0917f882584aaeed989efb0af91f752a6b2e72588fb91898b05491",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "b333d2a4bac813f8a5ac0481fcc0bb18fa04f11fe2c46d5bb2e4b65e92108aad",
@@ -463,7 +463,7 @@
       "resources/tmdb-logo.svg": "9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648"
     },
     "script.bobbi.start": {
-      "addon.xml": "9c52a7e71ee7ee4b62430d2a1e562081bd2d3a08ef87d75eadf8ba375c842784",
+      "addon.xml": "2aade3783e793733a7d37ef5f255abc8f564be86298ccf6e62b27e97b7dd5415",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
@@ -664,7 +664,7 @@
       "resources/settings.xml": "422d302f662b1eca9e872cb663f342cd757d29dd3e24124fa2779486b46a3b3b"
     },
     "script.module.bobbi.platform": {
-      "addon.xml": "78ff31c346da2450317be875e2758e591c499c01605789d05ef296f4460bc006",
+      "addon.xml": "f02b2d87ca4196ad5bb842461b9b8e856e7be4631dfc808e8457f8d33ce5f548",
       "lib/bobbi_platform/__init__.py": "691d6a67c49a1ef4a8d8f5e6c5d732f271a4ffbcd755eb4b1da424b87554fb97",
       "lib/bobbi_platform/_vendor/__init__.py": "22e2f9041b74d877917f3bf76e71e521b21368602291a46e4cbc8218c45f233b",
       "lib/bobbi_platform/_vendor/segno/__init__.py": "d6fec9545c9e5f4738f56d74940d4874dfaa78b2bb8180d463035679284995ae",
@@ -741,7 +741,7 @@
       "lib/bobbi_platform/maintenance_lease.py": "2b6db97b34e234e9aaf876306599070f761b7dd5f585f7c343032bfa70974f38",
       "lib/bobbi_platform/mounted_catalog.py": "ecb9254c04cdfab6eb25971c3d252acd848778baa67e1a767288e8fdc49a0651",
       "lib/bobbi_platform/mounted_catalog_ui.py": "235be0a37b1b827bf6c9252240b756e59331a42de11f2d31a3c0dfedb713fec9",
-      "lib/bobbi_platform/native_engine.py": "9a1b42be24a71fd0483c8a586ed92c0f67399e1ce307c58568b1ff5a521e7800",
+      "lib/bobbi_platform/native_engine.py": "e85ee45a7206bd1ecba4ee092625665e21643c33419425327b3a9cb60a2ddd71",
       "lib/bobbi_platform/nearby_servers.py": "82630eb701f6db474022253224dd58e846d6c239a42b19c7b4fff38ac916d276",
       "lib/bobbi_platform/network_sources.py": "fc3b575b618ecf1b2f8f40c7b31a279840ce83017ed2d928c43ab8ef02e58090",
       "lib/bobbi_platform/offline_updates.py": "50652ab9144c058f14872c501145d28209b57a2fcce6e4a507d08295fc07e7b6",
@@ -841,7 +841,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc",
-      "resources/renderer/glass_assets.json": "1298c1024100fb14fdf849e3f529ecf57ccc3e14f6f126898e3cc9fc3296f6a1",
+      "resources/renderer/glass_assets.json": "921350648f5ac93f88eceb47ec8bacfab6c0017bba4d38d0aad12056cf525bae",
       "resources/skins/Default/1080i/account-login.xml": "38bb5849c4693846461e33ba5a162848e9826b592d37fc58a83378e4bac70b55",
       "resources/skins/Default/1080i/source-picker.xml": "a2d11157eb06bdb76e71a318fbcc5521e99f66ca93f018dd44df806a6c6f6272"
     },
@@ -958,7 +958,7 @@
       "1080p/VideoFullScreen.xml": "0e1cfaa76ae01a0dd8a14955dbc4c1f288b63f2ebd665b04b8eafdbd7111543f",
       "1080p/VideoOSD.xml": "2b0222af6ddb2d87415fba3c1e3614ba8cd3a486174a0e51ff89d54e04750b65",
       "1080p/VideoOSDBookmarks.xml": "b61da6b261171f6310ae213eb6066b5933e4aeaef1dc0ea744b7f8e89cab663d",
-      "addon.xml": "61693ee74f3af4e990172e0f07f086b85c90c995ae5246e2e3c0e39cd0ba4066",
+      "addon.xml": "ec4898b748123175ecaae0da398bc54c83d8cca78dfafa512475e3a1b8c37681",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",
       "backgrounds/settings.jpg": "5a4f0f4d1aead0eec5b2020091f5eeb8081796f6a6d82562487a41e41d34306c",
       "backgrounds/tv.jpg": "57a1216595dafb728cff8373a0d036369a6cfcba0d7c4da38c124aade6f28490",
