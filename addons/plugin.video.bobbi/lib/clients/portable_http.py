@@ -28,6 +28,7 @@ WORKERS = 4
 MAX_BATCH_BYTES = 16 * 1024 * 1024
 JOIN_SECONDS = .2
 INDEXER_TIMEOUT_BREAKER = 2
+TEXT_PROBE_COOLDOWN = .25
 _DUPLICATE_IO = object()
 _LIVE_POOLS = weakref.WeakSet()
 _LIVE_POOLS_LOCK = Lock()
@@ -44,15 +45,19 @@ def _indexer_key(url):
     return None
 
 
-def _query_kind(url):
-    """Only a different Torznab search shape can probe a timed-out station."""
+def _query_shape(url):
+    """Compare search kinds and plain text aliases only within this batch."""
     try:
         fields = parse_qs(urlsplit(url).query, max_num_fields=64)
     except ValueError:
-        return 'text'
+        return 'text', ''
     if 'imdbid' in fields or 'tmdbid' in fields:
-        return 'id'
-    return next((key for key in ('ep', 'season', 'year') if key in fields), 'text')
+        return 'id', ''
+    for key in ('ep', 'season', 'year'):
+        if key in fields:
+            return key, ''
+    terms = fields.get('q', ())
+    return 'text', ' '.join(terms[0].casefold().split()) if len(terms) == 1 else ''
 
 
 class _RequestIO:
@@ -488,6 +493,28 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
                 lease.release()
                 events.put(event)
 
+    def recovery_probe(idx, failed):
+        # Prefer a different query kind. Some RSS stations support only q:
+        # allow one distinct planned alias after cooling off, without holding
+        # an IO slot or adding work beyond the original deadline.
+        kinds = {kind for kind, _ in failed}
+        texts = {text for _, text in failed}
+        allow_alias = mode == 'rss' and kinds == {'text'} and '' not in texts
+        alias = None
+        for i in pending:
+            if indexers[i] != idx:
+                continue
+            kind, text = _query_shape(urls[i])
+            if kind not in kinds:
+                return i, 0
+            if allow_alias and alias is None and text and text not in texts:
+                alias = i
+        if alias is not None:
+            ready = time.monotonic() + min(TEXT_PROBE_COOLDOWN, (request_timeout or 4.0) / 4)
+            if ready < deadline:
+                return alias, ready
+        return None, 0
+
     def completed(ordinal, state, reason, _response):
         # Only the dispatcher mutates station state. A finished worker still
         # counts as outstanding until we consume its terminal event.
@@ -497,16 +524,15 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         if state == 'succeeded':
             timeouts.pop(idx, None)
             probes.pop(idx, None)
-        elif probes.get(idx) == ordinal:
-            probes[idx] = None  # Recovery failed. No further probe this outage.
+        elif idx in probes:
+            probes[idx] = None, 0  # Recovery failed. No further probe this outage.
         elif state == 'timed_out' and reason == 'request_timeout':
             failed = timeouts.setdefault(idx, [])
-            failed.append(_query_kind(urls[ordinal]))
+            failed.append(_query_shape(urls[ordinal]))
             if len(failed) >= INDEXER_TIMEOUT_BREAKER:
                 # Keep other queries pending until the probe has a verdict.
                 # Never add a URL, reissue an attempt or extend the deadline.
-                probes[idx] = next((i for i in pending if indexers[i] == idx
-                                    and _query_kind(urls[i]) not in failed), None)
+                probes[idx] = recovery_probe(idx, failed)
 
     def refill():
         if not pending or len(active) >= WORKERS:
@@ -522,10 +548,11 @@ def iter_events(session, urls, deadline, cancelled, mode, limit, request_timeout
         for ordinal in sorted(pending, key=priority):
             idx = indexers[ordinal]
             if idx in probes:
-                if probes[idx] is None:
+                probe, ready = probes[idx]
+                if probe is None:
                     pending.remove(ordinal)
                     events.put((ordinal, 'skipped', 'indexer_circuit_open', None))
-                if ordinal != probes[idx]:
+                if ordinal != probe or time.monotonic() < ready:
                     continue
             elif idx is not None and busy[idx] + len(timeouts.get(idx, ())) >= INDEXER_TIMEOUT_BREAKER:
                 continue  # Bound speculative work even before the first timeout.

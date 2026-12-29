@@ -173,6 +173,81 @@ def test_probe_holds_same_shape_aliases_until_a_different_query_finishes(chain, 
     assert result.completion.succeeded == (3 if recovery else 0)
 
 
+@pytest.mark.parametrize('outcome', ['succeeded', 'timed_out', 'failed', 'cancelled', 'budget'])
+def test_text_only_probe_cools_down_without_blocking_another_station(chain, monkeypatch, outcome):
+    # With one worker the sibling needs the slot the probe would take.
+    monkeypatch.setattr(chain.http, 'WORKERS', 1)
+    clock = [10.]
+    for module in (chain.http, chain.fanout):
+        monkeypatch.setattr(module, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    base = 'http://fixture.invalid/api/v2.0/indexers/'
+    urls = [base + 'mikan/results/torznab/api?t=search&q=' + q
+            for q in ('Original+04', 'Original', 'Alternative+04', 'Alternative')]
+    urls.append(base + 'nyaasi/results/torznab/api?t=search&q=Other')
+    order = []
+    withdrawn = False
+    guard = time.monotonic() + 2
+
+    def get(url, **kw):
+        nonlocal withdrawn
+        ordinal = urls.index(url)
+        order.append(ordinal)
+        if ordinal < 2 or (ordinal == 2 and outcome == 'timed_out'):
+            raise requests.Timeout()
+        if ordinal == 4:
+            withdrawn = outcome == 'cancelled'
+            if outcome != 'budget':
+                clock[0] += .25
+        return Response(status=503 if ordinal == 2 and outcome == 'failed' else 200)
+
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=get), urls,
+        budget=.125 if outcome == 'budget' else 1, cancelled=lambda: withdrawn or time.monotonic() > guard)
+    assert time.monotonic() < guard
+    assert order[:3] == [0, 1, 4]
+    if outcome in ('budget', 'cancelled'):
+        assert len(order) == 3 and result.completion.skipped >= 2
+    else:
+        assert order[3:] == ([2, 3] if outcome == 'succeeded' else [2])
+        assert result.completion.skipped == int(outcome != 'succeeded')
+        assert result.completion.timed_out == 2 + int(outcome == 'timed_out')
+        assert result.completion.failed == int(outcome == 'failed')
+
+
+def test_generic_movie_station_recovers_with_an_existing_alias_and_publishes_it(chain, monkeypatch):
+    from test_provider_streaming import rss
+    monkeypatch.setattr(chain.http, 'WORKERS', 1)
+    started, published = [], []
+
+    def get(url, **kw):
+        text = parse_qs(urlsplit(url).query)['q'][0]
+        started.append(text)
+        if len(started) <= 2:
+            raise requests.Timeout()
+        return Response(rss(text)) if len(started) == 3 else Response()
+
+    client = chain.jackett.Jackett('http://fixture.invalid', '', '9117', None,
+        session=SimpleNamespace(headers={}, get=get), disabled_indexers=())
+    client._configured_indexers = ['mikan']
+    result = client.search('Fixture', 'movies', year=2020, title_queries=('Other',), publish=published.extend)
+    assert started == ['Fixture 2020', 'Fixture', 'Other 2020', 'Other']
+    assert [row.title for row in result] == [row.title for row in published] == ['Other 2020']
+    assert result.completion.planned == 4 and result.completion.timed_out == 2
+    assert result.completion.succeeded == 2 and not result.completion.complete
+
+
+def test_text_recovery_rejects_the_same_terms_and_empty_queries(chain):
+    base = 'http://fixture.invalid/api/v2.0/indexers/mikan/results/torznab/api?t=search&'
+    urls = [base + query for query in ('q=One+Two', 'q=Three', 'q=ONE%20%20two', 'q=three+', 'q=', 'cat=1')]
+    called = []
+
+    def get(url, **kw):
+        called.append(url)
+        raise requests.Timeout()
+
+    result = chain.fanout.fetch_independent(SimpleNamespace(get=get), urls)
+    assert set(called) == set(urls[:2]) and result.completion.skipped == 4
+
+
 def test_slow_station_cannot_fill_all_four_slots(chain):
     from threading import Event
     sibling = Event()
