@@ -61,6 +61,22 @@ def test_successful_read_refreshes_lru_across_restart(tmp_path, monkeypatch):
     assert (tmp_path / (table(1)['hash'] + '.json')).read_bytes() == before
 
 
+def test_new_write_after_a_read_survives_clock_skew_and_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache_module, 'MAX_ENTRIES', 2)
+    cache = MetadataCache(tmp_path)
+    assert cache.store(table(2)) and cache.store(table(3))
+    # Filesystem creation times can tie or lag a just-recorded access.
+    later = cache_module.time.time_ns() + 60_000_000_000
+    monkeypatch.setattr(cache_module.time, 'time_ns', lambda: later)
+    assert cache.load(table(2)['hash']) == table(2)
+    assert cache.store(table(1))
+    cache.close()
+    cache = MetadataCache(tmp_path)
+    assert cache.store(table(4))
+    assert cache.load(table(2)['hash']) is None
+    assert cache.load(table(1)['hash']) == table(1)
+
+
 def test_close_flushes_coalesced_recency_and_reads_do_not_trust_file_timestamps(tmp_path, monkeypatch):
     monkeypatch.setattr(cache_module, 'MAX_ENTRIES', 2)
     cache = MetadataCache(tmp_path)

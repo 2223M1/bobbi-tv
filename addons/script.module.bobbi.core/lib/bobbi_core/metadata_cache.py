@@ -166,6 +166,11 @@ class MetadataCache:
         if backend == SELECTED_BACKEND and any(row['id'] < 1 for row in value['file_stats']):
             raise ValueError('MatriX.147 requires one-based file IDs')
 
+    def _next_stamp(self, observed):
+        # A file's creation mtime can tie or lag the preceding explicit touch.
+        last = next(reversed(self._order.values()), None)
+        return max(observed, last.accessed + 1000) if last else observed
+
     def _touch(self, path, entry):
         try:
             info = path.lstat()
@@ -202,8 +207,7 @@ class MetadataCache:
         if entry and next(reversed(self._order)) != key:
             # Exact in-memory ordering. Coalesce repeated proof reads to avoid
             # metadata writes on every cloud, subtitle and font verification.
-            last = next(reversed(self._order.values())).accessed
-            entry.accessed = max(time.time_ns(), last + 1000)
+            entry.accessed = self._next_stamp(time.time_ns())
             if entry.accessed - entry.touched >= _TOUCH_INTERVAL_NS:
                 self._touch(path, entry)
             self._order.move_to_end(key)
@@ -306,6 +310,10 @@ class MetadataCache:
             except BaseException:
                 tmp.unlink(missing_ok=True)
                 raise
-            self._order[key] = _Entry(path.stat().st_mtime_ns, fingerprint)
+            recorded = path.stat().st_mtime_ns
+            entry = _Entry(self._next_stamp(recorded), fingerprint)
+            if entry.accessed != recorded:
+                self._touch(path, entry)
+            self._order[key] = entry
             self._directory_stamp = self.root.stat().st_mtime_ns
             return True
