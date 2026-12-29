@@ -2144,6 +2144,50 @@
         "symbol": "test_added_movie_requires_a_complete_registered_scan_and_fresh_server_proof"
       },
       "note": "Check three servers with simulated event frames and actual scan publication."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/preparation_pack.py",
+      "target": "lifecycle:preparation",
+      "kind": "implements",
+      "status": "candidate",
+      "evidence": {
+        "path": "addons/script.module.bobbi.core/lib/bobbi_core/preparation_pack.py",
+        "symbol": "PackHarvest.schedule"
+      },
+      "note": "Schedule only members of the accepted task. Defer the rest of the pack behind foreground verification."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/prepared_continuity.py",
+      "target": "storage:prepared-publication",
+      "kind": "consumes",
+      "status": "candidate",
+      "evidence": {
+        "path": "addons/script.module.bobbi.core/lib/bobbi_core/prepared_continuity.py",
+        "symbol": "episode_step"
+      },
+      "note": "Follow the published current-file binding and the verified order. A partial view restricts cross-pack choices."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
+      "target": "lifecycle:preparation",
+      "kind": "participates_in",
+      "status": "candidate",
+      "evidence": {
+        "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
+        "symbol": "StandardSession.reserve_rolling"
+      },
+      "note": "An observed start under the current profile can reserve one new opt-in advance operation."
+    },
+    {
+      "source": "lifecycle:preparation",
+      "target": "file:tests/test_115_advance_handoff.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_115_advance_handoff.py",
+        "symbol": "test_original_manual_receipt_and_continuation_use_distinct_qualified_requests"
+      },
+      "note": "Check the original manual receipt, a separate advance, a read-only preview and the final playback verification."
     }
   ],
   "boundaries": [
