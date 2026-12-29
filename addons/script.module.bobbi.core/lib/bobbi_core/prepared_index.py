@@ -134,9 +134,10 @@ def _entries(rows, subtitles):
                       prepared_version_key=row['version_key'], prepared_source_info_hash=row['source_hash'],
                       prepared_account=row['account'], prepared_file_id=item['file_id'], state='qualified')
         source['prepared_qualification'] = token
-        if item['qualification'].get('media_profile'):
-            from bobbi_core.release_media_profile import checked_profile
-            source['prepared_media_profile'] = checked_profile(item['qualification']['media_profile'])
+        for field in ('media_profile', 'pack_profile'):
+            if item['qualification'].get(field):
+                from bobbi_core.release_media_profile import checked_profile
+                source['prepared_' + field] = checked_profile(item['qualification'][field])
         file = selected['file']
         source['video_context'] = video_identity(row['media_id'], row['version_key'],
             dict(source_info_hash=row['source_hash'], torrent_file_id=file['id'],
@@ -307,9 +308,10 @@ def load(path, *, account_current=None):
         for item in title['sources']:
             migrate_entry(item)
             count += 1
-            if 'prepared_media_profile' in item:
-                from bobbi_core.release_media_profile import checked_profile
-                checked_profile(item['prepared_media_profile'])
+            for field in ('prepared_media_profile', 'prepared_pack_profile'):
+                if field in item:
+                    from bobbi_core.release_media_profile import checked_profile
+                    checked_profile(item[field])
             if (count > MAX_SOURCES or item.get('state') != 'qualified' or type(item.get('bytes')) is not int
                     or item['bytes'] <= 0 or not item.get('prepared_file_id') or not item.get('prepared_account')
                     or item['prepared_account'] != value['account']

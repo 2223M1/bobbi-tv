@@ -241,18 +241,20 @@ class Ledger:
         if not self.db.in_transaction:
             raise RuntimeError('Qualification requires an owner transaction')
         required = {"file_id", "bytes", "version_key", "source_binding", "read_bytes", "probe_sha256", "duration", "video_codec"}
-        method_fields={'probe_method','probe_coverage'}
-        if set(evidence) not in (required, required | {'media_profile'}, required | method_fields,
-                                 required | method_fields | {'media_profile'}):
+        method_fields = {'probe_method', 'probe_coverage'}
+        fields = set(evidence)
+        profiles = fields & {'media_profile', 'pack_profile'}
+        if len(profiles) > 1 or fields - profiles not in (required, required | method_fields):
             raise ValueError("Complete bounded media qualification required")
-        if method_fields <= set(evidence):
-            method,coverage=evidence['probe_method'],evidence['probe_coverage']
-            if (not valid_probe_method(method, coverage)
-                    or (method != 'ffprobe' and 'media_profile' in evidence)):
-                raise ValueError('Recognized bounded probe method and coverage required')
-        if 'media_profile' in evidence:
+        if method_fields <= fields and not valid_probe_method(evidence['probe_method'], evidence['probe_coverage']):
+            raise ValueError('Recognized bounded probe method and coverage required')
+        if profiles:
             from bobbi_core.release_media_profile import checked_profile
-            profile = checked_profile(evidence['media_profile'])
+            field, = profiles
+            expected = 'ffprobe' if field == 'media_profile' else 'matroska_container_header'
+            if evidence.get('probe_method', 'ffprobe') != expected:
+                raise ValueError('Recognized bounded probe method and coverage required')
+            profile = checked_profile(evidence[field])
             if profile['video']['codec'] != evidence['video_codec']:
                 raise ValueError('Media profile differs from qualified video codec')
         record = self._get(rid)

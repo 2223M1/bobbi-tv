@@ -84,6 +84,18 @@ class CloudQualifier:
                 # Ordinary playback qualification is unchanged. Missing facts must
                 # not grant the stronger permission to reconcile release variants.
                 pass
+        elif (method == 'matroska_container_header' and target['media_id'].startswith('tmdb:tv:')
+              and result.get('pack_profile')):
+            # These facts are only for comparing two members of one verified
+            # pack. A header inspection is not a full demux measurement.
+            from bobbi_core.release_media_profile import checked_profile
+            try:
+                profile = checked_profile(result['pack_profile'])
+            except ValueError:
+                pass  # Missing comparison facts do not invalidate an otherwise playable episode.
+            else:
+                if profile['video']['codec'] == qualification['video_codec']:
+                    qualification['pack_profile'] = profile
         mapping = dict(source_info_hash=request['source_hash'], cloud_root_id=observation['file_id'],
                        cloud_file_id=item['file_id'], cloud_path=item['path'], torrent_path=item['torrent_path'],
                        torrent_file_id=item['torrent_file_id'], bytes=item['bytes'])

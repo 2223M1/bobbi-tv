@@ -182,7 +182,11 @@ def _container_headers(budget):
             raise ProbeError('MATROSKA_HEADER_UNSUPPORTED') from error
         if headers.hevc:
             from .matroska_hdr import static_hdr
+            from .matroska_pack import pack_profile
             result['static_hdr'] = static_hdr(headers, ranges.windows)
+            profile = pack_profile(headers)
+            if profile is not None:
+                result['pack_profile'] = profile
         return result
     if prefix[4:] == b'ftyp':
         from bobbi_core.mp4_qualification import inspect_movie

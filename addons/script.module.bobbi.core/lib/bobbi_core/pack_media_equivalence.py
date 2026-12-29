@@ -69,6 +69,11 @@ def compatible_next(first, following):
         if (bound_family(audio_capsule_candidate(ap.name), season, episode)
                 != bound_family(audio_capsule_candidate(bp.name), season, episode+1)):
             return False
+        # Require the same measurement method on both episodes. A native
+        # header comparison never authorizes an unrelated release.
+        if 'prepared_pack_profile' in first or 'prepared_pack_profile' in following:
+            return ('prepared_media_profile' not in first and 'prepared_media_profile' not in following
+                    and same_main_media(first['prepared_pack_profile'], following['prepared_pack_profile']))
         return same_main_media(first['prepared_media_profile'], following['prepared_media_profile'])
     except (KeyError, TypeError, ValueError):
         return False

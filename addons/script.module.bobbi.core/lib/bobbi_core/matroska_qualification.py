@@ -75,6 +75,7 @@ class Headers:
         self.elements = self.metadata_bytes = self.atoms = 0
         self.chapter_times = ()
         self.hevc = self.first_cluster = None
+        self.native_tracks = []
         self.initial_requests,self.initial_bytes=budget.requests,budget.count
         self.initial_time=budget.clock()
         self.stage,self.last_element='prefix',None
@@ -215,7 +216,8 @@ class Headers:
             return None
         channels, rate = uint(fields[0x9f]), floating(fields[0xb5])
         if 1 <= channels <= 64 and 8000 <= rate <= 768000 and rate.is_integer():
-            return dict(codec_type='audio', codec_name=codec, channels=channels, sample_rate=str(int(rate)))
+            stream = dict(codec_type='audio', codec_name=codec, channels=channels, sample_rate=str(int(rate)))
+            return stream, fields
         return None
 
     def tracks(self,data):
@@ -270,9 +272,12 @@ class Headers:
                     unsupported('BLOCK_ADDITION_UNSUPPORTED')
                 configuration = self.dolby_configuration(values[0x41e4])
             if self.native and kind == 2:
-                stream = self.audio_track(values)
-                if stream:
-                    audio.append(stream)
+                parsed = self.audio_track(values)
+                if parsed:
+                    audio.append(parsed[0])
+                # Keep even an unrecognised or disabled audio declaration for
+                # the stricter same-pack check. Never reparse or reread Tracks.
+                self.native_tracks.append((count - 1, kind, values, parsed[1] if parsed else None))
             if kind!=1: continue
             if uint(values.get(0xb9,b'\x01'))!=1 or 0x86 not in values or 0xe0 not in values:
                 unsupported()
@@ -292,6 +297,7 @@ class Headers:
                 unsupported()
             if self.native and codec == 'hevc':
                 self.hevc = (number, configuration, values.get(0x63a2, b''), dimensions.get(0x55b0, b''))
+                self.native_tracks.append((count - 1, kind, values, dimensions))
             videos.append(dict(codec_type='video',codec_name=codec,width=width,height=height))
         if len(videos)!=1:
             unsupported()
