@@ -1,7 +1,7 @@
 """Seekable, byte/time-limited header probe for an exact cloud file.
 
-ffprobe only sees an ephemeral loopback URL. A serial HTTP bridge enforces the
-combined range-read budget, including MP4 tail seeks. No full file is cached;
+Built-in container readers and the optional ffprobe bridge use the same
+range-read budget, including MP4 tail seeks. No full movie is cached;
 the digest identifies probe reads, not the full video. No Kodi or audio output.
 """
 import hashlib
@@ -120,6 +120,8 @@ def http_range_reader(session, url, size):
 
 
 def probe(binary, size, read, cancelled=lambda: False):
+    if not binary:
+        return qualification_probe(None, size, read, cancelled)
     if not _LANE.acquire(blocking=False):
         raise ProbeError('PROBE_ALREADY_RUNNING')
     transferred = []
@@ -132,8 +134,58 @@ def probe(binary, size, read, cancelled=lambda: False):
             _LANE.release()
 
 
+class _HeaderRanges:
+    """Coalesce adjacent metadata reads without charging or fetching a byte twice.
+
+    Keep at most one small window per provider request. No reuse between
+    files, accounts or probes. All network reads go through RangeBudget.
+    """
+    def __init__(self, budget):
+        self.budget = budget
+        self.windows = []
+
+    def __getattr__(self, key):
+        return getattr(self.budget, key)
+
+    def chunks(self, start, end):
+        self.guard()
+        if not 0 <= start <= end < self.size:
+            raise ProbeError('RANGE_OUTSIDE_FILE')
+        while start <= end:
+            limit = self.size
+            for offset, data in self.windows:
+                if offset <= start < offset + len(data):
+                    part = data[start - offset:end + 1 - offset]
+                    yield part
+                    start += len(part)
+                    break
+                if offset > start:
+                    limit = min(limit, offset)
+            else:
+                length = min(limit - start, 65536, max(16384, end + 1 - start))
+                data = b''.join(self.budget.chunks(start, start + length - 1))
+                if len(data) != length:
+                    raise ProbeError('TRUNCATED_RANGE')
+                self.windows.append((start, data))
+
+
+def _container_headers(budget):
+    from bobbi_core.matroska_qualification import inspect_headers, UnsupportedLayout
+    ranges = _HeaderRanges(budget)
+    prefix = b''.join(ranges.chunks(0, min(8, budget.size) - 1))
+    if prefix.startswith(b'\x1a\x45\xdf\xa3'):
+        try:
+            return inspect_headers(ranges, 0, native=True)
+        except UnsupportedLayout as error:
+            raise ProbeError('MATROSKA_HEADER_UNSUPPORTED') from error
+    if prefix[4:] == b'ftyp':
+        from bobbi_core.mp4_qualification import inspect_movie
+        return inspect_movie(ranges)
+    raise ProbeError('CONTAINER_HEADER_UNSUPPORTED')
+
+
 def qualification_probe(binary, size, read, cancelled=lambda: False):
-    """Ordinary large-attachment headers, else original demux with ONE budget.
+    """In-process container headers or configured demux with one IO budget.
 
     Unsupported grammar alone permits fallback. IO/cancellation/time/byte/request
     failure never starts another attempt or receives another lane or quota.
@@ -144,16 +196,19 @@ def qualification_probe(binary, size, read, cancelled=lambda: False):
     transferred, budget = [], None
     try:
         budget = RangeBudget(size,read,cancelled)
-        if size<=BYTE_BUDGET:
+        if not binary:
+            result = _container_headers(budget)
+        elif size<=BYTE_BUDGET:
             # Preserve original IO for files within the complete byte quota.
             # Prefix rereads could otherwise exceed the ledger's per-file size
             # bound even when the original whole-file probe succeeds.
             return _probe(binary,size,read,cancelled,transferred,budget=budget)
-        try:
-            result = inspect_headers(budget,BYTE_BUDGET-ANALYSIS_BYTES)
-        except UnsupportedLayout:
-            budget.guard()
-            return _probe(binary,size,read,cancelled,transferred,budget=budget)
+        else:
+            try:
+                result = inspect_headers(budget,BYTE_BUDGET-ANALYSIS_BYTES)
+            except UnsupportedLayout:
+                budget.guard()
+                return _probe(binary,size,read,cancelled,transferred,budget=budget)
         budget.guard()
         return dict(result,read_bytes=budget.count,probe_sha256=budget.digest.hexdigest(),
                     requests=budget.requests,seconds=round(time.monotonic()-budget.started,3),

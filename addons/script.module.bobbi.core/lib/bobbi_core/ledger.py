@@ -22,6 +22,14 @@ MAX_AUDIT_ROWS = 4096
 _AUDIT_PRUNE_INTERVAL = 128
 
 
+def valid_probe_method(method, coverage):
+    return (type(method) is str and type(coverage) is str and (method, coverage) in {
+        ('ffprobe', 'bounded_demux'),
+        ('matroska_container_header', 'prefix_to_first_cluster'),
+        ('mp4_container_header', 'moov_and_mdat'),
+    })
+
+
 def encode(value):
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(raw.encode("utf-8")) > 128 * 1024:
@@ -235,9 +243,8 @@ class Ledger:
             raise ValueError("Complete bounded media qualification required")
         if method_fields <= set(evidence):
             method,coverage=evidence['probe_method'],evidence['probe_coverage']
-            if (type(method) is not str or type(coverage) is not str or (method,coverage) not in
-                    {('ffprobe','bounded_demux'),('matroska_container_header','prefix_to_first_cluster')}
-                    or (method=='matroska_container_header' and 'media_profile' in evidence)):
+            if (not valid_probe_method(method, coverage)
+                    or (method != 'ffprobe' and 'media_profile' in evidence)):
                 raise ValueError('Recognized bounded probe method and coverage required')
         if 'media_profile' in evidence:
             from bobbi_core.release_media_profile import checked_profile

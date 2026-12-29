@@ -88,6 +88,51 @@ def test_disabled_optional_capabilities_are_never_called(setup):
     session.close()
 
 
+@pytest.mark.parametrize('state', ['missing', 'empty', 'relative', 'gone', 'loader', 'timeout', 'ready'])
+def test_optional_demuxer_is_checked_once_and_missing_capability_leaves_profiles_idle(
+        setup, tmp_path, monkeypatch, state):
+    import json
+    import sys
+    from bobbi_core import media_probe
+    config = dict(setup.config, schema=1, enabled=True)
+    config.pop('ffprobe')
+    if state != 'missing':
+        config['ffprobe'] = {'empty': '', 'relative': 'unknown-tool', 'gone': str(tmp_path / 'gone')}.get(
+            state, sys.executable)
+    path = tmp_path / 'preparation.json'
+    path.write_text(json.dumps(config))
+    calls = []
+
+    def version(args, **kwargs):
+        assert args == [sys.executable, '-version']
+        assert kwargs['timeout'] <= 2 and kwargs['stdin'] == kwargs['stdout'] == kwargs['stderr'] == subprocess.DEVNULL
+        calls.append(args)
+        if state == 'timeout':
+            raise subprocess.TimeoutExpired(args, kwargs['timeout'])
+        return SimpleNamespace(returncode=127 if state == 'loader' else 0)
+
+    monkeypatch.setattr(subprocess, 'run', version)
+    session = Session(setup.root, preparation_host.configuration(path), Lease(setup.accounts, setup.scope),
+        lambda: False, lambda _: None, lock_factory=InstanceLock, owner_call=lambda _: None,
+        subtitle_exporter=lambda *args: None)
+    try:
+        assert len(calls) == int(state in ('ready', 'loader', 'timeout'))
+        qualifier = session.worker.qualifier
+        assert qualifier.binary == (sys.executable if state == 'ready' else None)
+        assert qualifier.inspect is media_probe.qualification_probe
+        if state == 'ready':
+            assert session.profile_work.qualifier.binary == sys.executable
+            assert session.profile_work.qualifier.inspect is media_probe.probe
+        else:
+            assert session.profile_work.qualifier is None
+            session.playing = False
+            session.profile_work.allowed = lambda: pytest.fail('profile capability unavailable')
+            assert session.profile_work.next_action() is None
+            assert not session.queue.db.execute('SELECT * FROM media_profile_refresh').fetchall()
+    finally:
+        session.close()
+
+
 def test_real_session_keeps_explicit_pairing_and_the_pinned_ce_font_tool(setup, tmp_path):
     seen = []
     config = dict(setup.config, torrserver_pairing_file=str(tmp_path / 'pairing'),

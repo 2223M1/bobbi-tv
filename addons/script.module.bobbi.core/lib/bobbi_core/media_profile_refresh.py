@@ -21,7 +21,8 @@ class MediaProfileRefresh:
         self.queue, self.provider, self.qualifier, self.allowed = queue, provider, qualifier, allowed
         self.pending = None
         install_extension(queue.ledger, KEY, 1, DDL)
-        self._rearm_changed_policy()
+        if qualifier is not None:
+            self._rearm_changed_policy()
 
     def _rearm_changed_policy(self):
         # A fixed validator may now understand previously unsupported facts.
@@ -58,7 +59,9 @@ class MediaProfileRefresh:
         self.queue.ledger._audit('media_profile_refresh', plan['resource'], dict(state=state, attempts=plan['attempts']))
 
     def next_action(self):
-        if self.pending is not None or self.allowed() is not True:
+        # Container-only metadata cannot establish release equivalence.
+        # Preserve retry counts for a later session with full demux available.
+        if self.qualifier is None or self.pending is not None or self.allowed() is not True:
             return None
         rows = self.queue.db.execute('''SELECT b.resource,b.task,p.payload,f.attempts FROM prepared_bindings b
             JOIN resources r ON r.id=b.resource

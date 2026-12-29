@@ -37,6 +37,80 @@ def track(codec=b'V_MPEG4/ISO/AVC',width=1920,height=1080,extra=b'',video_extra=
         +elem(0xe0,integer(0xb0,width)+integer(0xba,height)+video_extra)+extra)
 
 
+def audio_track(number=2, codec=b'A_EAC3', enabled=1, channels=6, rate=48000):
+    audio = integer(0x9f, channels) + elem(0xb5, struct.pack('>d', rate))
+    return elem(0xae, integer(0xd7, number) + integer(0x83, 2) + integer(0xb9, enabled)
+                + elem(0x86, codec) + elem(0xe1, audio))
+
+
+def dolby_mapping(fourcc=b'dvvC', extra=b'', length=24):
+    record = bytes.fromhex('0100103510') + bytes(19)
+    return elem(0x41e4, elem(0x41a4, b'Dolby Vision configuration') + elem(0x41e7, fourcc)
+                + elem(0x41ed, record[:length]) + extra)
+
+
+@pytest.mark.parametrize('mapping', [b'', dolby_mapping(), dolby_mapping(b'dvcC', integer(0x41f0, 0))])
+def test_native_4k_hevc_multilingual_tracks_need_one_range_and_no_external_process(mapping, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail('Native probe called the ffprobe bridge')
+
+    monkeypatch.setattr(media, '_probe', forbidden)
+    video = track(b'V_MPEGH/ISO/HEVC', 3840, 2160, integer(0x55ee, 0) + mapping)
+    subtitles = b''.join(elem(0xae, integer(0xd7, n) + integer(0x73c5, n)
+                              + integer(0x83, 17) + elem(0x86, b'S_TEXT/ASS')
+                              + elem(0x22b59c, b'eng') + integer(0x88, 0) + integer(0x55aa, 0)
+                              + elem(0x6d80, elem(0x6240, elem(0x5034)))) for n in range(4, 50))
+    tracks = video + audio_track() + audio_track(3, b'A_AAC', channels=2) + subtitles
+    ebml = elem(mkv.EBML, elem(0x4282, b'matroska') + integer(0x4285, 4))
+    metadata = info() + elem(mkv.TRACKS, tracks) + chapters()
+    cluster_size = 4 * 1024**2
+    body = metadata + head(mkv.CLUSTER, cluster_size)
+    prefix = ebml + head(mkv.SEGMENT, len(body) + cluster_size) + body
+    calls = []
+
+    def read(start, end):
+        calls.append((start, end))
+        yield prefix.ljust(end + 1, b'\x00')[start:end + 1]
+
+    result = media.qualification_probe(None, len(prefix) + cluster_size, read)
+    assert result['method'] == 'matroska_container_header'
+    assert result['coverage'] == 'prefix_to_first_cluster' and result['duration'] == 1500
+    assert result['chapters_checked'] and result['attachments_bytes'] == 0
+    assert result['requests'] == len(calls) == 1 and result['read_bytes'] <= 65536
+    assert result['streams'] == [
+        dict(codec_type='video', codec_name='hevc', width=3840, height=2160),
+        dict(codec_type='audio', codec_name='eac3', channels=6, sample_rate='48000'),
+        dict(codec_type='audio', codec_name='aac', channels=2, sample_rate='48000')]
+
+
+@pytest.mark.parametrize('audio', [
+    audio_track(codec=b'A_UNKNOWN'), audio_track(enabled=0), audio_track(channels=0),
+    audio_track(rate=100), elem(0xae, integer(0xd7, 2) + integer(0x83, 2) + elem(0x86, b'A_EAC3'))])
+def test_native_ambiguous_or_disabled_audio_cannot_grant_audio_evidence(audio):
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + audio), attachments=0)
+    result = mkv.inspect_headers(source.budget(), 0, native=True)
+    assert [s['codec_type'] for s in result['streams']] == ['video']
+
+
+@pytest.mark.parametrize('mapping', [
+    dolby_mapping(b'abcd'), dolby_mapping(length=10), dolby_mapping(extra=integer(0x41f0, 3)),
+    dolby_mapping(extra=elem(0x41e7, b'dvcC')), dolby_mapping() + dolby_mapping(),
+    dolby_mapping() + integer(0x55ee, 1), elem(0x41e4)])
+def test_native_rejects_unknown_duplicate_or_per_block_data(mapping):
+    video = track(codec=b'V_MPEGH/ISO/HEVC', extra=mapping)
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, video), attachments=0)
+    with pytest.raises(mkv.UnsupportedLayout):
+        mkv.inspect_headers(source.budget(), 0, native=True)
+
+
+def test_native_dolby_configuration_requires_hevc_and_leaves_legacy_parser_unchanged():
+    for codec, native in [(b'V_MPEG4/ISO/AVC', True), (b'V_MPEGH/ISO/HEVC', False)]:
+        video = track(codec=codec, extra=dolby_mapping())
+        source = Sparse(metadata=info() + elem(mkv.TRACKS, video))
+        with pytest.raises(mkv.UnsupportedLayout):
+            mkv.inspect_headers(source.budget(), 0, native=native)
+
+
 def chapters(ordered=None,extra=b'',atom_extra=b'',start=0,end=None,nested=b''):
     atom=integer(0x73c4,1)+integer(0x91,start)+atom_extra+nested
     if end is not None:atom+=integer(0x92,end)
@@ -270,7 +344,6 @@ def test_real_large_attachment_fixture_header_facts_match_actual_ffprobe(tmp_pat
 def test_worker_injection_preserves_profile_and_direct_subtitle_paths():
     text=(ROOT/'addons/script.module.bobbi.core/lib/bobbi_core/preparation_host.py').read_text(encoding='utf-8')
     assert 'inspect=qualification_probe' in text
-    assert "profile_qualifier = CloudQualifier(c['ffprobe'], c['cd2_endpoint'], c['download_capability'],\n                                          lambda: cancelled() or self.playing)" in text
     from bobbi_core.cloud_qualifier import CloudQualifier
     assert CloudQualifier.__init__.__defaults__[-1] is media.probe
     direct=(ROOT/'addons/script.module.bobbi.core/lib/bobbi_core/direct_cloud_io.py').read_text(encoding='utf-8')

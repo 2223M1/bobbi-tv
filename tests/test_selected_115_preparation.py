@@ -216,8 +216,8 @@ def test_repeat_selection_of_uncertain_transfer_never_reissues_cloud_mutation(sc
     assert sent == [('magnet:?xt=urn:btih:' + HASH, DEST)]
 
 
-@pytest.mark.parametrize('version', ['MatriX.144.1', 'MatriX.147'])
-def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, version):
+@pytest.mark.parametrize('version,native', [('MatriX.144.1', False), ('MatriX.147', False), ('MatriX.147', True)])
+def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, version, native):
     s, service = scene, scene.service
     service.torrent_session.version = version
     s.select()
@@ -247,6 +247,23 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
     qualifier = CloudQualifier('fixture', 'http://127.0.0.1:19798', 'GetDownloadUrlPath',
         inspect=lambda *a: dict(duration=1900, read_bytes=200, probe_sha256='f' * 64,
                                streams=[dict(codec_type='video', codec_name='hevc')]))
+    if native:
+        from bobbi_core import matroska_qualification as mkv, media_probe
+        from test_matroska_qualification import audio_track, dolby_mapping, elem, head, info, track
+        from test_ce_cloud_ebml_directory import Response
+        size = FILES[0]['length']
+        video = track(b'V_MPEGH/ISO/HEVC', 3840, 2160, dolby_mapping())
+        metadata = info(1900) + elem(mkv.TRACKS, video + audio_track())
+        prefix = elem(mkv.EBML, elem(0x4282, b'matroska')) + mkv.SEGMENT.to_bytes(4, 'big') + b'\xff'
+        raw = (prefix + metadata + head(mkv.CLUSTER, 1024)).ljust(size, b'\0')
+
+        def get(url, **kwargs):
+            assert kwargs['headers']['Range'] == 'bytes=0-{}'.format(size - 1)
+            return Response(0, size - 1, data=raw)
+
+        provider.session = SimpleNamespace(get=get)
+        qualifier = CloudQualifier(None, 'http://127.0.0.1:19798', 'GetDownloadUrlPath',
+                                   inspect=media_probe.qualification_probe)
     qualifier.download_url = lambda *a: 'http://127.0.0.1:19798/fixture'
     worker = PreparationWorker(service.queue, provider, qualifier)
     for step, state in [('capacity', 'submitting'), ('submit', 'submitted'), ('poll', 'mapping'), ('qualify', 'ready')]:
@@ -260,6 +277,12 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
     assert s.client.call('prepare_selected', intent)['state'] == 'accepted'
     assert service.intake.take() is None and not worker.next_action()
     assert sent == [('magnet:?xt=urn:btih:' + HASH, DEST)]
+    if native:
+        record, = service.queue.ledger.records()
+        evidence = record['qualification']
+        assert evidence['probe_method'] == 'matroska_container_header'
+        assert evidence['video_codec'] == 'hevc' and evidence['duration'] == 1900
+        assert 'media_profile' not in evidence
     publish(service.queue, s.client.index_path, ACCOUNT, account_scope=s.scope)
     service.resolve_lane = ResolveLane(PreparedResolver(service.queue, ACCOUNT, provider))
     probe = ReadyProbe(s.media, verify=s.client.verified_entry)

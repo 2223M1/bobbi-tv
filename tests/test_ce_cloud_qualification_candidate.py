@@ -61,17 +61,20 @@ def test_candidate_hard_media_timeout_does_not_start_postchecks(scene):
     assert scene.provider.maps==1 and scene.provider.session.closed
 
 
-def test_narrow_method_cannot_generate_strong_profile_even_if_future_stream_fields_added(scene,monkeypatch):
+@pytest.mark.parametrize('method,coverage', [('matroska_container_header', 'prefix_to_first_cluster'),
+                                             ('mp4_container_header', 'moov_and_mdat')])
+def test_narrow_method_cannot_generate_strong_profile_even_if_future_stream_fields_added(scene,monkeypatch,method,coverage):
     from bobbi_core.cloud_qualifier import CloudQualifier
     from bobbi_core import release_media_profile
     def forbidden(*args):pytest.fail('Narrow facts attempted media_profile')
     monkeypatch.setattr(release_media_profile,'media_profile',forbidden)
     request=candidate.binding.load_bound_task(scene.path,EXPECTED,scene.config['account'],scene.config['destination'],lambda:True)
-    qualifier=CloudQualifier('binary',scene.config['cd2_endpoint'],scene.config['download_capability'],inspect=lambda *args:facts())
+    qualifier=CloudQualifier('binary',scene.config['cd2_endpoint'],scene.config['download_capability'],
+                            inspect=lambda *args:facts(method=method, coverage=coverage))
     result=qualifier(scene.provider,request)
     assert result and result['qualification']['video_codec']=='hevc'
     assert 'media_profile' not in result['qualification']
-    assert (result['qualification']['probe_method'],result['qualification']['probe_coverage'])==('matroska_container_header','prefix_to_first_cluster')
+    assert (result['qualification']['probe_method'],result['qualification']['probe_coverage'])==(method,coverage)
     qualifier.inspect=lambda *args:facts(coverage='unknown')
     assert qualifier(scene.provider,request) is None
 
@@ -103,11 +106,12 @@ def evidence(method=None):
     value=dict(file_id='file',bytes=1000000,version_key='release',source_binding=True,
         read_bytes=1024,probe_sha256='a'*64,duration=600.0,video_codec='hevc')
     if method:
-        value.update(probe_method=method,probe_coverage='prefix_to_first_cluster' if method=='matroska_container_header' else 'bounded_demux')
+        value.update(probe_method=method,probe_coverage={'matroska_container_header':'prefix_to_first_cluster',
+            'mp4_container_header':'moov_and_mdat', 'ffprobe':'bounded_demux'}[method])
     return value
 
 
-@pytest.mark.parametrize('method',[None,'ffprobe','matroska_container_header'])
+@pytest.mark.parametrize('method',[None,'ffprobe','matroska_container_header','mp4_container_header'])
 def test_ledger_persists_fixed_method_pair_in_same_ready_transaction_and_audit(tmp_path,method):
     from bobbi_core.ledger import Ledger
     with Ledger(tmp_path/'ledger.sqlite') as ledger:
@@ -125,6 +129,8 @@ def test_ledger_persists_fixed_method_pair_in_same_ready_transaction_and_audit(t
 @pytest.mark.parametrize('extra',[{'probe_method':'ffprobe'}, {'probe_coverage':'bounded_demux'},
     {'probe_method':None,'probe_coverage':None}, {'probe_method':'unknown','probe_coverage':'bounded_demux'},
     {'probe_method':'matroska_container_header','probe_coverage':'prefix_to_first_cluster','media_profile':{}},
+    {'probe_method':'mp4_container_header','probe_coverage':'moov_and_mdat','media_profile':{}},
+    {'probe_method':'mp4_container_header','probe_coverage':'bounded_demux'},
     {'probe_method':{},'probe_coverage':'bounded_demux'}])
 def test_ledger_rejects_bad_pair_and_header_profile_without_ready_mutation(tmp_path,extra):
     from bobbi_core.ledger import Ledger

@@ -20,6 +20,9 @@ SEEKHEAD, CUES, TAGS = 0x114d9b74, 0x1c53bb6b, 0x1254c367
 SKIP = {0xec, 0xbf}  # Void / CRC, not timing or track declarations.
 CODECS = {'V_MPEG4/ISO/AVC':'h264', 'V_MPEGH/ISO/HEVC':'hevc', 'V_AV1':'av1',
           'V_VP9':'vp9', 'V_VP8':'vp8', 'V_MPEG2':'mpeg2video', 'V_FFV1':'ffv1'}
+AUDIO_CODECS = {b'A_AAC': 'aac', b'A_AC3': 'ac3', b'A_EAC3': 'eac3', b'A_DTS': 'dts',
+                b'A_TRUEHD': 'truehd', b'A_FLAC': 'flac', b'A_OPUS': 'opus',
+                b'A_VORBIS': 'vorbis', b'A_MPEG/L3': 'mp3', b'A_MPEG/L2': 'mp2'}
 TRACK_FIELDS = {0xd7,0x73c5,0x83,0xb9,0x88,0x55aa,0x55ab,0x55ac,0x55ad,0x55ae,0x55af,
                 0x9c,0x6de7,0x6df8,0x23e383,0x234e7a,0x536e,0x22b59c,0x22b59d,
                 0x86,0x63a2,0x258688,0x7446,0x3a9697,0x3b4040,0x26b240,0xaa,
@@ -63,8 +66,12 @@ def floating(data):
 
 
 class Headers:
-    def __init__(self, budget, minimum_attachments):
+    def __init__(self, budget, minimum_attachments, native=False):
         self.budget, self.minimum_attachments = budget, minimum_attachments
+        self.native = native
+        # Multi-language releases can have dozens of TrackEntry records. The
+        # track count, byte limits and per-element cancellation checks still apply.
+        self.element_limit = 4096 if native else 512
         self.elements = self.metadata_bytes = self.atoms = 0
         self.chapter_times = ()
         self.initial_requests,self.initial_bytes=budget.requests,budget.count
@@ -129,7 +136,7 @@ class Headers:
         while offset<len(data):
             self.budget.guard()
             self.elements+=1
-            if self.elements>512:
+            if self.elements>self.element_limit:
                 unsupported()
             ident,width,_=vint(data,offset,4,True)
             self.last_element=ident
@@ -173,8 +180,44 @@ class Headers:
             unsupported()
         return duration
 
+    def dolby_configuration(self, data):
+        # dvcC/dvvC describe the existing HEVC track. Accept only the static
+        # configuration, never a mapping for per-packet BlockAdditional data.
+        fields = {}
+        for key, value in self.children(data, 2):
+            if key in SKIP:
+                continue
+            if key not in {0x41f0, 0x41a4, 0x41e7, 0x41ed} or key in fields:
+                unsupported('BLOCK_ADDITION_UNSUPPORTED')
+            fields[key] = value
+        record = fields.get(0x41ed, b'')
+        if (fields.get(0x41e7) not in (b'dvcC', b'dvvC')
+                or uint(fields.get(0x41f0, b'\x00')) != 0
+                or len(record) != 24 or record[0] != 1):
+            unsupported('BLOCK_ADDITION_UNSUPPORTED')
+
+    def audio_track(self, values):
+        # Direct cloud playback needs an enabled audio stream. Do not infer
+        # one from a track label or from Matroska's default channel count.
+        codec = AUDIO_CODECS.get(values.get(0x86))
+        if not codec or 0xe1 not in values or uint(values.get(0xb9, b'\x01')) != 1:
+            return None
+        fields = {}
+        for key, value in self.children(values[0xe1], 2):
+            if key in SKIP:
+                continue
+            if key not in {0xb5, 0x78b5, 0x9f, 0x6264, 0x52f1} or key in fields:
+                return None
+            fields[key] = value
+        if 0x9f not in fields or 0xb5 not in fields:
+            return None
+        channels, rate = uint(fields[0x9f]), floating(fields[0xb5])
+        if 1 <= channels <= 64 and 8000 <= rate <= 768000 and rate.is_integer():
+            return dict(codec_type='audio', codec_name=codec, channels=channels, sample_rate=str(int(rate)))
+        return None
+
     def tracks(self,data):
-        videos, numbers=[],set()
+        videos, audio, numbers=[],[],set()
         count=0
         for ident,entry in self.children(data):
             if ident in SKIP: continue
@@ -186,7 +229,7 @@ class Headers:
             values={}
             for key,value in self.children(entry,1):
                 if key in SKIP: continue
-                if key not in TRACK_FIELDS and key!=0x6d80:
+                if key not in TRACK_FIELDS and key!=0x6d80 and not (self.native and key==0x41e4):
                     unsupported('TRACK_FIELD_UNSUPPORTED')
                 if key in values:
                     unsupported('TRACK_FIELD_DUPLICATE')
@@ -215,6 +258,14 @@ class Headers:
             if 0x55ee in values and uint(values[0x55ee])!=0:
                 self.last_element=0x55ee
                 unsupported('BLOCK_ADDITION_UNSUPPORTED')
+            if 0x41e4 in values:
+                if kind != 1 or values.get(0x86) != b'V_MPEGH/ISO/HEVC':
+                    unsupported('BLOCK_ADDITION_UNSUPPORTED')
+                self.dolby_configuration(values[0x41e4])
+            if self.native and kind == 2:
+                stream = self.audio_track(values)
+                if stream:
+                    audio.append(stream)
             if kind!=1: continue
             if uint(values.get(0xb9,b'\x01'))!=1 or 0x86 not in values or 0xe0 not in values:
                 unsupported()
@@ -235,7 +286,7 @@ class Headers:
             videos.append(dict(codec_type='video',codec_name=codec,width=width,height=height))
         if len(videos)!=1:
             unsupported()
-        return videos
+        return videos + audio
 
     def encoding_diagnostic(self,kind_data,data):
         result=dict(complete=False,track_type=None,container_ids=[],encodings=[])
@@ -416,8 +467,8 @@ class Headers:
                     chapters_checked=CHAPTERS in covered)
 
 
-def inspect_headers(budget,minimum_attachments):
-    headers=Headers(budget,minimum_attachments)
+def inspect_headers(budget,minimum_attachments,native=False):
+    headers=Headers(budget,minimum_attachments,native=native)
     try:
         return headers.inspect()
     except UnsupportedLayout as error:

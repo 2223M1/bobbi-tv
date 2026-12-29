@@ -33,11 +33,32 @@ def _endpoint(value):
     return value.rstrip('/')
 
 
+def _optional_ffprobe(path):
+    """Only a private local setting can select a demuxer. No auto-discovery.
+
+    Executable permission alone cannot detect a missing shared library. Check
+    once per session, before any provider request, without media or credentials.
+    """
+    import os
+    import subprocess
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None
+    try:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            completed = subprocess.run([path, '-version'], timeout=2, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if completed.returncode == 0:
+                return path
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def configuration(path):
     value = json.loads(_private(path))
     required = {'schema', 'enabled', 'cd2_endpoint', 'cd2_token_file', 'account',
-                'destination', 'ffprobe', 'download_capability', 'torrserver_endpoint'}
-    optional = {'cd2_login_file', 'tmdb_proxy', 'torrserver_pairing_file', 'tmdb_api_key_file',
+                'destination', 'download_capability', 'torrserver_endpoint'}
+    optional = {'ffprobe', 'cd2_login_file', 'tmdb_proxy', 'torrserver_pairing_file', 'tmdb_api_key_file',
                 'jackett_endpoint', 'jackett_api_key_file', 'font_tool', 'font_native_directory',
                 'playback_transport', 'font_decoder', 'font_cache_directory', 'font_work_directory'}
     if (not isinstance(value, dict) or set(value) - required - optional or required - set(value)
@@ -419,7 +440,8 @@ class Session:
         self.ledger = self.resources.enter_context(Ledger(state / 'resources.sqlite'))
         self.queue, self.intake = PreparationQueue(self.ledger), Intake(self.ledger)
         from .media_probe import qualification_probe
-        qualifier = CloudQualifier(c['ffprobe'], c['cd2_endpoint'], c['download_capability'], cancelled,
+        binary = _optional_ffprobe(c.get('ffprobe'))
+        qualifier = CloudQualifier(binary, c['cd2_endpoint'], c['download_capability'], cancelled,
                                    inspect=qualification_probe)
         store = SubtitleStore(self.ledger, state / 'subtitles', metadata_cache=self.metadata_cache,
                               release_matcher=matching_chinese_sidecars)
@@ -452,8 +474,8 @@ class Session:
             font_allowed, exporter=self.subtitle_exporter, commit=self.lease.commit))
         self.resources.callback(self.font_preflight.close)
         self.worker = PreparationWorker(self.queue, self.provider, qualifier)
-        profile_qualifier = CloudQualifier(c['ffprobe'], c['cd2_endpoint'], c['download_capability'],
-                                          lambda: cancelled() or self.playing)
+        profile_qualifier = (CloudQualifier(binary, c['cd2_endpoint'], c['download_capability'],
+                                            lambda: cancelled() or self.playing) if binary else None)
         self.profile_work = MediaProfileRefresh(self.queue, self.provider, profile_qualifier,
                                                 lambda: self.lease.valid() and not self.playing)
         protection = PreparedProtection(self.ledger)
