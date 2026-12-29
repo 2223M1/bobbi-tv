@@ -187,41 +187,13 @@ def history_digest(data):
 
 
 def history_torrent_identity(data):
-    """The public file fields and the selected torrent tuple must agree."""
-    from bobbi_core.playback_request import torrent_file_identity
-    from bobbi_core.torrent_subtitles import checked_context
-    try:
-        metadata = data['_torrent']
-        # Build from the aliases so the same strict integer, hash and path
-        # checks apply to both representations (True must not equal file 1).
-        identity = torrent_file_identity(data['info_hash'], data['file_id'], data['torrent_path'],
-                                         data.get('torrent_file_bytes', metadata['file']['length']))
-        checked_context(metadata, identity)
-    except (KeyError, TypeError, ValueError):
-        return None
-    return identity
+    from bobbi_core.playback_request import selected_torrent_identity
+    return selected_torrent_identity(data)
 
 
 def local_stream_path(data):
-    """Project a verified local TorrServer URL to Kodi's queryless file key.
-
-    This key is not a playback credential. Callers must independently check
-    the full file tuple and the current playback request or history owner.
-    """
-    from ipaddress import ip_address
-    from urllib.parse import quote, urlsplit
-    try:
-        url = data['url']
-        parsed = urlsplit(url)
-        if (parsed.scheme not in ('http', 'https') or not parsed.port or '@' in parsed.netloc
-                or not (parsed.hostname == 'localhost' or ip_address(parsed.hostname).is_loopback)):
-            return None
-        base = f'{parsed.scheme}://{parsed.netloc}/stream/{quote(data["torrent_path"])}'
-        if url == f'{base}?link={data["info_hash"]}&index={data["file_id"]}&play':
-            return base
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return None
-    return None
+    from bobbi_core.playback_request import local_stream_path as path
+    return path(data)
 
 
 RAIL_STATES = frozenset(('loading', 'ready', 'empty', 'stale', 'error', 'auth_required'))

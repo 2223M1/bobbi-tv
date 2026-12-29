@@ -52,10 +52,15 @@ class PreparedResolver:
             return False
         parent = item['cloud_path'].rsplit('/', 1)[0]
         directory = self.provider.identified_files(parent)
-        values = [row for row in directory
-                  if row.get('file_id') == item['file_id'] and row.get('path') == item['cloud_path']
-                  and row.get('bytes') == item['bytes'] and not row.get('directory') and not row.get('forbidden')]
-        if len(values) != 1 or self.provider.account_scope() != self.account:
+        # Both the CD2 address and the mount open by path. Filtering on ID
+        # first would hide a second object now reachable at the same path.
+        matches = [row for row in directory if row.get('path') == item['cloud_path']]
+        if len(matches) != 1:
+            return False
+        video = matches[0]
+        if (video.get('file_id') != item['file_id'] or type(video.get('bytes')) is not int
+                or video['bytes'] != item['bytes'] or video.get('directory') or video.get('forbidden')
+                or self.provider.account_scope() != self.account):
             return False
         if plan['body'].get('probe_only'):
             # Readiness checks are repeated during the wait. Only the final
@@ -65,10 +70,10 @@ class PreparedResolver:
             from .prepared_subtitles import siblings
             # The lane hands this plan back to the owner only after the worker
             # completes. Do not send filenames, credentials or URLs through IPC.
-            plan['siblings'] = siblings(values[0], directory)
+            plan['siblings'] = siblings(video, directory)
         if self.address is None:
             return True
-        url = self.address(self.provider, values[0])
+        url = self.address(self.provider, video)
         if self.provider.account_scope() != self.account:
             return False
         return {'playback_url': url}

@@ -1,6 +1,7 @@
 """One opt-in admission from stock Kodi to the account's prepared-file ledger."""
 from copy import deepcopy
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
 
@@ -32,6 +33,7 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
     # The resolver fixture substitutes only its own transport. Restore the
     # actual prepared client before starting the post-AV worker.
     monkeypatch.setattr(preparation_client, 'call', bound_call)
+    monkeypatch.setattr('bobbi_platform.host.Runtime', lambda *_: SimpleNamespace(close=lambda: None))
     bridge = Host(tmp_path / 'bridge', plugin_root=tmp_path, profile_current=actor.host.check_profile)
     request.addfinalizer(bridge.runtime.close)
     bridge.accounts = ready.accounts
@@ -245,17 +247,23 @@ def test_resident_rechecks_while_the_advance_waits_for_admission(rolling, ready,
 
 
 @pytest.mark.parametrize('route', [
-    'bt', 'successor', 'no_av', 'disabled', 'local', 'unreserved', 'forged_successor', 'manual_file'])
+    'bt', 'successor', 'no_av', 'disabled', 'local', 'unreserved', 'forged_successor', 'manual_file',
+    'remote_address', 'wrong_index'])
 def test_rolling_from_local_bt_needs_separate_opt_in_and_verified_playback(rolling, route, monkeypatch):
     p = rolling
     monkeypatch.setattr(p.actor, '_attach_seek_gate', lambda *_: None)
     video, torrent = p.playback['video_context'], p.playback['_torrent']
     file = torrent['file']
+    url = f'http://127.0.0.1:8090/stream/{quote(file["path"])}?link={HASH}&index={file["id"]}&play'
+    if route == 'remote_address':
+        url = url.replace('127.0.0.1', 'media.example')
+    elif route == 'wrong_index':
+        url = url.replace('&index=', '&index=9')
     p.playback.clear()
     p.playback.update(mode='tv', request_id=RID, ids=dict(tmdb_id=1), title='Series', source_title='Series S01',
         tv_data=dict(season=1, episode=1), _account=deepcopy(p.product.account), selection_policy='exact',
         file_evidence='USER_CONFIRMED_FILE' if route == 'manual_file' else 'AUTO_VERIFIED_FILE',
-        url='http://127.0.0.1:8090/stream/selected', resolved_backend='local_torrserver',
+        url=url, resolved_backend='local_torrserver',
         _torrent=torrent, info_hash=HASH, file_id=file['id'], torrent_path=file['path'])
     if route in ('successor', 'forged_successor'):
         p.playback.update(video_context=video, _next_transport='bt', _bt_next_selected=video['selected'],

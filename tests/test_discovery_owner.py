@@ -1,5 +1,6 @@
 """Live admission goes to the actual resident player and stays read-only."""
 import sys
+from urllib.parse import quote
 
 import pytest
 
@@ -22,7 +23,8 @@ def torrent(rolling, monkeypatch):
     p.playback.clear()
     p.playback.update(mode='tv', request_id=RID, ids=dict(tmdb_id=1), title='Series', source_title='Series S01',
         tv_data=dict(season=1, episode=1), _account=dict(p.product.account), selection_policy='exact',
-        file_evidence='AUTO_VERIFIED_FILE', url='http://127.0.0.1:8090/stream/selected',
+        file_evidence='AUTO_VERIFIED_FILE',
+        url=f'http://127.0.0.1:8090/stream/{quote(file["path"])}?link={HASH}&index={file["id"]}&play',
         resolved_backend='local_torrserver', _torrent=metadata, info_hash=HASH,
         file_id=file['id'], torrent_path=file['path'])
     p.start('bt')

@@ -71,6 +71,19 @@ def test_real_mounted_bool_contract_still_works(flow, outcome):
     assert flow.addresses == []
 
 
+@pytest.mark.parametrize('mode', ['http', 'mount', 'probe'])
+@pytest.mark.parametrize('other', [dict(file_id='another'), dict(bytes=999), dict(directory=True), dict(forbidden=True)])
+def test_path_must_be_unique_before_other_file_filters(flow, mode, other):
+    if mode == 'mount':
+        flow.resolver.address = None
+    if mode == 'probe':
+        flow.request['probe_only'] = True
+    flow.provider.rows.append(dict(flow.provider.rows[0], **other))
+    proof, result = finish_io(flow)
+    assert proof is False and result == {'state': 'unavailable'}
+    assert not flow.addresses and not flow.queue.ledger.get(flow.resource)['active_lease']
+
+
 @pytest.mark.parametrize('value', [True, 1, 'yes', {'ready': True}, {},
     {'playback_url': URL, 'extra': True}, {'playback_url': None},
     {'playback_url': 'https://example.com/file'},

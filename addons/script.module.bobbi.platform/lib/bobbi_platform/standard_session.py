@@ -249,8 +249,7 @@ class StandardSession:
             return None
         data = row['data']
         if not data.get('prepared_resource_id'):
-            if (row.get('offline_115') or not (row.get('verified_bt_successor')
-                    or row.get('torrent_selection') == 'bt:' + str(data.get('info_hash')))):
+            if row.get('offline_115') or not self._verified_local_torrent(row):
                 return None
             return playback_intent(data)
         from bobbi_core.prepared_transport import verified_playback
@@ -536,11 +535,33 @@ class StandardSession:
             row['history_error'] = True
 
     @staticmethod
-    def _verified_for_next(row):
+    def _verified_local_torrent(row):
+        """The observed URL and file must belong to this resident's selection."""
+        from bobbi_core.playback_request import local_stream_path, selected_torrent_identity
+        from bobbi_core.prepared_transport import exact_local_request
         data = row['data']
-        if data.get('prepared_resource_id') and data.get('video_context') is not None:
+        if (not exact_local_request(row) or data.get('file_evidence') != 'AUTO_VERIFIED_FILE'
+                or not selected_torrent_identity(data)):
+            return False
+        source, ticket = data['info_hash'], row.get('torrent_selection', '')
+        transport = (isinstance(ticket, str) and ticket.startswith('transport:')
+                     and (row.get('local_bt') or row.get('source_info_hash') == source))
+        if not (row.get('verified_bt_successor') is True or ticket == 'bt:' + source or transport):
+            return False
+        if local_stream_path(data):
+            return True
+        # The paired local helper omits the path, but fixes the endpoint and
+        # uses the exact inspected file ID. A configured backend names the file.
+        from .torrserver import ENDPOINT
+        return data.get('url') == f'{ENDPOINT}/stream?link={source}&index={data["file_id"]}&play'
+
+    def _verified_for_next(self, row):
+        data = row['data']
+        if data.get('prepared_resource_id'):
             from bobbi_core.prepared_transport import verified_playback
             return verified_playback(row)
+        if data.get('resolved_backend') == 'local_torrserver':
+            return self._verified_local_torrent(row)
         return True
 
     def _preview(self, row):
