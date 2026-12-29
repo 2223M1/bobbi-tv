@@ -196,12 +196,13 @@ def _status(servers=False):
 
 class _NativeLogin:
     """Thin Host IPC adapter; account authority and credentials stay in Host."""
-    def __init__(self, body, expected):
+    def __init__(self, body, expected, *, send=None):
         self.body, self.expected, self.phase = body, expected, 'prepare'
+        self.send = send
 
     def _call(self, action, body, timeout=28):
         try:
-            return call(action, body, timeout=timeout)
+            return (self.send or call)(action, body, timeout=timeout)
         except PanError as error:
             phase = getattr(error, 'login_phase', None)
             if phase in ('confirm', 'exchange', 'identity'):
@@ -223,7 +224,7 @@ class _NativeLogin:
         return value
 
     def commit(self):
-        return call('pan_login_commit', self.body)
+        return (self.send or call)('pan_login_commit', self.body)
 
 
 _CANCEL_WAIT_CANCELLED = object()

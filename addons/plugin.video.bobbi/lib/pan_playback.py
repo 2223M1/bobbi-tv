@@ -21,8 +21,11 @@ def _entry_transport(transport=_CAPTURE_PLAYBACK):
     return transport
 
 
-def _select(request, account, call):
-    selected = call('standard_playback', dict(operation='select', request_id=request, account=account), timeout=2)
+def _select(request, account, call, *, after_login=None):
+    body = dict(operation='select', request_id=request, account=account)
+    if after_login is not None:
+        body['after_login'] = after_login
+    selected = call('standard_playback', body, timeout=2)
     if not isinstance(selected, dict) or selected.get('request_id') != request:
         raise PanError('PAN_SELECTION_CANCELLED')
 
@@ -120,6 +123,8 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             raise PanError('PAN_FILE_CHANGED')
         stable_locator = locator(file_ref) if file_ref is not None else selected_body['locator']
         if reservation is not None:
+            if reservation.get('after_login') is not None and reservation['file_ref'] != file_ref:
+                raise PanError('PAN_FILE_CHANGED')
             if file_ref is None or (reservation.get('object_id') is not None
                                    and reservation['object_id'] != file_ref['id']):
                 raise PanError('PAN_FILE_CHANGED')
@@ -330,7 +335,7 @@ def _prepare_and_play(transport, action, body, title, reservation):
     binding, _, call = transport
     handed = False
     try:
-        _select(request, account, call)
+        _select(request, account, call, after_login=reservation.get('after_login'))
         if not _prepare_ticket(action, body, request, title, call, binding):
             return False
         handed = True
@@ -365,23 +370,37 @@ def resume(params):
         matches = [row for row in rows if row['provider'] == ref['provider']]
         if len(matches) != 1:
             raise PanError('PAN_LOGIN_REQUIRED')
-        if matches[0]['account'].get('authenticated') is not True:
-            raise PanError('PAN_LOGIN_REQUIRED')
-        expected = scope(matches[0]['account'], authenticated=True)
+        row = matches[0]
+        expected = scope(row['account'], ref['provider'])
+        body = dict(history_id=identifier, request_id=uuid4().hex)
+        after_login = None
+        if not expected['authenticated']:
+            if ref.get('id') != identifier:
+                raise PanError('PAN_FILE_CHANGED')
+            if (ref['provider'] in SERVER_PROVIDERS
+                    or not {'qr_login', 'personal_play'} <= set(row.get('capabilities', ()))):
+                raise PanError('PAN_LOGIN_REQUIRED')
+            from bobbi_platform.playback_login import login_for_file
+            result = login_for_file(binding, call, xbmcgui.Dialog(), body['request_id'], expected,
+                original=ref['account_id'], current=lambda: _history_record(identifier, binding) == record)
+            if not result:
+                return False
+            expected, after_login = result
         if expected['account_id'] != ref['account_id']:
             raise PanError('PAN_ACCOUNT_CHANGED')
-        body = dict(history_id=identifier, request_id=uuid4().hex)
         if start_only:
             body['start_only'] = True
         # A previously saved Continue Watching URL can outlive completion.
         # Only actual EOF counts: a manual stop near the credits still resumes.
         restart = params.get('start_over') == 'true' or record.get('completion_reason') == 'NATURAL_EOF'
-        reservation = dict(account=expected, file_ref=ref,
+        reservation = dict(account=expected, file_ref=ref, after_login=after_login,
                            position=0 if restart else record['position'], **(
                                dict(from_history=True, restart=restart) if ref['provider'] in SERVER_PROVIDERS else {}))
         return _prepare_and_play(transport, 'pan_prepare_history_play', body,
                                  '从头播放' if start_only else '继续观看原文件', reservation)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+        if str(error) in ('PROFILE_CHANGED', 'PAN_SELECTION_CANCELLED'):
+            return False
         label = ('本地记录暂不可用，请从“我的文件”重新选择。'
                  if str(error).startswith('FILE_HISTORY_') else _failure(error))
         xbmcgui.Dialog().ok('未恢复原文件', label)

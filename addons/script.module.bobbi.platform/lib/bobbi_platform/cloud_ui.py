@@ -11,8 +11,9 @@ from .runtime import call
 
 class _LoginAdapter:
     """115 protocol stays separate; only the account owner can persist it."""
-    def __init__(self, flow, expected):
+    def __init__(self, flow, expected, *, send=None):
         self.flow, self.expected = flow, expected
+        self.send = send
         self.cancelled, self.lock, self._saved = Event(), Lock(), None
 
     @property
@@ -48,7 +49,7 @@ class _LoginAdapter:
             if self.cancelled.is_set() or self._saved is None:
                 raise CloudError('QR_FINISHED')
             value = self._saved
-        reply = call('account_install', dict(credentials=value, expected=self.expected))
+        reply = (self.send or call)('account_install', dict(credentials=value, expected=self.expected))
         validate_snapshot(reply, authenticated=True)
         return dict(state='committed')
 

@@ -98,6 +98,7 @@ def _register_share(rpc, choice, row, request_id):
 
 def _play(dialog, kind, address, binding):
     import xbmc
+    from uuid import uuid4
     from bobbi_platform.kodi import standard_handoff
     from bobbi_platform.playback import UnsupportedPlayback
     from bobbi_platform.runtime import bind_call
@@ -105,27 +106,19 @@ def _play(dialog, kind, address, binding):
     rpc = bind_call(binding.root() / 'runtime.json')
     binding.require_current()
     account = rpc('account_status', {})
+    request_id = uuid4().hex
+    selection = {}
     if kind == 'share115':
         if not account.get('authenticated'):
-            from bobbi_platform.pan_ui import login
-            if not dialog.yesno(_t('登录 115', 'Sign in to 115'),
-                                _t('使用 115 官方扫码登录后浏览本次分享？', 'Sign in with the official 115 app to browse this share?'),
-                                *action_labels('登录', 'Sign In')):
+            from bobbi_platform.playback_login import login_share
+            result = login_share(binding, rpc, dialog, request_id, account)
+            if not result:
                 return False
-            binding.require_current()
-            row = next((row for row in rpc('pan_status', {})['providers'] if row['provider'] == '115'), None)
-            if not row or not login(row, dialog):
-                return False
-            binding.require_current()
-            account = rpc('account_status', {})
-            if not account.get('authenticated'):
-                return False
+            account, selection['after_login'] = result
         picked = _share_choice(dialog, address, rpc, binding, account)
         if not picked:
             return False
 
-    from uuid import uuid4
-    request_id = uuid4().hex
     monitor = xbmc.Monitor()
 
     def control(operation, **values):
@@ -141,8 +134,8 @@ def _play(dialog, kind, address, binding):
     handoff = None
     opened = False
     try:
-        control('select', account=account)
-        if not ready():
+        selected = control('select', account=account, **selection)
+        if selected.get('request_id') != request_id or not ready():
             return False
         if kind == 'magnet':
             from bobbi_core.source_intake import magnet_hash

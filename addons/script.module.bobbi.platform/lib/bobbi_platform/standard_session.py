@@ -127,9 +127,19 @@ class StandardSession:
         self.current['data'].pop('_file_history_sequence', None)
         return {'accepted': True}
 
+    def can_select_after_login(self, generation):
+        # A completed or cancelled newer selection also invalidates the old
+        # QR window. Never retire another request to resume the older one.
+        return (type(generation) is int and generation == self.generation and not self.closed
+                and (self.current is None or self.current['state'] == 'retired'))
+
     def dispatch(self, body):
         operation = body.get('operation')
+        if operation == 'login_checkpoint':
+            return {'generation': self.generation} if self.can_select_after_login(self.generation) else {}
         if operation == 'select':
+            if 'after_login' in body and not self.can_select_after_login(body['after_login']):
+                return {}
             return self.select(body['request_id'], body['account'])
         if operation == 'register':
             return self.register(body['request_id'], body['data'])

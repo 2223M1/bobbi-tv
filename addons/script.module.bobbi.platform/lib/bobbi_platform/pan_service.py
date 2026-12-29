@@ -352,14 +352,19 @@ class PanService:
         finally:
             attempt.lock.release()
 
-    def commit(self, provider, attempt_id):
+    def commit(self, provider, attempt_id, *, original_account=None):
         with self.lock:
             self._prune()
             attempt = self._find(provider, attempt_id)
             if attempt.state == 'committed':
+                if original_account is not None and attempt.result['account_id'] != original_account:
+                    raise PanError('PAN_ACCOUNT_CHANGED')
                 return attempt.view()
             if not self._live(attempt) or attempt.state != 'ready':
                 raise PanError('PAN_LOGIN_NOT_READY')
+            if original_account is not None and (attempt.expected['authenticated']
+                    or self.accounts._checked(provider, attempt.saved)[0] != original_account):
+                raise PanError('PAN_ACCOUNT_CHANGED')
             result = self.accounts.install(attempt.saved, attempt.expected)
             attempt.result, attempt.saved, attempt.state = result, None, 'committed'
             return attempt.view()
@@ -986,6 +991,10 @@ class PanService:
             return self.begin(body['provider'], body['attempt'], body['expected'], supplied=body['secret'])
         if action == 'pan_login_begin' and fields == {'provider', 'attempt', 'expected'}:
             return self.begin(body['provider'], body['attempt'], body['expected'])
+        if action == 'pan_login_commit' and fields == {'provider', 'attempt', 'original_account'}:
+            if type(body['original_account']) is not str or not body['original_account']:
+                raise PanError('PAN_ACCOUNT_CHANGED')
+            return self.commit(body['provider'], body['attempt'], original_account=body['original_account'])
         if fields == {'provider', 'attempt'}:
             method = {'pan_login_poll': self.poll, 'pan_login_commit': self.commit,
                       'pan_login_cancel': self.cancel}.get(action)

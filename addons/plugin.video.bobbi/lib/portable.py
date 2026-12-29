@@ -225,6 +225,37 @@ def _control(window, action, body, *, timeout=None):
     return reply
 
 
+def _login_selected_share(window, source, provider, account):
+    from bobbi_platform.playback_login import login_share
+    session, transport = window.source_session, _transport(window)
+    if transport is None or not transport[0] or not callable(transport[2]):
+        return None
+    request = window.item_information['request_id']
+    epoch, key = session.epoch, session.key(source)
+    if provider == 'sharelib':
+        from bobbi_core.source_library import cancellation
+        captured = getattr(window, '_catalog_source', None)
+        if captured is None:
+            return None
+        revoked = cancellation(captured)
+    else:
+        from lib.clients.qqdocs_provider import enabled
+        revoked = lambda: not enabled()
+
+    def identity(card):
+        return (card.guid, card.url, card.title, card.size) if card else None
+
+    original = identity(source)
+
+    def current():
+        return (selection_current(window) and not window._source_closed.is_set()
+                and window.source_session is session and session.confirmed == key
+                and window.item_information.get('request_id') == request and not revoked()
+                and identity(source) == original == identity(session.inspect(epoch, key)))
+
+    return login_share(transport[0], transport[2], xbmcgui.Dialog(), request, account, current=current)
+
+
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
                    local_subtitle_origin='local'):
     if window._selection_locked or not selection_current(window):
@@ -237,13 +268,26 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
         expected = getattr(window, '_picker_account', None)
         if expected is not None and account != expected:
             raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
+        selection_args = {}
+        if (account.get('authenticated') is False and getattr(window, '_source_interacted', False)
+                and getattr(window, 'source_session', None) and not (pack_select or subtitle_download or local_subtitle)
+                and str(getattr(source, 'guid', '')).startswith(('qqdocs:', 'sharelib:'))):
+            from lib.clients.catalog_providers import provider_for
+            provider = provider_for(source)
+            if provider not in ('qqdocs', 'sharelib'):
+                raise ValueError('PLAYBACK_SELECTION_CHANGED')
+            result = _login_selected_share(window, source, provider, account)
+            if not result:
+                window._selection_locked = False
+                return
+            account, selection_args['after_login'] = result
         manual = None
         if local_subtitle:
             from bobbi_platform.standard_subtitle_ui import SelectedSubtitle
             manual = SelectedSubtitle(local_subtitle, local_subtitle_origin,
                                       window.item_information['request_id'], account)
         selection = _control(window, 'standard_playback', dict(operation='select',
-            request_id=window.item_information['request_id'], account=account))
+            request_id=window.item_information['request_id'], account=account, **selection_args))
         if not isinstance(selection, dict) or selection.get('request_id') != window.item_information['request_id']:
             raise ValueError('PLAYBACK_SELECTION_CHANGED')
         window.item_information['_account'] = account

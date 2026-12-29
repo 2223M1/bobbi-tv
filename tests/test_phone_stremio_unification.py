@@ -479,22 +479,22 @@ def test_115_pagination_and_folders_never_turn_an_unselected_row_into_playback(k
 
 def test_115_sign_in_is_explicit_and_only_the_new_authenticated_account_can_read(keyboard, resident, monkeypatch):
     from bobbi_catalog.api import Client
-    from bobbi_platform import pan_ui
+    from bobbi_platform import account_dialog, cloud_ui
     host, owner = resident
     host.accounts.logout(host.accounts.snapshot())
-    original = host._dispatch
     logins = []
-    def dispatch(action, body):
-        if action == 'pan_status':
-            return dict(providers=[dict(provider='115')])
-        return original(action,body)
-    monkeypatch.setattr(host,'_dispatch',dispatch)
-    def sign_in(row, dialog):
-        logins.append(row['provider'])
-        host.accounts.install(dict(app='os_linux',cookies=dict(UID='54321_B', CID='example', SEID='example')),
-                              host.accounts.snapshot())
-        return True
-    monkeypatch.setattr(pan_ui,'login',sign_in)
+    # 115 uses its existing account owner. Generic pan_login_commit cannot install it.
+    def poll():
+        logins.append('115')
+        return 'confirmed', dict(app='os_linux', cookies=dict(UID='54321_B', CID='example', SEID='example'))
+    monkeypatch.setattr(keyboard.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=lambda _: False))
+    monkeypatch.setattr(cloud_ui, 'choose_client', lambda *_: ('os_linux', 'fixture'))
+    monkeypatch.setattr(cloud_ui, 'Login', lambda **kw: SimpleNamespace(
+        begin=lambda: 'offline', poll=poll, cancel=lambda: None))
+    monkeypatch.setattr(account_dialog, 'create', lambda *_: SimpleNamespace(
+        show=lambda: None, close=lambda: None, cancelled=False, set_status=lambda *_: None))
+    monkeypatch.setattr(account_dialog, 'render_qr', lambda *_: None)
     def read(self, path, share, params, deadline, cancelled=None, no_cache=False):
         assert self.account_scope == host.accounts.snapshot()
         return dict(count=1, list=[dict(fid='511', n='Selected.mkv', s=12345)])

@@ -477,6 +477,11 @@ class StandardPlayback:
         if self.closed:
             raise RuntimeError('STANDARD_PLAYBACK_CLOSED')
         operation = body.get('operation')
+        if operation == 'login_checkpoint':
+            return {} if self.player.isPlaying() else self.session.dispatch(body)
+        if operation == 'select' and 'after_login' in body:
+            if self.player.isPlaying() or not self.session.can_select_after_login(body['after_login']):
+                return {}  # Superseded during QR. Leave the newer subtitles and preparation alone.
         if operation == 'resource_snapshot' and len(body) == 1:
             return self._resource_snapshot()
         if operation == 'font_preflight_guard':
