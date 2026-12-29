@@ -68,12 +68,41 @@ def validate_group(tmdb_id, listing, document):
     return dict(schema=1, tmdb_id=tmdb_id, provider_group=group_id, digest=digest, seasons=seasons)
 
 
+def _rows(order):
+    return [row for season in order.get('seasons', []) for row in season['episodes']]
+
+
+def _continuous(rows):
+    return all((row['catalog_season'], row['catalog_episode']) == (1, number)
+               for number, row in enumerate(rows, 1))
+
+
+class IndexedOrder(dict):
+    """A request-local view of a verified production order for a whole pack.
+
+    Never cache mutable provider records across requests. Preserve ambiguity
+    in both projections just as lookup and continuous_episode do on one row.
+    """
+    def __init__(self, order):
+        super().__init__(order)
+        self.coordinates, self.positions = {}, {}
+        rows = _rows(order)
+        continuous = _continuous(rows)
+        for number, row in enumerate(rows, 1):
+            key = row['catalog_season'], row['catalog_episode']
+            self.coordinates.setdefault(key, []).append(row)
+            if continuous:
+                identity = row['episode_id'], row['season'], row['episode']
+                self.positions.setdefault(identity, []).append(number)
+
+
 def lookup(order, catalog_season, catalog_episode):
     """Return a provider-mapped pair, never modify catalog/history numbering."""
     if not isinstance(order, dict) or order.get('schema') != 1:
         return None
-    found = [row for season in order.get('seasons', []) for row in season['episodes']
-             if (row['catalog_season'], row['catalog_episode']) == (catalog_season, catalog_episode)]
+    key = catalog_season, catalog_episode
+    found = (order.coordinates.get(key, ()) if isinstance(order, IndexedOrder) else
+             [row for row in _rows(order) if (row['catalog_season'], row['catalog_episode']) == key])
     return dict(found[0], order_digest=order['digest'], provider_group=order['provider_group']) if len(found) == 1 else None
 
 
@@ -81,11 +110,13 @@ def continuous_episode(order, target):
     """Prove a complete, ordered single-season sequence, not an assumed offset."""
     if not isinstance(order, dict) or not isinstance(target, dict):
         return None
-    rows = [row for season in order.get('seasons', []) for row in season['episodes']]
-    if not rows or [(row['catalog_season'], row['catalog_episode']) for row in rows] != [
-            (1, number) for number in range(1, len(rows) + 1)]:
-        return None
-    found = [number for number, row in enumerate(rows, 1)
-             if (row['episode_id'], row['season'], row['episode']) ==
-                (target['episode_id'], target['season'], target['episode'])]
+    key = target['episode_id'], target['season'], target['episode']
+    if isinstance(order, IndexedOrder):
+        found = order.positions.get(key, ())
+    else:
+        rows = _rows(order)
+        if not _continuous(rows):
+            return None
+        found = [number for number, row in enumerate(rows, 1)
+                 if (row['episode_id'], row['season'], row['episode']) == key]
     return found[0] if len(found) == 1 else None

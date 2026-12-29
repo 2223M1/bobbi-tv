@@ -185,7 +185,15 @@ def _season_label(group):
 
 def eligible(title, value, season, episode):
     """True means candidate only; caller must mark restricted playback proof."""
-    if (not _valid_context(value, season, episode) or not isinstance(title, str)
+    if not _valid_context(value, season, episode):
+        return False
+    catalog = value['catalog']
+    return covers_number(title, catalog['aliases'], catalog['year'], episode)
+
+
+def covers_number(title, aliases, year, number):
+    """Only the release grammar. This never extends a regular episode map."""
+    if (type(number) is not int or not isinstance(title, str)
             or not 1 <= len(title) <= 2048):
         return False
     tokens = _tokens(unicodedata.normalize('NFKC', title).strip())
@@ -197,10 +205,8 @@ def eligible(title, value, season, episode):
         return False
     index, match = ranges[0]
     start, end = int(match[1]), int(match[2])
-    if not 1 <= start <= episode <= end <= 999:
+    if not 1 <= start <= number <= end <= 999:
         return False
-    catalog = value['catalog']
-    aliases, year = catalog['aliases'], catalog['year']
     prefix = list(tokens[:index])
     if prefix and not _bound_title(prefix[0][1], aliases, year):
         kind, group, opening = prefix.pop(0)

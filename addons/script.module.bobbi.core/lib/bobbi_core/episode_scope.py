@@ -268,7 +268,7 @@ def _single_episode_conflict(text, episode):
 
 
 def check_episode_scope(path, releases, aliases, season, year=None, require_work=True, range_episode=None,
-                        episode=None):
+                        episode=None, require_range=False):
     """Check the selected file and every semantically relevant ancestor.
 
     Pure episode basenames may inherit a complete work alias from their
@@ -293,6 +293,7 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
             raise ValueError('Named manual candidate differs from the catalogue work')
     work_matched = status == 'matched'
     inside_work_branch = False
+    covered = False
     for index, text in enumerate(list(releases) + parts[:-1]):
         if not isinstance(text, str) or not text:
             continue
@@ -302,10 +303,12 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         # A directory like "Series 01-16 Fin" declares a pack, even without
         # bracketed range tags. It must cover this episode and cannot name
         # another work, including on the sole-file fallback route.
-        if range_episode is not None and any(
-                context not in ('matched', 'context') or not 1 <= int(m[1]) <= range_episode <= int(m[2])
-                for m in _EP_RANGE.finditer(residual)):
-            raise ValueError('Pack does not cover the selected catalogue episode')
+        if range_episode is not None:
+            for match in _EP_RANGE.finditer(residual):
+                if (context not in ('matched', 'context')
+                        or not 1 <= int(match[1]) <= range_episode <= int(match[2])):
+                    raise ValueError('Pack does not cover the selected catalogue episode')
+                covered = covered or context == 'matched'
         scoped = bool(named or _season_label(normalized_text) or _BONUS.search(normalized_text)
                       or re.search(r'(?i)\bseason\b|[季期]', normalized_text))
         related = index < len(releases) or inside_work_branch or scoped
@@ -318,3 +321,5 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
         work_matched = work_matched or context == 'matched'
     if require_work and not work_matched:
         raise ValueError('No complete catalogue work identity in the selected file branch')
+    if require_range and not covered:
+        raise ValueError('No release range on the selected work')

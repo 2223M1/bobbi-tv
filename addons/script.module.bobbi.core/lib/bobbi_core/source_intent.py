@@ -4,17 +4,20 @@ The UI supplies a selection, never a verification flag. The service repeats
 the same exact-selector contract over actual metadata before requesting any
 cloud work. A trusted episode mapping is derived here, not copied from IPC.
 """
+from collections import namedtuple
 import hashlib
+from itertools import chain
 import json
 from pathlib import PurePosixPath
 import re
 
-from bobbi_core.release_names import family
+from bobbi_core.release_names import family, specifications
 from bobbi_core.release_identity import bound_family
 from bobbi_core.episode_identity import bind_selected_episode
 
 VIDEO_SUFFIXES = {'.mkv', '.mp4', '.m4v', '.avi', '.ts', '.m2ts', '.mov', '.webm'}
 NEXT_OFFSETS = (1, 2)
+_Proof = namedtuple('_Proof', 'file family work')
 
 
 class SourceIntentError(ValueError):
@@ -34,9 +37,15 @@ def checked_target_offset(value):
 def mapped_family(media, path, catalog):
     """Fingerprint a file only after exact selection; retain release variants."""
     from bobbi_core.catalog_identity import release_context
+    name = PurePosixPath(path).name
+    if media['season'] == 0:
+        from .episode_sequence import catalog_episode, release_number
+        if (media['tmdb_id'] != catalog.get('id') or media['kind'] != 'tv'
+                or not catalog_episode(catalog, 0, media['episode'])):
+            raise ValueError('Missing catalogue special')
+        return bound_family(name, 0, media['episode'], release_number(catalog, 0, media['episode']))
     pair = release_context(media, catalog)
     season, episode = (pair['season'], pair['episode']) if pair else (media['season'], media['episode'])
-    name = PurePosixPath(path).name
     try:
         return bound_family(name, season, episode)
     except ValueError:
@@ -63,8 +72,8 @@ def checked_body(body):
             raise ValueError('Bounded title context required')
     if any(type(media[k]) is not int for k in ('season', 'episode')):
         raise ValueError('Integer episode identity required')
-    if media['kind'] == 'tv' and (media['season'] < 1 or media['episode'] < 1):
-        raise ValueError('Regular exact episode required')
+    if media['kind'] == 'tv' and (not 0 <= media['season'] <= 100000 or not 1 <= media['episode'] <= 100000):
+        raise ValueError('Exact episode required')
     if media['kind'] == 'movie' and (media['season'] != 0 or media['episode'] != 0):
         raise ValueError('Movie cannot carry an episode')
     required = {'source_info_hash', 'torrent_file_id', 'torrent_path', 'torrent_file_bytes'}
@@ -80,11 +89,7 @@ def checked_body(body):
     return media, selected, source_hash
 
 
-def verified_intents(body, metadata, account, destination, selector, catalog, include_next=True):
-    try:
-        media, selected, source_hash = checked_body(body)
-    except ValueError:
-        raise SourceIntentError('intent_invalid') from None
+def _file_table(metadata, source_hash):
     if (not isinstance(metadata, dict) or not isinstance(metadata.get('hash'), str)
             or metadata['hash'].lower() != source_hash):
         raise SourceIntentError('source_hash_mismatch')
@@ -99,7 +104,7 @@ def verified_intents(body, metadata, account, destination, selector, catalog, in
         file_id, path, length = item.get('id'), item.get('path'), item.get('length')
         if type(file_id) is not int or file_id < 0 or type(length) is not int or length < 0:
             raise SourceIntentError('file_table_invalid')
-        if (not isinstance(path, str) or not path or '\\' in path or '\x00' in path
+        if (not isinstance(path, str) or not 1 <= len(path) <= 4096 or '\\' in path or '\x00' in path
                 or PurePosixPath(path).is_absolute() or any(p in ('', '.', '..') for p in path.split('/'))
                 or file_id in seen_ids or path in seen_paths):
             raise SourceIntentError('file_table_invalid')
@@ -110,96 +115,219 @@ def verified_intents(body, metadata, account, destination, selector, catalog, in
             videos.append(dict(id=file_id, path=path, length=length))
     if total <= 0:
         raise SourceIntentError('file_table_invalid')
-    is_tv = media['kind'] == 'tv'
-    from bobbi_core.catalog_identity import release_context, release_binding
-    try:
-        current_pair = release_context(media, catalog) if is_tv else None
-    except ValueError:
-        raise SourceIntentError('episode_order_unresolved') from None
-    # Match the exact playback input: TorrServer's display title may
-    # contain only the catalog name, while the selected release carries the
-    # season. Keep both so conflicting seasons still fail closed. This context
-    # never replaces the real file tuple or independent catalog identity proof.
-    selection_title = ' '.join(str(metadata.get(key) or '') for key in ('title', 'name'))
-    selection_title += ' ' + media['release_title']
-    def choose(episode):
-        target = dict(media, episode=episode)
-        pair = release_context(target, catalog) if is_tv else None
-        if current_pair and (not pair or pair['season'] != current_pair['season']):
-            raise ValueError('Next catalog episode crosses release season')
-        season = (pair['season'] if pair else media['season']) if is_tv else ''
-        local_episode = pair['episode'] if pair else episode
-        binding = None
-        if is_tv:
-            binding = (release_binding(target, catalog, source_hash) if pair else
-                       bind_selected_episode({'tmdb_id': media['tmdb_id']},
-                                             {'season': season, 'episode': episode}, source_hash))
-        return selector(videos, season, local_episode if is_tv else '', selection_title,
-                        source_hash, json.dumps(binding) if binding else '')
-    current = choose(media['episode'])
-    expected = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])
-    if any(type(selected[key]) is not int for key in ('torrent_file_id', 'torrent_file_bytes')) or current != expected:
-        raise SourceIntentError('selected_file_mismatch')
-    from bobbi_core.catalog_identity import prove_work
-    try:
-        work_identity = prove_work(media, current['path'], catalog)
-    except ValueError:
-        raise SourceIntentError('work_identity_unresolved') from None
-    try:
-        release_family = (mapped_family(media, current['path'], catalog)
-                          if is_tv else family(PurePosixPath(current['path']).name))
-    except ValueError:
-        raise SourceIntentError('release_family_unresolved') from None
-    if not release_family:
-        raise SourceIntentError('release_family_unresolved')
-    version = hashlib.sha256(release_family.encode('utf-8')).hexdigest()
-    targets = [(media['episode'], current, body['purpose'])]
-    if is_tv and include_next and body['purpose'] in ('current', 'manual'):
-        for offset in NEXT_OFFSETS:
+    return videos, total
+
+
+def _version(release_family):
+    return hashlib.sha256(release_family.encode('utf-8')).hexdigest()
+
+
+def _media_id(media):
+    if media['kind'] == 'movie':
+        return 'tmdb:movie:{}'.format(media['tmdb_id'])
+    return 'tmdb:tv:{}:s{}:e{}'.format(media['tmdb_id'], media['season'], media['episode'])
+
+
+class _Source:
+    """One service read of a release, with independent proof for each file."""
+
+    def __init__(self, media, metadata, source_hash, selector, catalog):
+        self.videos, self.total = _file_table(metadata, source_hash)
+        self.source_hash, self.selector, self.catalog = source_hash, selector, catalog
+        self.files = {item['id']: item for item in self.videos}
+        self.title = ' '.join(str(text or '') for text in
+                              (metadata.get('title'), metadata.get('name'), media['release_title']))
+        self.tv = media['kind'] == 'tv'
+        self.anchor = None
+        if self.tv:
+            from .pack_selection import PackFiles
+            self.pack = PackFiles(self.videos, metadata, media['release_title'])
+
+    def _choose(self, media):
+        from .catalog_identity import release_context, release_binding
+        from .episode_sequence import catalog_episode, release_number
+        from .torrent_selection import ExactSelectionError
+        season, episode = media['season'], media['episode']
+        known = catalog_episode(self.catalog, season, episode)
+        if known is False or (season == 0 and not known):
+            raise ExactSelectionError('target_unresolved')
+        if season == 0:
+            number = release_number(self.catalog, season, episode)
+            rows, released = self.pack.special(episode, number)
+            if released:
+                # No new IPC binding or synthetic S01Exx. A bare number needs
+                # the verified release and its regular anchor below.
+                return released[0], number
+            binding = None
+        else:
             try:
-                following = choose(media['episode'] + offset)
-                next_media = dict(media, episode=media['episode'] + offset)
-                from bobbi_core.release_names import specifications
-                following_family = mapped_family(next_media, following['path'], catalog) if following else ''
-                same_family = release_family == following_family
-                if following and not same_family and offset == 1:
-                    from bobbi_core.episode_revision import compatible_pair
-                    same_family = compatible_pair(PurePosixPath(current['path']).name,
-                        PurePosixPath(following['path']).name, media['season'], media['episode'], version,
-                        hashlib.sha256(following_family.encode()).hexdigest())
-                audio_candidate = False
-                if following and not same_family:
-                    from bobbi_core.release_identity import audio_capsule_candidate
-                    if PurePosixPath(current['path']).parent == PurePosixPath(following['path']).parent:
-                        try:
-                            audio_candidate = (mapped_family(media, audio_capsule_candidate(PurePosixPath(current['path']).name), catalog)
-                                == mapped_family(next_media, audio_capsule_candidate(PurePosixPath(following['path']).name), catalog))
-                        except ValueError:
-                            pass
-                if (following and (same_family or audio_candidate)
-                        and specifications(current['path']) == specifications(following['path'])):
-                    prove_work(next_media, following['path'], catalog)
-                    targets.append((media['episode'] + offset, following, 'next'))
+                pair = release_context(media, self.catalog)
             except ValueError:
-                # Every position is proved against the actual current source.
-                # A gap/conflict cannot cancel the other targets or authorize
-                # skipping an episode. Only a new current intent moves this window.
-                pass
-    from bobbi_core.metadata_cache import file_table_digest
-    table_digest = file_table_digest(files)
-    result = []
-    for episode, item, purpose in targets:
-        # Each variant retains its OWN exact key. Preparing an additional-track
-        # candidate is not permission to autoplay it as the current version.
-        target_version = (hashlib.sha256(mapped_family(dict(media, episode=episode), item['path'], catalog).encode()).hexdigest()
-                          if is_tv else version)
-        media_id = ('tmdb:tv:{}:s{}:e{}'.format(media['tmdb_id'], media['season'], episode) if is_tv
-                    else 'tmdb:movie:{}'.format(media['tmdb_id']))
+                raise SourceIntentError('episode_order_unresolved') from None
+            if pair:
+                season, episode = pair['season'], pair['episode']
+                binding = release_binding(media, self.catalog, self.source_hash)
+            else:
+                binding = bind_selected_episode({'tmdb_id': media['tmdb_id']},
+                                                {'season': season, 'episode': episode}, self.source_hash)
+            rows = self.pack.candidates(season, episode, binding)
+        try:
+            chosen = self.selector(rows, season, episode, self.title, self.source_hash,
+                                   json.dumps(binding) if binding else '')
+        except ExactSelectionError as error:
+            if error.category == 'no_candidate' and not self.pack.empty and not rows:
+                raise ExactSelectionError('target_unresolved') from None
+            raise
+        return chosen, None
+
+    def _check_numbered_special(self, media, item, number, release_family):
+        from .episode_sequence import release_anchor, release_number
+        from .pack_selection import same_release_directory
+        season, episode = release_anchor(self.catalog)
+        self.pack.check_release(item['path'], self.catalog, season, number, unscoped=True)
+        if self.anchor is None:
+            self.prove(dict(media, season=season, episode=episode))
+        anchor, anchor_family = self.anchor
+        self.pack.check_release(anchor['path'], self.catalog, season,
+                                release_number(self.catalog, season, episode), unscoped=True)
+        if (anchor['id'] == item['id'] or release_family != anchor_family
+                or not same_release_directory(anchor['path'], item['path'])
+                or specifications(anchor['path']) != specifications(item['path'])):
+            raise ValueError('Unverified release of a numbered special')
+
+    def prove(self, media, expected=None):
+        from .catalog_identity import prove_work
+        if self.tv:
+            item, number = self._choose(media)
+        else:
+            item = self.selector(self.videos, '', '', self.title, self.source_hash, '')
+        if (not isinstance(item, dict) or self.files.get(item.get('id')) != item
+                or (expected is not None and item != expected)):
+            raise SourceIntentError('selected_file_mismatch')
+        try:
+            work = prove_work(media, item['path'], self.catalog)
+        except ValueError:
+            raise SourceIntentError('work_identity_unresolved') from None
+        try:
+            release_family = (mapped_family(media, item['path'], self.catalog)
+                              if self.tv else family(PurePosixPath(item['path']).name))
+        except ValueError:
+            raise SourceIntentError('release_family_unresolved') from None
+        if not release_family:
+            raise SourceIntentError('release_family_unresolved')
+        if self.tv:
+            from .episode_sequence import release_anchor
+            position = media['season'], media['episode']
+            if number is not None:
+                self._check_numbered_special(media, item, number, release_family)
+            elif position == release_anchor(self.catalog):
+                self.anchor = item, release_family
+            elif media['season'] == 0:
+                from .episode_scope import check_episode_scope
+                check_episode_scope(item['path'], self.pack.releases, self.catalog['aliases'], 0,
+                                    self.catalog['year'], episode=media['episode'])
+        return _Proof(item, release_family, work)
+
+
+def select_episode(media, metadata, selector, catalog):
+    """Recheck a discovery candidate with the same rules as the selected file."""
+    source = metadata.get('hash') if isinstance(metadata, dict) else None
+    if media.get('kind') != 'tv' or not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
+        raise SourceIntentError('intent_invalid')
+    return _Source(media, metadata, source, selector, catalog).prove(media).file
+
+
+def _compatible(media, current, candidate, following, catalog, adjacent):
+    first, original, _ = current
+    item, release, _ = following
+    a, b = PurePosixPath(first['path']), PurePosixPath(item['path'])
+    if specifications(first['path']) != specifications(item['path']):
+        return False
+    if original == release:
+        return True
+    if media['season'] != candidate['season']:
+        return False
+    if adjacent:
+        from .episode_revision import compatible_pair
+        if compatible_pair(a.name, b.name, media['season'], media['episode'], _version(original), _version(release)):
+            return True
+    if a.parent == b.parent:
+        # Preparing an additional-track candidate is not autoplay permission.
+        from .release_identity import audio_capsule_candidate
+        return (mapped_family(media, audio_capsule_candidate(a.name), catalog)
+                == mapped_family(candidate, audio_capsule_candidate(b.name), catalog))
+    return False
+
+
+def _targets(body, metadata, account, destination, selector, catalog, include_next, *, harvest=False,
+             skip_media_ids=(), include_current=True):
+    try:
+        media, selected, source_hash = checked_body(body)
+    except ValueError:
+        raise SourceIntentError('intent_invalid') from None
+    if harvest and catalog.get('episode_order') is not None:
+        from .episode_order import IndexedOrder
+        catalog = dict(catalog, episode_order=IndexedOrder(catalog['episode_order']))
+    source = _Source(media, metadata, source_hash, selector, catalog)
+    expected = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])
+    current = source.prove(media, expected)
+    from .metadata_cache import file_table_digest
+    table_digest = file_table_digest(metadata['file_stats'])
+
+    def target(identity, proof, purpose):
+        item, release, work = proof
         request = dict(provider='115', account=account, destination=destination, source_info_hash=source_hash,
-                       media_id=media_id, version_key=target_version, bytes_required=total, purpose=purpose)
-        selection = dict(file=item, title=media['title'], release_title=PurePosixPath(item['path']).name,
-                         anime=media['anime'], request_id=body['request_id'],
-                         work_identity=work_identity,
+                       media_id=identity, version_key=_version(release), bytes_required=source.total, purpose=purpose)
+        selection = dict(file=dict(item), title=media['title'], release_title=PurePosixPath(item['path']).name,
+                         anime=media['anime'], request_id=body['request_id'], work_identity=work,
                          metadata_sha256=table_digest)
-        result.append((request, selection))
-    return result
+        return request, selection
+
+    if include_current:
+        yield target(_media_id(media), current, body['purpose'])
+    if not source.tv or not include_next or body['purpose'] not in ('current', 'manual'):
+        return
+
+    from .episode_sequence import catalog_coordinates, catalog_episode, following
+    from .catalog_identity import release_context
+    window = following(media['season'], media['episode'], current.work)
+    positions = window
+    if harvest:
+        if not catalog_episode(catalog, media['season'], media['episode']):
+            return
+        positions = chain(window, catalog_coordinates(catalog))
+    seen = set(skip_media_ids)
+    seen.add(_media_id(media))
+    used = {current.file['id']}
+    original = release_context(media, catalog) if media['season'] else None
+    for offset, (season, episode) in enumerate(positions, 1):
+        candidate = dict(media, season=season, episode=episode)
+        identity = _media_id(candidate)
+        if identity in seen or (harvest and not catalog_episode(catalog, season, episode)):
+            continue
+        seen.add(identity)
+        try:
+            if original and 'following' not in current.work:
+                pair = release_context(candidate, catalog)
+                if not pair or original['season'] != pair['season']:
+                    continue
+            proof = source.prove(candidate)
+            if proof.file['id'] in used or not _compatible(media, current, candidate, proof, catalog, offset == 1):
+                continue
+        except ValueError:
+            # Never let a gap invalidate another independently verified row.
+            continue
+        used.add(proof.file['id'])
+        yield target(identity, proof, 'next')
+
+
+def verified_intents(body, metadata, account, destination, selector, catalog, include_next=True):
+    """Preserve the handoff bound of the current row and at most two neighbours."""
+    return list(_targets(body, metadata, account, destination, selector, catalog, include_next))
+
+
+def iter_pack_intents(body, metadata, account, destination, selector, catalog, *, skip_media_ids=(),
+                      include_current=False):
+    """Reprove the original intent, then lazily yield neighbours and other aired files."""
+    return _targets(body, metadata, account, destination, selector, catalog, True, harvest=True,
+                    skip_media_ids=skip_media_ids, include_current=include_current)

@@ -11,12 +11,17 @@ from bobbi_core.filename_semantics import STRONG, WEAK, MULTI, parse_filename
 
 def bound_family(name, season, episode, absolute_episode=None):
     if (not isinstance(name, str) or not 1 <= len(name) <= 4096 or '/' in name or '\\' in name
-            or any(type(v) is not int or not 1 <= v <= 100000 for v in (season, episode))):
+            or type(season) is not int or not 0 <= season <= 100000
+            or type(episode) is not int or not 1 <= episode <= 100000):
         raise ValueError('A basename and previously verified episode identity are required')
     if absolute_episode is not None and (type(absolute_episode) is not int or not 1 <= absolute_episode <= 100000):
         raise ValueError('Malformed previously verified absolute episode')
     parsed = parse_filename(name)
     strong, matches = parsed.strong, parsed.markers
+    # An unscoped "01" is never S00E01 by default. A service with separate
+    # release-order evidence can bind the actual distributed number instead.
+    if season == 0 and not strong and absolute_episode is None:
+        raise ValueError('An explicit special or a verified release number is required')
     wanted = episode if strong or absolute_episode is None else absolute_episode
     if (not matches or any(int(m['episode']) != wanted or parsed.range_after(m) for m in matches)
             or any(int(m['season']) != season for m in strong)):
