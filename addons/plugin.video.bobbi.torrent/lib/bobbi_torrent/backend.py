@@ -157,7 +157,7 @@ def subtitle_connection():
 
 
 class Backend:
-    """Only echo, exact add, metadata read and one selected-file preload."""
+    """Only echo, exact add, metadata/cache reads and one selected-file preload."""
     def __init__(self, config, session=None, clock=time.monotonic, media_session_factory=None):
         import requests
         self.config = validate_backend_config(config)
@@ -207,12 +207,13 @@ class Backend:
                 if preload:
                     return None
                 chunks, size = [], 0
+                limit = 128 * 1024 if path == '/cache' else MAX_RESPONSE
                 for chunk in response.iter_content(chunk_size=4096):
                     active()
                     if self.clock() >= deadline:
                         raise BackendError('TORRENT_CONTROL_DEADLINE')
                     size += len(chunk)
-                    if size > MAX_RESPONSE:
+                    if size > limit:
                         raise BackendError('TORRENT_RESPONSE_LIMIT')
                     chunks.append(chunk)
                 raw = b''.join(chunks)
@@ -294,6 +295,32 @@ class Backend:
         if speed is not None:
             value['download_speed'] = speed
         return value
+
+    def large_piece_bytes(self, info_hash, total, deadline, active):
+        """One optional MatriX cache geometry lookup, never a readiness check."""
+        from .delivery import MIB
+        limit = min(deadline, self.clock() + .25)
+        try:
+            raw = self.request('POST', '/cache', limit, active,
+                               body={'action': 'get', 'hash': info_hash})
+            state = json.loads(raw)
+        except BackendError as error:
+            if error.category != 'torrserver_error':
+                raise
+            active()
+            return 0
+        except (ValueError, UnicodeError, RecursionError):
+            return 0
+        if not isinstance(state, dict) or state.get('Hash') != info_hash:
+            return 0
+        piece, count, capacity = (state.get(key) for key in ('PiecesLength', 'PiecesCount', 'Capacity'))
+        # The file list is sorted by path, not by physical offset. Only the
+        # whole torrent size from this hash can corroborate the geometry.
+        if (type(piece) is not int or not 8*MIB <= piece <= 64*MIB or piece % 16384
+                or type(count) is not int or count < 2 or count != (total + piece - 1) // piece
+                or type(capacity) is not int or capacity < 3 * piece):
+            return 0
+        return piece
 
     def preload(self, info_hash, file_id, deadline, active):
         if self.preload_attempted:

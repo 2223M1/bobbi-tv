@@ -18,13 +18,14 @@ def _at_least(rate, threshold):
 class Delivery:
     """Measure adjacent bytes in bounded memory, independent of the EOF seek.
 
-    A fast mandatory read pair needs no probe. Otherwise only bytes delivered
+    Fast reads inside one large piece may all be cache hits. Only bytes delivered
     on the adjacent span can prove recovery. The short path is bounded by
     both time and bytes. Only an explicit choice can buy more protection.
     """
 
-    def __init__(self, demand, start, prefix, slow_since=None):
+    def __init__(self, demand, start, prefix, slow_since=None, minimum=0):
         self.demand, self.start, self.prefix = demand, start, prefix
+        self.minimum = minimum
         self.samples = deque([(start, 0)])
         self.rate = 0
         self.underfed = False
@@ -33,11 +34,17 @@ class Delivery:
         self.target = SHORT_LIMIT
 
     @classmethod
-    def for_file(cls, demand, head, tail):
-        if not demand:
+    def for_file(cls, demand, head, tail, piece_bytes=0):
+        if not demand and not piece_bytes:
             return None
+        demand = demand or 0
+        # An EOF seek is disjoint. Cross at least one piece boundary from
+        # the file start, even if the file begins midway through a piece.
+        minimum = 0
+        if piece_bytes:
+            minimum = min(SHORT_LIMIT, piece_bytes + max(piece_bytes // 2, int(WINDOW * demand)))
         rates = head.delivery_rate(), tail.delivery_rate()
-        if _at_least(min(rates), 1.15 * demand):
+        if head.received >= minimum and _at_least(min(rates), 1.15 * demand):
             return None
         # A lone slow seek is not proof of a slow stream.
         # Only credit the earlier reads up to the point that still leaves
@@ -45,7 +52,7 @@ class Delivery:
         slow = None
         if not _at_least(max(rates), .70 * demand):
             slow = max(head.start, tail.finished - (SLOW_WAIT - WINDOW))
-        return cls(demand, tail.finished, head.received, slow)
+        return cls(demand, tail.finished, head.received, slow, minimum)
 
     def _recent(self, now, count):
         # Keep the LAST byte count in each 200 ms bin. Do not smear a
@@ -76,6 +83,7 @@ class Delivery:
         """One policy for incoming bytes and idle timer ticks."""
         elapsed = now - self.start
         buffered = self.prefix + count
+        covered = buffered >= self.minimum
         full = buffered >= SHORT_LIMIT
         if self.paused_at is None or consent:
             self.rate = self._recent(now, count)
@@ -83,21 +91,25 @@ class Delivery:
                 self.paused_at = now
         if now < self.start + WINDOW:
             if not full:
+                if self.minimum and covered and _at_least(self.rate, 1.15 * self.demand):
+                    return 'ready'
                 return 'probe'
             # Hitting the request cap cannot spend a cold seek as a sample.
             if _at_least(self.rate, .70 * self.demand):
                 return 'ready'
             return 'probe'
         if _at_least(self.rate, 1.15 * self.demand):
-            return 'ready'
+            self.slow_since = None
+            return 'ready' if covered else 'probe'
 
         if not (self.underfed and consent):
             if _at_least(self.rate, .70 * self.demand):
                 self.slow_since = None
-                return 'ready' if elapsed >= SHORT_WAIT or full else 'probe'
+                return 'ready' if covered and (elapsed >= SHORT_WAIT or full) else 'probe'
             if self.slow_since is None:
-                self.slow_since = max(self.start, now - WINDOW)
-            if elapsed < SHORT_WAIT and now < self.slow_since + SLOW_WAIT:
+                # A late gap at a piece boundary has its own slow interval.
+                self.slow_since = now if self.minimum else max(self.start, now - WINDOW)
+            if (self.minimum or elapsed < SHORT_WAIT) and now < self.slow_since + SLOW_WAIT:
                 return 'probe'
             if not count:
                 return 'probe'  # an idle socket has a separate timeout
@@ -113,5 +125,5 @@ class Delivery:
         # deficit with headroom for the more expensive opening scenes. Do
         # not use a single burst to extrapolate a long sustainable rate.
         sustainable = min(self.rate, count / max(.001, elapsed))
-        self.target = min(80 * MIB, int((1.35 * self.demand - sustainable) * 150))
+        self.target = max(self.minimum, min(80 * MIB, int((1.35 * self.demand - sustainable) * 150)))
         return 'ready' if buffered >= self.target else 'probe'

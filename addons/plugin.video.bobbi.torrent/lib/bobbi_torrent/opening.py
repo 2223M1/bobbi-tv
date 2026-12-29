@@ -194,6 +194,8 @@ class SelectedOpening:
         self.stop, self.done, self.lock = Event(), Event(), Lock()
         self.received, self.error = 0, None
         self.delivery = None
+        self.piece_bytes, self.piece_ready, self.head_started = 0, Event(), Event()
+        self.piece_ready.set()
         self.ask = Event()
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
@@ -210,6 +212,7 @@ class SelectedOpening:
 
     def __exit__(self, kind, *_):
         self.stop.set()
+        self.piece_ready.set()
         self.decision.set()
         with self.lock:
             self.resume.set()
@@ -218,7 +221,7 @@ class SelectedOpening:
             raise self.error
 
     def wait(self, seconds):
-        self.done.wait(seconds)
+        (self.done if self.piece_ready.is_set() else self.head_started).wait(seconds)
 
     def continued(self, deadline):
         with self.lock:
@@ -266,6 +269,8 @@ class SelectedOpening:
             with self.lock:
                 stats.record(size)
                 self.received += size
+                if name == 'head' and stats.received == size:
+                    self.head_started.set()
                 if not probing:
                     return True
                 state = self.delivery.observe(stats.last, stats.received, self.decision.is_set())
@@ -300,6 +305,8 @@ class SelectedOpening:
                 result['media_bps'] = int(self.delivery.demand)
                 result['recent_bps'] = int(self.delivery.rate)
                 result['underfed'] = self.delivery.underfed
+                if self.piece_bytes:
+                    result.update(piece_bytes=self.piece_bytes, minimum_prefix=self.delivery.minimum)
             if self.ask.is_set() and not self.decision.is_set():
                 result['slow_source'] = True
             return result
@@ -318,15 +325,18 @@ class SelectedOpening:
             sample = self._read(session, 'tail', tail, end, capture_at)
             if capture_at is not None:
                 duration, _ = movie_header(sample, self.length, capture_at)
-            if duration:
-                self._measure(session, self.length / duration, tail)
+            # The owner can overlap its bounded cache lookup with both reads.
+            self.piece_ready.wait()
+            self._active()
+            if duration or self.piece_bytes:
+                self._measure(session, self.length / duration if duration else 0, tail)
         with self.lock:
             self.base_ready = True
             self.target = self.received
 
     def _measure(self, session, demand, tail):
         head = self.reads['head']
-        delivery = Delivery.for_file(demand, head, self.reads['tail'])
+        delivery = Delivery.for_file(demand, head, self.reads['tail'], self.piece_bytes)
         if delivery is None or head.received >= tail:
             return
         with self.lock:
@@ -362,6 +372,7 @@ class SelectedOpening:
             self.error = BackendError('TORRENT_OPENING_UNAVAILABLE', 'preload_error')
         finally:
             self.done.set()
+            self.head_started.set()
 
     def _tick(self):
         # Run even while the reader is blocked. A trickle must not reset

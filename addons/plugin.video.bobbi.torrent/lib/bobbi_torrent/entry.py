@@ -50,7 +50,7 @@ def failure_log(error, request_id=''):
         for key in ('elapsed_ms', 'opening_queue_ms', 'file_choice_ms', 'prompt_ms',
                     'torrent_preloaded', 'torrent_preload_target',
                     'selected_file_bytes', 'selected_opening_bytes', 'selected_opening_target', 'peers', 'download_bps',
-                    'media_bps', 'recent_bps'):
+                    'media_bps', 'recent_bps', 'piece_bytes', 'minimum_prefix'):
             value = diagnostic.get(key)
             if type(value) is int and 0 <= value <= 512*1024**3:
                 detail[key] = value
