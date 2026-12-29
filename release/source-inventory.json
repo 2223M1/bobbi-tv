@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "5fc805863cb8fec435671385aada8dbc519de7ad92ff94e9ef52f4055345b94a",
+      "addon.xml": "15a3a0c1443727b44d17c8a979aaf856b6e08fbd1c4db7434b597bcb4177ba08",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "2790ef1ae55e60ec90dd4b0f5df1ef86a5d435651a50a45e4d92e860fb658300",
+      "CHANGELOG.md": "a78959c96aa64ffcb77175dafc0c342b374b8d6a09910ad589ef35b78694870f",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -181,7 +181,7 @@
       "lib/download_file_io.py": "c06f687db37ee95c6d043bb6323dce28795458d17800ed08ac2967e9722d910e",
       "lib/download_manager.py": "16ae30fd0e97a05b99c1acb38ebd5f741730d0bfa68f06652695ca130df83c35",
       "lib/downloader.py": "e3d712e9665237ba8934d4a05e9a24ecde9ab8e71b61e570d27e209cd7c6fa2c",
-      "lib/gui/base_window.py": "01d12e6e646fd877ccd5f98b36b7c4262e7d7a3f1a4a81ab4fa1660954d01753",
+      "lib/gui/base_window.py": "8d8bc40c491d3e22aaf9b22eb922e8e603d9c3158e0cfc7b587017bfba19dc44",
       "lib/gui/custom_dialogs.py": "2cfc4c9f6689261f7b1270b518f0a370353d51fd0ac26c547224382876738a90",
       "lib/gui/custom_progress.py": "b295e0394916e346cd11ff2c92302e186d78e2fa37ab661b58815250c98708d5",
       "lib/gui/download_manager_window.py": "f8457db4dc2ad0cbf875931793e3efc72e413724cb88d54569f589609e9a33c1",
@@ -295,7 +295,7 @@
       "lib/utils/player/discovery_gate.py": "0b95b65c9c02824365b8d08f522a4cc668b799b010b8ffc5558e36c66c02ff58",
       "lib/utils/player/kodi_end_drain.py": "da535d9dd699a5ec8e5fe92499c3f836ea4f497ad3dfa4f7d2fa446b8b4f03d8",
       "lib/utils/player/next_source_picker.py": "ca3143781d4d78b1cd4dffe089362c2ffb6d191327ad374314930a7b76a2995d",
-      "lib/utils/player/utils.py": "8641ab0c2d47b93641cac5a978cbc476bdb97897ce253e864468191cd71df42f",
+      "lib/utils/player/utils.py": "4c73ba6df2caa14ede761f5e30650ee4e3e183f35226b59617f67dd996e9d23b",
       "lib/utils/simkl_context.py": "f6dccaed0eb43e63241128a5fd58bd82701e3aa1ca1fc209004d62f06ab9438a",
       "lib/utils/simkl_indicators.py": "043571964d472be4dbae4af54802843db458884439e19703fc1baf796ce49db3",
       "lib/utils/source_manager.py": "ba749911f3689da5c2b7b6b619a873ac1ae9d2a5889798fb938479a30bfe6ec9",
@@ -405,12 +405,12 @@
       "resources/language/resource.language.zh_cn/strings.po": "b4e336a1176730829e293f8406c805490ae8cab97146aad775a3a9e68dd2ce84"
     },
     "plugin.video.bobbi.torrent": {
-      "addon.xml": "1b1d6ecfde84b3a4898b95024a49ab4a3c9cefb582913f41ef81aa19b00b713c",
+      "addon.xml": "1c54483e97c35e38fc5195a3e7796aa5c0f6510a89813e1f704bea5f0e5a3fcc",
       "default.py": "afa389cc519498ac473b679811380971304dc90de9a87d82d10f49b6f850e571",
       "lib/bobbi_torrent/__init__.py": "10979390e1dd6391dc9eafad434efe8a0abf15554b8bf8510c5f1f366d8c9739",
       "lib/bobbi_torrent/backend.py": "30bcedf0092a416bf4f15644d30c7ae8a57e34693d62e3fcae66b4c2b46888eb",
       "lib/bobbi_torrent/delivery.py": "5aeb1eb5265a2a325c1c1376a496fe222075f9b031bf6d10336eda8c2b3e9109",
-      "lib/bobbi_torrent/entry.py": "bdf2aa8c05ac763793ca7cf2e255890ff643bc6ce36182d2351b65df8ebef609",
+      "lib/bobbi_torrent/entry.py": "f90666e63c554e32c3657da81da66277537b7df34494aad2a6ca2b7d7ccb82f1",
       "lib/bobbi_torrent/http_io.py": "7ad706bd840cfe01b761f060401a599b9d5815aae2063dc2da4fe6db12effae2",
       "lib/bobbi_torrent/mp4.py": "8025f395ffd6608bf35846a5ff63ac2788a483df28b3175bd8401169196fa74d",
       "lib/bobbi_torrent/offline_115.py": "88e9a5e426f1987c961af6a9b031bfb3ce8ca727f3722cd4b965810a3003c0cb",
@@ -500,7 +500,7 @@
       "resources/settings.xml": "6bd683e1c91aec95015fbcb622c80436da14133f159124b8b2d0e2762a987d87"
     },
     "script.module.bobbi.core": {
-      "addon.xml": "896bce772ea3d6e8274a936b74bb9aa13ec23ae9b634a30d0374bdf885a92a7b",
+      "addon.xml": "8077fc0e1099454ed48fd91a15831b666dadc01e460be46792784c9fe5cbf732",
       "lib/bobbi_core/__init__.py": "3f82dad45525f9209cbdb0b53f3dbbb3242c9141a83e2437ae80ecf54685854a",
       "lib/bobbi_core/account_readiness.py": "d4a6ff03eb16191e3ed324c9a76adb91280818a234c9f6367e78bcc152cdbbe2",
       "lib/bobbi_core/account_scope.py": "393855488e2788782b3f2a172ad1ebbdf95fa2c6ab9618e78238b84f9b1d557e",
@@ -533,7 +533,7 @@
       "lib/bobbi_core/discovery_playback.py": "77903eae5258c8277ce5344f0d088264c9fb645d697533b9053f7ceba692e26d",
       "lib/bobbi_core/discovery_queue.py": "96e04a0ab3a1143ac9fa5b9513eaef039acbb53f2e658ba745a9affbb901aa4a",
       "lib/bobbi_core/discovery_service.py": "ed9d53eb9a168106dd95b59c7b3b21ca707a494d64cf570adb4f413c0fa96c10",
-      "lib/bobbi_core/episode_identity.py": "ea0a8bb32ed0dc9c656c08ad1b514a5712e881fac94e8c47d2510de8baaf3cb2",
+      "lib/bobbi_core/episode_identity.py": "0aa9d2edbf4416b17129168350bf7c25fda9147604f47096fda1d9d63b83fc53",
       "lib/bobbi_core/episode_order.py": "d4bf0861428ed8c7736d2d64b4a259dfca92ebe7002fec5bd387d720729b8b13",
       "lib/bobbi_core/episode_revision.py": "1043ec02d970e05d8a935ead43237d5d3cfcbe58d1dba8cc4ae0669a09ef92d3",
       "lib/bobbi_core/episode_scope.py": "4668ec8e4612993f7311a98f1b8630663d02d3590dfe7c037549ce96e8e26a36",
