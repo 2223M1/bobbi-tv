@@ -343,6 +343,23 @@ def _next_enabled(prefetch):
         return False
 
 
+def _verified_bt_next(data):
+    """A successor has no picker reservation. Bind it to resolve_standard's proof."""
+    if (data.get('_next_transport') != 'bt' or data.get('resolved_backend') != 'local_torrserver'
+            or data.get('file_evidence') != 'AUTO_VERIFIED_FILE' or data.get('prepared_resource_id')):
+        return False
+    from bobbi_core.video_context import checked_video
+    try:
+        selected = checked_video(data['video_context'])['selected']
+        return (selected == data['_bt_next_selected'] and data['size'] == data['torrent_file_bytes']
+                and selected == dict(source_info_hash=data['info_hash'], torrent_file_id=data['file_id'],
+                                     torrent_path=data['torrent_path'], torrent_file_bytes=data['torrent_file_bytes'])
+                and data['_torrent'] == dict(info_hash=data['info_hash'], file=dict(
+                    id=data['file_id'], path=data['torrent_path'], length=data['torrent_file_bytes'])))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _trace_bt(request, event, elapsed_ms):
     """Debug-only milestones. No paths, playback positions, titles or account details."""
     import xbmc
@@ -578,11 +595,8 @@ class StandardPlayback:
                 if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
                     row['facts_av'] = self.av_generation + 1
                 result['subtitles_path'] = body['data'].get('subtitles_path', [])
-                if row and row.get('torrent_selection') and row['data'].get('selection_policy') == 'exact':
-                    from lib.services.torrent_seek import SeekGate
-                    gate = SeekGate.attach(row, result)
-                    if gate:
-                        self.seek_gates.append(gate)
+                if row and row.get('torrent_selection'):
+                    self._attach_seek_gate(row, result)
             return result
         result = self.session.dispatch(body)
         self._publish_next_summary()
@@ -596,6 +610,13 @@ class StandardPlayback:
             # keep observing the actual session if its projection is unavailable.
             summary = None
         self.next_display.publish(summary)
+
+    def _attach_seek_gate(self, row, receipt):
+        if row['data'].get('selection_policy') == 'exact':
+            from lib.services.torrent_seek import SeekGate
+            gate = SeekGate.attach(row, receipt)
+            if gate:
+                self.seek_gates.append(gate)
 
     def clear_subtitle_state(self):
         row = self.session.current
@@ -692,7 +713,7 @@ class StandardPlayback:
     def open_next(self, data):
         handoff, request = None, None
         try:
-            from bobbi_platform.kodi import standard_handoff
+            from bobbi_platform.kodi import apply_registration, standard_handoff
             from bobbi_platform.playback import selected_identity
             request = data['request_id']
             if not _is_valid_standard_emby_url(data):
@@ -708,8 +729,13 @@ class StandardPlayback:
             self.clear_subtitle_state()
             self.session.select(request, data['_account'])
             self.prepared_request = request  # Carry the same account/Host binding to its child.
-            if not self.session.register(request, data)['accepted']:
+            receipt = self.session.register(request, data)
+            if not receipt['accepted']:
                 return
+            if _verified_bt_next(data):
+                self._attach_seek_gate(self.session.current, receipt)
+                data = dict(data)
+                apply_registration(data, receipt)
             identity = selected_identity(data['url'])
             def ready():
                 return (not self.player.isPlaying() and self.session.current_request(request)
