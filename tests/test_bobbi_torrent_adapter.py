@@ -671,6 +671,13 @@ def test_producer_missing_backend_fails_before_launch(monkeypatch):
         make(MAGNET, '', dict(selection_policy='exact'))
 
 
+def test_cloud_picker_can_build_a_request_before_backend_setup(monkeypatch):
+    make = producer(monkeypatch)
+    monkeypatch.setattr('bobbi_torrent.backend.playback_config', lambda: pytest.fail('premature local probe'))
+    data = dict(selection_policy='exact', request_id=RID, mode='movies', title='Movie')
+    assert make(MAGNET, '', data, require_backend=False).startswith('plugin://plugin.video.bobbi.torrent/play_magnet?')
+
+
 def test_producer_requires_exact_explicit_selection(monkeypatch):
     with pytest.raises(RuntimeError, match='请返回选源页，重新选择此 BT 片源'):
         producer(monkeypatch)(MAGNET, '', dict(selection_policy='portable_manual'))

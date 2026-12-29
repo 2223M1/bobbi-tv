@@ -207,7 +207,11 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             offline_115=offline_115 or local_bt,
         )
         if offline_115:
+            from lib.utils.player.utils import get_jacktorr_url
             source_data['info_hash'] = info_hash
+            source_data['url'] = get_jacktorr_url(magnet, '', source_data,
+                playback_client=self.playback_client, require_backend=False)
+            return source_data
         return resolve_stremio_playback_url(source_data, playback_client=self.playback_client) or {}
 
     def _extract_source_details(self, source: TorrentStream) -> Tuple[str, str, bool]:

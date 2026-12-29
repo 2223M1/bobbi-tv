@@ -196,7 +196,7 @@ def test_repeat_selection_of_uncertain_transfer_never_reissues_cloud_mutation(sc
     def lost(*args):
         sent.append(args)
         raise TimeoutError('provider receipt lost')
-    provider = SimpleNamespace(account_scope=lambda: ACCOUNT, add_offline=lost,
+    provider = SimpleNamespace(account_scope=lambda: ACCOUNT, add_offline=lost, offline_tasks=lambda _: [],
         space=lambda _: dict(total=1000000, free=900000))
     worker = PreparationWorker(service.queue, provider, lambda *a: pytest.fail('not qualified'))
     for rid in (RID, 'f' * 32):
@@ -217,7 +217,8 @@ def test_repeat_selection_of_uncertain_transfer_never_reissues_cloud_mutation(sc
 
 
 @pytest.mark.parametrize('version,native', [('MatriX.144.1', False), ('MatriX.147', False), ('MatriX.147', True)])
-def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, version, native):
+@pytest.mark.parametrize('existing', [False, True])
+def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, version, native, existing):
     s, service = scene, scene.service
     service.torrent_session.version = version
     s.select()
@@ -243,7 +244,7 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
     }
     provider = SimpleNamespace(account_scope=lambda: ACCOUNT, session=None, add_offline=submit,
         space=lambda _: dict(total=1000000, free=900000), identified_files=directories.__getitem__,
-        offline_tasks=lambda _: [dict(status=2, info_hash=HASH, file_id='root', parent_id='dest')])
+        offline_tasks=lambda _: [dict(status=2, info_hash=HASH, file_id='root', parent_id='dest')] if existing or sent else [])
     qualifier = CloudQualifier('fixture', 'http://127.0.0.1:19798', 'GetDownloadUrlPath',
         inspect=lambda *a: dict(duration=1900, read_bytes=200, probe_sha256='f' * 64,
                                streams=[dict(codec_type='video', codec_name='hevc')]))
@@ -266,7 +267,8 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
                                    inspect=media_probe.qualification_probe)
     qualifier.download_url = lambda *a: 'http://127.0.0.1:19798/fixture'
     worker = PreparationWorker(service.queue, provider, qualifier)
-    for step, state in [('capacity', 'submitting'), ('submit', 'submitted'), ('poll', 'mapping'), ('qualify', 'ready')]:
+    steps = [('capacity', 'mapping')] if existing else [('capacity', 'submitting'), ('submit', 'submitted'), ('poll', 'mapping')]
+    for step, state in steps + [('qualify', 'ready')]:
         if step == 'poll':
             s.clock[0] += 5
         action = worker.next_action()
@@ -276,7 +278,8 @@ def test_single_transfer_exact_episode_becomes_ready_before_kodi_handoff(scene, 
         assert reply['state'] == 'accepted' and reply['result']['tasks'][0]['state'] == state
     assert s.client.call('prepare_selected', intent)['state'] == 'accepted'
     assert service.intake.take() is None and not worker.next_action()
-    assert sent == [('magnet:?xt=urn:btih:' + HASH, DEST)]
+    assert sent == ([] if existing else [('magnet:?xt=urn:btih:' + HASH, DEST)])
+    assert next(service.queue.ledger.records())['managed'] is not existing
     if native:
         record, = service.queue.ledger.records()
         evidence = record['qualification']

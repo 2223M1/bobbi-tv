@@ -489,7 +489,8 @@ def _log_jacktorr_episode_binding(request_id, binding_present, binding, diagnost
         pass  # Diagnostics must not change the result of source resolution.
 
 
-def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = None, *, playback_client=None) -> Optional[str]:
+def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = None, *, playback_client=None,
+                     require_backend=True) -> Optional[str]:
     restricted_range = bool((data or {}).get('require_catalog_episode_binding'))
     if restricted_range and ((data or {}).get('selection_policy') != 'exact'
             or (data or {}).get('mode') != 'tv' or not (data or {}).get('request_id')
@@ -504,11 +505,12 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
         raise RuntimeError('请返回选源页，重新选择此 BT 片源。')
     if not is_bobbi_torrent_addon():
         raise RuntimeError('BT 组件未安装或已禁用，请用波比 TV 完整安装包修复。')
-    try:
-        from bobbi_torrent.backend import playback_config
-        playback_config()  # Local configuration only. No startup or connectivity probe.
-    except (ImportError, OSError, ValueError, RuntimeError):
-        raise RuntimeError('尚未连接 BT 后台，请到“影院设置”的“BT 播放”中配置。') from None
+    if require_backend:
+        try:
+            from bobbi_torrent.backend import playback_config
+            playback_config()  # Local configuration only. No startup or connectivity probe.
+        except (ImportError, OSError, ValueError, RuntimeError):
+            raise RuntimeError('尚未连接 BT 后台，请到“影院设置”的“BT 播放”中配置。') from None
 
     expected_file_param = ''
     if '_bt_next_selected' in (data or {}):

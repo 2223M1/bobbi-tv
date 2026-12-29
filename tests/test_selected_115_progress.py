@@ -78,7 +78,8 @@ def test_live_progress_uses_only_the_matched_cloud_task_and_existing_polls(trans
     assert set(second) - set(first) == {'download_bps'}
     assert all(text not in json.dumps(second) for text in ('private', 'cloud-id', 'parent-id', '8675309'))
     assert t.status() == second
-    assert t.calls == ['AddOfflineFiles', 'ListOfflineFilesByPath', 'ListOfflineFilesByPath']
+    # The first read checks for an existing cloud task before any write.
+    assert t.calls == ['ListOfflineFilesByPath', 'AddOfflineFiles', 'ListOfflineFilesByPath', 'ListOfflineFilesByPath']
     assert t.poll(2, offline(percent(10.5)))['download_bps'] == 0
     assert t.poll(2, offline(percent(100)))['state'] == 'downloading'
     finished = t.poll(2, offline(percent(99), status=2))

@@ -68,6 +68,8 @@ class PreparationWorker:
 
     def _action(self, kind, row):
         value = {key: row[key] for key in ('account', 'destination', 'source_hash', 'reserved_bytes')}
+        if kind == 'capacity' and '_manual_until' in row['payload']:
+            value['lookup_existing'] = True
         if kind == 'qualify':
             value['observation'] = row['payload']['provider_observation']
             from .ledger import encode
@@ -115,16 +117,7 @@ class PreparationWorker:
         try:
             if self.provider.account_scope() != value['account']:
                 return {'ok': False, 'error': 'ACCOUNT_CHANGED'}
-            if action.kind == 'capacity':
-                return {'ok': True, 'capacity': self.provider.space('/115open')}
-            if action.kind == 'submit':
-                # Identity of the magnet is fixed; no arbitrary request URL is
-                # accepted and a timeout must never replay this mutation.
-                result = self.provider.add_offline('magnet:?xt=urn:btih:' + value['source_hash'], value['destination'])
-                if result != {'status': 'ACCEPTED_NOT_VERIFIED'}:
-                    return {'ok': False, 'error': 'UNRECOGNIZED_SUBMISSION_RESULT'}
-                return {'ok': True}
-            if action.kind == 'poll':
+            if action.kind == 'poll' or value.get('lookup_existing'):
                 rows = [row for row in self.provider.offline_tasks(value['destination'])
                         if row.get('info_hash') == value['source_hash']]
                 observed = {'account': value['account'], 'destination': value['destination'],
@@ -139,7 +132,17 @@ class PreparationWorker:
                         result.update(progress_percent=row['progress_percent'], total_bytes=row.get('bytes'))
                 elif rows:
                     observed['state'] = 'unknown'
-                return result
+                if rows or action.kind == 'poll':
+                    return result
+            if action.kind == 'capacity':
+                return {'ok': True, 'capacity': self.provider.space('/115open')}
+            if action.kind == 'submit':
+                # Identity of the magnet is fixed; no arbitrary request URL is
+                # accepted and a timeout must never replay this mutation.
+                result = self.provider.add_offline('magnet:?xt=urn:btih:' + value['source_hash'], value['destination'])
+                if result != {'status': 'ACCEPTED_NOT_VERIFIED'}:
+                    return {'ok': False, 'error': 'UNRECOGNIZED_SUBMISSION_RESULT'}
+                return {'ok': True}
             if action.kind == 'qualify':
                 # This callback is a service-owned adapter, never an IPC field.
                 return {'ok': True, 'qualified': self.qualifier(self.provider, deepcopy(value))}
@@ -184,7 +187,12 @@ class PreparationWorker:
                 detail['probe'] = metrics
             self._defer(action.task, 60, 'preparation_io_failed', detail)
             return True
-        if action.kind == 'capacity':
+        if action.kind == 'capacity' and 'observation' in result:
+            # This account already has a task for the hash. Never add it a
+            # second time or acquire cleanup rights to someone else's files.
+            self.queue.observe(action.task, result['observation'], existing=True,
+                               progress_percent=result.get('progress_percent'), total_bytes=result.get('total_bytes'))
+        elif action.kind == 'capacity':
             capacity = result['capacity']
             if self.queue.begin_submission(action.task, capacity['total'], capacity['free']):
                 self.followup = action.task
@@ -200,7 +208,8 @@ class PreparationWorker:
                 return True
             # Both checks may fail. Leave the task unresolved and preserve the
             # observed resource; there is no index publication before publish.
-            resource = self.queue.ledger.register(value['file'], managed=True, identity_verified=True)
+            external = self.queue.status(action.task)['payload'].get('_existing_task')
+            resource = self.queue.ledger.register(value['file'], managed=not external, identity_verified=True)
             self.queue.ledger.mark_ready(resource, value['qualification'])
             self.queue.publish(action.task, resource, value['mapping'])
         return True

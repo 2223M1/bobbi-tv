@@ -276,6 +276,9 @@ def _offline_candidate(window, source):
             or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
         return False
     try:
+        metadata = getattr(source, 'stremioMetadata', None) or {}
+        if not isinstance(metadata, dict) or any(metadata.get(k) is not None for k in ('fileIdx', 'file_idx')):
+            return False
         offline_115_magnet(source)
         account = prepared.account
         return account.get('authenticated') is True and account == getattr(window, '_picker_account', None)

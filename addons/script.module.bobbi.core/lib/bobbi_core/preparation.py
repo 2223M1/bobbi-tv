@@ -240,14 +240,17 @@ class PreparationQueue:
             self.db.execute("UPDATE tasks SET state='uncertain',next_poll=?,updated=? WHERE state='submitting'", (self.now(), self.now()))
             self.db.execute("UPDATE tasks SET state='mapping',next_poll=? WHERE state='checking'", (self.now(),))
 
-    def observe(self, task, observation, *, progress_percent=None, total_bytes=None):
+    def observe(self, task, observation, *, progress_percent=None, total_bytes=None, existing=False):
         # Provider responses enter only through the service's reviewed decoder.
         allowed = {'account', 'destination', 'source_info_hash', 'state', 'file_id', 'parent_id'}
         if set(observation) != allowed or observation['state'] not in ('missing', 'downloading', 'finished', 'failed', 'unknown'):
             raise ValueError('Unrecognized provider observation')
         with self.ledger.transaction():
             row = self.status(task)
-            if row['state'] in TERMINAL or row['state'] in ('queued', 'space_blocked'):
+            queued = row['state'] in ('queued', 'space_blocked')
+            if existing and ('_manual_until' not in row['payload'] or observation['state'] == 'missing'):
+                raise ValueError('No matching manual task')
+            if row['state'] in TERMINAL or queued != existing:
                 raise ValueError('Unsolicited/stale provider observation')
             for key, column in (('account', 'account'), ('destination', 'destination'), ('source_info_hash', 'source_hash')):
                 if observation[key] != row[column]:
@@ -257,6 +260,8 @@ class PreparationQueue:
             if state == 'mapping' and (not observation['file_id'] or not observation['parent_id']):
                 state = 'uncertain'  # A name/size is not a cloud object identity.
             payload = dict(row['payload'], provider_observation=observation)
+            if existing:
+                payload['_existing_task'] = True
             now = self.now()
             # Keep telemetry separate from the exact completion-evidence schema.
             payload.pop('_download', None)
