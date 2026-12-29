@@ -2,12 +2,15 @@
 from pathlib import Path
 from threading import current_thread, Event
 from types import SimpleNamespace
+from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from bobbi_core import matroska_qualification as mkv, media_probe
 from bobbi_core.matroska_hdr import from_prefix, StaticHDR
+from bobbi_core.prepared_index import MOUNT_ROOT
+from bobbi_core.prepared_transport import verified_playback
 from bobbi_core.ui_properties import OsdProperties as K
 from bobbi_platform import osd_media
 from test_matroska_qualification import audio_track, dolby_mapping, elem, head, info, integer, track
@@ -96,11 +99,18 @@ def test_hdmi_is_read_only_and_requires_agreement(tmp_path, monkeypatch, status,
 
 
 @pytest.fixture
-def process(episode, replay, monkeypatch):
+def process(episode, replay, ready, monkeypatch, request):
     from lib.services import osd_signal
     p = episode
+    mounted = getattr(request, 'param', 'http') == 'mount'
+    if mounted:
+        ready.lane.resolver.address = None
     data = replay.resolve()
+    if mounted:
+        p.label = data['url']
+        assert p.label == MOUNT_ROOT + replay.rows[0]['path']
     p.play(data)
+    assert verified_playback(p.row)
     p.actions.clear()
     p.raw = sample().ljust(128 * 1024, b'\0')
     p.after = lambda: None
@@ -174,6 +184,147 @@ def test_explicit_info_only_reads_the_registered_transport_once_and_displays_sta
     assert len(p.calls) == 1 and p.props[K.STATIC_LIGHT] == VALUE
     p.notify('Player.OnStop', 'xbmc')
     assert not {K.DV_CONFIG, K.STATIC_LIGHT, K.HDMI_SIGNAL}.intersection(p.props)
+
+
+@pytest.mark.parametrize('process', ['mount'], indirect=True)
+@pytest.mark.parametrize('capability', ['observed-0.8.20', 'GetDownloadUrlPath'])
+def test_verified_mount_reads_only_the_same_cd2_prefix_off_thread(process, replay, capability, monkeypatch):
+    import builtins
+    import io
+    import os
+
+    p = process
+    mounted = p.row['data']['url']
+    path = replay.rows[0]['path']
+    p.source.qualifier.capability = capability
+    signed = []
+    provider = p.source.provider_factory
+
+    def download(item):
+        signed.append(item)
+        return '/static/{SCHEME}/{HOST}/{PREVIEW}/' + quote(item, safe='') + '?fixture=signed'
+
+    def client():
+        result = provider()
+        result.provider.download_path = download
+        return result
+
+    p.source.provider_factory = client
+    accessed = []
+
+    def guard(op):
+        def checked(name, *args, **kwargs):
+            if MOUNT_ROOT in str(name):
+                accessed.append(name)
+                raise OSError('Blocked mount')
+            return op(name, *args, **kwargs)
+        return checked
+
+    for module in (builtins, io, os):
+        monkeypatch.setattr(module, 'open', guard(module.open))
+    p.open()
+    assert not p.calls and not signed
+    p.labels['Player.Process(amlogic.eoft_gamut)'] = 'DV-Std BT.709'
+    p.show_info()
+    p.drain_info()
+    assert p.props[K.DV_CONFIG] == CONFIG and p.props[K.STATIC_LIGHT] == VALUE
+    assert K.HDMI_SIGNAL not in p.props
+    assert p.state.url == mounted == p.row['data']['url'] and verified_playback(p.row)
+    [(url, options, worker)] = p.calls
+    assert worker is not p.gui and not accessed
+    assert options['headers']['Range'] == 'bytes=0-131071' and not options['allow_redirects']
+    assert url == (p.base.replace('/False/', '/false/') + '?fixture=signed'
+                   if capability == 'GetDownloadUrlPath' else p.base)
+    assert signed == ([path] if capability == 'GetDownloadUrlPath' else [])
+    p.notify('Other.BobbiCloseInfo')
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 1 and len(signed) <= 1 and not accessed
+    assert p.props[K.STATIC_LIGHT] == VALUE and not p.notices and not p.actions
+
+
+@pytest.mark.parametrize('process', ['mount'], indirect=True)
+@pytest.mark.parametrize('change', ['file_id', 'bytes', 'forbidden', 'directory', 'duplicate', 'missing'])
+def test_mount_path_cannot_follow_a_replaced_or_ambiguous_object(process, replay, change):
+    p = process
+    item = replay.rows[0]
+    if change == 'duplicate':
+        replay.rows.append(dict(item, file_id='other'))
+    elif change == 'missing':
+        replay.rows.clear()
+    else:
+        item[change] = {'file_id': 'other', 'bytes': SIZE + 1}.get(change, True)
+    p.show_info()
+    p.drain_info()
+    assert not p.calls and not p.actions and not p.notices
+    assert K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
+
+
+@pytest.mark.parametrize('process', ['mount'], indirect=True)
+@pytest.mark.parametrize('change', ['path', 'host', 'port', 'remote', 'account', 'approval'])
+def test_mount_rechecks_lease_receipt_and_loopback_after_address_lookup(process, replay, change, monkeypatch):
+    p = process
+    calls = []
+
+    def resolve(provider, item):
+        calls.append(item)
+        if change == 'path':
+            p.row['data']['url'] += '.other'
+        elif change == 'account':
+            replay.lease.revoked.set()
+        elif change == 'approval':
+            p.row.pop('prepared_binding')
+        elif change == 'host':
+            return p.base.replace('127.0.0.1', '192.0.2.1')
+        elif change == 'port':
+            return p.base.replace('19798', '19799')
+        elif change == 'remote':
+            return 'https://example.invalid/other'
+        return p.base
+
+    monkeypatch.setattr(p.source.qualifier, 'download_url', resolve)
+    p.show_info()
+    p.drain_info()
+    assert calls == [dict(path=replay.rows[0]['path'])]
+    assert not p.calls and not p.actions and not p.notices
+    assert K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
+
+
+@pytest.mark.parametrize('process', ['mount'], indirect=True)
+def test_replacement_during_mount_read_cannot_populate_the_cache(process, replay):
+    p = process
+    item = replay.rows[0]
+    original = item['file_id']
+    p.after = lambda: item.update(file_id='replacement')
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 1 and K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
+    item['file_id'], p.after = original, lambda: None
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 2 and p.props[K.STATIC_LIGHT] == VALUE
+
+
+@pytest.mark.parametrize('process', ['http', 'mount'], indirect=True)
+def test_new_registered_http_signature_reuses_the_file_but_a_mutated_signature_does_not(process, replay, ready):
+    p = process
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 1 and p.props[K.STATIC_LIGHT] == VALUE
+    p.notify('Other.BobbiCloseInfo')
+    p.state.playing = False
+    replay.data['request_id'] = 'c' * 32
+    ready.lane.resolver.address = lambda *_: p.base + '?fixture=rotated'
+    p.label = p.base
+    p.play(replay.resolve())
+    assert verified_playback(p.row) and p.state.url == p.base + '?fixture=rotated'
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 1 and p.props[K.STATIC_LIGHT] == VALUE
+    p.row['data']['url'] += '-unverified'
+    p.show_info()
+    p.drain_info()
+    assert len(p.calls) == 1 and K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
 
 
 @pytest.mark.parametrize('order', ['loaded', 'opening', 'after', 'monitor_first', 'monitor_then_open'])
@@ -258,36 +409,47 @@ def test_av_start_does_not_read_a_covered_or_retired_process_dialog(process, mon
     assert not p.calls and not p.actions and not p.notices
 
 
-def test_cached_native_qualification_and_kodi_fields_never_issue_additional_reads(process, monkeypatch):
+@pytest.mark.parametrize('process', ['http', 'mount'], indirect=True)
+@pytest.mark.parametrize('identity', ['same', 'other_account', 'other_file'])
+def test_qualified_cache_uses_the_115_account_and_file_not_a_temporary_signature(process, replay, monkeypatch, identity):
     from bobbi_core import cloud_qualifier
 
     p = process
     data = p.row['data']
     torrent = data['_torrent']
     qualifier = p.source.qualifier
-    monkeypatch.setattr(qualifier, 'download_url', lambda *_: data['url'])
+    # Cloud qualification and replay can have different signatures, and a
+    # verified mount has no URL. They point to the same ledger resource.
+    monkeypatch.setattr(qualifier, 'download_url', lambda *_: p.base + '?fixture=probe')
+    item = dict(replay.rows[0])
+    if identity == 'other_file':
+        item['file_id'] = 'another-file-same-path'
     monkeypatch.setattr(cloud_qualifier, 'map_torrent_file', lambda *_: dict(
-        bytes=SIZE, path='/115open/movie.mkv', file_id='file', torrent_file_id=torrent['file']['id'],
+        item, torrent_file_id=torrent['file']['id'],
         torrent_path=torrent['file']['path']))
     reads = []
 
     def reader(*_):
         def read(start, end):
             reads.append((start, end))
-            yield p.raw[start:end + 1]
+            for offset in range(start, end + 1, 65536):
+                yield p.raw[offset:min(offset + 65536, end + 1)]
         return read
 
     monkeypatch.setattr(cloud_qualifier, 'http_range_reader', reader)
     receipt = dict(file_id='root', parent_id='dir', status=2, info_hash=torrent['info_hash'])
     provider = SimpleNamespace(session=None, offline_tasks=lambda *_: [receipt])
-    request = dict(source_hash=torrent['info_hash'], account='scope', destination='inbox',
+    request = dict(source_hash=torrent['info_hash'], account=replay.entry['prepared_account'], destination='inbox',
                    observation=dict(receipt, state='finished'), targets=[dict(
                        _selection=torrent, media_id='episode', version_key='edition')])
+    if identity == 'other_account':
+        request['account'] = 'different-scope'
     assert 'static_hdr' not in qualifier(provider, request)['qualification']
     assert len(reads) == 2
     p.show_info()
     p.drain_info()
-    assert not p.calls and len(reads) == 2 and p.props[K.STATIC_LIGHT] == VALUE
+    assert not p.calls and p.props[K.STATIC_LIGHT] == VALUE
+    assert reads[2:] == ([] if identity == 'same' else [(0, 131071)])
     p.labels = {'Player.Process(video.dovi.profile)': '8', 'Player.Process(video.dovi.l6.max.cll)': '911',
                 'Player.Process(amlogic.eoft_gamut)': 'DV-Std'}
     p.show_info()
@@ -317,6 +479,7 @@ def test_close_cancels_late_result_without_occupying_the_playback_command_worker
     assert not p.actions and not p.notices
 
 
+@pytest.mark.parametrize('process', ['http', 'mount'], indirect=True)
 @pytest.mark.parametrize('fault', ['no_receipt', 'changed_address', 'episode', 'origin', 'revoked', 'cancelled'])
 def test_no_read_for_unverified_or_stale_files(process, replay, fault):
     p = process
@@ -327,7 +490,10 @@ def test_no_read_for_unverified_or_stale_files(process, replay, fault):
     elif fault == 'changed_address':
         p.row['data']['url'] = 'http://127.0.0.1:19798/unverified'
     elif fault == 'origin':
-        p.source.qualifier.endpoint = 'http://127.0.0.1:19799'
+        if p.state.url.startswith(MOUNT_ROOT):
+            p.source.qualifier.download_url = lambda *_: 'http://127.0.0.1:19799/elsewhere'
+        else:
+            p.source.qualifier.endpoint = 'http://127.0.0.1:19799'
     elif fault == 'revoked':
         replay.lease.revoked.set()
     else:
@@ -338,6 +504,7 @@ def test_no_read_for_unverified_or_stale_files(process, replay, fault):
     assert K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
 
 
+@pytest.mark.parametrize('process', ['http', 'mount'], indirect=True)
 @pytest.mark.parametrize('fault', ['redirect', 'truncated', 'bad_range', 'cancelled', 'stop', 'hidden', 'new_video'])
 def test_incomplete_or_retired_read_never_leaks_to_another_visit(process, fault):
     p = process

@@ -5,8 +5,21 @@ from threading import Lock
 from urllib.parse import quote, urlsplit
 
 from bobbi_core.cloud_mapping import map_torrent_file
-from bobbi_core.ledger import valid_probe_method
+from bobbi_core.ledger import resource_id, valid_probe_method
 from bobbi_core.media_probe import RangeBudget, http_range_reader, probe
+
+
+def _same_mounted_file(provider, account, path, size, resource):
+    """A CD2 lookup by path must still identify the one registered object."""
+    matches = [item for item in provider.identified_files(path.rsplit('/', 1)[0])
+               if item.get('path') == path]
+    if len(matches) != 1:
+        return False
+    item = matches[0]
+    if (item.get('directory') or item.get('forbidden') or type(item.get('bytes')) is not int
+            or item['bytes'] != size or not item.get('file_id')):
+        return False
+    return resource_id(dict(provider='115', account=account, file_id=item['file_id'])) == resource
 
 
 class CloudQualifier:
@@ -75,18 +88,19 @@ class CloudQualifier:
                        cloud_file_id=item['file_id'], cloud_path=item['path'], torrent_path=item['torrent_path'],
                        torrent_file_id=item['torrent_file_id'], bytes=item['bytes'])
         if method == 'matroska_container_header' and result.get('static_hdr'):
-            self._remember(url, request['source_hash'], selection['file'], result['static_hdr'])
+            key = self._key(resource_id(file), request['source_hash'], selection['file'])
+            self._remember(key, result['static_hdr'])
         return dict(file=file, qualification=qualification, mapping=mapping)
 
     @staticmethod
-    def _key(url, digest, file):
-        locator = sha256(url.encode()).digest()
-        return locator, digest, file['id'], sha256(file['path'].encode()).digest(), file['length']
+    def _key(resource, digest, file):
+        # The ledger resource binds 115 account + cloud file ID. A signed
+        # URL may rotate or become a mount without changing the actual video.
+        return resource, digest, file['id'], sha256(file['path'].encode()).digest(), file['length']
 
-    def _remember(self, url, digest, file, signal):
+    def _remember(self, key, signal):
         # Account-lease memory only. No URLs, raw packets or additions to the
         # qualification ledger, playback request or file verification token.
-        key = self._key(url, digest, file)
         with self._lock:
             self._signals[key] = signal
             if len(self._signals) > 32:
@@ -95,33 +109,54 @@ class CloudQualifier:
     def playback_hdr(self, row, provider_factory, cancelled):
         """Worker for an explicit process-info visit. No caller-supplied URL."""
         from .matroska_hdr import from_prefix
-        from .prepared_transport import checked_url, verified_playback
+        from .preparation import scope_path
+        from .prepared_index import MOUNT_ROOT
+        from .prepared_transport import checked_url, resolve_address, verified_playback
 
-        if cancelled() or row['state'] not in ('submitted', 'playing') or not verified_playback(row):
+        receipt = row.get('prepared_binding')
+
+        def current():
+            return (not cancelled() and row.get('prepared_binding') is receipt
+                    and row['state'] in ('submitted', 'playing') and verified_playback(row))
+
+        if not current():
             return None
         data = row['data']
-        url = checked_url(data['url'], self.endpoint)
+        resource, origin = data['prepared_resource_id'], data['url']
+        path = scope_path(origin[len(MOUNT_ROOT):]) if origin.startswith(MOUNT_ROOT + '/115open/') else None
+        if path is None:
+            url = checked_url(origin, self.endpoint)
         digest, file = data['_torrent']['info_hash'], data['_torrent']['file']
-        key = self._key(url, digest, file)
+        key = self._key(resource, digest, file)
         with self._lock:
             cached = self._signals.get(key)
         if cached is not None or not file['path'].lower().endswith('.mkv'):
             return cached
-        # An earlier boot's qualification did not retain the headers. Read
-        # one bounded range from the exact registered loopback transport.
+        # Older qualifications have no retained facts. Never open or stat the
+        # FUSE path. Resolve only its exact, still unique CD2 object off-thread.
         size = file['length']
         limit = min(size, 128 * 1024)
         provider = provider_factory()
         with closing(provider.session) as session:
-            provider.account_scope()  # ScopedProvider checks the actual 115 account and lease.
-            if cancelled() or row['data']['url'] != url or not verified_playback(row):
+            account = provider.account_scope()
+            if not current():
                 return None
+            if path is not None:
+                if not _same_mounted_file(provider, account, path, size, resource) or not current():
+                    return None
+                url = resolve_address(provider, {'path': path}, self)
+                if not current():
+                    return None
             budget = RangeBudget(size, http_range_reader(session, url, size), cancelled)
             prefix = b''.join(budget.chunks(0, limit - 1))
-        if cancelled() or not verified_playback(row):
+            # A prefix cannot be checked against a whole-file hash. Reject
+            # a concurrent rename or same-size replacement before caching.
+            if path and (not current() or not _same_mounted_file(provider, account, path, size, resource)):
+                return None
+        if not current():
             return None
         signal = from_prefix(prefix, size)
-        self._remember(url, digest, file, signal)
+        self._remember(key, signal)
         return signal
 
     def download_url(self, provider, item):
