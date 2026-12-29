@@ -109,8 +109,13 @@ def test_picker_stops_only_the_attached_video_once_before_resolving(product, mon
     old = selected(product)
     item = handoff(product, old)
     commands = []
+    original = actor.session.current
+    stopped = []
+    actor.seek_gates = [SimpleNamespace(row=original, stop=lambda: stopped.append('old')),
+                        SimpleNamespace(row={}, stop=lambda: stopped.append('other'))]
 
     def send(method, params):
+        assert stopped == ['old'] and original['cancel'].is_set()
         commands.append((method, params))
         if case == 'lost_reply':
             raise RuntimeError('lost')
@@ -136,6 +141,8 @@ def test_picker_stops_only_the_attached_video_once_before_resolving(product, mon
     assert actor.session.current['state'] == 'selected'
     expected = [('Player.Stop', {'playerid': 1})] if case in ('replace', 'lost_reply') else []
     assert commands == expected
+    assert stopped == ([] if case == 'background' else ['old'])
+    actor.seek_gates = []
     assert state.saved[-1]['terminal_reason'] == 'SUPERSEDED'
     assert not state.saved[-1]['completed']
     if expected:

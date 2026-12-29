@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from select import select
 import socket
+import sys
 from threading import Event, Thread
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -270,6 +271,23 @@ def test_service_close_interrupts_partial_response_headers(product, monkeypatch)
         gate.stop()
         gate.worker.join(.8)
         assert not gate.worker.is_alive()
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='CoreELEC listener shutdown')
+def test_replacement_stops_accepting_stat_even_before_the_worker_gets_another_tick(product):
+    from lib.services.torrent_seek import SeekGate
+    # Model the UI entering native Player.Stop before the interpreter can
+    # service a new request. No gate worker participates in this assertion.
+    row = dict(state='playing', cancel=Event(), data={'_torrent': {'file': {'length': 100}}})
+    with SeekGate(row, urlsplit('http://127.0.0.1:8090/stream/file.mkv?play')) as gate:
+        assert gate.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+        row['cancel'].set()
+        gate.stop()
+        assert not gate.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+        with socket.socket() as client:
+            client.settimeout(.5)
+            with pytest.raises(ConnectionRefusedError):
+                client.connect(gate.server_address)
 
 
 def test_post_stop_probes_do_not_reopen_stream_but_seek_to_zero_still_works(product, monkeypatch):

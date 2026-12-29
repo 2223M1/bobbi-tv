@@ -721,6 +721,12 @@ class StandardPlayback:
         self.prepared_session = from_host(self.host, body.get('account'))
         result = self.session.dispatch(body)
         if replacing and result.get('request_id') == body['request_id']:
+            # Kodi can Stat the old URL synchronously while it handles Stop.
+            # Close its listener here, before that call can block the owner
+            # tick which normally reaps the retired gate.
+            for gate in self.seek_gates:
+                if gate.row is prior:
+                    gate.stop()
             self._stop_replaced_video(prior, body['request_id'])
         self._publish_next_summary()
         return result

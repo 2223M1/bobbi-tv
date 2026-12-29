@@ -213,10 +213,12 @@ class SeekGate(ThreadingMixIn, HTTPServer):
                 self.peers.pop(request, None)
 
     def stop(self):
-        # Interrupt even partial request/response headers on a profile switch.
+        # Revoke the listener as well as accepted peers. Otherwise a late
+        # HEAD can sit in the accept queue while Kodi drains the old player.
+        # The worker still owns server_close and joins its request threads.
         with self.lock:
             self.stopped = True
-            peers = [*self.peers, *self.peers.values()]
+            peers = [self.socket, *self.peers, *self.peers.values()]
         for peer in peers:
             if peer is not None:
                 try:
