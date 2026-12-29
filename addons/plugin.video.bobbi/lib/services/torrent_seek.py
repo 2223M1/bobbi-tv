@@ -22,13 +22,33 @@ class _Redirect(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # The path contains the torrent identity.
 
+    def do_HEAD(self):
+        self.serve(metadata=True)
+
     def do_GET(self):
+        self.serve(metadata=False)
+
+    def serve(self, metadata):
         gate = self.server
         if (self.path != gate.path or self.headers.get('Host') != gate.host
                 or not gate.current()):
             self.send_error(404)
             return
+        if metadata:
+            self.send_response(200)
+            self.send_header('Content-Length', str(gate.size))
+            self.send_header('Accept-Ranges', 'bytes')
+            self.end_headers()
+            return
         ranges = self.headers.get_all('Range', [])
+        # VideoPlayer closes its Range on Stop, then Kodi probes the URL again
+        # without a Range. Never restart a full transfer during that cleanup.
+        # FFmpeg seeks to the start with an explicit bytes=0-.
+        if not ranges and gate.row['state'] == 'playing':
+            self.send_response(204)
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            return
         if len(ranges) > 1:
             self.send_error(416)
             return

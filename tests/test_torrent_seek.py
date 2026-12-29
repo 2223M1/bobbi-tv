@@ -158,3 +158,18 @@ def test_service_close_interrupts_partial_response_headers(product, monkeypatch)
         gate.stop()
         gate.worker.join(.8)
         assert not gate.worker.is_alive()
+
+
+def test_post_stop_probes_do_not_reopen_stream_but_seek_to_zero_still_works(product, monkeypatch):
+    with endpoint(product, monkeypatch) as (row, client, path, requests, _, _):
+        row['state'] = 'playing'
+        client.request('HEAD', path)
+        with client.getresponse() as reply:
+            assert reply.status == 200 and reply.getheader('Content-Length') == '100'
+        client.request('GET', path)
+        with client.getresponse() as reply:
+            assert reply.status == 204 and reply.getheader('Location') is None
+        client.request('GET', path, headers={'Range': 'bytes=0-'})
+        with client.getresponse() as reply:
+            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+        assert not requests
