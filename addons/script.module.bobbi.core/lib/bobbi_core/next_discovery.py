@@ -8,7 +8,7 @@ import json
 import re
 import time
 
-from bobbi_core.jackett_protocol import AbsoluteEpisodeQuery
+from bobbi_core.jackett_protocol import AbsoluteEpisodeQuery, public_magnet_hash
 from bobbi_core.next_release import verified_anchor, verified_next
 from bobbi_core.release_identity import bound_family
 from bobbi_core.candidate_titles import matches as matches_catalog_title
@@ -115,8 +115,9 @@ def discover(job, catalog, searcher, metadata_provider, selector, cancelled=lamb
     if cancelled(): return unavailable('CANCELLED')
     candidates, seen = [], set()
     for candidate in found.candidates:
-        source = candidate.info_hash
-        if (not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source)
+        # Never convert a hash-only result or an unchecked URL into peer IO.
+        source = public_magnet_hash(getattr(candidate, 'indexer', ''), getattr(candidate, 'link', ''))
+        if (not source or source != candidate.info_hash
                 or source == anchor['selected']['source_info_hash'] or source in seen):
             continue
         seen.add(source)

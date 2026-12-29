@@ -1,11 +1,11 @@
-"""Public BT provenance for a selected download. No discovery or network IO."""
+"""Public BT origins and magnet fields shared by the picker and next-episode discovery. No IO."""
 import re
 from urllib.parse import parse_qsl, urlsplit
 
 
 # These are download routes, never a substring match on a provider's label.
-_PUBLIC_INDEXERS = frozenset(('acgrip', 'nyaasi', 'dmhy', 'mikan', 'mikanani', 'bangumimoe',
-                              'bangumi-moe', 'acgnx', 'tokyotosho', 'knaben'))
+PUBLIC_INDEXERS = frozenset(('acgrip', 'nyaasi', 'dmhy', 'mikan', 'mikanani', 'bangumimoe',
+                             'bangumi-moe', 'acgnx', 'tokyotosho', 'knaben'))
 _DOWNLOADS = {
     'acg.rip': ('acgrip', r'/t/[1-9][0-9]*\.torrent'),
     'nyaa.si': ('nyaasi', r'/download/[1-9][0-9]*\.torrent'),
@@ -50,7 +50,7 @@ def selected_origin(receipt, link):
     if not isinstance(receipt, str) or not isinstance(link, str):
         return ''
     station = receipt.partition(':')[0]
-    if station not in _PUBLIC_INDEXERS and station not in ('moe', 'ani'):
+    if station not in PUBLIC_INDEXERS and station not in ('moe', 'ani'):
         return ''
     return station if source_origin(station, link) == receipt else ''
 
@@ -66,7 +66,7 @@ def restricted(key, value):
 def jackett_origin(station, endpoint, link, attrs, item):
     """Bind a private Jackett relay to its own public indexer before caching."""
     indexer = item.get('jackettindexer')
-    if (not isinstance(indexer, dict) or station != indexer.get('@id') or station not in _PUBLIC_INDEXERS
+    if (not isinstance(indexer, dict) or station != indexer.get('@id') or station not in PUBLIC_INDEXERS
             or not isinstance(link, str) or not 0 < len(link) <= 16384
             or re.search(r'[\x00-\x20\x7f#]', link)
             or any(restricted(k, v) for fields in (item, indexer) for k, v in fields.items())
@@ -114,12 +114,19 @@ def public_tracker(value):
         r'(?:[a-z0-9-]+\.)+(?!(?:local|lan|internal|localhost|invalid|test|onion)\b)[a-z]{2,}', host))
 
 
-def public_magnet_fields(magnet, *, from_feed=False):
+def public_magnet_parameters(magnet, *, from_feed=False):
     """Unknown extensions may carry a private tracker or a second locator."""
     from .torrent_trackers import public_trackers
     parts = urlsplit(magnet)
-    return (not parts.fragment and all(
-        key.lower() in ('xt', 'dn') or key.lower() == 'tr'
-        and (public_tracker(value) if from_feed else public_trackers((value,)))
-        for key, value in parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True,
-                                    max_num_fields=128)))
+    if parts.fragment:
+        return None
+    fields = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=128)
+    if all(key.lower() in ('xt', 'dn') or key.lower() == 'tr'
+           and (public_tracker(value) if from_feed else public_trackers((value,)))
+           for key, value in fields):
+        return fields
+    return None
+
+
+def public_magnet_fields(magnet, *, from_feed=False):
+    return public_magnet_parameters(magnet, from_feed=from_feed) is not None

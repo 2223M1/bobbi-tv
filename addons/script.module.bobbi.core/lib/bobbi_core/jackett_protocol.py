@@ -16,7 +16,6 @@ must be nonblocking (for example Event.is_set). No HTTP/TLS redirect is followed
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 import base64
-import hashlib
 import http.client
 import ipaddress
 import math
@@ -24,8 +23,10 @@ import re
 import socket
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 import xml.etree.ElementTree as ET
+
+from .public_torrent import PUBLIC_INDEXERS, public_magnet_parameters, restricted
 
 
 CONNECT_TIMEOUT = 3.05
@@ -153,6 +154,18 @@ def _xml(raw, limit):
         raise JackettProtocolError('invalid_xml') from None
 
 
+def _restricted(node, *, station=False):
+    """Jackett can declare access in XML fields or in a Torznab attribute."""
+    fields = list(node.attrib.items())
+    for child in node:
+        if _tag(child) == 'attr':
+            fields.append((child.get('name', ''), child.get('value', '')))
+        else:
+            fields.append((_tag(child), (child.text or '').strip()))
+    return any(restricted(key, value) or (station and key.lower() == 'type' and value.lower() != 'public')
+               for key, value in fields)
+
+
 def parse_inventory(raw):
     root = _xml(raw, MAX_INVENTORY_BYTES)
     if root is None or _tag(root) != 'indexers':
@@ -164,6 +177,9 @@ def parse_inventory(raw):
                 if _INDEXER.fullmatch(item.get('id', '')) and item.get('id') != 'all'}
     if not indexers:
         raise JackettProtocolError('empty_inventory')
+    # Background queries only. An explicit restriction wins even for a known ID.
+    indexers.intersection_update(PUBLIC_INDEXERS)
+    indexers.difference_update(item.get('id') for item in configured if _restricted(item, station=True))
     return tuple(sorted(indexers, key=lambda value: (value not in ('nyaasi', 'tokyotosho'), value)))
 
 
@@ -174,51 +190,50 @@ def _one(item, name):
     return (values[0].text or '').strip() if values else ''
 
 
-def _locator(value):
-    if not isinstance(value, str) or not value or len(value) > 8192 or any(ord(c) < 32 for c in value):
-        return '', ''
+def public_magnet_hash(indexer, value):
+    """Only a supplied public magnet may start a background metadata probe."""
+    if (not isinstance(indexer, str) or indexer not in PUBLIC_INDEXERS
+            or not isinstance(value, str) or len(value) > 8192 or value[:8].lower() != 'magnet:?'
+            or re.search(r'[\x00-\x20\x7f#]', value)):
+        return ''
     try:
-        parsed = urlsplit(value)
-        if parsed.scheme == 'magnet' and not parsed.netloc and not parsed.path:
-            hashes = {normalize_btih(v[9:]) for v in parse_qs(parsed.query).get('xt', []) if v.lower().startswith('urn:btih:')}
-            if len(hashes) == 1 and '' not in hashes:
-                return value, next(iter(hashes))
-        elif (parsed.scheme in ('http', 'https') and parsed.hostname
-              and not parsed.username and not parsed.password and not parsed.fragment):
-            parsed.port  # Reject malformed/overflow ports without echoing the URL.
-            return value, ''
+        fields = public_magnet_parameters(value, from_feed=True)
     except ValueError:
-        pass
-    return '', ''
+        return ''
+    ids = [v for k, v in fields or () if k.lower() == 'xt']
+    if len(ids) != 1 or not ids[0].lower().startswith('urn:btih:'):
+        return ''
+    return normalize_btih(ids[0][9:])
 
 
 def _candidate(item, indexer):
+    if _restricted(item) or any(child.get('id') != indexer or _restricted(child, station=True)
+                                for child in item if _tag(child) == 'jackettindexer'):
+        raise JackettProtocolError('restricted_item')
     title = _text(_one(item, 'title'), 1024)
     attrs = {}
     for attr in item:
         if _tag(attr) == 'attr':
-            key, value = attr.get('name', ''), attr.get('value', '')
+            key, value = attr.get('name', '').lower(), attr.get('value', '')
             attrs.setdefault(key, []).append(value)
     reported = attrs.get('infohash', [])
     hashes = {normalize_btih(value) for value in reported}
     if '' in hashes or len(hashes) > 1:
         raise JackettProtocolError('invalid_infohash')
     enclosures = [child for child in item if _tag(child) == 'enclosure']
-    locators = [_one(item, 'link'), _one(item, 'guid')]
-    locators += [item.get('url', '') for item in enclosures] + attrs.get('magneturl', [])
-    valid = []
-    for value in locators:
-        link, info_hash = _locator(value)
-        if link:
-            valid.append(link)
-        if info_hash:
-            hashes.add(info_hash)
-    if len(hashes) > 1:
-        raise JackettProtocolError('conflicting_infohash')
-    info_hash = next(iter(hashes), '')
-    link = valid[0] if valid else ('magnet:?xt=urn:btih:' + info_hash if info_hash else '')
-    if not link:
+    # A GUID can be a details page. A download link/enclosure, however, must
+    # stay in the picker until its actual .torrent private flag can be read.
+    links = [_one(item, 'link'), *(entry.get('url', '') for entry in enclosures), *attrs.get('magneturl', [])]
+    guid = _one(item, 'guid')
+    if guid.lower().startswith('magnet:'):
+        links.append(guid)
+    links = list(dict.fromkeys(link for link in links if link))
+    if not links:
         raise JackettProtocolError('missing_locator')
+    hashes.update(public_magnet_hash(indexer, link) for link in links)
+    if '' in hashes or len(hashes) != 1:
+        raise JackettProtocolError('conflicting_infohash')
+    info_hash = next(iter(hashes))
     sizes = [_one(item, 'size')] + attrs.get('size', []) + [child.get('length', '') for child in enclosures]
     numbers = set()
     for value in sizes:
@@ -230,8 +245,7 @@ def _candidate(item, indexer):
         raise JackettProtocolError('conflicting_size')
     categories = attrs.get('category', []) + [(child.text or '').strip() for child in item if _tag(child) == 'category']
     categories = tuple(sorted({int(value) for value in categories if re.fullmatch(r'[0-9]{1,6}', value)}))
-    key = 'btih:' + info_hash if info_hash else 'locator:' + hashlib.sha256(link.encode()).hexdigest()
-    return Candidate(key, info_hash, link, title, next(iter(numbers), None), categories, indexer)
+    return Candidate('btih:' + info_hash, info_hash, links[0], title, next(iter(numbers), None), categories, indexer)
 
 
 def parse_candidates(raw, indexer):

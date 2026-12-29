@@ -168,7 +168,8 @@ def test_durable_jobs_reject_offsets_outside_explicit_window(queue, offset):
 
 
 def perform(job, metadata, calls):
-    candidate = SimpleNamespace(info_hash=metadata['hash'], title=metadata['file_stats'][0]['path'], key='candidate')
+    candidate = SimpleNamespace(info_hash=metadata['hash'], title=metadata['file_stats'][0]['path'], key='candidate',
+                                indexer='nyaasi', link='magnet:?xt=urn:btih:' + metadata['hash'])
     def search(*args, **kwargs):
         calls.append(args)
         return SimpleNamespace(candidates=[candidate], complete=True, state='CANDIDATES_ONLY_NOT_READY', errors=[])
