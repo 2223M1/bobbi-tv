@@ -80,7 +80,7 @@ def fetch_candidate(session, base_url, auth, metadata, row, context, deadline, c
     extension = os.path.splitext(candidate['path'])[1].lower()
     if for_playback:
         from .fonts import subtitle_utf8
-        rank = _torrent_rank(_safe_path(selected['path']).rsplit('/', 1)[-1], _safe_path(candidate['path']))
+        rank = torrent_sidecar_rank(_safe_path(selected['path']), _safe_path(candidate['path']))
         raw = subtitle_utf8(raw, traditional=rank == 1)
     raw, bilingual = inspect_text(raw, extension, context['duration'])
     guard()
@@ -169,7 +169,9 @@ def sidecar_rank(media_name, name, *, allow_unlabelled=False):
     return None
 
 
-def _torrent_rank(media_name, path):
+def torrent_sidecar_rank(media_path, path):
+    """Use the same release path for selection and playback decoding."""
+    media_name = media_path.rsplit('/', 1)[-1]
     name = path.rsplit('/', 1)[-1]
     stem, extension = os.path.splitext(name)
     if extension.casefold() not in _EXTENSIONS:
@@ -185,7 +187,6 @@ def matching_chinese_sidecars(media_path, file_stats):
     media_path = _safe_path(media_path)
     if not media_path or not isinstance(file_stats, (list, tuple)):
         return []
-    media_name = media_path.rsplit("/", 1)[-1]
     matches = []
     for candidate in file_stats[:4096]:
         if not isinstance(candidate, dict):
@@ -197,7 +198,7 @@ def matching_chinese_sidecars(media_path, file_stats):
             continue
         if type(file_id) is not int or file_id < 1:
             continue
-        rank = _torrent_rank(media_name, path)
+        rank = torrent_sidecar_rank(media_path, path)
         if rank is not None:
             matches.append((rank, candidate))
     if not matches:

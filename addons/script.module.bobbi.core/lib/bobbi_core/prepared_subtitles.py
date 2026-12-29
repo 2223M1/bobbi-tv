@@ -14,7 +14,7 @@ from threading import Lock
 import time
 
 from .fonts import subtitle_utf8
-from .torrent_subtitles import MAX_SUBTITLE_BYTES, sidecar_rank
+from .torrent_subtitles import MAX_SUBTITLE_BYTES, sidecar_rank, torrent_sidecar_rank
 
 
 def siblings(video, rows):
@@ -75,7 +75,7 @@ def exported_caption(db, result):
             return None
         selection = (record.get('timing') or {}).get('selection') or {}
         path = (selection.get('subtitle_file') or {}).get('path') or ''
-        rank = sidecar_rank(PurePosixPath(video['selected']['torrent_path']).name, PurePosixPath(path).name)
+        rank = torrent_sidecar_rank(video['selected']['torrent_path'], path)
         # Derive the actual path from the captured profile, never from the DB.
         traditional = rank == 1 or record.get('language') in ('tc', 'cht', 'big5', 'zh-hant', 'zh-tw', 'zh-hk')
         return dict(sha256=digest, bytes=record['bytes'], extension=extension, traditional=traditional)

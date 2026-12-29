@@ -264,6 +264,34 @@ def prepare_export(p, ready, extension, raw, language='zh'):
     return store, record
 
 
+@pytest.mark.parametrize('subdir,suffix', [('', '.BIG5'), ('BIG5/', ''), ('Subtitles/BIG5/', '')])
+def test_prepared_big5_export_keeps_the_matched_release_directory(replay, ready, subdir, suffix):
+    from bobbi_core import subtitle_pack
+    from bobbi_core.metadata_cache import MetadataCache
+    from bobbi_core.torrent_subtitles import matching_chinese_sidecars
+    p, queue = replay, ready.lane.resolver.queue
+    p.profile.mkdir(parents=True, exist_ok=True)
+    cache = MetadataCache(p.profile / 'torrent-file-metadata')
+    store = SubtitleStore(queue.ledger, p.profile / 'subtitles', metadata_cache=cache,
+                          release_matcher=matching_chinese_sidecars)
+    worker = SubtitlePreparation(queue, store, cache, matching_chinese_sidecars, None, None,
+                                 exporter=lambda store, record: export(store, record, root=p.root))
+    raw = SRT.encode('big5')
+    subtitle = dict(id=4, path=subdir + FILE['path'][:-4] + suffix + '.srt', length=len(raw))
+    meta = dict(hash=HASH, title='Series', file_stats=[FILE, subtitle])
+    assert cache.store(meta)
+    video = p.entry['video_context']
+    selection = subtitle_pack.select(video, meta, matching_chinese_sidecars)
+    proof = subtitle_pack.timing(video, raw, selection, 1400)
+    record = store.put(video, raw, '.srt', 'zh', True, False,
+                       dict(kind='same_release_pack', id='torrent:4'), timing=proof)
+    worker._publish(p.entry['key'], video['key'], record, 1,
+                    dict(binding_key=record['key'], subtitle_sha256=record['subtitle_sha256']))
+    assert Path(p.resolve()['subtitles_path'][0]).read_bytes() == SRT.encode()
+    simplified = dict(id=5, path=FILE['path'][:-4] + '.sc.ass', length=100)
+    assert matching_chinese_sidecars(FILE['path'], [subtitle, simplified]) == [simplified]
+
+
 @pytest.mark.parametrize('extension,content', [('.ass', ASS), ('.srt', SRT)])
 @pytest.mark.parametrize('encoding', ['utf-8', 'utf-16'])
 def test_exact_ready_export_works_without_font_cache_and_preserves_original(
