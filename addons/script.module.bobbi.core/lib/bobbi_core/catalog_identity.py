@@ -12,6 +12,9 @@ from .filename_semantics import AUDIO_WITH_CHANNELS, WEB_PROVIDER, parse_filenam
 _RELEASE_YEAR = re.compile(r'(?:^|[ ._(\[])((?:19|20)\d{2})(?=$|[ ._)\]])')
 _MOVIE_LABEL = re.compile(
     rf'(?i)(?<![^\W_])(?:{AUDIO_WITH_CHANNELS}|{WEB_PROVIDER}[ ._-]+web(?:-?dl|rip))(?![^\W_])')
+# Release groups also sign encodes as -[GROUP.TLD]. Never strip a free
+# bracketed phrase, a title token, or a contradiction with the catalogue.
+_MOVIE_GROUP = re.compile(r'-(?:[A-Za-z0-9][A-Za-z0-9_-]{1,64}|\[[A-Za-z][A-Za-z0-9_-]{1,30}\.[A-Za-z]{2,3}\])$')
 
 
 def normalized(title):
@@ -66,7 +69,7 @@ def release_title(path, kind):
             name = before + ' ' + after
         else:
             from .movie_identity import YEAR
-            suffix = after.strip(' ._)]')
+            suffix = after.strip(' ._')
             # Check contradictions before a trailing -group can hide them.
             parsed = parse_filename(suffix)
             if YEAR.search(suffix) or parsed.strong or parsed.explicit:
@@ -74,7 +77,7 @@ def release_title(path, kind):
             # Keep DDP5.1/AAC5.1 and provider + WEB as complete technical
             # labels before normalization splits them into loose tokens.
             suffix = _MOVIE_LABEL.sub(' ', suffix)
-            suffix = re.sub(r'-[A-Za-z0-9][A-Za-z0-9_-]{1,64}$', '', suffix)
+            suffix = _MOVIE_GROUP.sub('', suffix)
             tokens = normalized(suffix).split()
             technical = re.compile(r'(?:\d{1,3}|(?:2160|1080|720|480)p|[48]k|uhd|bluray|blu|ray|bdrip|brrip|web|dl|webrip|'
                 r'remux|hdr(?:10)?|dv|dovi|hevc|avc|[xh]26[45]|h|265|264|aac|dts|hd|ma|truehd|atmos|ddp?|flac|opus|'
