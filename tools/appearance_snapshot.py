@@ -365,9 +365,15 @@ def validate_focus_graph(root: Path = ROOT) -> list[str]:
 
     # Live empty-list focus guards (Control 50 & Control 9810)
     myvideo = _parse_xml(skin_1080p / 'MyVideoNav.xml')
-    dc50 = myvideo.find('defaultcontrol')
-    if dc50 is not None and dc50.get('always') == 'true':
-        errors.append('MyVideoNav.xml: <defaultcontrol always="true">50 must not force empty list focus')
+    group = myvideo.find("controls/control[@type='group'][@id='500']")
+    if (myvideo.findtext("defaultcontrol[@always='true']") != '500' or myvideo.findtext('views') != '50'
+            or group is None or group.find("include[.='DirectoryPanel']") is None):
+        errors.append('MyVideoNav.xml: <defaultcontrol always="true">500 must own the registered view 50')
+    elif (group.findtext("defaultcontrol[@always='true']") != '9080'
+          or group.findtext("control[@type='button'][@id='9080']/visible") != '$EXP[DirectoryEmpty]'
+          or group.findtext("control[@type='button'][@id='501']/visible[@allowhiddenfocus='true']") != 'false'
+          or not group.findtext("control[@id='501']/enable")):
+        errors.append('MyVideoNav.xml: group 500 needs empty action 9080 and a temporary focus target 501')
 
     picker = _parse_xml(root / 'addons/script.module.bobbi.platform/resources/skins/Default/1080i/source-picker.xml')
     dc9810 = picker.find('defaultcontrol')
@@ -375,6 +381,10 @@ def validate_focus_graph(root: Path = ROOT) -> list[str]:
         errors.append('source-picker.xml: <defaultcontrol always="true">9810 must be removed (onInit sets focus)')
 
     views = _parse_xml(skin_1080p / 'Includes_Views.xml')
+    panel = views.find("include[@name='DirectoryPanel']/control[@type='panel'][@id='50']")
+    if (panel is None or panel.find('visible') is not None
+            or 'Integer.IsGreater(Container(50).NumItems,0)' not in panel.findtext('enable', '')):
+        errors.append('DirectoryPanel: keep view 50 registered and disable parent-only video results')
     for inc_name in ('StorefrontFilterStrip', 'PreviewPageControls', 'LibraryShelfNavigation'):
         inc_node = views.find(f"include[@name='{inc_name}']")
         if inc_node is None:

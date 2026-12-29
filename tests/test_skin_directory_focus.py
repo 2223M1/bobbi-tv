@@ -121,8 +121,50 @@ def enabled(expr, values):
                    for token in clause.split(' + ')) for clause in expr.split(' | '))
 
 
+def test_video_directory_default_always_has_one_eligible_child_including_parent_only_refresh():
+    from itertools import product
+
+    window = ET.parse(SKIN / 'MyVideoNav.xml')
+    views = ET.parse(SKIN / 'Includes_Views.xml')
+    assert window.findtext("defaultcontrol[@always='true']") == '500'
+    assert window.findtext('views') == '50'
+    group = window.find("controls/control[@type='group'][@id='500']")
+    assert group.find("include[.='DirectoryPanel']") is not None
+    panel = views.find("include[@name='DirectoryPanel']/control[@type='panel'][@id='50']")
+    # Kodi filters views by visibility before it binds the directory.
+    assert panel.find('visible') is None
+    waiting = group.find("control[@type='button'][@id='501']")
+    assert waiting.findtext("visible[@allowhiddenfocus='true']") == 'false'
+    assert [n.text for n in waiting if n.tag.startswith('on')] == ['noop']
+    empty = group.find("control[@type='button'][@id='9080']")
+    message = group.find("include[@content='StateBlock']")
+    assert message.findtext("param[@name='empty']") == empty.findtext('visible')
+    empty_condition = views.findtext("expression[@name='DirectoryEmpty']")
+    for updating, busy, locked, parent, count in product((False, True), (False, True),
+                                                        (False, True), (False, True), (0, 1, 45)):
+        flags = {
+            'Window.IsActive(videos)': True,
+            'Container.IsUpdating': updating,
+            'Window.IsVisible(busydialog)': busy,
+            'Window.IsVisible(busydialognocancel)': locked,
+            'Integer.IsGreater(Container(50).NumItems,0)': count > 0,
+            'Integer.IsEqual(Container(50).NumItems,0)': count == 0,
+        }
+        def eligible(expr):
+            return enabled(expr.replace('$EXP[DirectoryEmpty]', f'[{empty_condition}]'), flags)
+        # Kodi's raw item vector can still contain ".." when NumItems is 0.
+        allowed = {
+            50: bool(count or parent) and eligible(panel.findtext('enable')),
+            501: eligible(waiting.findtext('enable')),
+            9080: eligible(empty.findtext('visible')),
+        }
+        target = 50 if count else 501 if updating or busy or locked else 9080
+        assert [cid for cid, can_focus in allowed.items() if can_focus] == [target]
+        assert enabled(panel.findtext('enable'), {**flags, 'Window.IsActive(videos)': False})
+
+
 def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50, query=False,
-          state='', visible=True, active=True, modal=False, busy=False, updating=False,
+          state='', visible=True, active=True, modal=False, busy=False, updating=False, bound=True,
           ticket='new', handled='', onfocus=False, index=None):
     values = {
         'Window.IsActive(videos)': active, 'Container.IsUpdating': updating,
@@ -138,8 +180,8 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
         'Integer.IsGreater(Container(50).NumItems,0)': count > 0,
         'Container(50).ListItem.IsParentFolder': parent,
         'Integer.IsEqual(Container(50).CurrentItem,0)': parent if index is None else index==0,
-        'Control.IsVisible(50)': visible, 'Control.IsVisible(9080)': visible,
-        **{f'Control.HasFocus({i})': focus == i for i in (50, 9080, 9241)},
+        'Control.IsVisible(50)': visible, 'Control.IsEnabled(50)': bound, 'Control.IsVisible(9080)': visible,
+        **{f'Control.HasFocus({i})': focus == i for i in (50, 501, 9080, 9241)},
     }
     if onfocus:
         xml = ET.parse(SKIN / 'Includes_Views.xml')
@@ -161,7 +203,8 @@ def frame(*, plugin='bobbi.library', cards=True, count=2, parent=True, focus=50,
 
 
 @pytest.mark.parametrize('pending', [
-    dict(busy=True), dict(modal=True), dict(visible=False), dict(focus=None), dict(updating=True),
+    dict(busy=True), dict(modal=True), dict(visible=False), dict(focus=None), dict(focus=501), dict(updating=True),
+    dict(focus=9080, bound=False),
     dict(ticket=''), dict(active=False), dict(count=0), dict(cards=False), dict(plugin='bobbi.other'),
 ])
 def test_only_the_current_ready_listing_can_skip_the_parent(pending):
@@ -271,7 +314,10 @@ def test_missing_focus_repair_requires_a_delivered_bobbi_directory_without_a_mod
         controls = {'Control.IsVisible(9080)': number==9080, 'Control.IsVisible(50)': number==50,
                     'Integer.IsGreater(Container(50).NumItems,0)': number==50,
                     'String.IsEmpty(Container.Property(Bobbi.Search.State))': number!=9080}
-        assert [a.text for a in timer.findall('onstart') if enabled(a.get('condition'), controls)] == [f'SetFocus({number})']
+        # The group picks an eligible child even before the panel processes
+        # the new enable condition. Never ask a stale 50 to take focus.
+        target = 9701 if number == 9701 else 500
+        assert [a.text for a in timer.findall('onstart') if enabled(a.get('condition'), controls)] == [f'SetFocus({target})']
 
 
 def test_first_card_checks_the_bound_list_after_focus_without_a_visual_fade():

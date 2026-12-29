@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <window>
-  <defaultcontrol>50</defaultcontrol>
+  <defaultcontrol always="true">500</defaultcontrol>
   <onunload>ClearProperty(Bobbi.SourceVisit,Home)</onunload>
   <onunload>ClearProperty(Bobbi.EmbyVisit,Home)</onunload>
   <menucontrol>9701</menucontrol>
@@ -10,21 +10,25 @@
     <include>BackgroundVideoLayer</include>
     <include>Canvas</include>
     <include>DirectoryHeader</include>
-    <include>DirectoryPanel</include>
-    <!-- loading / empty -->
-    <control type="group">
-      <visible>Container.IsUpdating + Integer.IsEqual(Container.NumItems,0)</visible>
-      <include content="StateBlock"><param name="y">420</param><param name="loading">true</param></include>
-    </control>
-    <control type="group">
-      <visible>!Container.IsUpdating + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel) + Integer.IsEqual(Container.NumItems,0)</visible>
+    <!-- Kodi falls back to this group when its focused child becomes
+         unavailable. Keep Back available while an empty view is loading. -->
+    <control type="group" id="500">
+      <defaultcontrol always="true">9080</defaultcontrol>
+      <control type="button" id="501">
+        <left>-2000</left><top>0</top><width>1</width><height>1</height>
+        <visible allowhiddenfocus="true">false</visible>
+        <enable>Integer.IsEqual(Container(50).NumItems,0) + !$EXP[DirectoryEmpty]</enable>
+        <onclick>noop</onclick>
+      </control>
+      <include>DirectoryPanel</include>
       <include content="StateBlock">
-        <param name="y">420</param>
-        <param name="empty">true</param>
+        <param name="loading">Container.IsUpdating + Integer.IsEqual(Container(50).NumItems,0)</param>
+        <param name="empty">$EXP[DirectoryEmpty]</param>
         <param name="emptytitle">$VAR[ResultsEmptyTitle]</param>
         <param name="emptyhint">$VAR[ResultsEmptyHint]</param>
       </include>
       <control type="button" id="9080">
+        <visible>$EXP[DirectoryEmpty]</visible>
         <left>80</left><top>520</top><width>280</width><height>66</height>
         <label>$VAR[ResultsEmptyButton]</label>
         <font>Button24</font><textcolor>text</textcolor><focusedcolor>on_focus</focusedcolor>

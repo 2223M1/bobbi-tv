@@ -1180,6 +1180,7 @@
     </definition>
   </include>
 
+  <expression name="DirectoryEmpty">Integer.IsEqual(Container(50).NumItems,0) + !Container.IsUpdating + !Window.IsVisible(busydialog) + !Window.IsVisible(busydialognocancel)</expression>
   <!-- Stock Kodi restores a view after plugin directory delivery. Consume
        the ticket on first focus if the view is already ready. The timer
        covers late delivery, empty directories and an open busy dialog. -->
@@ -1187,6 +1188,9 @@
   <!-- ===== DirectoryPanel (id=50, aligned x=80..1840) ===== -->
   <include name="DirectoryPanel">
     <control type="panel" id="50">
+      <!-- NumItems excludes the parent row. Keep the view registered even
+           when only that row remains after an in-place refresh. -->
+      <enable>!Window.IsActive(videos) | Integer.IsGreater(Container(50).NumItems,0)</enable>
       <left>64</left><top>314</top><width>1800</width><height>766</height>
       <animation effect="slide" start="0,0" end="0,290" time="0" reversible="false" condition="$EXP[PreviewShow]">Conditional</animation>
       <!-- View 50 remains a single Kodi panel. Next to the source sidebar,
