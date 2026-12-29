@@ -132,8 +132,8 @@ class JacktookPLayer:
                                                 data=compact_standard_register_data(data, request_id=request)))
         if not result.get('accepted'):
             return
-        if result.get('subtitles_path'):
-            data['subtitles_path'] = result['subtitles_path']
+        from bobbi_platform.kodi import apply_registration
+        apply_registration(data, result)
         identity = selected_identity(data.get('url'))
         handle = -1 if data.get('direct_playback_handoff') else get_addon_handle()
         def ready():

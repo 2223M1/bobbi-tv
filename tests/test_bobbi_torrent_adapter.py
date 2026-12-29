@@ -575,7 +575,10 @@ def test_plugin_url_cannot_carry_a_path_or_force_a_track():
 def test_final_torrent_item_carries_stock_request_and_verified_subtitle_paths():
     selected = []
     window = SimpleNamespace(getProperty=lambda k: RID if k == 'bobbi.portable_selection' else '')
-    protocol = SimpleNamespace(owned_state=lambda rid: {}, register=lambda result: selected.append(result) or ['/fixture.srt'])
+    def register(result):
+        selected.append(result)
+        return dict(url=result['url'], subtitles_path=['/fixture.srt'])
+    protocol = SimpleNamespace(owned_state=lambda rid: {}, register=register)
     owner = Owner(RID, protocol, window, SimpleNamespace(abortRequested=lambda: False))
     item, subtitles = Item(), []
     item.setSubtitles = subtitles.append

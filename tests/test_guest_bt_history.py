@@ -179,7 +179,15 @@ def test_home_bt_uses_one_direct_handoff_with_the_current_verified_url(direct):
     _stopped(s, 145)
     s.view.open_resume_card(s.command)
     (url, item), = s.state.opened
-    assert not s.opened and url == config()['endpoint'] + '/stream/Alpha.mkv?link=' + HASH + '&index=1&play'
+    row = s.actor.session.current
+    assert not s.opened and row['torrent_origin'] == config()['endpoint'] + '/stream/Alpha.mkv?link=' + HASH + '&index=1&play'
+    assert url == row['data']['url'] and url != row['torrent_origin']
+    assert re.fullmatch(r'http://127\.0\.0\.1:[0-9]+/stream/Alpha\.mkv\?link=' + HASH + '&index=1&play', url)
+    saved = []
+    s.actor.session.history = saved.append
+    assert s.actor.session.observe(row['request_id'], url, 151, 1440.021)
+    s.actor.session.retire('STOP')
+    assert saved[-1]['url'] == row['torrent_origin'] and saved[-1]['current_time'] == 151
     assert item.path == url and item.getProperty('bobbi.standard.request') != RID
     assert float(item.getProperty('StartPercent')) == pytest.approx(14500 / 1440.021)
     assert not item.subs

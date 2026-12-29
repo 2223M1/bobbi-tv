@@ -222,15 +222,18 @@ class Owner:
 
     def bind(self, item, info_hash, file, url, resolution, file_evidence='AUTO_VERIFIED_FILE'):
         self.active()
-        paths = self.protocol.register(dict(info_hash=info_hash, file=file, url=url,
-                                            resolution=resolution, file_evidence=file_evidence))
+        registered = self.protocol.register(dict(info_hash=info_hash, file=file, url=url,
+                                                 resolution=resolution, file_evidence=file_evidence))
         self.active()
         item.setProperty('bobbi.standard.request', self.request_id)
         tag = item.getVideoInfoTag()
         if hasattr(tag, 'setUniqueID'):
             tag.setUniqueID(self.request_id, 'bobbi_request')
-        if paths:
-            item.setSubtitles(paths[:4])
+        if registered.get('subtitles_path'):
+            item.setSubtitles(registered['subtitles_path'][:4])
+        if registered['url'] != url:
+            item.setPath(registered['url'])
+        return registered['url']
 
     def failure(self, category):
         if self.failure_attempted or self.protocol is None:

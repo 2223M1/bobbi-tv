@@ -44,12 +44,8 @@ def resume_position(data):
     return None, None
 
 
-def configure_torrent_input(item, url, metadata):
-    """Open only an exact local stream through VideoPlayer's abortable AVIO.
-
-    Kodi's ordinary CFileCache may wait on a blocked curl read before it can
-    seek or close. Keep the URI and native demux/decoder pipeline intact.
-    """
+def torrent_input(url, metadata):
+    """Only an exact local TorrServer file can use the native seek path."""
     from ipaddress import ip_address
     from urllib.parse import quote, urlsplit
     from bobbi_core.playback_request import torrent_file_identity
@@ -65,6 +61,32 @@ def configure_torrent_input(item, url, metadata):
             return
         checked_context(metadata, torrent_file_identity(btih, index, path, file['length']))
     except (KeyError, ValueError, AttributeError, TypeError):
+        return
+    return parts
+
+
+def seek_url(url, port):
+    """The resident may substitute only a local port, never a new media target."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(url)
+    if (type(port) is not int or not 1024 <= port <= 65535 or parts.scheme != 'http'
+            or parts.netloc != f'127.0.0.1:{parts.port}'):
+        raise ValueError('INVALID_TORRENT_SEEK_PORT')
+    return parts._replace(netloc=f'127.0.0.1:{port}').geturl()
+
+
+def apply_registration(data, receipt):
+    if 'seek_port' in receipt:
+        if data.get('resolved_backend') != 'local_torrserver' or not torrent_input(data['url'], data.get('_torrent')):
+            raise ValueError('INVALID_TORRENT_SEEK_TARGET')
+        data['url'] = seek_url(data['url'], receipt['seek_port'])
+    if receipt.get('subtitles_path'):
+        data['subtitles_path'] = receipt['subtitles_path']
+
+
+def configure_torrent_input(item, url, metadata):
+    """Use VideoPlayer's abortable AVIO, avoiding a blocked CFileCache on Stop."""
+    if not torrent_input(url, metadata):
         return
     item.setProperty('inputstream', 'inputstream.ffmpeg')
     item.setContentLookup(False)

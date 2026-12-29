@@ -474,8 +474,8 @@ def manual_modal(window, base_modal):
                                                       data=compact_standard_register_data(data, request_id=request_id)))
             if not accepted.get('accepted'):
                 return False
-            if accepted.get('subtitles_path'):
-                data['subtitles_path'] = accepted['subtitles_path']
+            from bobbi_platform.kodi import apply_registration
+            apply_registration(data, accepted)
             def ready():
                 return (still_selected() and (not manual or manual.current(data))
                         and current_request() and still_selected())

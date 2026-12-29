@@ -375,6 +375,7 @@ class StandardPlayback:
         self.av_started_at = None
         self._item_key, self._item_request = None, ''
         self.last_seek = (0, None)
+        self.seek_gates = []
         self._overflow_lock = Lock()
         self._overflowed = []
         self.last_handoff = None
@@ -577,6 +578,11 @@ class StandardPlayback:
                 if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
                     row['facts_av'] = self.av_generation + 1
                 result['subtitles_path'] = body['data'].get('subtitles_path', [])
+                if row and row.get('torrent_selection') and row['data'].get('selection_policy') == 'exact':
+                    from lib.services.torrent_seek import SeekGate
+                    gate = SeekGate.attach(row, result)
+                    if gate:
+                        self.seek_gates.append(gate)
             return result
         result = self.session.dispatch(body)
         self._publish_next_summary()
@@ -799,6 +805,11 @@ class StandardPlayback:
         self._subtitles()
         playing = self.player.isPlaying()
         self._terminal_events(playing)
+        for gate in tuple(getattr(self, 'seek_gates', ())):
+            if not gate.current():
+                gate.stop()
+                if not gate.worker.is_alive():
+                    self.seek_gates.remove(gate)
         if playing:
             row = self.session.current
             if row and row['state'] == 'playing':
@@ -869,13 +880,16 @@ class StandardPlayback:
         # replacement lease. Keep attempting cleanup after a component error.
         if self.subtitle_job:
             self.subtitle_job['cancel'].set()
+        gates = getattr(self, 'seek_gates', ())
+        for gate in gates:
+            gate.stop()
         sync = getattr(self, 'watch_sync', None)
         for close in ((sync.close,) if sync else ()) + (self.clear_subtitle_state, self.session.close, self.history.close):
             try:
                 close()
             except BaseException as error:
                 errors.append(error)
-        for worker in (self.subtitle_worker, self.prepare_worker):
+        for worker in (self.subtitle_worker, self.prepare_worker, *(gate.worker for gate in gates)):
             if worker:
                 try:
                     worker.join()

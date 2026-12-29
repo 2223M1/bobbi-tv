@@ -136,9 +136,9 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
         if request.get('poster'):
             item.setArt({'poster': request['poster']})
         owner.progress('starting', 100)
-        owner.bind(item, result['info_hash'], result['file'], result['url'],
-                   result['resolution'], result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
-        owner.selected(result['info_hash'], result['file'], final_url=result['url'])
+        final_url = owner.bind(item, result['info_hash'], result['file'], result['url'],
+                               result['resolution'], result.get('file_evidence', 'AUTO_VERIFIED_FILE'))
+        owner.selected(result['info_hash'], result['file'], final_url=final_url)
         owner.active()
         answered = True  # Kodi may accept a throwing call; never answer it twice.
         resolve_url(True, item)

@@ -148,7 +148,9 @@ class Selection:
             raise BackendError('TORRENT_REGISTRATION_REJECTED', 'invalid_request', dict(stage='binding'))
         self.reserved = dict(self.reserved, state='submitted')
         self.owned_state(self.request_id)
-        return response.get('subtitles_path') or []
+        from bobbi_platform.kodi import apply_registration
+        apply_registration(data, response)
+        return data
 
     def cancel(self):
         if self.reserved['state'] != 'selected':

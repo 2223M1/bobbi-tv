@@ -89,8 +89,11 @@ def surface(product, monkeypatch):
     return state
 
 
-def test_exact_plugin_request_uses_real_owner_and_attaches_once(surface):
+def test_exact_plugin_request_uses_real_owner_and_attaches_once(surface, monkeypatch):
     state = surface
+    state.url = state.url.replace('Fixture.mkv', FILE['path'])
+    monkeypatch.setattr(sys.modules['xbmcgui'].ListItem, 'setPath',
+                        lambda self, url: setattr(self, 'path', url), raising=False)
     Selection(request(), state.call, prepare=True)
     state.product.actor.session.current['subtitle'] = dict(file='/profile/verified.srt')
     entry.main(argv())
@@ -104,6 +107,7 @@ def test_exact_plugin_request_uses_real_owner_and_attaches_once(surface):
     assert state.operations.count('register') == 1 and 'select' not in state.operations
     row = state.product.actor.session.current
     assert row['state'] == 'submitted' and row['data']['_torrent'] == dict(info_hash=HASH, file=FILE)
+    assert row['torrent_origin'] == state.url and item.path == row['data']['url'] != state.url
     state.product.state.url = item.path
     state.product.state.item = item
     state.product.state.playing = True
