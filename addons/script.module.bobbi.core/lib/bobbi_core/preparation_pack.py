@@ -4,10 +4,12 @@ The ledger owner schedules small pages. Its existing IO lane verifies the
 source again and proposes exact targets. Neither a job nor its cursor can
 create a transfer, grant cleanup rights or publish a cloud file.
 """
+import hashlib
 import json
 from pathlib import PurePosixPath
 import re
 
+from .ledger import encode
 from .ledger_extension import install_extension
 from .metadata_cache import BACKEND, SELECTED_BACKEND, file_table_digest
 from .preparation import IDLE_TARGET, TV_EPISODE, check_mapping, checked_request, finished_task, in_manual_window
@@ -235,14 +237,23 @@ class PackHarvest:
         if not origin:
             raise ValueError('Unproved pack origin')
         body['media']['release_title'] = origin['media']['release_title']
-        # Playback may already have gathered later members. Never repeat a
-        # provider lookup just to move the independent idle cursor past them.
-        known = set()
-        if job['position'] != _WINDOW:
-            known.update(row[0] for row in self.db.execute('''SELECT media_id FROM preparation_target_schedule
-                WHERE task=? AND origin_id=? LIMIT 4096''', (job['task'], origin['request_id'])))
-        return dict(body=body, anchor=anchor, proof=proof, origin_id=origin['request_id'], known=known,
+        progress = task['payload'].get('_pack_page')
+        stamp = (progress.get('stamp') if isinstance(progress, dict)
+                 and progress.get('request_id') == job['request_id'] else None)
+        return dict(body=body, anchor=anchor, proof=proof, origin_id=origin['request_id'], stamp=stamp,
                     manual=origin['purpose'] == 'manual', observation=task['payload']['provider_observation'])
+
+    def _covered(self, task, table):
+        """Skip only comparable proofs, never a stale or foreign episode label."""
+        rows = self.db.execute('''SELECT p.media_id,
+            json_extract(p.payload,'$._selection.work_identity.following'),
+            json_extract(p.payload,'$._selection.work_identity.sequence_sha256'),
+            (s.priority<? OR EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=p.task
+                    AND b.media_id=p.media_id AND b.version_key=p.version_key))
+            FROM preparation_targets p LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
+            WHERE p.task=? AND json_valid(p.payload) AND json_extract(p.payload,'$._selection.metadata_sha256')=?
+            LIMIT 4096''', (IDLE_TARGET, task, table))
+        return {media: (window, digest, active) for media, window, digest, active in rows}
 
     def _playing_member(self, resource):
         """A rolling priority inside this pack, independent of opt-in discovery."""
@@ -335,7 +346,8 @@ class PackHarvest:
         except (KeyError, ValueError, TypeError, AttributeError):
             self._save(job, job['position'], -1, job['attempts'])
             return None
-        self.pending = dict(job=job, snapshot=snapshot)
+        self.pending = dict(job=job, snapshot=snapshot,
+                            covered=self._covered(job['task'], snapshot['proof']['metadata_sha256']))
         return self.pending
 
     def _check_cloud(self, state):
@@ -352,7 +364,8 @@ class PackHarvest:
 
     def perform(self, plan):
         """IO thread. Check the original account, task and exact ordered table."""
-        from .episode_sequence import catalog_coordinates, catalog_episode, catalog_following
+        from .episode_sequence import catalog_coordinates, catalog_episode, catalog_following, sequence_digest
+        from .metadata_transport import MetadataError
         from .source_intent import iter_pack_intents
         self.lease.check()
         state, position = plan['snapshot'], plan['job']['position']
@@ -364,15 +377,32 @@ class PackHarvest:
                                         recover, self.held_table(state['origin_id']))
         if not any(f['id'] != proof['file']['id'] and f['length'] > 0
                    and PurePosixPath(f['path']).suffix.lower() in VIDEO_SUFFIXES for f in metadata['file_stats']):
-            return dict(targets=[], position=0, done=True)
+            return dict(targets=[], position=0, done=True, stamp='single')
         media = body['media']
-        catalog = self.catalog.lookup(media)
+        unavailable = dict(targets=[], position=position, done=True, pending=True)
+        try:
+            catalog = self.catalog.lookup(media)
+        except (OSError, ValueError, MetadataError):
+            return unavailable
         self.lease.check()
         pair = media['season'], media['episode']
         if not catalog_episode(catalog, *pair):
-            raise ValueError('Current episode missing from catalog evidence')
-        window = [tuple(p) for p in catalog_following(catalog, *pair) or ()]
+            return unavailable
+        ordered = catalog_following(catalog, *pair)
+        window = [tuple(p) for p in ordered or ()]
         coordinates = catalog_coordinates(catalog)
+        digest = sequence_digest(catalog)
+        # The offset is meaningful only for this ordered, dated set. A page
+        # returning after a timeout can move episodes into or out of the
+        # two-element window, even when the total number of files is unchanged.
+        stamp = hashlib.sha256(encode([coordinates, ordered, digest]).encode()).hexdigest()
+        pending = catalog.get('episode_sequence_pending',
+                              ordered is None and pair[0] > 0 and not any(s == 0 for s, _ in coordinates))
+        if 'playback' not in plan and position != _WINDOW:
+            changed = (state['stamp'] != stamp if state['stamp'] else
+                       position > 0 or proof['work_identity'].get('following') != ordered)
+            if changed:
+                position = _WINDOW
         remaining = [p for p in coordinates if p != pair and p not in window]
         if position == _WINDOW:
             batch, end = window, 0
@@ -380,11 +410,18 @@ class PackHarvest:
             # Most catalogue coordinates can be absent from a small pack. A
             # bounded scan does not imply one provider request per missing file.
             batch, end = remaining[position:position + _PAGE], position + _PAGE
-        wanted = {_media_id(media['tmdb_id'], *p): i for i, p in enumerate(batch, 1)}
-        for media_id in state['known']:
-            wanted.pop(media_id, None)
+        wanted = {}
+        for i, coordinate in enumerate(batch, 1):
+            media_id = _media_id(media['tmdb_id'], *coordinate)
+            previous = plan.get('covered', {}).get(media_id)
+            if previous and (position != _WINDOW or previous[2]):
+                following = catalog_following(catalog, *coordinate)
+                if previous[:2] == (encode(following) if following is not None else None, digest):
+                    continue
+            if media_id not in state.get('known', ()):
+                wanted[media_id] = i
         if not wanted and position != _WINDOW:
-            return dict(targets=[], position=end, done=end >= len(remaining))
+            return dict(targets=[], position=end, done=end >= len(remaining), pending=pending, stamp=stamp)
         skip = {_media_id(media['tmdb_id'], *p) for p in coordinates} - wanted.keys()
         proposals = iter_pack_intents(body, metadata, request['account'], request['destination'],
                                      self.selector, catalog, skip_media_ids=skip, include_current=True)
@@ -418,13 +455,17 @@ class PackHarvest:
             for _, selection, _ in targets:
                 selection['metadata_backend'] = SELECTED_BACKEND
         self.lease.check()
-        return dict(targets=targets, position=end, done=end >= len(remaining))
+        return dict(targets=targets, position=end, done=end >= len(remaining), pending=pending,
+                    stamp=stamp, window=position == _WINDOW)
 
-    def _save(self, job, position, retry_at, attempts):
+    def _save(self, job, position, retry_at, attempts, stamp=None):
         with self.queue.ledger.transaction():
-            self.db.execute('''UPDATE preparation_pack_jobs SET position=?,retry_at=?,attempts=?
+            updated = self.db.execute('''UPDATE preparation_pack_jobs SET position=?,retry_at=?,attempts=?
                 WHERE task=? AND request_id=? AND position=?''',
-                (position, retry_at, attempts, job['task'], job['request_id'], job['position']))
+                (position, retry_at, attempts, job['task'], job['request_id'], job['position'])).rowcount
+            if updated and stamp:
+                self.db.execute("""UPDATE tasks SET payload=json_set(payload,'$._pack_page',json(?)) WHERE id=?""",
+                    (encode(dict(request_id=job['request_id'], stamp=stamp)), job['task']))
 
     def failed(self, plan, *, interrupted=False):
         if plan != self.pending:
@@ -461,6 +502,9 @@ class PackHarvest:
                 self.last_playback = None
             self.pending = None
             return False
+        if 'playback' in plan and result.get('pending') and not result['targets']:
+            self.failed(plan)
+            return False
         for request, selection, rank in result['targets']:
             try:
                 if rank:
@@ -481,6 +525,16 @@ class PackHarvest:
             except (KeyError, ValueError, TypeError):
                 continue  # A conflicting member cannot displace or block another.
         if 'playback' not in plan:
-            self._save(job, result['position'], -1 if result['done'] else self.queue.now() + 1, 0)
+            attempts = 0
+            delay = 0 if result.get('window') or result['targets'] else 1
+            retry = -1 if result['done'] else self.queue.now() + delay
+            if result['done'] and result.get('pending'):
+                # An incomplete catalogue is not a permanent no-more-files
+                # receipt. Recheck only the missing evidence, at most hourly
+                # after the first few attempts, including across restarts.
+                attempts = min(7, job['attempts'] + 1)
+                retry = self.queue.now() + min(3600, 60 * 2 ** (attempts - 1))
+            stamp = result.get('stamp')
+            self._save(job, result['position'], retry, attempts, stamp if stamp != state['stamp'] else None)
         self.pending = None
         return True

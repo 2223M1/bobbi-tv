@@ -23,6 +23,7 @@ from test_series_release_identity import PACK, intent, pack_metadata
 ACCOUNT = 'b' * 64
 DESTINATION = '/115open/fixture'
 COORDINATES = [(1, i) for i in range(1, 14)] + [(0, i) for i in range(1, 4)]
+_LOOKUP = Catalog.lookup
 
 
 def edition(group, episode):
@@ -760,3 +761,86 @@ def test_older_automatic_window_cannot_demote_a_click_during_download(rig, monke
     rig.drain()
     assert rig.cloud.probes[0] == table['hash'] + '-' + str(videos[7]['id'])
     assert any(row['episode'] == 8 for row in rig.published()) and not rig.cloud.adds
+
+
+@pytest.mark.parametrize('damage', ['special', 'truncated', 'partial', 'missing', 'gap'])
+def test_catalogue_recovers_the_real_missing_window_without_reprobing_ready_files(rig, monkeypatch, damage):
+    from test_catalog_episode_sequence import Source
+    from test_episode_sequence import numbered_edition
+    source = Source(numbered_edition(), embedded=False)
+    source.details.update({key: value for key, value in DETAILS.items() if key != 'seasons'})
+    monkeypatch.setattr(Catalog, 'lookup', _LOOKUP)
+    monkeypatch.setattr(Catalog, '_get', lambda _, *args: source.fetch(*args))
+    if damage == 'missing':
+        source.unavailable.add('tv/34121/season/1')
+    elif damage == 'gap':
+        source.pages[1]['episodes'].pop(4)
+    else:
+        source.unavailable.add('tv/34121/season/0')
+        if damage != 'special':
+            count = 1 if damage == 'truncated' else 5
+            source.pages[1]['episodes'] = source.pages[1]['episodes'][:count]
+    anchor = 13 if damage == 'special' else 1
+    task, _, _, _ = rig.select('dbd' if damage == 'special' else 'kamigami', anchor)
+    rig.drain()
+    rig.playing = False
+    if damage != 'special':
+        rig.until(lambda: rig.db.execute('SELECT attempts FROM preparation_pack_jobs').fetchone()[0] > 0)
+        rig.drain()
+        assert rig.count() < 16
+        if damage == 'missing':
+            for _ in range(5):
+                rig.now += 150
+                rig.drain()
+        assert rig.db.execute('SELECT retry_at FROM preparation_pack_jobs').fetchone()[0] > 0
+    source.unavailable.clear()
+    source.pages = numbered_edition()[1]
+    rig.now += 7200
+    rig.restart()
+    rig.drain()
+    assert rig.count() == len(set(rig.cloud.probes)) == len(rig.cloud.probes) == 16
+    assert not rig.cloud.adds and rig.queue.status(task)['attempts'] == 0
+    for item in rig.published():
+        offset = COORDINATES.index((item['season'], item['episode']))
+        assert item['following'] == [list(pair) for pair in COORDINATES[offset + 1:offset + 3]]
+    assert rig.db.execute('SELECT retry_at FROM preparation_pack_jobs').fetchone()[0] == -1
+
+
+@pytest.mark.parametrize('count', [16, 128])
+def test_replaying_a_covered_pack_does_not_reharvest_pages_or_rewrite_all_priorities(rig, count, monkeypatch):
+    from bobbi_core.pack_selection import PackFiles
+    from test_pack_source_intent import show
+    body, table, _, _, _, rig.catalog = show((count,), (1, 1), title='Atlas S01')
+    for file in table['file_stats']:
+        file['path'] = file['path'].replace('Season 1/', '')
+    body['selected']['torrent_path'] = table['file_stats'][0]['path']
+    table['backend'] = SELECTED_BACKEND
+    rig.metadata[table['hash']] = table
+    rig.cloud.add(table)
+    rig.playing = False
+    rig.service.dispatch('prepare_selected', dict(body, purpose='manual'))
+    for _ in range(count * 3):
+        rig.tick()
+        if rig.count() == count:
+            break
+    rig.drain()
+    assert rig.count() == count
+    scans = []
+    original = PackFiles.__init__
+    def counted(obj, videos, *args):
+        scans.append(len(videos))
+        original(obj, videos, *args)
+    monkeypatch.setattr(PackFiles, '__init__', counted)
+    first = next(row for row in rig.published() if row['episode'] == 1)
+    before = rig.cloud.lookups, rig.queue.generation(), rig.db.total_changes
+    rig.playing = True
+    message = dict(request_id='b' * 32, resource_id=first['key'], media_id=first['video_context']['media_id'],
+        version_key=first['prepared_version_key'], source_info_hash=table['hash'],
+        qualification=first['prepared_qualification'])
+    assert rig.service.dispatch('advance', message)['state'] == 'queued'
+    rig.drain()
+    rig.playing = False
+    rig.until(lambda: rig.db.execute('SELECT retry_at FROM preparation_pack_jobs').fetchone()[0] < 0)
+    assert scans == [count]
+    assert not rig.cloud.adds and rig.cloud.lookups == before[0] and rig.queue.generation() == before[1]
+    assert rig.db.total_changes - before[2] < 24
