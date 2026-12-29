@@ -28,7 +28,9 @@ class IdleHeap:
     # On AM6B+ two short starts took a 70–110 MiB working set past 150 MiB.
     # Waiting for a third can miss the next idle window between plays.
     HIGH_KIB = 144 * 1024
-    GROWTH_KIB = 48 * 1024
+    # A 148 MiB post-playback floor plus 184 MiB of file pages left
+    # less than 48 MiB for growth between Home checks on the AM6B+.
+    GROWTH_KIB = 32 * 1024
 
     def __init__(self):
         self.threshold = self.HIGH_KIB if coreelec() else None

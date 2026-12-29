@@ -105,3 +105,27 @@ def test_explicit_cache_clear_invalidates_completed_work_cooldown(monkeypatch):
     epoch[0]='new-explicit-clear'
     assert worker.tick(monitor,None)
     assert len(jobs)==2
+
+
+def test_incomplete_recent_series_does_not_rebuild_related_movies_every_minute(monkeypatch):
+    import xbmc
+    from lib.db.cached import cache
+
+    item = ('tv', 42, 1)
+    now, jobs = [100.0], []
+    monkeypatch.setattr(warmer.time, 'monotonic', lambda: now[0])
+    monkeypatch.setattr(warmer, 'ready', lambda player: True)
+    monkeypatch.setattr(warmer, 'focused_target', lambda: None)
+    monkeypatch.setattr(warmer, 'recent_targets', lambda: [item])
+    monkeypatch.setattr(xbmc, 'getGlobalIdleTime', lambda: 20)
+    monkeypatch.setattr(cache, 'get', lambda key: None)
+    monkeypatch.setattr(warmer, 'warm', lambda *args: jobs.append(args[0]))
+    worker = warmer.NavigationWarmer()
+    monitor = SimpleNamespace(abortRequested=lambda: False)
+    for timestamp in (100, 161, 222, 283, 344, 399):
+        now[0] = timestamp
+        assert not worker.tick(monitor, None)
+    assert jobs == [item]
+    now[0] = 400
+    assert not worker.tick(monitor, None)
+    assert jobs == [item, item]

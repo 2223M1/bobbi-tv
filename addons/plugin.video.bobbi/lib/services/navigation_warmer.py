@@ -204,12 +204,16 @@ class NavigationWarmer:
             return stopped[0]
         # Keep bounded cooldown state; no credentials, locators or playback
         # data are retained, including for recent-history work.
-        if len(self.cooldown) >= 64:
+        if chosen not in self.cooldown and len(self.cooldown) >= 64:
             self.cooldown.pop(next(iter(self.cooldown)))
-        self.cooldown[chosen] = now + 60
+        # Partial related-film discovery can otherwise repeat every minute
+        # on idle Home. This schedule never applies to opening the title.
+        self.cooldown[chosen] = now + 5 * 60
         try:
             complete = warm(chosen, now + 8, cancelled)
-            complete = bool(complete and not cancelled())
+            if cancelled():
+                self.cooldown[chosen] = now + 60
+                return False
             if complete:
                 self.cooldown[chosen] = time.monotonic() + 3600
             kodilog('Navigation warm: mode={} id={} complete={} elapsed_ms={}'.format(

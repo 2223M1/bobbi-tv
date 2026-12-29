@@ -30,6 +30,21 @@ def test_short_burst_can_release_before_a_third_start(monkeypatch):
     assert heap.threshold == heap.HIGH_KIB
 
 
+def test_post_playback_floor_leaves_room_for_another_home_refresh(monkeypatch):
+    monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
+    sizes = iter([254, 148, 154, 171, 181, 152])
+    monkeypatch.setattr(ce_memory, '_anonymous_kib', lambda: next(sizes)*1024)
+    release = Mock()
+    monkeypatch.setattr(ce_memory, '_release_pages', release)
+    heap = ce_memory.IdleHeap()
+    heap.check(lambda: True)
+    for _ in range(2):
+        heap.check(lambda: pytest.fail('no new burst'))
+    heap.check(lambda: True)
+    assert release.call_count == 2
+    assert heap.threshold == 184 * 1024
+
+
 def test_late_release_rearms_the_next_burst_without_polling_the_gui(monkeypatch):
     monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
     sizes = iter([240, 225, 224, 90, 170, 120])
@@ -38,7 +53,7 @@ def test_late_release_rearms_the_next_burst_without_polling_the_gui(monkeypatch)
     monkeypatch.setattr(ce_memory, '_release_pages', release)
     heap = ce_memory.IdleHeap()
     heap.check(lambda: True)
-    assert heap.threshold == 273 * 1024
+    assert heap.threshold == 257 * 1024
     for _ in range(2):
         heap.check(lambda: pytest.fail('falling pressure'))
     assert heap.threshold == heap.HIGH_KIB
@@ -61,7 +76,7 @@ def test_only_anon_pages_trigger_and_a_large_live_set_does_not_keep_triggering(m
     release.assert_called_once_with()
     heap.check(lambda: True)
     assert release.call_count == 2
-    assert heap.threshold == 110*1024 + heap.GROWTH_KIB
+    assert heap.threshold == heap.HIGH_KIB  # 110 + 32 is below the floor
 
 
 def test_unavailable_statistics_or_allocator_disables_only_this_visit(monkeypatch):
