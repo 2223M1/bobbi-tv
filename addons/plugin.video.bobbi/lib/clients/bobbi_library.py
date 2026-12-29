@@ -243,6 +243,28 @@ def _load_legacy_index(path=None):
         return {'schema_version': 1, 'titles': [], 'mount_root': '/storage/videos/Clouddrive/CloudDrive'}
 
 
+def _picker_files(rows):
+    """Prefer a unique live prepared copy over an alias from the personal index.
+
+    This runs after availability filtering and never edits either index.
+    A folder, basename or byte count alone cannot identify the same file.
+    """
+    if len(rows) < 2:
+        return rows
+    from collections import Counter
+    prepared = [row for row in rows if row.get('state') == 'qualified']
+    if not prepared or len(prepared) == len(rows):
+        return rows
+    counts = Counter(row['path'] for row in prepared)
+    required = ('prepared_qualification', 'prepared_file_id', 'prepared_account',
+                'prepared_source_info_hash', 'prepared_version_key')
+    confirmed = {(row['path'], row['bytes']) for row in prepared
+                 if counts[row['path']] == 1 and type(row.get('bytes')) is int and row['bytes'] > 0
+                 and all(row.get(key) for key in required)}
+    return [row for row in rows if row.get('state') == 'qualified' or type(row.get('bytes')) is not int
+            or (row['path'], row['bytes']) not in confirmed]
+
+
 def find_sources(data, tmdb_id, mode, season=None, episode=None):
     if not tmdb_id:
         return []
@@ -252,10 +274,11 @@ def find_sources(data, tmdb_id, mode, season=None, episode=None):
     for title in data.get('titles', []):
         if str(title.get('tmdb_id', '')) != str(tmdb_id) or title['kind'] != kind:
             continue
-        for source in title['sources']:
-            if kind == 'movie' or (str(source.get('season')) == str(season) and str(source.get('episode')) == str(episode)):
-                identity = catalog_identity(tmdb_id, 'movies' if kind == 'movie' else 'tv', season, episode)
-                results.append(to_source(data, source, identity))
+        rows = [s for s in title['sources'] if kind == 'movie' or (
+            str(s.get('season')) == str(season) and str(s.get('episode')) == str(episode))]
+        for source in _picker_files(rows):
+            identity = catalog_identity(tmdb_id, 'movies' if kind == 'movie' else 'tv', season, episode)
+            results.append(to_source(data, source, identity))
     return results
 
 
