@@ -289,6 +289,60 @@ def test_same_counter_cannot_upgrade_new_positive_stats(qualified_renderer):
     assert s.tick() == 'live'
 
 
+def test_one_empty_redraw_does_not_flip_the_face_or_claim_a_draw(qualified_renderer):
+    s = qualified_renderer
+    s.surface[:] = 10000, 0
+    s.live()
+    s.now += .25
+    s.publish(12, glass_quads_last_frame=0)
+    assert s.tick() == 'live'
+    assert not s.properties[gs.PROP_LIVE_SURFACE]
+    assert s.properties[gs.PROP_STATE] == 'loaded_unverified'
+    assert s.query()['state'] == 'loaded_unverified'
+    s.now += .25
+    s.publish(13)
+    assert s.tick() == 'live'
+    assert s.properties[gs.PROP_STATE] == 'live_active'
+    assert s.properties[gs.PROP_LIVE_SURFACE]
+
+
+@pytest.mark.parametrize('repeat', [True, False])
+def test_empty_redraw_only_holds_one_sample_and_never_extends_timeout(qualified_renderer, repeat):
+    s = qualified_renderer
+    s.surface[:] = 10025, 0
+    s.live()
+    s.publish(12, glass_quads_last_frame=0)
+    assert s.tick() == 'live'
+    s.now += .25
+    if not repeat:
+        s.publish(13, glass_quads_last_frame=0)
+    assert s.tick() == 'probe'
+    s.now += 3.75
+    assert s.tick() == 'classic'
+
+
+@pytest.mark.parametrize('change', ['base', 'overlay', 'reveal', 'private_off', 'tags', 'malformed', 'same_swaps'])
+def test_empty_draw_hold_needs_the_same_healthy_advancing_base(qualified_renderer, change):
+    s = qualified_renderer
+    s.surface[:] = 10000, 0
+    s.live()
+    if change == 'base':
+        s.surface[0] = 10025
+    if change == 'overlay':
+        s.surface[1] = 12000
+    if change == 'reveal':
+        s.surface[1] = 10138
+        assert s.tick() == 'live'
+        s.surface[1] = 0
+    if change == 'private_off':
+        (s.runtime / 'mode').write_bytes(b'0\n')
+    s.publish(11 if change == 'same_swaps' else 12,
+              glass_quads_last_frame=False if change == 'malformed' else 0,
+              tags_registered=0 if change == 'tags' else 2)
+    assert s.tick() != 'live'
+    assert not s.properties[gs.PROP_LIVE_SURFACE]
+
+
 def test_probe_timeout_locks_the_surface_until_reentry(qualified_renderer):
     s = qualified_renderer
     s.publish(10, glass_quads_last_frame=0)

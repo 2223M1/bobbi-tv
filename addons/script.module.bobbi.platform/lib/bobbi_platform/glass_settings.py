@@ -304,11 +304,11 @@ class _GlassWindowState:
         zh, en = glass_host.RUNTIME_LABELS['classic']
         self.publish_status({'state': 'classic', 'label': en if english else zh})
 
-    def publish_draw_mode(self, mode, surface=None):
+    def publish_draw_mode(self, mode, surface=None, *, hold_face=False):
         live_surface = str(surface) if mode == 'live' else ''
         if self.get(PROP_LIVE_SURFACE) != live_surface:
             self.window.setProperty(PROP_LIVE_SURFACE, live_surface)
-        self.set_if_changed(PROP_DRAW_MODE, mode)
+        self.set_if_changed(PROP_DRAW_MODE, 'live' if hold_face and mode == 'probe' else mode)
         if mode == 'classic' and self.window.getProperty(PROP_STATE) == 'live_active':
             self.publish_classic()
 
@@ -684,7 +684,7 @@ class RendererWatch:
         import xbmc
         import xbmcgui
         state = _GlassWindowState(xbmcgui.Window(10000))
-        covered = False
+        covered = hold_face = False
         mode, surface, status, observing = 'classic', None, None, False
         try:
             if (not self.ce and self.fresh is None) or xbmc.getSkinDir() != SKIN:
@@ -767,6 +767,15 @@ class RendererWatch:
                 if local_mode != expected:
                     self._clear_frame()
                     self.probe_window = None
+            # A partial redraw can omit all glass. Avoid changing the skin's
+            # material for one poll, but revoke the live claim immediately.
+            # _surface_status still records a probe and starts its deadline,
+            # so another empty sample cannot renew the hold.
+            hold_face = (sample.get('empty_redraw') and self.last_swaps is not None
+                         and self.probe_window == surface
+                         and self._has_live_background(state)
+                         and sample['sample'][:2] == self.frame[1][:2]
+                         and sample['total_swaps'] > self.last_swaps)
             mode, status = self._surface_status(sample, surface)
             if mode == 'live':
                 if not reuse_live:
@@ -789,7 +798,7 @@ class RendererWatch:
             if status is not None:
                 state.publish_status(status)
             state.set_observer(observing)
-            state.publish_draw_mode(mode, surface)
+            state.publish_draw_mode(mode, surface, hold_face=hold_face)
 
     def close(self):
         import xbmcgui

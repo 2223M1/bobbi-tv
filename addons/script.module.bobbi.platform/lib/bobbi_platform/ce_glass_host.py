@@ -687,10 +687,9 @@ def inspect_runtime_status(
 
     tags = stats_data.get('tags_registered', 0)
     blur_runs = stats_data.get('blur_runs', 0)
-    quads = stats_data.get('glass_quads_last_frame', 0)
-    if (type(blur_runs) is int and blur_runs > 0
-            and isinstance(tags, int) and not isinstance(tags, bool) and tags > 0
-            and isinstance(quads, int) and not isinstance(quads, bool) and quads > 0):
+    quads = stats_data.get('glass_quads_last_frame')
+    drew_before = type(blur_runs) is int and blur_runs > 0 and type(tags) is int and tags > 0
+    if drew_before and type(quads) is int and quads > 0:
         return _pack(
             'live_active',
             'LIVE_RENDERING_CONFIRMED',
@@ -707,5 +706,6 @@ def inspect_runtime_status(
             },
         )
 
-    return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW',
-                 dict(observation, total_swaps=stats_data['total_swaps']))
+    # Missing or malformed counters are never an observed empty redraw.
+    observation['empty_redraw'] = drew_before and type(quads) is int and quads == 0
+    return _pack('loaded_unverified', 'AWAITING_GLASS_DRAW', observation)
