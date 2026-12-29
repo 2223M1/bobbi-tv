@@ -140,16 +140,20 @@ def test_browsing_windows_cover_the_active_video_plane_before_drawing_their_artw
 def test_home_yields_its_capture_after_opaque_detail_opens_without_unmounting_rows():
     home = ET.parse(SKIN/'Home.xml')
     stage = ET.parse(SKIN/'Includes_Home.xml')
-    effect, reduced = stage.findall("include[@name='HomeBehindDetail']/animation")
+    directory = ET.parse(SKIN/'MyVideoNav.xml')
+    effect, reduced = ET.parse(SKIN/'Includes.xml').findall("include[@name='CoveredByDetail']/animation")
     duration = ET.parse(SKIN/'Includes.xml').find("include[@name='PageOpen']/animation[.='WindowOpen']")
     assert effect.text == 'Conditional' and effect.get('condition') == 'Window.IsActive(movieinformation) + !Skin.HasSetting(BobbiReduceMotion)'
     assert reduced.get('condition') == 'Window.IsActive(movieinformation) + Skin.HasSetting(BobbiReduceMotion)'
     assert reduced.get('time') == '0' and reduced.get('reversible') == 'false'
     assert effect.get('reversible') == 'false' and int(effect.get('delay')) >= int(duration.get('time'))
     assert (effect.get('effect'), effect.get('start'), effect.get('end')) == ('fade', '100', '0')
-    for page, group in [(stage, '9600'), (home, '9000')]:
-        body = page.find(".//control[@id='%s']" % group)
-        assert body.find("include[.='HomeBehindDetail']") is not None
+    for body in (stage.find(".//control[@id='9600']"), home.find(".//control[@id='9000']"),
+                 home.find("controls/control/include[@content='TopBar']/.."),
+                 directory.find("controls/control[@id='500']"),
+                 directory.find("controls/control/include[.='DirectoryHeader']/.."),
+                 directory.find("controls/control/include[@content='TopBar']/..")):
+        assert body.find("include[.='CoveredByDetail']") is not None
         assert body.find('visible') is None
 
 

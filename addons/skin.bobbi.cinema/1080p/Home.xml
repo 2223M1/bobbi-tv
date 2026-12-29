@@ -21,7 +21,7 @@
         <param name="wide_pitch">300</param>
       </include>
       <include content="HomeStageOffset"><param name="y">137</param></include>
-      <include>HomeBehindDetail</include>
+      <include>CoveredByDetail</include>
       <!-- Keep the live provider mounted. Don't repeat the welcome action
            on a clipped placeholder under the navigation sidebar. -->
       <animation effect="fade" start="100" end="0" time="0" condition="$EXP[BobbiHeroStatus] + $EXP[HomeStageOpen]">Conditional</animation>
@@ -122,10 +122,15 @@
         <onclick>ActivateWindow(1197)</onclick>
       </control>
     </control>
-    <include content="TopBar">
-      <param name="down" value="SetFocus($VAR[HomeContentFocus])" />
-      <param name="home_nav" value="true" />
-      <param name="skip_nav_barrier" value="true" />
-    </include>
+    <!-- The compact Home pill consumes the marker from HomeStage. Both
+         must yield together when the full-screen detail covers them. -->
+    <control type="group">
+      <include>CoveredByDetail</include>
+      <include content="TopBar">
+        <param name="down" value="SetFocus($VAR[HomeContentFocus])" />
+        <param name="home_nav" value="true" />
+        <param name="skip_nav_barrier" value="true" />
+      </include>
+    </control>
   </controls>
 </window>

@@ -8,7 +8,10 @@
   <include>PageOpen</include>
   <controls>
     <include>BackgroundVideoLayer</include>
-    <include>DirectoryHeader</include>
+    <control type="group">
+      <include>CoveredByDetail</include>
+      <include>DirectoryHeader</include>
+    </control>
     <!-- Kodi falls back to this group when its focused child becomes
          unavailable. Keep Back available while an empty view is loading. -->
     <control type="group" id="500">
@@ -20,6 +23,7 @@
         <onclick>noop</onclick>
       </control>
       <include>DirectoryPanel</include>
+      <include>CoveredByDetail</include>
       <include content="StateBlock">
         <param name="loading">Container.IsUpdating + Integer.IsEqual(Container(50).NumItems,0)</param>
         <param name="empty">$EXP[DirectoryEmpty]</param>
@@ -52,12 +56,15 @@
         <onclick condition="String.IsEmpty(Container.Property(Bobbi.Search.State))">SetFocus(9701)</onclick>
       </control>
     </control>
-    <include>DirectoryChrome</include>
-    <include content="TopBar">
-      <param name="down" value="SetFocus($VAR[VideoContentFocus])" />
-      <param name="video_nav" value="true" />
-      <param name="library_pill" value="$EXP[LibraryShelf]" />
-      <param name="skip_nav_barrier" value="true" />
-    </include>
+    <control type="group">
+      <include>CoveredByDetail</include>
+      <include>DirectoryChrome</include>
+      <include content="TopBar">
+        <param name="down" value="SetFocus($VAR[VideoContentFocus])" />
+        <param name="video_nav" value="true" />
+        <param name="library_pill" value="$EXP[LibraryShelf]" />
+        <param name="skip_nav_barrier" value="true" />
+      </include>
+    </control>
   </controls>
 </window>
