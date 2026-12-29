@@ -65,6 +65,33 @@ def test_web_source_card_exact_file_and_preparation_agree(episode, suffix):
     assert [selection['file'] for _, selection in result] == [target]
 
 
+@pytest.mark.parametrize('work, title', [
+    ('Breaking Bad', 'Breaking.Bad.S01E01.Pilot.1080p.NF.WEB-DL.DDP5.1.x264-NTb'),
+    ('Severance', 'Severance.S01E01.Good.News.About.Hell.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX'),
+])
+def test_web_provider_episode_reaches_card_and_verified_file(work, title):
+    details = dict(SERIES, id=987654, name=work, original_name=work)
+    query = produced_request(RID, HASH, 1, 1, title, details=details)
+    target = dict(id=1, path=title + '.mkv', length=10000)
+    wrong = dict(target, id=2, path=target['path'].replace('E01', 'E02'))
+    info = dict(hash=HASH, title=title, file_stats=[wrong, target])
+    protocol = FakeOwner(Clock()).protocol
+    assert matches(title, [work], 'tv', 1)
+    assert select_file(info, query, HASH, {}, protocol) == target
+    assert manual_candidates(info, query, HASH, {}, protocol) == [target]
+    assert prepare(details, 1, title, info, target)[0][1]['file'] == target
+    with pytest.raises(BackendError):
+        select_file(dict(info, file_stats=[wrong]), query, HASH, {}, protocol)
+
+
+@pytest.mark.parametrize('provider', ['NF', 'ATVP', 'DSNP', 'Hulu', 'MAX', 'CR'])
+def test_streaming_provider_is_a_complete_token_in_the_web_source_slot(provider):
+    title = f'Series.S01E01.Pilot.1080p.{provider}.WEB-DL.DDP5.1.x264-Group'
+    assert release_scope(title, ['Series'], 1) == 'matched'
+    for invalid in (f'{provider}X.WEB-DL', f'{provider}.Other.WEB-DL', f'WEB-DL.{provider}'):
+        assert release_scope(title.replace(f'{provider}.WEB-DL', invalid), ['Series'], 1) != 'matched'
+
+
 @pytest.mark.parametrize('change', [
     'Harry.Potter.and.the.Philosophers.Stone.S01E02.', 'Harry.Potter.Movie.S01E02.',
     'Harry.Potter.2001.S01E02.', 'Other.Series.S01E02.', 'Harry.Potter.S02E02.',

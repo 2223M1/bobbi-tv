@@ -28,7 +28,8 @@ _VIDEO_EXTENSION = re.compile(r'(?i)\.(?:3g2|3gp|asf|avc|avi|bivx|divx|dv|dvr-ms
     r'rcv|rec|rmvb|svq3|tp|trp|ts|ty|vc1|vdr|viv|vob|vp3|webm|wmv|xvid)$')
 _WEB_EPISODE = re.compile(
     r"(?i)\.(?P<name>(?:[a-z][a-z'’-]{0,31}\.){0,16})"
-    r"(?P<tech>(?:2160|1080|720|576|480)[pi]\.(?:(?:hmax|amzn)\.)?web(?:-?dl|rip)"
+    r"(?:2160|1080|720|576|480)[pi]\.(?:(?:hmax|amzn|nf|atvp|dsnp|hulu|max|cr)\.)?"
+    r"(?P<tech>web(?:-?dl|rip)"
     r"(?:\.[a-z0-9.+-]{1,256})?)(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
                             r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
