@@ -49,6 +49,19 @@ class Source:
         return self.catalog.lookup(dict(tmdb_id=self.identifier, kind='tv', anime=anime,
                                         season=season, episode=episode))
 
+    def adaptation(self, *, anime=True, genre=16, page_count=1, **version):
+        self.details.update(name='The Apothecary Diaries', first_air_date='2023-10-22',
+                            genres=[dict(id=genre)], alternative_titles=dict(
+                                results=[dict(title='Kusuriya no Hitorigoto', type='Romaji')]))
+        original = dict(name=self.details['name'], id=self.identifier,
+                        first_air_date='2023-10-22', genre_ids=[16, 9648, 18])
+        adaptation = dict(original, id=333686, first_air_date='', genre_ids=[18, 9648])
+        adaptation.update(version)
+        search = dict(results=[original, adaptation], total_pages=page_count)
+        self.catalog._get = lambda path, args: ((search, 'b' * 64) if path == 'search/tv' else
+                                                self.fetch(path, args))
+        return self.lookup(1, 1, anime=anime)
+
     def paths(self):
         return [path for path, _ in self.requests]
 
@@ -59,6 +72,25 @@ class Source:
         numbered = [dict(item, order=i) for i, item in enumerate(episodes)]
         self.docs[group_id] = dict(summary, groups=[dict(order=1, episodes=numbered[::-1])])
         return self.docs[group_id]
+
+
+@pytest.mark.parametrize('other', [
+    {}, dict(genre_ids=[16, 9648]), dict(first_air_date='2024-01-01'), dict(first_air_date=None),
+    dict(genre_ids=None), dict(genre_ids=[]), dict(genre_ids=['18']), dict(id=None),
+    dict(page_count=2), dict(genre=18), dict(anime=False),
+])
+def test_aired_anime_and_same_name_announced_adaptation(other):
+    source = Source(series(220542, (24,)))
+    catalog = source.adaptation(**other)
+    name = '[Group] Kusuriya no Hitorigoto [01][Ma10p_1080p][x265_flac_aac].mkv'
+    media = dict(tmdb_id=220542, kind='tv', season=1, episode=1, anime=True)
+    if other:
+        with pytest.raises(ValueError, match='verified release year'):
+            prove_work(media, name, catalog)
+    else:
+        assert prove_work(media, name, catalog)['following'] == [[1, 2], [1, 3]]
+        with pytest.raises(ValueError):
+            prove_work(media, name.replace('Hitorigoto', 'Hitorigoto Movie'), catalog)
 
 
 def test_embedded_pages_cover_edition_and_never_refetch_per_episode():

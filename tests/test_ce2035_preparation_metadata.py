@@ -158,3 +158,32 @@ def test_legacy_disconnected_loopback_catalog_recovers_translated_tv_identity(mo
         with pytest.raises(requests.ConnectionError):
             Catalog(session, 'fixture').lookup(dict(kind='tv',tmdb_id=31))
         assert len(calls)==2
+
+
+@pytest.mark.parametrize('stage', ['HEADERS', 'BODY', 'SHORT_READ', 'TLS', 'TIMEOUT', 'CANCELLED', 'REDIRECT'])
+def test_legacy_relay_only_retries_interrupted_reads_in_the_original_budget(monkeypatch, stage):
+    import requests
+    from bobbi_core import metadata_transport
+    calls = []
+
+    def interrupted(url, deadline):
+        calls.append((url, deadline))
+        if len(calls) == 1:
+            raise metadata_transport.MetadataError(stage)
+        return dict(status=200, body=b'{"id":1}')
+
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError('closed')
+
+    monkeypatch.setattr(metadata_transport, 'fetch', interrupted)
+    with requests.Session() as session:
+        monkeypatch.setattr(session, 'get', offline)
+        session.proxies = dict(https='http://127.0.0.1:17890')
+        catalog = Catalog(session, 'fixture')
+        if stage in ('HEADERS', 'BODY', 'SHORT_READ'):
+            assert catalog._get('movie/1', {})[0]['id'] == 1
+            assert len(calls) == 2 and calls[0] == calls[1]
+        else:
+            with pytest.raises(metadata_transport.MetadataError, match=stage):
+                catalog._get('movie/1', {})
+            assert len(calls) == 1

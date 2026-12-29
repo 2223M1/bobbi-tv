@@ -21,6 +21,30 @@ def normalized(title):
     return ' '.join(re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', title).casefold()))
 
 
+def _same_name_shows(details, aliases, search, anime):
+    """An announced live-action adaptation needn't invalidate an aired anime."""
+    rows = search.get('results', [])
+    if (search.get('total_pages', 1) > 1 or not isinstance(rows, list)
+            or not all(isinstance(r, dict) for r in rows)):
+        return True
+    identifier = details['id']
+    animated = (anime is True and details['first_air_date'] <= calendar_date.today().isoformat()
+                and any(isinstance(g, dict) and g.get('id') == 16 for g in details.get('genres') or [])
+                and any(r.get('id') == identifier and isinstance(r.get('genre_ids'), list)
+                        and 16 in r['genre_ids'] for r in rows))
+    names = {normalized(alias) for alias in aliases}
+    for row in rows:
+        if row.get('id') == identifier or normalized(row.get('name', '')) not in names:
+            continue
+        genres = row.get('genre_ids')
+        if (animated and type(row.get('id')) is int and row['id'] > 0
+                and row.get('first_air_date') == '' and isinstance(genres, list)
+                and genres and all(type(i) is int and i > 0 for i in genres) and 16 not in genres):
+            continue
+        return True
+    return False
+
+
 def tv_season_years(details, tmdb_id):
     """Read unambiguous season dates from this exact work's existing details."""
     if (not isinstance(details, dict) or type(tmdb_id) is not int or tmdb_id <= 0
@@ -221,8 +245,17 @@ class Catalog:
                     ('http://127.0.0.1:17890', 'http://localhost:17890')):
                 raise
             from urllib.parse import urlencode
-            from .metadata_transport import fetch
-            reply = fetch(url + '?' + urlencode(values), time.monotonic() + timeout[1])
+            from .metadata_transport import MetadataError, fetch
+            target = url + '?' + urlencode(values)
+            end = time.monotonic() + timeout[1]
+            try:
+                reply = fetch(target, end)
+            except MetadataError as failure:
+                # The old relay is gone. Only retry an interrupted response
+                # to this public GET, within its original time allowance.
+                if failure.stage not in ('HEADERS', 'BODY', 'SHORT_READ') or end - time.monotonic() < 1:
+                    raise
+                reply = fetch(target, end)
             raw = reply['body']
             if reply['status'] != 200 or len(raw) > 1024 * 1024:
                 raise ValueError('Catalog identity unavailable')
@@ -369,15 +402,17 @@ class Catalog:
         date = value.get(date_key, '')
         if not aliases or not re.match(r'\d{4}-\d{2}-\d{2}$', date):
             raise ValueError('Catalog lacks a canonical title/year')
-        matches, search_digest = self._get('search/' + kind, {'query': aliases[0], 'language': 'en-US', 'page': 1})
-        normalized_aliases = {normalized(alias) for alias in aliases}
-        ambiguous = matches.get('total_pages', 1) > 1 or any(item.get('id') != identifier and normalized(item.get(name_key, '')) in normalized_aliases
-                        for item in matches.get('results', []))
+        # Every movie already requires an explicit, verified year. A second
+        # title search can only affect undated television filenames.
+        ambiguous = True
+        if kind == 'tv':
+            matches, search_digest = self._get('search/tv', {'query': aliases[0], 'language': 'en-US', 'page': 1})
+            ambiguous = _same_name_shows(value, aliases, matches, media.get('anime'))
+            digest = hashlib.sha256((digest + search_digest).encode()).hexdigest()
         runtimes = value.get('episode_run_time', []) if kind == 'tv' else [value.get('runtime', 0)]
         runtime = min((number for number in runtimes if type(number) is int and number > 0), default=0) * 60
         result = dict(provider='tmdb', id=identifier, kind=kind, aliases=aliases, year=int(date[:4]),
-                      ambiguous=ambiguous, response_sha256=hashlib.sha256((digest + search_digest).encode()).hexdigest(),
-                      runtime_seconds=runtime)
+                      ambiguous=ambiguous, response_sha256=digest, runtime_seconds=runtime)
         if kind == 'movie':
             from bobbi_core.movie_years import from_details
             result['_movie_years'] = from_details(value, identifier)

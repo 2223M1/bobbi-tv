@@ -135,4 +135,9 @@ def test_catalogue_retains_id_from_existing_details_without_extra_request(identi
     catalogue._get = fetch
     result = catalogue.lookup(MEDIA)
     assert ('imdb_id' in result) is retained
-    assert calls == ['movie/242582', 'search/movie']
+    assert calls == ['movie/242582']
+    assert result['response_sha256'] == 'e' * 64
+    assert prove_work(MEDIA, 'Nightcrawler.2014.1080p.mkv', result)['release_year'] == 2014
+    for unverified in ('Nightcrawler.1080p.mkv', 'Nightcrawler.2018.1080p.mkv'):
+        with pytest.raises(ValueError):
+            prove_work(MEDIA, unverified, result)
