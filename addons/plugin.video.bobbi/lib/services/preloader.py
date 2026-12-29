@@ -24,7 +24,7 @@ AM6B_ALLOWED_DEFERRED_PREFIXES = (
 class StartupPreloader:
     """Warm four page-one shelves and resume deferred queries after playback."""
 
-    def __init__(self, monitor=None):
+    def __init__(self, monitor):
         self.monitor = monitor
         from lib.services.navigation_warmer import NavigationWarmer
         self.navigation = NavigationWarmer()
@@ -39,32 +39,43 @@ class StartupPreloader:
         return worker
 
     def _preload(self):
+        # CinemaServices supplies the resident's handles. A late startup must
+        # never register a new Kodi callback on this worker during shutdown.
+        monitor = self.monitor
+        if monitor.abortRequested() or monitor.player is None:
+            return
+        player = monitor.player
         from lib.utils.tmdb_init import ensure_tmdb_init
         ensure_tmdb_init()
-        monitor = self.monitor or xbmc.Monitor()
-        player = getattr(monitor, 'player', None) or xbmc.Player()
 
         if monitor.waitForAbort(AM6B_PRELOAD_STARTUP_GRACE_SECONDS):
             return
         if not self._wait_until_safe(monitor, player):
             return
-        self._preload_am6b_primary_catalogs(refresh_existing=False)
+        self._preload_am6b_primary_catalogs(monitor, player, refresh_existing=False)
         next_catalog_refresh = monotonic() + AM6B_CATALOG_REFRESH_INTERVAL_SECONDS
 
         while not monitor.abortRequested():
-            self.navigation.tick(monitor, player)
-            self._run_deferred_hydration(player)
+            if not self._poll(monitor, player):
+                return
             now = monotonic()
             if now >= next_catalog_refresh and self._safe_for_catalog_work(player):
-                self._preload_am6b_primary_catalogs(refresh_existing=True)
+                self._preload_am6b_primary_catalogs(monitor, player, refresh_existing=True)
                 next_catalog_refresh = monotonic() + AM6B_CATALOG_REFRESH_INTERVAL_SECONDS
             if monitor.waitForAbort(AM6B_PRELOAD_POLL_SECONDS):
                 return
 
+    def _poll(self, monitor, player):
+        self.navigation.tick(monitor, player)
+        if monitor.abortRequested():
+            return False
+        self._run_deferred_hydration(monitor, player)
+        return not monitor.abortRequested()
+
     def _wait_until_safe(self, monitor, player):
         while not monitor.abortRequested():
-            self.navigation.tick(monitor, player)
-            self._run_deferred_hydration(player)
+            if not self._poll(monitor, player):
+                return False
             if self._safe_for_catalog_work(player):
                 return True
             if monitor.waitForAbort(1):
@@ -90,7 +101,7 @@ class StartupPreloader:
                 and not xbmc.getCondVisibility('System.HasVisibleModalDialog') and resources_available())
 
     @staticmethod
-    def _run_deferred_hydration(player):
+    def _run_deferred_hydration(monitor, player):
         """Launch one queued metadata job only after playback and network recover."""
         try:
             from lib.services.navigation_warmer import resources_available
@@ -103,6 +114,8 @@ class StartupPreloader:
             for index in range(AM6B_DEFERRED_HYDRATION_SLOTS):
                 key = "{}{}".format(AM6B_HYDRATION_PENDING_PREFIX, index)
                 plugin_url = window.getProperty(key) or ""
+                if monitor.abortRequested():
+                    return False
                 if not plugin_url:
                     continue
                 if not plugin_url.startswith(AM6B_ALLOWED_DEFERRED_PREFIXES):
@@ -110,6 +123,10 @@ class StartupPreloader:
                     kodilog("[StartupPreloader] rejected invalid deferred hydration URL")
                     continue
                 window.clearProperty(key)
+                if monitor.abortRequested():
+                    if not window.getProperty(key):
+                        window.setProperty(key, plugin_url)
+                    return False
                 try:
                     xbmc.executebuiltin("RunPlugin({})".format(plugin_url))
                 except Exception:
@@ -123,9 +140,14 @@ class StartupPreloader:
         return False
 
     @staticmethod
-    def _preload_am6b_primary_catalogs(refresh_existing=False):
+    def _preload_am6b_primary_catalogs(monitor, player, refresh_existing):
         try:
-            return warm_am6b_primary_catalogs(refresh_existing=refresh_existing)
+            return warm_am6b_primary_catalogs(
+                refresh_existing=refresh_existing,
+                cancelled=monitor.abortRequested,
+                playing=player.isPlayingVideo,
+            )
         except Exception:
-            kodilog("[StartupPreloader] AM6B primary catalog warmup failed")
+            if not monitor.abortRequested():
+                kodilog("[StartupPreloader] AM6B primary catalog warmup failed")
             return 0

@@ -1,6 +1,7 @@
 """Run the actual foreground route against a temporary profile and Kodi callbacks."""
 from contextlib import closing, nullcontext
 from datetime import date
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -252,8 +253,105 @@ def test_preloader_resumes_a_deferred_query_without_reloading_home(home, monkeyp
     assert 'action=am6b_refresh_anime_catalog' in command
     home.playing = False
     home.props['AM6B.FastPath.RefreshPending'] = 'true'  # Left by an older invocation.
-    worker = preloader.StartupPreloader()
+    monitor = SimpleNamespace(abortRequested=lambda: False)
+    worker = preloader.StartupPreloader(monitor)
     monkeypatch.setattr(worker.navigation, 'tick', lambda *_: None)
-    assert worker._wait_until_safe(SimpleNamespace(abortRequested=lambda: False),
-                                   SimpleNamespace(isPlaying=lambda: False))
+    assert worker._wait_until_safe(monitor, SimpleNamespace(isPlaying=lambda: False))
     assert pending not in home.props and home.calls == ['RunPlugin(' + command + ')']
+
+
+@pytest.fixture
+def preload(home, monkeypatch):
+    from bobbi_platform.stop_monitor import StopMonitor
+    from lib.services import navigation_warmer, preloader
+    stopped = Event()
+    player = SimpleNamespace(isPlaying=lambda: home.playing, isPlayingVideo=lambda: home.playing)
+    monitor = StopMonitor(stopped, SimpleNamespace(abortRequested=lambda: False), player)
+    loader = preloader.StartupPreloader(monitor)
+    monkeypatch.setattr(preloader, 'AM6B_PRELOAD_STARTUP_GRACE_SECONDS', 0)
+    monkeypatch.setattr(preloader, 'AM6B_CATALOG_REFRESH_INTERVAL_SECONDS', 0)
+    monkeypatch.setattr(navigation_warmer, 'resources_available', lambda: True)
+    monkeypatch.setattr(xbmc, 'getGlobalIdleTime', lambda: 60)
+    monkeypatch.setattr(xbmc, 'Player', lambda: home.calls.append('new player') or player)
+    monkeypatch.setattr(loader.navigation, 'tick', lambda *_: None)
+    monkeypatch.setattr(catalog, 'cache', SimpleNamespace(get=lambda _: None,
+                        set=lambda *args: home.calls.append('write')))
+    for name in ('_fetch_catalog', '_fetch_streaming_page'):
+        monkeypatch.setattr(catalog, name, lambda *_: home.calls.append('fetch') or {})
+    return loader, stopped
+
+
+@pytest.mark.parametrize('stage', ['startup', 'refresh', 'read', 'clear', 'replaced'])
+def test_preloader_stop_preserves_pending_hydration_and_does_not_launch_more_work(
+        home, preload, stage, monkeypatch):
+    loader, stopped = preload
+    key = catalog.AM6B_HYDRATION_PENDING_PREFIX + '0'
+    pending = 'plugin://plugin.video.bobbi/?action=am6b_refresh_anime_catalog'
+    replacement = 'plugin://plugin.video.bobbi/?action=am6b_refresh_anime_search'
+    if stage == 'refresh':
+        # First pass has nothing missing. Only the periodic pass would fetch.
+        monkeypatch.setattr(catalog.cache, 'get', lambda _: {})
+    window = xbmcgui.Window(10000)
+    if stage in ('read', 'clear', 'replaced'):
+        name = 'getProperty' if stage == 'read' else 'clearProperty'
+        original = getattr(window, name)
+        def stop_on_property(key):
+            stopped.set()
+            result = original(key)
+            if stage == 'replaced':
+                home.props[key] = replacement
+            return result
+        monkeypatch.setattr(window, name, stop_on_property)
+    ticks = 0
+    def tick(*_):
+        nonlocal ticks
+        ticks += 1
+        assert ticks <= 2
+        if stage == 'refresh' and ticks == 1:
+            return
+        home.props[key] = pending
+        if stage in ('startup', 'refresh'):
+            stopped.set()
+    monkeypatch.setattr(loader.navigation, 'tick', tick)
+    loader._preload()
+    assert stopped.is_set() and not home.calls
+    assert home.props[key] == (replacement if stage == 'replaced' else pending)
+
+
+@pytest.mark.parametrize('cancel', [False, True])
+def test_preloader_reuses_resident_player_and_rechecks_stop_in_each_pool_job(
+        home, preload, cancel, monkeypatch):
+    from bobbi_core.metadata_transport import request_remaining
+    loader, stopped = preload
+    entered, release = Event(), Event()
+    requests, writes, budgets = [], [], []
+    def fetch(category, *_):
+        requests.append(category)
+        if len(requests) == 2:
+            entered.set()
+        assert release.wait(3)
+        budgets.append(request_remaining(1))
+        return {}
+    def save(key, *_):
+        writes.append(key)
+        if len(writes) == 4:
+            stopped.set()
+    monkeypatch.setattr(catalog, '_fetch_catalog', fetch)
+    monkeypatch.setattr(catalog, '_fetch_streaming_page', fetch)
+    monkeypatch.setattr(catalog.cache, 'set', save)
+    worker = loader.run()
+    try:
+        assert entered.wait(2)
+        if cancel:
+            stopped.set()
+        release.set()
+        worker.join(2)
+        assert not worker.is_alive()
+    finally:
+        stopped.set()
+        release.set()
+        worker.join(3)
+    assert not home.calls
+    assert len(requests) == (2 if cancel else 4)
+    assert len(writes) == (0 if cancel else 4)
+    assert budgets == ([0, 0] if cancel else [1] * 4)

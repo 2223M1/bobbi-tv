@@ -1005,50 +1005,52 @@ def prime_public_shelves(window, monitor):
     return prepared
 
 
-def warm_am6b_primary_catalogs(refresh_existing=False):
+def warm_am6b_primary_catalogs(*, refresh_existing=False, cancelled, playing):
     """Warm four page-one zh-CN rows with at most two concurrent requests."""
-    if _playback_active():
+    from bobbi_core.metadata_transport import request_budget
+    if cancelled() or playing():
         return 0
     _ensure_tmdb_key()
     pending = []
 
     for category, contract in AM6B_FAST_CATALOGS.items():
+        if cancelled():
+            return 0
         submode = contract[0]
         key = _am6b_anime_catalog_cache_key(category, submode, 1, "zh-CN")
         if refresh_existing or cache.get(key) is None:
-            def fetch_anime(current_category=category, current_mode=submode, cache_key=key):
-                if _playback_active():
-                    return None
-                data = _fetch_catalog(current_category, current_mode, 1, "zh-CN")
-                if data is not None:
-                    cache.set(cache_key, data, AM6B_ANIME_CATALOG_CACHE_TTL)
-                return data
-
-            pending.append(fetch_anime)
+            pending.append((_fetch_catalog, (category, submode, 1, "zh-CN"), key, AM6B_ANIME_CATALOG_CACHE_TTL))
 
     for section in AM6B_STREAMING_CATALOGS:
+        if cancelled():
+            return 0
         key = _am6b_streaming_cache_key("catalog", section, 1)
         if refresh_existing or cache.get(key) is None:
-            def fetch_streaming(current_section=section, cache_key=key):
-                if _playback_active():
-                    return None
-                data = _fetch_streaming_page(current_section, 1)
-                if data is not None:
-                    cache.set(cache_key, data, AM6B_STREAMING_CATALOG_CACHE_TTL)
-                return data
+            pending.append((_fetch_streaming_page, (section, 1), key, AM6B_STREAMING_CATALOG_CACHE_TTL))
 
-            pending.append(fetch_streaming)
-
-    if not pending:
+    if not pending or cancelled():
         return 0
+
+    def fetch(fetcher, args, key, ttl):
+        if cancelled() or playing():
+            return None
+        # The caller's request budget does not cross the executor boundary.
+        with request_budget(float('inf'), cancelled=cancelled, quiet=True):
+            data = fetcher(*args)
+        if data is None or cancelled():
+            return None
+        cache.set(key, data, ttl)
+        return data
+
     successes = 0
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=min(2, len(pending))) as executor:
-        futures = [executor.submit(fetcher) for fetcher in pending]
+        futures = [executor.submit(fetch, *job) for job in pending if not cancelled()]
         for future in futures:
             try:
                 if future.result() is not None:
                     successes += 1
             except Exception:
-                kodilog("AM6B primary catalog warmup request failed")
+                if not cancelled():
+                    kodilog("AM6B primary catalog warmup request failed")
     return successes
