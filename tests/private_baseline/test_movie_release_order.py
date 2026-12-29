@@ -120,6 +120,8 @@ def test_confirm_between_native_bind_and_focus_cannot_select_a_transient_row(win
     old, premium = row('720p.WEB-DL'), row('2160p.BluRay.REMUX')
     session.publish(session.epoch,'first',[old])
     window.sources=[old]; window.populate_sources_list(); control.dispatch()
+    # Restored choices survive a rebind, unlike Kodi's default first row.
+    session.focus(session.key(old), 0)
     session.publish(session.epoch,'late',[premium])
     window.sources=[s for _,s in session.snapshot(full=True,pin_focus=False)['entries']]
     window.populate_sources_list(incremental=True)

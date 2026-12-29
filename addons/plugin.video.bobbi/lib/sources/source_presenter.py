@@ -378,13 +378,14 @@ def plan_incremental_list_order(
     *,
     key_for: Callable[[TorrentStream], str],
     incremental: bool,
-    ordered: bool,
+    hold_order: bool,
+    pinned_key: Optional[str] = None,
     filter_change: bool,
     recommended_key: Optional[str],
     filter_applied: bool,
     filtered_sources: Optional[Sequence[TorrentStream]],
 ) -> Tuple[List[str], Dict[str, TorrentStream], List[int], bool, Optional[str]]:
-    """Compute surviving/removed indices, final key order, and active recommendation."""
+    """Follow the full ranking until navigation. A filter always requests a fresh order."""
     effective_recommended = recommended_key
     if filter_applied:
         eligible = filtered_sources or []
@@ -396,16 +397,18 @@ def plan_incremental_list_order(
     desired = {key_for(source): source for source in list_sources}
     keys = list(previous_keys) if incremental else []
     surviving = [key for key in keys if key in desired]
-    reorder = (ordered or filter_change) and incremental and list(desired)[:len(surviving)] != surviving
-    reorder |= filter_change and incremental and len(surviving) != len(keys)
+    final_keys = list(desired)
+    if hold_order and not filter_change:
+        existing = set(surviving)
+        final_keys = surviving + [key for key in desired if key not in existing]
+        # When the display cap evicts earlier rows, fill their slots without
+        # pulling the viewer's surviving choice toward the top of the screen.
+        if pinned_key in existing:
+            final_keys.remove(pinned_key)
+            final_keys.insert(keys.index(pinned_key), pinned_key)
+    reorder = final_keys[:len(surviving)] != surviving
+    reorder |= filter_change and len(surviving) != len(keys)
     removed_positions = [pos for pos in range(len(keys) - 1, -1, -1) if keys[pos] not in desired]
-    for pos in removed_positions:
-        keys.pop(pos)
-    if reorder:
-        final_keys = list(desired)
-    else:
-        existing = set(keys)
-        final_keys = keys + [key for key in desired if key not in existing]
     return final_keys, desired, removed_positions, reorder, effective_recommended
 
 

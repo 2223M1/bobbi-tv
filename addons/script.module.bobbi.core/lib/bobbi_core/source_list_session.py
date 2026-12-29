@@ -9,7 +9,7 @@ from threading import RLock
 from uuid import uuid4
 import time
 
-from bobbi_core.source_candidates import discovery_keys, merge_candidate
+from bobbi_core.source_candidates import discovery_keys, merge_candidate, raw_bt_hash
 
 
 class SourceListSession:
@@ -134,6 +134,14 @@ class SourceListSession:
         retained = self.entries.setdefault(key, source)
         if retained is not source:
             changed |= merge_candidate(retained, source)
+            # Trackers report overlapping swarms. Keep the highest observed
+            # count for this exact choice, never sum them or replace its URL.
+            count = getattr(source, 'seeders', 0)
+            known = getattr(retained, 'seeders', 0)
+            if (type(count) is int and count > 0 and (type(known) is not int or count > known)
+                    and raw_bt_hash(source) is not None and raw_bt_hash(retained) is not None):
+                retained.seeders = count
+                changed = True
 
         libraries = getattr(source, 'sourceLibraries', None)
         if (libraries and retained is not source and source.type == 'Direct'
@@ -340,7 +348,7 @@ class SourceListSession:
                 if pin_focus and self.focus_key and any(key == self.focus_key for key, _ in ranked):
                     focused = (self.focus_key, self.entries[self.focus_key])
                     visible = [pair for pair in visible if pair[0] != self.focus_key]
-                    visible.insert(min(self.focus_position, len(visible)), focused)
+                    visible.insert(min(self.focus_position, len(visible), cap - 1), focused)
                     visible = visible[:cap]
                 observe('visible', [source for _, source in visible], invocation=self.epoch)
                 visible = [(key, self._display_copy(key, row, previous)) for key, row in visible]

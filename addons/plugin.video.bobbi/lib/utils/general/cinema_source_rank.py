@@ -6,6 +6,8 @@ Size is deliberately not a quality score (packs and multi-audio inflate it).
 """
 import re
 
+from bobbi_core.filename_semantics import PACK_RANGE_SEPARATOR, parse_filename
+from bobbi_core.pack_parser import detect_pack_scope
 from bobbi_core.source_candidates import is_raw_bt, raw_bt_hash
 from lib.domain.torrent import catalog_identity_matches
 from lib.utils.general.source_resolution import source_resolution
@@ -68,10 +70,42 @@ def uses_anime_groups(context, source):
 
 
 def _number(value):
+    if isinstance(value, bool):
+        return 0
     try:
         return max(0, int(value or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
+
+
+_EPISODE_RANGE = re.compile(r'(?:[\[【(]|全|第|\s-)\s*(\d{1,3})' + PACK_RANGE_SEPARATOR
+                            + r'(\d{1,3})(?=[\]】)\s.话話集]|$)')
+_COLLECTION = re.compile(r'(?<![a-z0-9])(?:batch|complete[ ._-]+series)(?![a-z0-9])|合集|全集|全\s*\d{1,3}\s*[话話集]', re.I)
+
+
+def _episode_collection(source, release):
+    """A startup preference only. Neither size nor an episode-proof requirement implies a pack."""
+    if getattr(source, 'isPack', False) or _COLLECTION.search(release):
+        return True
+    if any(int(m[1]) < int(m[2]) for m in _EPISODE_RANGE.finditer(release)):
+        return True
+    try:
+        parsed = parse_filename(release)
+    except ValueError:
+        return False
+    if parsed.markers:
+        return any(parsed.range_after(marker) for marker in parsed.markers)
+    return detect_pack_scope(release)['is_pack']
+
+
+def _startup_preference(source, context, release, bt, seeders):
+    # A couple of peers disappearing can strand a small swarm. Beyond ten
+    # seeds, prioritize release preferences over small differences in counts.
+    if not bt:
+        return (True, True, True)
+    series = context.get('mode') in ('tv', 'anime') and context.get('media_kind') != 'anime_movie'
+    collection = series and _episode_collection(source, release)
+    return (seeders >= 3, not collection, seeders >= 10)
 
 
 _MOVIE_TAG = re.compile(r'(?:19\d\d|20\d\d|2160p?|1080[pi]|720p|480p|[48]k|uhd|fhd|full hd|'
@@ -148,7 +182,6 @@ _MOVIE_SUPPLEMENT = re.compile(
 
 def automatic_filename_matches(source, context, movie_years):
     """Check the filename separately from the catalogue mapping before automatic playback."""
-    from bobbi_core.filename_semantics import parse_filename
     title = source.title
     if not isinstance(title, str) or not 0 < len(title) <= 4096:
         return False
@@ -168,7 +201,7 @@ def _movie_filename_matches(parsed, aliases, context, movie_years):
     from bobbi_core.candidate_titles import matches
     from bobbi_core.movie_identity import declared_years
     from bobbi_core.movie_years import accepted_years
-    from bobbi_core.pack_parser import detect_pack_scope, release_season_markers
+    from bobbi_core.pack_parser import release_season_markers
     from bobbi_core.resolution import dimension_tags
 
     # Check suffixes separately so a film named "Episode 50" remains eligible.
@@ -252,13 +285,17 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
     processed = has(r"ai\s?upscale(?:d)?|upscale(?:d)?|interpolat(?:ed|ion)|svp|60fps|120fps") or "补帧" in text
     # G12B F9 has not passed these decode gates; do not prefer TV-native AV1
     # capability over the capabilities of the external playback device.
-    decode_risk = resolution == 4320 or has(r"av1|av01|vvc|h\s?266|4320p|8k") or (avc and tenbit and not hevc)
+    codec = re.sub(r"[._\s-]+", "", str(getattr(source, 'codec', '') or '')).casefold()
+    decode_risk = (resolution == 4320 or has(r"av1|av01|vvc|[hx]\s?266|4320p|8k")
+                   or codec in ('av1', 'av01', 'vvc', 'h266', 'x266', 'hi10p')
+                   or (avc and tenbit and not hevc))
     size = _number(getattr(source, "size", 0))
     small = (context.get("mode") in {"movies", "movie"} and 0 < size < 200 * 1024 * 1024
              and not getattr(source, "isPack", False))
-    bt = (getattr(source, "type", "") == "Torrent" and not getattr(source, "debridType", "")
-          and not getattr(source, "addedToDebrid", False) and not getattr(source, "isCached", False))
-    seeders = _number(getattr(source, "seeders", 0))
+    raw = is_raw_bt(source)
+    verified_hash = raw_bt_hash(source) if raw and raw_hash is None else raw_hash
+    bt = raw and (source.type == 'Torrent' or bool(verified_hash))
+    seeders = _number(getattr(source, "seeders", 0)) if bt else 0
     # No seed count is not proof of failure, but cannot outrank a plausible
     # live alternative solely on filename quality. Keep it visible below.
     availability = int(not bt or seeders > 0)
@@ -288,19 +325,17 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
           and _remake_year_conflict(title, release, context, movie_years)):
         year_conflict = True
         conflict = '片源年份与所选影片不符'
-    bad_locator = False
-    if is_raw_bt(source) and getattr(source, 'infoHash', ''):
-        verified_hash = raw_bt_hash(source) if raw_hash is None else raw_hash
-        bad_locator = not verified_hash
+    bad_locator = raw and getattr(source, 'infoHash', '') and not verified_hash
     if bad_locator:
         conflict = '磁力链接与资源标识不符'
     risk = bool(conflict or low or processed or decode_risk or small)
     subtitle_score = chinese_subtitle_preference(source)[0]
+    startup = _startup_preference(source, context, release, bt, seeders)
     prefix = (int(not risk), 0 if year_conflict else min(identity, 2), availability, group_score, resolution)
     if video is not None:
         # Ordinary films/episodes: release and HDR evidence before language.
         # A bare codec, container or inflated filesize is not better video.
-        key = prefix + (video.origin, video.dynamic, subtitle_score, chinese, min(seeders, 1000))
+        key = prefix + (video.origin, video.dynamic, subtitle_score, chinese, startup, min(seeders, 1000))
     else:
         remux = has(r"remux|bdremux")
         bluray = has(r"blu\s?ray|bdrip|bdremux|bd")
@@ -308,7 +343,7 @@ def source_preference(source, context=None, *, movie_years=None, raw_hash=None):
         dv = has(r"dv|dovi|dolby\s?vision")
         hdr = has(r"hdr(?:10\+?)?|pq")
         dynamic_range = 2 if dv and not has("hybrid") else 1 if hdr or dv else 0
-        key = prefix + (subtitle_score, origin, dynamic_range, int(tenbit), chinese, min(seeders, 1000))
+        key = prefix + (subtitle_score, chinese, startup, origin, dynamic_range, int(tenbit), min(seeders, 1000))
     failed = getattr(source, 'shareFailure', '') in ('share_revoked', 'identity_changed')
     if failed or bad_locator:
         key = (-1,) + key[1:]  # Failed shares and conflicting magnets always rank last.

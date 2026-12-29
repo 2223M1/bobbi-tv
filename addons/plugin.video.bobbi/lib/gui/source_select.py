@@ -72,6 +72,16 @@ def _quality_tabs(sources, active=None, context=None, *, cache=None):
     return source_presenter.quality_tabs(sources, active, context, translate=_tr, cache=cache)
 
 
+def _native_source_matches(key):
+    # ControlList.getSelectedItem indexes Python's new items by the GUI's
+    # current position. Inspect the bound native card only on explicit actions.
+    try:
+        visible = xbmc.getInfoLabel('Container(1000).ListItem.Property(source_key)')
+    except RuntimeError:
+        return False
+    return not isinstance(visible, str) or not visible or visible == key
+
+
 class _CardUpdate:
     """Project owned fields once; retain the native item and its GUI locking."""
     def __init__(self, item, previous, fields=None):
@@ -183,6 +193,7 @@ class SourceSelect(BaseWindow):
         self._rendered_card_values = {}
         self._rendered_keys = []
         self._cursor_after_bind = None
+        self._pressed_source = None
         self._quality_items = {}
         self._quality_keys = []
         self.setProperty("playback_error", self.last_error)
@@ -215,6 +226,7 @@ class SourceSelect(BaseWindow):
                                  if self.source_session.key(row) == restored), 0)
                 if self.source_session.key(self.list_sources[position]) == restored:
                     self._cursor_after_bind = (restored, position)
+                    self.source_session.focus(restored, position)
                     self._restore_key = None
             self.display_list.selectItem(max(0, min(position, len(self.list_sources) - 1)))
             self.setFocus(self.display_list)
@@ -355,6 +367,12 @@ class SourceSelect(BaseWindow):
         # Take manual ownership now, but act only on the later onClick.
         if action.getId() == 7:
             self._take_manual_control()
+            session = getattr(self, 'source_session', None)
+            if session and hasattr(self, 'display_list'):
+                # A provider may replace the card between SELECT and onClick.
+                # A press on an empty list must not claim the first late result.
+                key = self._source_cursor()[0] if self.list_sources else ''
+                self._pressed_source = (session.epoch, key if key and _native_source_matches(key) else '')
             return
         super().onAction(action)
 
@@ -458,14 +476,13 @@ class SourceSelect(BaseWindow):
             if getattr(self, '_cursor_after_bind', None):
                 self._source_cursor()  # Retire the guard once the GUI confirms its key and ordinal.
             return
-        # Preserve the actual card under the cursor when later providers rank
-        # ahead of it. Its ordinal is not part of the release's identity.
-        preserve_focus = bool(self.list_sources)
-        if capture_focus and preserve_focus:
+        # Kodi chooses row zero automatically. Only a manual cursor or a
+        # remembered choice should survive the arrival of a better match.
+        if capture_focus and self.list_sources and getattr(self, '_source_interacted', False):
             key, position = self._source_cursor()
             self.source_session.focus(key, position)
         snapshot = self.source_session.snapshot(full=True,
-            pin_focus=not cinema_quality_order(getattr(self, 'item_information', {})),
+            pin_focus=False,
             after_content_revision=None if force else getattr(self, '_source_content_revision', None),
             previous=None if force else getattr(self, '_display_rows', None))
         self._source_revision = snapshot['revision']
@@ -497,6 +514,7 @@ class SourceSelect(BaseWindow):
             if self._restore_key in keys:
                 position = keys.index(self._restore_key)
                 self._cursor_after_bind = self._restore_key, position
+                self.source_session.focus(self._restore_key, position)
                 self._restore_key = None
                 self.display_list.selectItem(position)
                 self.setFocus(self.display_list)
@@ -534,6 +552,8 @@ class SourceSelect(BaseWindow):
         closed = getattr(self, '_source_closed', None)
         if closed is not None and closed.is_set():
             return
+        if action_id == 7 and control_id != 1000:
+            self._pressed_source = None
         # An explicit move, page, or pointer action takes ownership of the cursor.
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
             self._cursor_after_bind = None
@@ -788,6 +808,8 @@ class SourceSelect(BaseWindow):
         if not 0 <= self.position < len(self.list_sources):
             return
         if getattr(self, 'source_session', None):
+            if not _native_source_matches(key):
+                return
             selected_source = self.source_session.inspect(self.source_session.epoch, key)
             if selected_source is None:
                 return
@@ -845,6 +867,7 @@ class SourceSelect(BaseWindow):
 
     def _handle_select_action(self, control_id):
         from lib.portable import selection_current
+        pressed, self._pressed_source = getattr(self, '_pressed_source', None), None
         if not selection_current(self):
             self.close()
             return
@@ -852,8 +875,12 @@ class SourceSelect(BaseWindow):
         if not 0 <= self.position < len(self.list_sources):
             return
         if getattr(self, 'source_session', None):
-            self.source_session.focus(key, self.position)
-            selected_source = self.source_session.capture(self.source_session.epoch, key, collect_siblings=True)
+            session = self.source_session
+            selected_source = None
+            if ((pressed is None or pressed == (session.epoch, key)) and _native_source_matches(key)
+                    and key == session.key(self.list_sources[self.position])):
+                session.focus(key, self.position)
+                selected_source = session.capture(session.epoch, key, collect_siblings=True)
             if selected_source is None:
                 self.last_error = '片源列表已更新，请重新选择当前显示的版本'
                 self.setProperty('playback_error', self.last_error)
@@ -883,24 +910,33 @@ class SourceSelect(BaseWindow):
         if not incremental:
             self._cursor_after_bind = None
             self.display_list.reset()  # Explicit filter/reopen, never provider publication.
-        selected_key = self._source_cursor()[0] if incremental else None
+        selected_key = self._source_cursor()[0] if incremental else getattr(self, '_restore_key', None)
         selected_position = list(previous_keys).index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         ordered = cinema_quality_order(context)
+        hold_order = bool(getattr(self, '_source_interacted', False))
+        if (session and incremental and not hold_order and not filter_change
+                and not selected_position and not getattr(session, 'focus_key', None)):
+            selected_key = None
+        pinned_key = None
         if session is not None:
+            reserve = selected_key or (getattr(self, '_restore_key', None) if not hold_order else None)
+            if len(self.list_sources) > session.limit:
+                pinned_key = selected_key
             self.list_sources = source_presenter.apply_display_budget(
                 self.list_sources,
                 session.limit,
-                selected_key=selected_key,
+                selected_key=reserve,
                 key_for=key_for,
-                preserve_selected=bool(ordered or filter_change),
+                preserve_selected=bool(reserve),
             )
         keys, desired, removed_positions, reorder, recommended_key = source_presenter.plan_incremental_list_order(
             previous_keys,
             self.list_sources,
             key_for=key_for,
             incremental=incremental,
-            ordered=ordered,
+            hold_order=hold_order,
+            pinned_key=pinned_key,
             filter_change=filter_change,
             recommended_key=getattr(self, '_recommended_key', None),
             filter_applied=self.filter_applied,

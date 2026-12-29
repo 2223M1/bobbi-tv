@@ -39,6 +39,7 @@ def test_real_session_arrival_preserves_key_and_later_user_navigation(window, ea
     window.sources = [s for _, s in session.snapshot(full=True)['entries']]
     window.populate_sources_list(); control.dispatch()
     control.selectItem(selected); control.dispatch()
+    window.handle_action(4, 1000)
     selected_item = control.getSelectedItem()
     session.focus(selected_item.getProperty('source_key'), selected)
     session.publish(session.epoch, 'fixture', rows[3:], state='RUNNING')

@@ -117,16 +117,22 @@ def test_plan_incremental_list_order_and_cursor_fallback():
     a = TorrentStream(guid="a", title="A.1080p.mkv")
     b = TorrentStream(guid="b", title="B.1080p.mkv")
     c = TorrentStream(guid="c", title="C.1080p.mkv")
-    keys, desired, removed, reorder, rec = presenter.plan_incremental_list_order(
-        ["a", "b"],
-        [c, a, b],
+    options = dict(
         key_for=lambda s: s.guid,
         incremental=True,
-        ordered=False,
         filter_change=False,
         recommended_key="c",
         filter_applied=False,
         filtered_sources=None,
+    )
+    keys, _, removed, reorder, rec = presenter.plan_incremental_list_order(
+        ["a", "b"], [c, a, b], hold_order=False, **options
+    )
+    assert keys == ["c", "a", "b"]
+    assert removed == [] and reorder is True and rec == "c"
+
+    keys, desired, removed, reorder, rec = presenter.plan_incremental_list_order(
+        ["a", "b"], [c, a, b], hold_order=True, **options
     )
     assert keys == ["a", "b", "c"]
     assert removed == [] and reorder is False and rec == "c"

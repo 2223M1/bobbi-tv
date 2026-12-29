@@ -59,6 +59,7 @@ def test_new_ranked_source_appends_without_reset_and_compensates_native_bind(win
     window.populate_sources_list()
     old = list(window.display_list.items)
     window.display_list.selected = 1
+    window.handle_action(4, 1000)
     writes = [item.writes for item in old]
     window.sources = [c, a, b]  # The provider ranks the new result first.
     window.populate_sources_list(incremental=True)
@@ -247,6 +248,7 @@ def test_only_superseded_bt_row_removed_cloud_does_not_rebind_survivors(window):
     window.populate_sources_list()
     survivor = window.display_list.items[1]
     window.display_list.selected = 1
+    window.handle_action(4, 1000)
     window.sources = [cloud, keep]
     window.populate_sources_list(incremental=True)
     assert window.display_list.resets == 1
