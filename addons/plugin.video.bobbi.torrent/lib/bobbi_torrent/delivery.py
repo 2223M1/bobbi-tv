@@ -39,7 +39,11 @@ class Delivery:
         if _at_least(min(rates), 1.15 * demand):
             return None
         # A lone slow seek is not proof of a slow stream.
-        slow = head.start if not _at_least(max(rates), .70 * demand) else None
+        # Only credit the earlier reads up to the point that still leaves
+        # a complete adjacent window. Startup/seek latency often dominates.
+        slow = None
+        if not _at_least(max(rates), .70 * demand):
+            slow = max(head.start, tail.finished - (SLOW_WAIT - WINDOW))
         return cls(demand, tail.finished, head.received, slow)
 
     def _recent(self, now, count):
@@ -65,7 +69,16 @@ class Delivery:
         buffered = self.prefix + count
         self.rate = self._recent(now, count)
         full = buffered >= SHORT_LIMIT
-        if elapsed >= WINDOW or full:
+        if now < self.start + WINDOW:
+            if not full:
+                return 'probe'
+            # Byte cap can release a healthy stream early. Underfeed still
+            # needs the full window even when this HTTP span is exhausted.
+            if _at_least(self.rate, .70 * self.demand):
+                return 'ready'
+            if not consent:
+                return 'hold'
+        else:
             if _at_least(self.rate, 1.15 * self.demand):
                 return 'ready'
             if _at_least(self.rate, .70 * self.demand):
@@ -74,7 +87,7 @@ class Delivery:
                 return 'ready' if elapsed >= SHORT_WAIT or full else 'probe'
             if self.slow_since is None:
                 self.slow_since = max(self.start, now - WINDOW)
-        if elapsed < SHORT_WAIT and (self.slow_since is None or now - self.slow_since < SLOW_WAIT):
+        if elapsed < SHORT_WAIT and (self.slow_since is None or now < self.slow_since + SLOW_WAIT):
             if not full:
                 return 'probe'
             if not consent:
@@ -84,8 +97,6 @@ class Delivery:
         self.underfed = True
         if not consent:
             return 'slow'
-        if elapsed < WINDOW and not full:
-            return 'probe'  # a warm first block cannot prove recovery
         # Explicitly keeping a weak source: cover the next 150 seconds of
         # deficit with headroom for the more expensive opening scenes. Do
         # not use a single burst to extrapolate a long sustainable rate.

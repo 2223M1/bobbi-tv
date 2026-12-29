@@ -59,7 +59,7 @@ def test_selected_underfeed_stops_for_one_decision_without_replaying_ranges(cons
     opening, media = make_opening(clock, 1255184472, .22 * MIB)
     with opening:
         assert opening.ask.wait(2) and not opening.done.is_set()
-        assert 15 <= clock() < 16
+        assert 5 <= clock() - opening.reads['adjacent'].start < 5.5
         assert opening.detail()['slow_source']
         if consent:
             opening.continued(630)
@@ -262,7 +262,7 @@ def test_one_prompt_uses_selected_file_stall_even_if_swarm_reports_speed(mode):
         assert opening.extended == pytest.approx(384.5 if mode == 'moving' else 360)
     (at, detail), = prompts
     assert detail['wait_reason'] == ('deadline' if mode == 'moving' else 'stalled')
-    assert 89.99 <= at <= 90 if mode == 'moving' else 15 <= at <= 15.5
+    assert 89.99 <= at <= 90 if mode == 'moving' else 29.99 <= at <= 30.5
     assert resolver.buffer_snapshot['prompt_ms'] == 24500
     assert opening.closed
 
@@ -306,7 +306,7 @@ def test_warm_recovery_releases_in_one_rolling_window_after_consent():
     with opened:
         assert opened.ask.wait(2)
         at = clock()
-        assert 15 <= at < 16
+        assert 5 <= at - opened.reads['adjacent'].start < 5.5
         media.rate = 950000
         opened.continued(630)
         assert opened.done.wait(2) and opened.snapshot()[0]
@@ -352,6 +352,7 @@ def test_early_cancellation_leaves_no_pending_request():
 def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypatch, case):
     from bobbi_torrent import opening
     # Force this IO edge independently of the measured-rate policy above.
+    monkeypatch.setattr(opening, 'duration_hint', lambda _: 1500)
     monkeypatch.setattr(Delivery, 'for_file', lambda _, head, tail: Delivery(MIB, time.monotonic(), head.received))
     monkeypatch.setattr(opening, 'STALL_MS', 250)
     length = 600*MIB if case == 'adjacent_body' else GIB+1
@@ -489,21 +490,16 @@ def test_rolling_boundaries_are_inclusive_at_long_uptime(ratio,expected,start):
     assert flow.rate == pytest.approx(ratio*MIB)
 
 
-@pytest.mark.parametrize('span', ['head', 'tail', 'adjacent'])
-def test_trickle_does_not_defer_prompt_even_without_more_socket_data(span):
+def test_trickle_does_not_defer_adjacent_prompt_even_without_more_socket_data():
     from bobbi_torrent.opening import RangeRead
     clock = Clock()
     opened, _ = make_opening(clock, 600*MIB, 32768)
-    opened._header(_mkv_duration_header(1500))
     for kind in ('head', 'tail', 'adjacent'):
         opened.reads[kind] = RangeRead(clock)
         opened.reads[kind].record(1)
-        if kind == span:
-            break
-    if span == 'adjacent':
-        opened.delivery = Delivery(MIB, 0, MIB)
+    opened.delivery = Delivery(MIB, 0, MIB)
     clock.now = 14
-    opened.reads[span].record(65536)
+    opened.reads['adjacent'].record(65536)
     assert not opened.snapshot()[0] and not opened.ask.is_set()
     clock.now = 15.1
     assert not opened.snapshot()[0] and opened.detail()['slow_source']
@@ -548,5 +544,28 @@ def test_weak_selection_returns_to_owner_once_without_reopening_or_reselecting(a
         with pytest.raises(BackendError, match='TORRENT_BUFFER_TIMEOUT'):
             resolver._seekable_opening(HASH, row, 90, lambda *_: None)
     (at, prompt), = events
-    assert 15 <= at <= 18 and prompt['wait_reason'] == 'underfed'
+    assert 5 <= at - 3*MIB/182000 <= 5.5 and prompt['wait_reason'] == 'underfed'
     assert media.closed and len(media.calls) == 3 and not owner.bindings
+
+
+@pytest.mark.parametrize('demand,head_tail,recovered', [
+    (459572, 27.8, 772000), (455000, 33.1, 1340000)])
+def test_long_mandatory_reads_do_not_spend_adjacent_recovery_window(demand, head_tail, recovered):
+    def cold(start, end):
+        return SimpleNamespace(start=start, finished=end, received=MIB, delivery_rate=lambda: demand*.4)
+    flow = Delivery.for_file(demand, cold(0, 8), cold(8, head_tail))
+    for tick in (.02, .25, 1, 2, 3, 4, 4.99):
+        assert flow.observe(head_tail + tick, int(tick*recovered), False) == 'probe'
+        assert not flow.underfed
+    assert flow.observe(head_tail + 5, 5*recovered, False) == 'ready'
+
+
+def test_mandatory_reads_cannot_trigger_rate_prompt_or_authorize_handoff():
+    from bobbi_torrent.opening import RangeRead
+    clock = Clock()
+    opened, _ = make_opening(clock, 600*MIB, 32768)
+    opened.reads['head'] = RangeRead(clock)
+    opened.reads['head'].record(65536)
+    clock.now = 17
+    opened.reads['head'].record(65536)
+    assert not opened.snapshot()[0] and not opened.ask.is_set()

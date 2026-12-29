@@ -3,7 +3,7 @@ import time
 from threading import Event, Lock, Thread
 
 from .backend import BackendError
-from .delivery import Delivery, MIB, SHORT_LIMIT, SLOW_WAIT
+from .delivery import Delivery, MIB, SHORT_LIMIT
 from .http_io import RequestIO
 
 GIB = 1024 * MIB
@@ -143,7 +143,7 @@ def _blocks(response, resumable):
 
 
 def read_range(session, url, length, start, end, timeout, check, record, capture=False, recheck=None,
-               capture_offset=0, on_header=None):
+               capture_offset=0):
     from requests.exceptions import ChunkedEncodingError
     from urllib3.exceptions import ProtocolError
     wanted, count, prefix = end - start + 1, 0, bytearray()
@@ -168,9 +168,6 @@ def read_range(session, url, length, start, end, timeout, check, record, capture
                     if capture and count > capture_offset and len(prefix) < 65536:
                         first = max(0, capture_offset - (count - len(block)))
                         prefix.extend(block[first:first+65536-len(prefix)])
-                        if on_header and len(prefix) == 65536:
-                            on_header(prefix)
-                            on_header = None
                     if block and record(len(block)) is False:
                         # Only a rolling, optional span may stop early.
                         return bytes(prefix)
@@ -197,7 +194,6 @@ class SelectedOpening:
         self.stop, self.done, self.lock = Event(), Event(), Lock()
         self.received, self.error = 0, None
         self.delivery = None
-        self.demand = self.movie_offset = None
         self.ask = Event()
         self.queued, self.reads = clock(), {}
         # Socket idle ceiling only. A prompt must not force a replay.
@@ -254,16 +250,6 @@ class SelectedOpening:
             self._active()
             stats.resume_offset = stats.received
 
-    def _header(self, prefix):
-        # A very large head can itself take minutes. Report underfeed as
-        # soon as we have timing, without authorizing an incomplete range.
-        duration = duration_hint(prefix)
-        if prefix[4:8] == b'ftyp':
-            from .mp4 import movie_header
-            duration, self.movie_offset = movie_header(prefix, self.length)
-        if duration:
-            self.demand = self.length / duration
-
     def _read(self, session, name, start, end, capture_at=None):
         self._check_read()
         probing = name == 'adjacent'
@@ -297,7 +283,6 @@ class SelectedOpening:
             return read_range(session, self.url, self.length, start, end, (3.05, idle_limit),
                               self._check_read, record, capture=name == 'head' or capture_at is not None,
                               capture_offset=0 if capture_at is None else capture_at - start,
-                              on_header=self._header if name == 'head' else None,
                               recheck=None if probing else lambda: self._request_recheck(stats))
         finally:
             with self.lock:
@@ -310,9 +295,8 @@ class SelectedOpening:
             result = dict(selected_opening_bytes=self.received, selected_opening_target=self.target,
                           selected_file_bytes=self.length, opening_queue_ms=round((started - self.queued) * 1000),
                           ranges={name: read.detail(now) for name, read in self.reads.items()})
-            if self.demand:
-                result['media_bps'] = int(self.demand)
             if self.delivery:
+                result['media_bps'] = int(self.delivery.demand)
                 result['recent_bps'] = int(self.delivery.rate)
                 result['underfed'] = self.delivery.underfed
             if self.ask.is_set() and not self.decision.is_set():
@@ -320,25 +304,28 @@ class SelectedOpening:
             return result
 
     def _prime(self, session):
-        self._read(session, 'head', *self.spans[0])
+        head = self._read(session, 'head', *self.spans[0])
         if len(self.spans) == 2:
             tail, end = self.spans[1]
-            offset = self.movie_offset
+            offset = None
+            if head[4:8] == b'ftyp':
+                from .mp4 import movie_header
+                duration, offset = movie_header(head, self.length)
+            else:
+                duration = duration_hint(head)
             capture_at = offset if offset is not None and offset >= tail else None
             sample = self._read(session, 'tail', tail, end, capture_at)
             if capture_at is not None:
-                from .mp4 import movie_header
                 duration, _ = movie_header(sample, self.length, capture_at)
-                if duration:
-                    self.demand = self.length / duration
-            self._measure(session, tail)
+            if duration:
+                self._measure(session, self.length / duration, tail)
         with self.lock:
             self.base_ready = True
             self.target = self.received
 
-    def _measure(self, session, tail):
+    def _measure(self, session, demand, tail):
         head = self.reads['head']
-        delivery = Delivery.for_file(self.demand, head, self.reads['tail'])
+        delivery = Delivery.for_file(demand, head, self.reads['tail'])
         if delivery is None or head.received >= tail:
             return
         with self.lock:
@@ -381,11 +368,6 @@ class SelectedOpening:
                 self.ask.set()
             if state == 'ready' and adjacent.received:
                 self.base_ready = True
-        elif self.demand and not self.decision.is_set():
-            head = self.reads['head']
-            if (now - head.start >= SLOW_WAIT and
-                    all(read.delivery_rate() < .70 * self.demand for read in self.reads.values())):
-                self.ask.set()
 
     def snapshot(self):
         finished = self.done.is_set()

@@ -475,7 +475,12 @@ class Resolver:
                 opening.continued(deadline)
                 reserve_deadline = None
             expired = self.clock() >= deadline
-            stalled = current_span(self.buffer_snapshot).get('idle_ms', 0) >= STALL_MS
+            # An EOF seek can wait for a distant piece. It says nothing
+            # about sustained delivery at the beginning of the file.
+            spans = observation.get('ranges', {})
+            seeking = 'tail' in spans and 'adjacent' not in spans
+            idle_limit = 2 * STALL_MS if seeking else STALL_MS
+            stalled = current_span(observation).get('idle_ms', 0) >= idle_limit
             slow = observation.get('slow_source') is True
             if expired or ((slow or stalled) and not extended):
                 if base_ready:
