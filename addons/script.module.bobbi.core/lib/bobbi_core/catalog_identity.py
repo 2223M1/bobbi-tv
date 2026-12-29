@@ -15,10 +15,28 @@ _MOVIE_LABEL = re.compile(
 # Release groups also sign encodes as -[GROUP.TLD]. Never strip a free
 # bracketed phrase, a title token, or a contradiction with the catalogue.
 _MOVIE_GROUP = re.compile(r'-(?:[A-Za-z0-9][A-Za-z0-9_-]{1,64}|\[[A-Za-z][A-Za-z0-9_-]{1,30}\.[A-Za-z]{2,3}\])$')
+_POSSESSIVE = re.compile(r"(?<=[a-zA-Z])['’](?=[sS](?![^\W_]))")
 
 
 def normalized(title):
     return ' '.join(re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', title).casefold()))
+
+
+def tv_title_keys(aliases):
+    """Map complete spellings to normalized TV aliases. Exact spellings win."""
+    names = {}
+    for alias in aliases:
+        if not isinstance(alias, str):
+            continue
+        key = normalized(alias)
+        if not key:
+            continue
+        names[key] = key
+        if "'" in alias or '’' in alias:
+            joined, count = _POSSESSIVE.subn('', alias)
+            if count:
+                names.setdefault(normalized(joined), key)
+    return names
 
 
 def _same_name_shows(details, aliases, search, anime):
@@ -32,9 +50,9 @@ def _same_name_shows(details, aliases, search, anime):
                 and any(isinstance(g, dict) and g.get('id') == 16 for g in details.get('genres') or [])
                 and any(r.get('id') == identifier and isinstance(r.get('genre_ids'), list)
                         and 16 in r['genre_ids'] for r in rows))
-    names = {normalized(alias) for alias in aliases}
+    names = tv_title_keys(aliases).keys()
     for row in rows:
-        if row.get('id') == identifier or normalized(row.get('name', '')) not in names:
+        if row.get('id') == identifier or names.isdisjoint(tv_title_keys((row.get('name'),))):
             continue
         genres = row.get('genre_ids')
         if (animated and type(row.get('id')) is int and row['id'] > 0
@@ -138,7 +156,8 @@ def prove_work(media, path, catalog):
                 raise ValueError('Movie file external identity differs from the catalogue')
             identity_path = annotation.sub(' ', name)
     actual, year = release_title(identity_path, media['kind'])
-    aliases = {normalized(name) for name in catalog['aliases'] if isinstance(name, str)}
+    aliases = (tv_title_keys(catalog['aliases']) if media['kind'] == 'tv' else
+               {normalized(name) for name in catalog['aliases'] if isinstance(name, str)})
     if actual not in aliases and media['kind'] == 'tv':
         pair = release_context(media, catalog)
         if not pair and media.get('season') in catalog.get('release_seasons', []):
@@ -161,6 +180,19 @@ def prove_work(media, path, catalog):
         season_year = season_years.get(media.get('season')) if isinstance(season_years, dict) else None
         if type(season_year) is int and 1000 <= season_year <= 2999:
             years = tuple(set(years) | {season_year})
+        canonical = aliases[actual]
+        if actual != canonical:
+            # Only the new possessive spelling needs this additional check.
+            # Do not extend it to weak numbers or an unknown technical tail.
+            from .episode_scope import release_scope
+            from .torrent_episode_matching import _has_strong_match
+            expected = release_context(media, catalog) or media
+            filename = PurePosixPath(path).name
+            if (not _has_strong_match(filename, expected['season'], expected['episode'])
+                    or release_scope(filename, catalog['aliases'], expected['season'], years,
+                                     allow_pack=False, filename=True) != 'matched'):
+                raise ValueError('Unverified episode or work spelling')
+            actual = canonical
     if year is not None and year not in years:
         raise ValueError('Release year identifies a different work')
     if catalog.get('ambiguous') and year is None:

@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
 
-from .catalog_identity import normalized
+from .catalog_identity import normalized, tv_title_keys
 from .filename_semantics import PACK_RANGE_SEPARATOR, STRONG, WEB_PROVIDER, parse_filename
 from .pack_parser import detect_pack_scope, release_season_markers
 from .torrent_episode_matching import _release_season_contexts
@@ -35,6 +35,11 @@ _CLOCK_TITLE = r"(?:0?[1-9]|1[0-2])[: .][0-5][0-9][ .]+[ap][ .]?m[ .]+"
 _WEB_EPISODE = re.compile(
     r"(?i)[ .]+(?P<name>(?:[a-z][a-z'’-]{0,31}[ .]+){0,16}|" + _CLOCK_TITLE + r")"
     r"(?P<spec>" + _WEB_SPEC + r")(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
+# Language and accessibility tags can precede quality and a WEB group.
+# Keep these tokens out of episode prose and edition comparison.
+_MULTI_WEB = re.compile(
+    r'(?i)[ .]+(?:ad[ .]+)?multi[ .]+(?:vff[ .]+)?(?:2160|1080|720|576|480)[pi]'
+    r'(?:[ .]+(?:dv|dovi))?(?:[ .]+hdr(?:10\+?)?)?[ .]+web-(?P<group>[a-z]{2,16})')
 _WEB_PREFIX = re.compile(r'(?i)^www\.[a-z][a-z0-9-]{0,61}\.[a-z]{2,12} +- +')
 _SUFFIX_GROUP = re.compile(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|hevc|avc|av1|'
                            r'flac|aac|e?ac3|dts|truehd|[1-8][ .][01])-([a-z0-9][a-z0-9_.-]{1,63})$')
@@ -113,7 +118,16 @@ def _web_tail(text, marker):
 def _web_episode(text, marker, original, aliases):
     if not marker[0].lower().startswith('s') or text[:marker.start()].strip(' ._-'):
         return False
-    return bool(_web_tail(text, marker) and _consume_aliases(original.partition(marker[0])[0], aliases)[1])
+    if _web_tail(text, marker):
+        return _consume_aliases(original.partition(marker[0])[0], aliases)[1]
+    multi = _MULTI_WEB.fullmatch(text, marker.end())
+    if not multi or _WEB_QUALIFIER.search(multi['group']):
+        return False
+    # Match the entire prefix independently. A year was already checked above.
+    prefix = normalized(original.partition(marker[0])[0])
+    names = tv_title_keys(aliases)
+    work, _, year = prefix.rpartition(' ')
+    return prefix in names or (work in names and bool(re.fullmatch(r'(?:19|20)\d{2}', year)))
 
 
 def _web_container(text, basename):
