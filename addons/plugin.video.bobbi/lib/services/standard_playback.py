@@ -503,16 +503,12 @@ class StandardPlayback:
 
     def _discovery_allowed(self, body):
         """Only the currently observed, opted-in selection can search another pack."""
-        import xbmc
         from bobbi_core.discovery_playback import matches_current
         row = self.session.current
         try:
-            return bool(row and row['state'] == 'playing' and row['progress_observed'] is not None
-                and not row.get('pending_stop') and self.host.check_profile()
-                and self.session.next_policy(True) is True and self.player.isPlaying()
-                and not self.session.paused()
-                and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
-                and self._bound_url(row) and matches_current(row, body))
+            if not self._rolling_player_current(row):
+                return False
+            return matches_current(row, self.session.admitted_rolling(row), body)
         except (RuntimeError, AttributeError, KeyError, TypeError, OSError, ValueError):
             return False
 

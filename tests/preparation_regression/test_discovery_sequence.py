@@ -65,7 +65,11 @@ def test_manual_selection_never_schedules_another_transfer(queue):
 ])
 def test_invalid_frozen_order_cannot_expand_or_fall_back_to_regular_offsets(queue, window):
     discovery = service(queue)
-    body, targets, tasks = anchored(queue, window)
+    body, targets, tasks = anchored(queue, [[1, 2]])
+    # Corrupt the persisted evidence after admission. The current queue also
+    # rejects malformed selections before insertion.
+    queue.db.execute("""UPDATE preparation_targets SET payload=json_set(
+        payload,'$._selection.work_identity.following',json(?))""", (json.dumps(window),))
     with pytest.raises(ValueError):
         discovery.after_intent(targets, tasks)
     assert jobs(queue) == []
@@ -252,6 +256,24 @@ def test_confirmed_end_and_unknown_special_have_distinct_proofs_and_no_queries(q
     assert jobs(queue) == []
 
 
+@pytest.mark.parametrize('change', ['obsolete_regular', 'release_number', 'sequence_sha256'])
+def test_old_or_conflicting_release_orders_never_query_a_fictitious_episode(queue, change):
+    checked = catalog(*numbered_edition())
+    body, metadata = episode(checked, (1, 13))
+    at_intake = dict(CATALOG, id=checked['id']) if change == 'obsolete_regular' else checked
+    targets = verified_intents(body, metadata, 'account', '/115open/inbox', select_exact_file, at_intake)
+    work = targets[0][1]['work_identity']
+    if change != 'obsolete_regular':
+        work[change] = 12 if change == 'release_number' else '0' * 64
+    current, = admit(queue, targets)
+    discovery = service(queue)
+    discovery.jobs.schedule(current['task_id'], current['media_id'], current['version_key'])
+    job = discovery.claim()
+    result, queries = lookup(job, checked, episode(checked, (0, 1), 'b')[1])
+    assert queries == [] and not result['evidence']['searched']
+    assert result['state'] == 'UNAVAILABLE'
+
+
 @pytest.mark.parametrize('season, provenance', [(False, 'tmdb-release-sequence'), (0, None), (0, 'anibridge-v3-anidb-regular')])
 def test_special_search_requires_a_verified_release_mapping(season, provenance):
     searcher = JackettProtocol('http://127.0.0.1:9117', 'fixture')
@@ -324,3 +346,38 @@ def test_malformed_sibling_cannot_remove_current_order_or_bypass_its_receipt(que
     proof = project(queue.db, body, dict(tasks=tasks))
     assert proof['next'] is None
     assert proof['following'] == [[1, 2]]
+
+
+@pytest.mark.parametrize('revoked', ['search', 'metadata', 'cache', None])
+def test_owner_is_rechecked_at_public_search_and_transfer_boundaries(queue, revoked):
+    discovery = service(queue)
+    _, job, _ = anchored_job(queue, 1)
+    active, calls, now = [True], [], [0.]
+    metadata = source((2,), current=2, source_hash='b' * 40)[1]
+    def stage(name, value):
+        calls.append(name)
+        if revoked == name:
+            active[0] = False
+        if name == 'cache':
+            now[0] += 2
+        return value
+    def search(*a, **kw):
+        candidate = SimpleNamespace(title='Series S01E02', key='candidate', indexer='nyaasi',
+            info_hash=metadata['hash'], link='magnet:?xt=urn:btih:' + metadata['hash'])
+        return stage('search', SimpleNamespace(candidates=[candidate], complete=True, errors=[],
+                                               state='CANDIDATES_ONLY_NOT_READY'))
+    discovery.may_discover = lambda job: active[0]
+    discovery.clock = lambda: now[0]
+    discovery.catalog = SimpleNamespace(lookup=lambda media: CATALOG)
+    discovery.searcher = SimpleNamespace(search_tv=search)
+    discovery.metadata_provider = lambda *a, **kw: stage('metadata', metadata)
+    discovery.cache = SimpleNamespace(load=lambda source: None, store=lambda data: stage('cache', True))
+    result = discovery.perform(job)
+    discovery.complete(job, result)
+    expected = ['search', 'metadata', 'cache']
+    if revoked:
+        assert result['reason'] == 'CANCELLED'
+        assert calls == expected[:expected.index(revoked) + 1]
+    else:
+        assert result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY' and calls == expected
+    assert queue.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == (1 if revoked else 2)

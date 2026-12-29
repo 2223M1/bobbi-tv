@@ -14,7 +14,7 @@ from bobbi_core.release_identity import bound_family
 from bobbi_core.candidate_titles import matches as matches_catalog_title
 from bobbi_core.catalog_identity import release_context, release_binding
 from bobbi_core.episode_identity import bind_selected_episode, load_mappings
-from bobbi_core.episode_sequence import catalog_following, release_number, sequence_digest
+from bobbi_core.episode_sequence import release_number, sequence_digest
 from bobbi_core.source_intent import checked_target_offset
 
 BUDGET = 16.0  # One search <=8 s, remaining metadata lane <=8 s per call.
@@ -30,7 +30,7 @@ def _groups(name):
             for part in re.split(r'[&+×]', match[1]) if len(part.strip()) >= 3}
 
 
-def candidate_priority(candidate, family, anchor_name, catalog, season, episode, absolute=None):
+def candidate_priority(candidate, family, anchor_name, catalog, season, episode, absolute=None, *, previous=None):
     """Order bounded metadata probes without accepting any search label.
 
     Bilingual aliases and translated co-group labels differ from actual file
@@ -41,11 +41,11 @@ def candidate_priority(candidate, family, anchor_name, catalog, season, episode,
         same_release = bound_family(candidate.title, season, episode, absolute) == family
     except ValueError:
         same_release = False
-    if not same_release:
+    if not same_release and previous is not None:
         from bobbi_core.episode_revision import continuation_family
         try:
             same_release = (continuation_family(candidate.title, season, episode)
-                            == continuation_family(anchor_name, season, episode - 1))
+                            == continuation_family(anchor_name, season, previous))
         except ValueError:
             pass  # Only probe ordering; actual metadata must still prove E+1.
     try:
@@ -80,7 +80,7 @@ def discover(job, catalog, searcher, metadata_provider, selector, cancelled=lamb
         raise ValueError('Discovery job no longer matches its current-source anchor')
     next_context = window_target(media, selection, target_offset, catalog=catalog)
     if next_context is None:
-        if catalog_following(catalog, media['season'], media['episode']) == []:
+        if proof.get('following') == []:
             return dict(state='END_OF_SEQUENCE', reason='END_OF_SEQUENCE', evidence=evidence)
         return unavailable('NO_NEXT_CATALOG_EPISODE')
     season, episode = next_context['season'], next_context['episode']
@@ -114,9 +114,11 @@ def discover(job, catalog, searcher, metadata_provider, selector, cancelled=lamb
             raw = json.dumps(mapping.get('tmdb_show:{}:s{}'.format(media['tmdb_id'], season)), sort_keys=True, separators=(',', ':')).encode()
             absolute = AbsoluteEpisodeQuery(title=proof['matched_title'], **binding, mapping_sha256=hashlib.sha256(raw).hexdigest())
     if remaining() <= 0 or cancelled(): return unavailable('CANCELLED_OR_DEADLINE')
+    previous = media['episode'] if target_offset == 1 and season and season == media['season'] else None
     def priority(candidate):
         return candidate_priority(candidate, family, anchor['selected']['torrent_path'].rsplit('/', 1)[-1],
-                                  catalog, season, episode, absolute.absolute_episode if absolute else None)
+                                  catalog, season, episode, absolute.absolute_episode if absolute else None,
+                                  previous=previous)
     found = searcher.search_tv(proof['matched_title'], media['tmdb_id'], season, episode,
         absolute_query=absolute, cancelled=cancelled, budget=min(8.0, remaining()), candidate_priority=priority)
     evidence.update(searched=True, candidate_count=len(found.candidates), search_complete=found.complete)

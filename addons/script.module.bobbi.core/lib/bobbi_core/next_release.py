@@ -22,7 +22,8 @@ def window_target(media, selection, offset, *, catalog=None):
     """A position in the admitted window, never a new anchor or a skipped gap."""
     offset = checked_target_offset(offset)
     work = selection['work_identity']
-    if work.get('provider') != 'tmdb' or work.get('kind') != 'tv' or work.get('id') != media['tmdb_id']:
+    if (work.get('provider') != 'tmdb' or work.get('kind') != 'tv'
+            or type(work.get('id')) is not int or work['id'] != media['tmdb_id']):
         raise ValueError('Discovery anchor belongs to a different work')
     season, episode = media['season'], media['episode']
     window = following(season, episode, work)
@@ -34,9 +35,10 @@ def window_target(media, selection, offset, *, catalog=None):
         fresh = catalog_following(catalog, season, episode)
         if not fresh or fresh[:offset] != window[:offset]:
             return None
-        if (work.get('sequence_sha256') != sequence_digest(catalog)
-                or work.get('release_number') != release_number(catalog, season, episode)):
-            return None
+        if 'sequence_sha256' in work or 'release_number' in work:
+            if (work.get('sequence_sha256') != sequence_digest(catalog)
+                    or work.get('release_number') != release_number(catalog, season, episode)):
+                return None
     season, episode = window[offset - 1]
     return dict(media, season=season, episode=episode)
 
@@ -57,7 +59,7 @@ def same_release(anchor, target, version, candidate_version, candidate_path):
 
 
 def verified_anchor(anchor, selection, catalog):
-    media, selected, source_hash = checked_body(anchor)
+    media, selected, _ = checked_body(anchor)
     if media['kind'] != 'tv' or anchor['purpose'] != 'current':
         raise ValueError('Next discovery must be anchored to an actual current episode')
     expected = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])

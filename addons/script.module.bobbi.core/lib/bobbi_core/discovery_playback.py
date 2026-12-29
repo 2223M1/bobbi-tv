@@ -44,6 +44,10 @@ def _matches_window(job):
     return bool(anchor['purpose'] == 'current' and target and episode_id(target) == job['media_id'])
 
 
+def _selection_digest(selected):
+    return hashlib.sha256(encode(selected).encode()).hexdigest()
+
+
 def owner_allows(job, read, scope):
     """Ask the bound playback owner once, without sending a path or URL."""
     try:
@@ -53,28 +57,27 @@ def owner_allows(job, read, scope):
         media, selected, source = checked_body(anchor)
         result = read(dict(operation='discovery_guard', account=dict(scope), request_id=anchor['request_id'],
             media_id=episode_id(media), version_key=job['version_key'], source_info_hash=source,
-            selected_sha256=hashlib.sha256(encode(selected).encode()).hexdigest()))
+            selected_sha256=_selection_digest(selected)))
         return isinstance(result, dict) and result.get('allowed') is True
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
-def matches_current(row, guard):
+def matches_current(row, intent, guard):
     """Called only by the resident owner, after it observes the actual item."""
-    from bobbi_core.preparation_client import playback_intent
-    if (row['account'] != guard.get('account') or row['account'].get('authenticated') is not True
-            or row.get('local_bt') or not guard.get('request_id')):
-        return False
-    intent = playback_intent(row['data'])
-    if not intent:
+    if (not intent or row['account'] != guard.get('account')
+            or intent['request_id'] != guard.get('request_id')):
         return False
     if 'resource_id' in intent:
-        return (row.get('advance_request_id') == guard['request_id']
-                and all(intent[k] == guard.get(k) for k in ('media_id', 'version_key', 'source_info_hash')))
-    return (intent['request_id'] == guard['request_id'] == row['request_id']
-            and episode_id(intent['media']) == guard.get('media_id')
-            and intent['selected']['source_info_hash'] == guard.get('source_info_hash')
-            and hashlib.sha256(encode(intent['selected']).encode()).hexdigest() == guard.get('selected_sha256'))
+        if any(intent[k] != guard.get(k) for k in ('media_id', 'version_key', 'source_info_hash')):
+            return False
+        selected = row['data']['video_context']['selected']
+    else:
+        if episode_id(intent['media']) != guard.get('media_id'):
+            return False
+        selected = intent['selected']
+    return (selected['source_info_hash'] == guard.get('source_info_hash')
+            and _selection_digest(selected) == guard.get('selected_sha256'))
 
 
 def admitted(job, replies):

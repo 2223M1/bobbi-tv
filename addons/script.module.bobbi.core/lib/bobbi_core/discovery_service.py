@@ -55,7 +55,9 @@ class NextDiscovery:
             return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED'}
         observed = {}
         def metadata(source, **kwargs):
-            if paused(): raise TimeoutError('Playback pauses candidate metadata')
+            # A quick index response can arrive just after a selection change.
+            # Recheck before the first peer probe, even within the first second.
+            if paused(force=not observed): raise TimeoutError('Playback pauses candidate metadata')
             value = self.cache.load(source)
             if value is None:
                 value = self.metadata_provider(source, **kwargs)
@@ -64,12 +66,17 @@ class NextDiscovery:
         def search_tv(*args, **kwargs):
             if paused(): raise TimeoutError('Playback pauses next discovery')
             return self.searcher.search_tv(*args, **kwargs)
-        result = discover(job, self.catalog.lookup(job['payload']['anchor']['media']), SimpleNamespace(search_tv=search_tv),
-                          metadata, self.selector, cancelled)
-        if result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY':
+        try:
+            result = discover(job, self.catalog.lookup(job['payload']['anchor']['media']), SimpleNamespace(search_tv=search_tv),
+                              metadata, self.selector, cancelled)
+        except TimeoutError:
+            if not cancelled():
+                raise
+            return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED'}
+        if result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY' and not paused(force=True):
             source = result['request']['source_info_hash']
             result['metadata_cached'] = self.cache.store(observed[source])
-        if paused(force=result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY'):
+        if paused():
             return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED', 'evidence': result.get('evidence', {})}
         return result
 
