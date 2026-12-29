@@ -85,7 +85,12 @@ def test_cross_boundary_gap_is_not_an_instant_prompt_or_an_early_release():
     assert flow.observe(51, 15*MIB, False) == 'slow'
     flow.resume(60)
     assert flow.observe(65, 19*MIB, True) == 'probe'
-    assert flow.observe(70, 23*MIB, True) == 'ready'
+    # A gap crossing a large block is still charged after consent.
+    assert flow.observe(70, 23*MIB, True) == 'probe'
+    for second in range(71, 130):
+        if flow.observe(second, 23*MIB + (second-70)*MIB, True) == 'ready':
+            break
+    assert 70 < second < 120
 
 
 def test_polling_tick_cannot_bypass_the_piece_threshold():
@@ -172,3 +177,23 @@ def test_optional_lookup_is_interruptible_without_retry_or_replaying_the_head(in
             resolver._seekable_opening(HASH, row, 90, lambda *_: None, TOTAL)
     assert not opening.thread.is_alive() and not opening.piece_bytes
     assert sum(url.endswith('/cache') for _, url, _ in control.calls) == 1
+
+
+def test_single_recovered_chunk_cannot_spend_a_large_streams_deficit():
+    # CE2267 in the field: 16 MiB pieces, 38,273,025 bytes in 131 s,
+    # R5 = 537395 B/s but 292183 B/s sustained. Waiting resumed at 80 s.
+    flow = Delivery.for_file(459571, span(160000), span(260000), 16*MIB)
+    for i in range(1,16):
+        state = flow.observe(i, 2800000*i//15, False)
+    assert state == 'slow'
+    flow.resume(15)
+    for n in range(16, 127):
+        assert flow.observe(n, 2800000 + (n-15)*295350, True) == 'probe'
+    end = 2800000 + 111*295350
+    for n in range(1,6):
+        assert flow.observe(126+n, end+n*537395, True) == 'probe'
+    assert flow.rate > 1.15*459571 and flow.target > 60*MIB
+    for n in range(1,90):
+        if flow.observe(131+n, end+5*537395+n*MIB, True)=='ready':
+            break
+    assert n < 80

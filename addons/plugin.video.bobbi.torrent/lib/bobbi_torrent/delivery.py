@@ -98,11 +98,17 @@ class Delivery:
             if _at_least(self.rate, .70 * self.demand):
                 return 'ready'
             return 'probe'
-        if _at_least(self.rate, 1.15 * self.demand):
+        # Once a large-piece stream has starved, a single unblocked piece
+        # can make the last five seconds fast while the stream still falls
+        # behind overall. Charge the gaps between pieces to the source.
+        recovery = self.underfed and consent
+        sustainable = min(self.rate, count / elapsed)
+        rate = sustainable if recovery and self.minimum else self.rate
+        if _at_least(rate, 1.15 * self.demand):
             self.slow_since = None
             return 'ready' if covered else 'probe'
 
-        if not (self.underfed and consent):
+        if not recovery:
             if _at_least(self.rate, .70 * self.demand):
                 self.slow_since = None
                 return 'ready' if covered and (elapsed >= SHORT_WAIT or full) else 'probe'
@@ -119,11 +125,8 @@ class Delivery:
                     self.paused_at = now
                 return 'slow'
 
-        # A confirmed slow file has left the short path. Crossing 70% once
-        # still consumes storage faster than it can be replenished.
-        # Explicitly keeping a weak source: cover the next 150 seconds of
-        # deficit with headroom for the more expensive opening scenes. Do
-        # not use a single burst to extrapolate a long sustainable rate.
-        sustainable = min(self.rate, count / max(.001, elapsed))
-        self.target = max(self.minimum, min(80 * MIB, int((1.35 * self.demand - sustainable) * 150)))
+        # Explicit continuation covers a 150 s supply deficit plus a
+        # partial-piece margin. Never treat a disjoint EOF read as cover.
+        deficit = max(0, 1.35 * self.demand - sustainable)
+        self.target = min(80 * MIB, self.minimum + int(deficit * 150))
         return 'ready' if buffered >= self.target else 'probe'
