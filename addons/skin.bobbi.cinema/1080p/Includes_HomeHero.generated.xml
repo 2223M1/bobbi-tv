@@ -96,6 +96,51 @@
     <value condition="Integer.IsGreater(Control.GetLabel(9793),0) + Integer.IsLess(Control.GetLabel(9793),17) + Skin.HasSetting(BobbiPinned1) + Integer.IsEqual(Control.GetLabel(9916),17)">9816</value>
     <value condition="Integer.IsGreater(Control.GetLabel(9793),0) + Integer.IsLess(Control.GetLabel(9793),18) + Skin.HasSetting(BobbiPinned2) + Integer.IsEqual(Control.GetLabel(9917),18)">9817</value>
   </variable>
+  <variable name="HomeStageArt">
+    <value condition="$EXP[HomeArtActive_9830] + Control.IsEnabled(9780) + Control.IsVisible(9780) + !String.IsEmpty(Control.GetLabel(9797))">$INFO[Control.GetLabel(9797)]</value>
+    <value condition="$EXP[HomeArtActive_9840] + Control.IsEnabled(9781) + Control.IsVisible(9781) + !String.IsEmpty(Control.GetLabel(9797))">$INFO[Control.GetLabel(9797)]</value>
+    <value condition="$EXP[HomeArtActive_9850] + Control.IsEnabled(9782) + Control.IsVisible(9782) + !String.IsEmpty(Control.GetLabel(9797))">$INFO[Control.GetLabel(9797)]</value>
+    <value condition="$EXP[HomeArtActive_9860] + Control.IsEnabled(9783) + Control.IsVisible(9783) + !String.IsEmpty(Control.GetLabel(9797))">$INFO[Control.GetLabel(9797)]</value>
+    <value>$VAR[HeroArt]</value>
+  </variable>
+  <include name="HomeArtMoves">
+    <control type="group" id="9780">
+      <left>-2000</left>
+      <width>1</width>
+      <height>1</height>
+      <enable>$EXP[HomeArtActive_9830]</enable>
+      <visible>$EXP[HomeArtActive_9830] + [Container(9830).OnNext | Container(9830).OnPrevious]</visible>
+      <animation effect="fade" start="100" end="100" time="0" delay="125" reversible="false">Hidden</animation>
+    </control>
+    <control type="group" id="9781">
+      <left>-2000</left>
+      <width>1</width>
+      <height>1</height>
+      <enable>$EXP[HomeArtActive_9840]</enable>
+      <visible>$EXP[HomeArtActive_9840] + [Container(9840).OnNext | Container(9840).OnPrevious]</visible>
+      <animation effect="fade" start="100" end="100" time="0" delay="125" reversible="false">Hidden</animation>
+    </control>
+    <control type="group" id="9782">
+      <left>-2000</left>
+      <width>1</width>
+      <height>1</height>
+      <enable>$EXP[HomeArtActive_9850]</enable>
+      <visible>$EXP[HomeArtActive_9850] + [Container(9850).OnNext | Container(9850).OnPrevious]</visible>
+      <animation effect="fade" start="100" end="100" time="0" delay="125" reversible="false">Hidden</animation>
+    </control>
+    <control type="group" id="9783">
+      <left>-2000</left>
+      <width>1</width>
+      <height>1</height>
+      <enable>$EXP[HomeArtActive_9860]</enable>
+      <visible>$EXP[HomeArtActive_9860] + [Container(9860).OnNext | Container(9860).OnPrevious]</visible>
+      <animation effect="fade" start="100" end="100" time="0" delay="125" reversible="false">Hidden</animation>
+    </control>
+  </include>
+  <expression name="HomeArtActive_9830">Control.HasFocus(9830) + String.IsEqual(Control.GetLabel(9791),9830) + Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + !Container(9830).IsUpdating + !String.IsEmpty(Container(9830).ListItem.Art(fanart))</expression>
+  <expression name="HomeArtActive_9840">Control.HasFocus(9840) + String.IsEqual(Control.GetLabel(9791),9840) + Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + !Container(9840).IsUpdating + !String.IsEmpty(Container(9840).ListItem.Art(fanart))</expression>
+  <expression name="HomeArtActive_9850">Control.HasFocus(9850) + String.IsEqual(Control.GetLabel(9791),9850) + Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + !Container(9850).IsUpdating + !String.IsEmpty(Container(9850).ListItem.Art(fanart))</expression>
+  <expression name="HomeArtActive_9860">Control.HasFocus(9860) + String.IsEqual(Control.GetLabel(9791),9860) + Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + !Container(9860).IsUpdating + !String.IsEmpty(Container(9860).ListItem.Art(fanart))</expression>
   <variable name="HeroArt">
     <value condition="String.IsEqual(Control.GetLabel(9791),9810) + Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(fanart))">$INFO[Container(9810).ListItem.Art(fanart)]</value>
     <value condition="String.IsEqual(Control.GetLabel(9791),9810) + Integer.IsGreater(Container(9810).NumItems,0) + !String.IsEmpty(Container(9810).ListItem.Art(tvshow.fanart))">$INFO[Container(9810).ListItem.Art(tvshow.fanart)]</value>

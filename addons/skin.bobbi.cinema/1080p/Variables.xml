@@ -267,7 +267,7 @@
   </variable>
   <variable name="DetailPrimaryInk">
     <value condition="Control.HasFocus(981)">FF1D1D1F</value>
-    <value>FFF5F5F7</value>
+    <value>FF292A2E</value>
   </variable>
   <variable name="DetailPrimaryLabel">
     <value condition="$EXP[BobbiDetailPlayable] + [Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)]">$LOCALIZE[31569]</value>

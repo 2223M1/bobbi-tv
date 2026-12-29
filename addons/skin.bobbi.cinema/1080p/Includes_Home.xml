@@ -889,13 +889,15 @@
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <texture>bobbi/glass/settings-bg.png</texture>
       </control>
-      <!-- sticky art: the visible card, else the nearest rail's selected card -->
-      <control type="image">
+      <!-- The image reads the previous frame's movement before these groups
+           update. The first step is immediate, later steps share its backdrop. -->
+      <control type="image" id="9797">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <aspectratio>scale</aspectratio>
-        <texture background="true">$VAR[HeroArt]</texture>
+        <texture background="true">$VAR[HomeStageArt]</texture>
         <include>ArtFade</include>
       </control>
+      <include>HomeArtMoves</include>
       <include>StageScrim</include>
       <!-- Both surfaces read the same art and scrims. Capture before the
            title, badges and posters can change the input to the navigation. -->

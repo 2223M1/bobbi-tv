@@ -247,6 +247,11 @@
   <expression name="BobbiShowStorePills">Window.IsActive(videos) + !$EXP[BobbiInLibrary] + !Container.Content(episodes) + !Container.Content(seasons) + [String.IsEqual(Window(Home).Property(BobbiSection),movie) | String.IsEqual(Window(Home).Property(BobbiSection),tv) | String.IsEqual(Window(Home).Property(BobbiSection),anime)]</expression>
 
   <!-- ===== on-device Storefront & Directory Atmospheric Stage Header (x=80..1840) ===== -->
+  <expression name="StoreArtActive">$EXP[BobbiShowStorePills] + Control.HasFocus(50) + !Container.IsUpdating + !System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + !ListItem.IsParentFolder + !String.IsEmpty(ListItem.Art(fanart)) + !String.StartsWith(ListItem.Art(fanart),Default)</expression>
+  <variable name="StoreArt">
+    <value condition="$EXP[StoreArtActive] + Control.IsEnabled(9798) + Control.IsVisible(9798) + !String.IsEmpty(Control.GetLabel(9797))">$INFO[Control.GetLabel(9797)]</value>
+    <value>$VAR[FanartImage]</value>
+  </variable>
   <include name="DirectoryHeader">
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
@@ -269,11 +274,17 @@
     <!-- Full-bleed crossfading artwork (zero x=520 seam, Default*.png & category icons strictly excluded) -->
     <control type="group">
       <visible>!Container.Content(episodes) + !$EXP[BobbiInLibrary] + !$EXP[BobbiIsRetry] + !$EXP[BobbiIsCategoryGrid]</visible>
-      <control type="image">
+      <control type="image" id="9797">
         <left>0</left><top>0</top><width>1920</width><height>1080</height>
         <aspectratio>scale</aspectratio>
-        <texture background="true" colordiffuse="88FFFFFF">$VAR[FanartImage]</texture>
+        <texture background="true" colordiffuse="88FFFFFF">$VAR[StoreArt]</texture>
         <include>ArtFade</include>
+      </control>
+      <control type="group" id="9798">
+        <left>-2000</left><width>1</width><height>1</height>
+        <enable>$EXP[StoreArtActive]</enable>
+        <visible>$EXP[StoreArtActive] + [Container(50).OnNext | Container(50).OnPrevious]</visible>
+        <animation effect="fade" start="100" end="100" time="0" delay="125" reversible="false">Hidden</animation>
       </control>
     </control>
     <control type="group">

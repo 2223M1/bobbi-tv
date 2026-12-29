@@ -705,6 +705,36 @@ def _page_control(root, rails):
         use(travel, 'HomePageStep', when=when, dx=21)
 
 
+def _stage_art(doc, rails):
+    """Coalesce repeated background changes, independently for each public shelf."""
+    art = ET.SubElement(doc, 'variable', name='HomeStageArt')
+    markers = ET.SubElement(doc, 'include', name='HomeArtMoves')
+    public = (rail for rail in rails if rail['route'] in ('catalog', 'anime_catalog'))
+    for marker, rail in enumerate(public, start=9780):
+        i = rail['control_id']
+        name = f'HomeArtActive_{i}'
+        ET.SubElement(doc, 'expression', name=name).text = (
+            f'Control.HasFocus({i}) + {_current(i)} + Window.IsActive(home) + '
+            '!System.HasVisibleModalDialog + !Player.HasMedia + !Skin.HasSetting(BobbiReduceMotion) + '
+            f'!Container({i}).IsUpdating + !String.IsEmpty(Container({i}).ListItem.Art(fanart))')
+        active = f'$EXP[{name}]'
+        # Kodi 21 exposes the image filename via GetLabel. Require the same
+        # shelf on both frames so a vertical move never borrows another title.
+        _value(art, '$INFO[Control.GetLabel(9797)]',
+               f'{active} + Control.IsEnabled({marker}) + Control.IsVisible({marker}) + '
+               '!String.IsEmpty(Control.GetLabel(9797))')
+        group = ET.SubElement(markers, 'control', type='group', id=str(marker))
+        ET.SubElement(group, 'left').text = '-2000'
+        ET.SubElement(group, 'width').text = '1'
+        ET.SubElement(group, 'height').text = '1'
+        ET.SubElement(group, 'enable').text = active
+        ET.SubElement(group, 'visible').text = (
+            f'{active} + [Container({i}).OnNext | Container({i}).OnPrevious]')
+        ET.SubElement(group, 'animation', effect='fade', start='100', end='100',
+                      time='0', delay='125', reversible='false').text = 'Hidden'
+    _value(art, '$VAR[HeroArt]')
+
+
 def render_hero(spec, *, root=ROOT):
     """Native glass stage selectors kept apart from the frozen rail selector set."""
     validated = validate(spec, root=root)
@@ -728,6 +758,7 @@ def render_hero(spec, *, root=ROOT):
     targets = [(rail, _current(rail['control_id']) + ' + ' + _has(rail['control_id']))
                for rail in rails]
 
+    _stage_art(doc, rails)
     art = ET.SubElement(doc, 'variable', {'name': 'HeroArt'})
     for rail, condition in targets:
         i = rail['control_id']

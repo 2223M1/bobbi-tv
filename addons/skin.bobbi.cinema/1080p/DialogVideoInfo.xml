@@ -170,7 +170,7 @@
              below fit the long localized file actions without two insets. -->
         <label>$VAR[DetailPrimaryLabel]</label><textcolor>00000000</textcolor><focusedcolor>00000000</focusedcolor>
         <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
-        <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="33,0,33,0">bobbi/glass/glass-pill-66.png</texturenofocus>
+        <texturenofocus colordiffuse="FFA9ACB2" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
         <onright condition="Integer.IsGreater(Container(9000).NumItems,0) | Control.IsVisible(11) | Control.IsVisible(7) | Control.IsVisible(984) | Control.IsVisible(985) | Control.IsVisible(986) | Control.IsVisible(987) | Control.IsVisible(988)">9000</onright>
         <ondown condition="$EXP[DetailInlineReady]">9880</ondown>
         <ondown condition="$EXP[DetailNativeCast]">50</ondown>

@@ -50,7 +50,7 @@ def test_legible_typescale_within_original_arm_face_budget():
     # The noninteractive rating lives inside the original 26px high outline.
     assert sizes.pop('HomeRating17') == 17
     assert min(sizes.values()) >= 23
-    assert sizes['HomeRail28'] == sizes['HomePlay28'] == 28
+    assert sizes['HomeRail28'] == sizes['HomePlay28'] == sizes['Button28'] == 28
     assert sizes['Label24'] == 24 and sizes['Hero76'] == 74
     assert min(sizes[k] for k in ('Body26','Nav29','Plot26','Label28','Head30','RailTitle30')) >= 29
     assert len({(f.findtext('filename'), f.findtext('size')) for f in fonts}) <= 20
@@ -602,7 +602,15 @@ def test_details_keep_named_remote_actions_and_a_single_bright_focus_over_fanart
         assert int(key.findtext('width'))-2*int(key.findtext('textoffsetx')) >= (64 if number==10 else 96)
     assert control(detail,981).findtext('label') == '$VAR[DetailPrimaryLabel]'
     ink = ET.parse(SKIN/'Variables.xml').find("variable[@name='DetailPrimaryInk']")
-    assert ink[0].get('condition') == 'Control.HasFocus(981)' and ink[0].text != ink[1].text
+    assert ink[0].get('condition') == 'Control.HasFocus(981)'
+    assert [v.text for v in ink] == ['FF1D1D1F', 'FF292A2E']
+    primary = control(detail,981)
+    on, off = primary.find('texturefocus'), primary.find('texturenofocus')
+    assert on.text == off.text == 'bobbi/glass/capsule-66.png'
+    assert (on.get('colordiffuse'), off.get('colordiffuse')) == ('FFFFFFFF', 'FFA9ACB2')
+    caption = control(detail,9819).find("control[@type='grouplist']")
+    assert caption.find('control/texture').get('colordiffuse') == '$VAR[DetailPrimaryInk]'
+    assert [node.text for node in caption.findall('control/textcolor')] == ['$VAR[DetailPrimaryInk]'] * 2
     for cid in (2054,2055,2056,2057,2058):
         row = control(page,cid)
         assert row.find("itemlayout/control/texture").get('colordiffuse') == 'AF24262C'

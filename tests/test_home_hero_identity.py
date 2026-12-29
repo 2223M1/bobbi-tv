@@ -100,6 +100,55 @@ def test_selected_profile_art_precedes_the_offline_welcome_plate():
     assert all('Container(9810)' in v.get('condition') for v in values if 'settings-bg' in v.text)
 
 
+def test_home_backdrop_holds_only_during_repeated_moves_on_the_same_public_rail():
+    spec = generator.load_spec(ROOT / generator.SPEC)
+    xml = ET.fromstring(generator.render_hero(spec))
+    art = xml.find("variable[@name='HomeStageArt']")
+    assert art[-1].text == '$VAR[HeroArt]' and not art[-1].get('condition')
+    markers = xml.find("include[@name='HomeArtMoves']")
+    public = [r['control_id'] for r in spec['rails'] if r['route'] in ('catalog', 'anime_catalog')]
+    assert len(art) - 1 == len(markers) == len(public)
+    assert len({m.get('id') for m in markers}) == len(public)
+    for rail, marker, hold in zip(public, markers, art):
+        name = f'HomeArtActive_{rail}'
+        active = xml.findtext(f"expression[@name='{name}']")
+        assert all(gate in active for gate in (
+            f'Control.HasFocus({rail})', generator._current(rail), 'Window.IsActive(home)',
+            '!System.HasVisibleModalDialog', '!Player.HasMedia', '!Skin.HasSetting(BobbiReduceMotion)',
+            f'!Container({rail}).IsUpdating', f'!String.IsEmpty(Container({rail}).ListItem.Art(fanart))'))
+        assert marker.findtext('enable') == f'$EXP[{name}]'
+        assert marker.findtext('visible') == (
+            f'$EXP[{name}] + [Container({rail}).OnNext | Container({rail}).OnPrevious]')
+        fade = marker.find('animation')
+        assert fade.text == 'Hidden' and fade.get('delay') == '125' and fade.get('reversible') == 'false'
+        ident = marker.get('id')
+        assert hold.text == '$INFO[Control.GetLabel(9797)]'
+        assert hold.get('condition') == (
+            f'$EXP[{name}] + Control.IsEnabled({ident}) + Control.IsVisible({ident}) + '
+            '!String.IsEmpty(Control.GetLabel(9797))')
+
+    home = ET.parse(ROOT / generator.SKIN / 'Includes_Home.xml')
+    stage = list(home.find("include[@name='HomeStage']/control"))
+    image = next(c for c in stage if c.get('id') == '9797')
+    moves = next(c for c in stage if c.tag == 'include' and c.text == 'HomeArtMoves')
+    assert image.findtext('texture') == '$VAR[HomeStageArt]' and stage.index(image) < stage.index(moves)
+
+
+def test_store_art_falls_back_to_the_current_item_outside_public_browsing():
+    views = ET.parse(ROOT / generator.SKIN / 'Includes_Views.xml')
+    active = views.findtext("expression[@name='StoreArtActive']")
+    assert all(term in active for term in (
+        '$EXP[BobbiShowStorePills]', 'Control.HasFocus(50)', '!Container.IsUpdating',
+        '!System.HasVisibleModalDialog', '!Player.HasMedia', '!Skin.HasSetting(BobbiReduceMotion)',
+        '!ListItem.IsParentFolder', '!String.IsEmpty(ListItem.Art(fanart))'))
+    held, fallback = views.find("variable[@name='StoreArt']")
+    assert '$EXP[StoreArtActive]' in held.get('condition')
+    assert fallback.text == '$VAR[FanartImage]' and not fallback.get('condition')
+    marker = views.find("include[@name='DirectoryHeader']//control[@id='9798']")
+    assert marker.findtext('enable') == '$EXP[StoreArtActive]'
+    assert marker.find('animation').get('delay') == '125'
+
+
 def test_home_ok_opens_only_a_settled_empty_source_action_or_enters_the_current_row():
     tree = ET.fromstring(generator.render_nav(generator.load_spec(ROOT / generator.SPEC)))
     item = tree.find("include[@name='HomeSpaceItems']/content/item")

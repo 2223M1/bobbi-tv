@@ -32,6 +32,7 @@ def test_cache_is_two_mib_and_does_not_map_each_database(tmp_path):
 
 def test_share_routes_opt_out_of_the_hosts_default_mapping(tmp_path, monkeypatch):
     from contextlib import closing
+    monkeypatch.syspath_prepend(str(ROOT/'addons/script.module.bobbi.catalog/lib'))
     from bobbi_catalog import catalog
 
     path = tmp_path / 'catalog.sqlite3'
