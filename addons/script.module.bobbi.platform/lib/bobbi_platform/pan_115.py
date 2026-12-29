@@ -1,8 +1,9 @@
-"""Experimental read-only personal 115 adapter; existing QR/account owner only.
+"""Experimental personal 115 adapter using the existing QR/account owner.
 
 Protocol evidence: ChenyangGao/p115client revision
 856e4f8f09ce034534bd458f06d3dee4474a1698 client.py fs_files/fs_file/
-download_url_app, tool/attr.py normalize_attr_web. Independent local ShareLib
+download_url_app, clouddownload_task_del/_clouddownload_web_request,
+tool/attr.py normalize_attr_web. Independent local ShareLib
 0.81 ARM64 ListUserFiles/Get115FilePickCodeByFID/ResolveUserPlay corroborate
 the directory -> file ID -> pick code -> chrome original-download sequence.
 This is protocol attribution, not a verified MIT license claim; the adapted
@@ -33,6 +34,12 @@ def _reply(value):
 
 def _integer(value):
     return number(int(decimal(value)))
+
+
+def _offline_accepted(value):
+    return (value.get('real_state', True) in (True, '1')
+            and all(str(value.get(field, 0)) == '0'
+                    for field in ('errno', 'errNo', 'errcode', 'errCode', 'code', 'msg_code')))
 
 
 def _sha(value):
@@ -105,10 +112,11 @@ class Client:
             progress[parent] = total, offset + len(rows), ids
         return result
 
-    def offline_tasks(self, page):
+    def _offline_page(self, page):
         if type(page) is not int or not 1 <= page <= 10000:
             raise PanError('PAN_PAGE_INVALID')
         data = _reply(self.session.request(OFFLINE_115, query={'ac': 'task_lists', 'page': page, 'page_size': 30}))
+        verified = _offline_accepted(data)
         rows = data.get('tasks')
         # The API's "total" is the account quota. "count" counts actual tasks.
         count = _integer(data.get('count'))
@@ -139,8 +147,36 @@ class Client:
             identity = row.get('info_hash')
             if isinstance(identity, str) and re.fullmatch('[a-fA-F0-9]{40}', identity):
                 entry['key'] = hashlib.sha256((self.subject + ':' + identity.lower()).encode()).hexdigest()
+                # A BTIH can reappear after re-adding the same magnet. Require
+                # the original task instance and the same targets on recheck.
+                created = row.get('add_time')
+                if (verified and name and entry['status'] is not None and type(created) in (int, str)
+                        and re.fullmatch('[1-9][0-9]{0,18}', str(created))):
+                    fields = ('add_time', 'name', 'status', 'size', 'wp_path_id',
+                              'file_id', 'delete_file_id', 'del_path')
+                    stamp = json.dumps([row.get(k) for k in fields], sort_keys=True)
+                    entry['revision'] = hashlib.sha256(stamp.encode()).hexdigest()
             items.append(entry)
-        return dict(items=items, count=count, has_more=page * 30 < count)
+        return dict(items=items, count=count, has_more=page * 30 < count), rows
+
+    def offline_tasks(self, page):
+        return self._offline_page(page)[0]
+
+    def delete_offline_task(self, page, key, revision, delete_files, operation):
+        if type(delete_files) is not bool or not key or not revision:
+            raise PanError('PAN_SELECTION_INVALID')
+        result, rows = self._offline_page(page)
+        matches = [(item, row) for item, row in zip(result['items'], rows) if item.get('key') == key]
+        if len(matches) != 1 or matches[0][0].get('revision') != revision:
+            raise PanError('PAN_FILE_CHANGED')
+        # Use only the provider's single-task operation. Never send a folder
+        # or file ID, even when the task reports a destination and source IDs.
+        operation.check()
+        reply = _reply(self.session.request(OFFLINE_115, form={
+            'ac': 'task_del', 'hash[0]': matches[0][1]['info_hash'], 'flag': int(delete_files)}))
+        if not _offline_accepted(reply):
+            raise PanError('PAN_API_REJECTED')
+        return dict(accepted=True)
 
     def locate_file(self, parent, file_id):
         """Verified read-only by-ID lookup; caller still enforces full directory admission."""

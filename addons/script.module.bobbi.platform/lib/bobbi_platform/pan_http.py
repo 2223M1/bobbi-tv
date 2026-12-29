@@ -51,6 +51,7 @@ TOKEN_ROUTES = {
     '115': {
         ('GET', 'https://webapi.115.com/files'),
         ('GET', OFFLINE_115),
+        ('POST', OFFLINE_115),
         ('GET', 'https://webapi.115.com/files/get_info'),
         ('POST', PERSONAL115_DOWNLOAD),
     },
@@ -351,12 +352,28 @@ class Session:
                 or not (api and (method, parsed.path) in API_ROUTES or auth or baidu
                         or (method, url) in TOKEN_ROUTES.get(self.provider, ()) or file_route or mobile_route)):
             raise PanError('PAN_ORIGIN_REJECTED')
-        if url == OFFLINE_115 and not (
-                method == 'GET' and headers is None and not metadata and type(query) is dict
-                and set(query) == {'ac', 'page', 'page_size'} and query['ac'] == 'task_lists'
-                and type(query['page']) is int and 1 <= query['page'] <= 10000
-                and type(query['page_size']) is int and query['page_size'] == 30):
-            raise PanError('PAN_REQUEST_INVALID')
+        if url == OFFLINE_115:
+            listing = (method == 'GET' and type(query) is dict
+                       and set(query) == {'ac', 'page', 'page_size'} and query['ac'] == 'task_lists'
+                       and type(query['page']) is int and 1 <= query['page'] <= 10000
+                       and type(query['page_size']) is int and query['page_size'] == 30)
+            deleting = (method == 'POST' and query is None and type(form) is dict
+                        and set(form) == {'ac', 'hash[0]', 'flag'} and form['ac'] == 'task_del'
+                        and type(form['hash[0]']) is str and re.fullmatch('[a-fA-F0-9]{40}', form['hash[0]'])
+                        and type(form['flag']) is int and form['flag'] in (0, 1)
+                        and self.operation is not None and self.operation.kind == 'offline_delete')
+            if headers is not None or metadata or not (listing or deleting):
+                raise PanError('PAN_REQUEST_INVALID')
+            if self.operation is not None and self.operation.kind == 'offline_delete':
+                # Do not carry a cookie replacement from the recheck GET
+                # into a write, even if the locally saved scope is unchanged.
+                cookies = self.cookie_header(url)
+                if listing:
+                    self._offline_recheck = (self.operation.id, cookies)
+                elif not cookies or getattr(self, '_offline_recheck', None) != (self.operation.id, cookies):
+                    raise PanError('PAN_ACCOUNT_CHANGED')
+                else:
+                    self._offline_recheck = None
         if query:
             url += '?' + urlencode(query)
         data = json.dumps(body, separators=(',', ':')).encode('utf-8') if body is not None else None

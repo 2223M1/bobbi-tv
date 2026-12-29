@@ -420,6 +420,9 @@ def _dispatch_action(action, dialog, value, mounts=()):
     if action == 'files':
         from .pan_ui import choose_files
         return NAVIGATED if choose_files(dialog) else CANCELLED
+    if action == 'offline':
+        from .pan_ui import open_offline_tasks
+        return NAVIGATED if open_offline_tasks(dialog) else CANCELLED
     if action == 'details':
         return details_outcome(dialog)
     if action == 'domain_services':
@@ -520,6 +523,8 @@ def show_outcome(dialog=None):
             ('refresh', 'Refresh Status' if en else '刷新状态'),
             ('files', 'My Files · Native Cloud' if en else '我的文件 · 原生网盘'),
         ]
+        if value['authenticated'] is True:
+            rows.append(('offline', '115 Offline Tasks' if en else '115 离线任务'))
         if cd2_mounts.discover():
             rows.insert(0, ('mounted', 'Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码'))
         return tr(32075, '网盘账号与连接', 'Cloud Accounts & Connections'), rows, (value,)

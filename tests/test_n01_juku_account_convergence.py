@@ -74,7 +74,8 @@ def test_n01a_cloud_hub_single_dispatcher_preserves_progressive_rows_and_ipc_bud
     dialog = Dialog([3, 6])
     assert cloud_hub.show(dialog) is True
     assert len(seen_menus) == 2
-    assert seen_menus[0][0] == '网盘账号与连接' and len(seen_menus[0][1]) == 6
+    assert seen_menus[0][0] == '网盘账号与连接' and len(seen_menus[0][1]) == 7
+    assert seen_menus[0][1][-1] == '115 离线任务'
     assert seen_menus[1][0] == '网盘详细管理' and len(seen_menus[1][1]) == 8
     assert dispatched == ['details', 'native']
     assert calls == [('cloud_status', {}), ('cloud_status', {})]

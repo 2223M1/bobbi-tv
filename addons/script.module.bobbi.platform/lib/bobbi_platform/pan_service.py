@@ -130,6 +130,7 @@ class PanService:
         self.streams = None
         self.cancelled_streams = OrderedDict()
         self.play_tickets = OrderedDict()
+        self.offline_tickets = OrderedDict()
         self.play_file_refs = {}
         self.cancelled_attempts = OrderedDict()
         self.directory_pages = OrderedDict()
@@ -187,7 +188,7 @@ class PanService:
     def _prune(self):
         if self.plex_link is not None and self.clock() >= self.plex_link.expires:
             self.plex_link = None
-        for cache in (self.cancelled_attempts, self.operation_receipts,
+        for cache in (self.cancelled_attempts, self.operation_receipts, self.offline_tickets,
                       self.history_play_receipts, self.cancelled_relocations):
             for key, value in tuple(cache.items()):
                 if self.clock() - value[0] >= 240:
@@ -941,6 +942,54 @@ class PanService:
             self.cancelled_relocations[request] = (self.clock(), expected)
             return dict(cancelled=True)
 
+    def _offline_tasks(self, expected, page, operation_id):
+        expected = scope(expected, '115', authenticated=True)
+        with self.scan_operation(expected, operation_id, kind='directory',
+                                 max_requests=2, seconds=24) as operation:
+            with self._using_client(expected, operation) as client:
+                result = client.offline_tasks(page)
+        # Keep remote identities inside the Host. An unidentifiable or
+        # ambiguous task remains visible but cannot authorize a deletion.
+        keys = [item.get('key') for item in result['items']]
+        with self.lock:
+            operation.check()
+            for item in result['items']:
+                revision = item.pop('revision', None)
+                if revision and keys.count(item['key']) == 1:
+                    ticket = item['delete_ticket'] = uuid4().hex
+                    self.offline_tickets[ticket] = (self.clock(), expected, page, item['key'], revision)
+            self._prune()
+            return self.accounts.run_if_current(expected, lambda: result)
+
+    def _delete_offline_task(self, expected, ticket, delete_files):
+        expected = scope(expected, '115', authenticated=True)
+        if type(delete_files) is not bool:
+            raise PanError('PAN_SELECTION_INVALID')
+        with self.lock:
+            self._prune()
+            self.accounts.require_current(expected)
+            # Consume before network I/O, including ambiguous timeouts.
+            selection = self.offline_tickets.pop(_attempt_id(ticket), None)
+            if selection is None or selection[1] != expected:
+                raise PanError('PAN_SELECTION_CANCELLED')
+        _, _, page, key, revision = selection
+        with self.scan_operation(expected, ticket, kind='offline_delete',
+                                 max_requests=2, seconds=20) as operation:
+            with self._using_client(expected, operation) as client:
+                try:
+                    result = client.delete_offline_task(page, key, revision, delete_files, operation)
+                finally:
+                    if delete_files:
+                        # The task can cover a whole torrent and the reply can
+                        # be lost. Retire stale reads for this account only.
+                        account = scope_key(expected)
+                        with self.lock:
+                            for cache in (self.directory_cache, self.folder_revisions):
+                                for cache_key in tuple(cache):
+                                    if cache_key[0] == account:
+                                        del cache[cache_key]
+        return self.accounts.run_if_current(expected, lambda: result)
+
     def dispatch(self, action, body):
         if self.closed or type(body) is not dict:
             raise PanError('PAN_SERVICE_CLOSED')
@@ -1030,12 +1079,9 @@ class PanService:
         if action == 'pan_claim_play' and fields == {'ticket'}:
             return self.claim_play(body['ticket'])
         if action == 'pan_offline_tasks' and fields == {'expected', 'page', 'operation_id'}:
-            expected = scope(body['expected'], '115', authenticated=True)
-            with self.scan_operation(expected, body['operation_id'], kind='directory',
-                                     max_requests=2, seconds=24) as operation:
-                with self._using_client(expected, operation) as client:
-                    result = client.offline_tasks(body['page'])
-            return self.accounts.run_if_current(expected, lambda: result)
+            return self._offline_tasks(**body)
+        if action == 'pan_delete_offline_task' and fields == {'expected', 'ticket', 'delete_files'}:
+            return self._delete_offline_task(**body)
         if (action == 'pan_list_files' and {'expected', 'parent', 'page'} <= fields
                 and fields <= {'expected', 'parent', 'page', 'cursor', 'refresh', 'continuation', 'operation_id'}):
             return self.list_files(body['expected'], body['parent'], body['page'],
@@ -1113,6 +1159,7 @@ class PanService:
             for operation in self.operations.values():
                 operation.cancelled.set()
             self.play_tickets.clear()
+            self.offline_tickets.clear()
             self.play_file_refs.clear()
             for attempt in self.attempts.values():
                 attempt.cancelled.set()

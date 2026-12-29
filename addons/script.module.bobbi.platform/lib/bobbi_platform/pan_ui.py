@@ -433,6 +433,55 @@ def _read_directory(body, title, monitor, action='pan_list_files', *, send=None)
                           send=send)
 
 
+def open_offline_tasks(dialog):
+    import xbmc
+    title = tr(None, '115 离线任务', '115 Offline Tasks')
+    try:
+        row = next(item for item in _status() if item['provider'] == '115')
+    except (ValueError, OSError, RuntimeError, KeyError, TypeError, StopIteration):
+        dialog.ok(title, tr(None, '无法核对 115 账号，请稍后重试。', 'Could not verify the 115 account.'))
+        return
+    if not row['account']['authenticated']:
+        dialog.ok(title, tr(None, '请先登录 115。', 'Sign in to 115 first.'))
+        return
+    return offline_tasks(row, dialog, xbmc.Monitor())
+
+
+def _delete_offline_task(task, expected, delete_files, dialog, monitor, send):
+    from http.client import HTTPException
+    if delete_files:
+        title = tr(None, '删除任务及文件', 'Delete Task and Files')
+        warning = tr(None, '将同时删除 115 网盘中该任务的全部文件，可能包含整季或多部影片。确认删除？',
+                     'Delete the task and all its files from 115? This may include a whole season or several movies.')
+    else:
+        title = tr(None, '仅删除任务', 'Delete Task Only')
+        warning = tr(None, '将移除这条离线任务，保留已保存到 115 网盘的文件。确认删除？',
+                     'Remove this offline task and keep files already saved to 115?')
+    if (dialog.yesno(title, warning + '\n' + task['name'],
+                     nolabel=tr(None, '取消', 'Cancel'), yeslabel=title) is not True
+            or monitor.abortRequested()):
+        return
+    # A confirmed write may finish even if its response is lost. No read
+    # retry, login recovery or background cancellation for this request.
+    try:
+        result = send('pan_delete_offline_task', dict(expected=expected, ticket=task['delete_ticket'],
+                                                      delete_files=delete_files), timeout=24)
+        if type(result) is not dict or result.get('accepted') is not True:
+            raise PanError('PAN_REPLY_INVALID')
+    except (ValueError, OSError, RuntimeError, TypeError, KeyError, HTTPException) as error:
+        if isinstance(error, PanError) and str(error) in ('PAN_SELECTION_CANCELLED', 'PAN_FILE_CHANGED'):
+            message = tr(None, '任务已变化或选择已过期，未提交删除。请重新核对任务。',
+                         'The task changed or the selection expired. No deletion was sent.')
+        else:
+            message = tr(None, '未能确认删除结果。请先核对 115 任务和网盘文件，本次不会自动重试。',
+                         'Deletion unconfirmed. Check your 115 tasks and files. No automatic retry.')
+    else:
+        message = tr(None, '115 已接收删除请求，请核对任务列表和网盘文件。',
+                     '115 accepted the request. Check the task list and files in your drive.')
+    if not monitor.abortRequested():
+        dialog.ok(title, message)
+
+
 def offline_tasks(row, dialog, monitor):
     from .account_dialog import profile_dialog
     from .runtime import bind_call
@@ -497,18 +546,25 @@ def _offline_tasks(row, dialog, monitor, send):
         selected_key = keys[selected] if selected < len(keys) else None
         if selected < len(lines):
             task = result['items'][selected]
-            if task.get('destination') is None:
-                dialog.ok(title, lines[selected])
+            actions = [('info', tr(None, '查看任务信息', 'Task information'))]
+            if task.get('destination') is not None:
+                actions.insert(0, ('open', tr(None, '打开保存目录', 'Open destination folder')))
+            if task.get('delete_ticket'):
+                actions.extend([('task', tr(None, '仅删除任务', 'Delete Task Only')),
+                                ('files', tr(None, '删除任务及文件', 'Delete Task and Files'))])
+            choice = dialog.select(lines[selected], [label for _, label in actions]) if len(actions) > 1 else 0
+            if not 0 <= choice < len(actions) or monitor.abortRequested():
                 continue
-            action = dialog.select(lines[selected], [tr(None, '打开保存目录', 'Open destination folder'),
-                                                     tr(None, '查看任务信息', 'Task information')])
-            if action == 0:
+            action = actions[choice][0]
+            if action == 'open':
                 # Keep the scope captured by the task list. The ordinary drive
                 # browser validates it on each request and before playback.
                 if browse(dict(row, entry_parent=task['destination'], entry_title=task['name'] or title), dialog):
-                    return
-            elif action == 1:
+                    return True
+            elif action == 'info':
                 dialog.ok(title, lines[selected])
+            else:
+                _delete_offline_task(task, expected, action == 'files', dialog, monitor, send)
             continue
         change = {'next': 1, 'previous': -1, 'refresh': 0}[buttons[selected-len(lines)][0]]
         page += change
@@ -818,7 +874,8 @@ def _manage_provider(dialog, row, monitor):
         elif selected == 'manual':
             _manual_login(row, dialog, monitor)
         elif selected == 'offline':
-            offline_tasks(row, dialog, monitor)
+            if offline_tasks(row, dialog, monitor):
+                return True
         elif selected == 'browse':
             if browse(row, dialog):
                 return True

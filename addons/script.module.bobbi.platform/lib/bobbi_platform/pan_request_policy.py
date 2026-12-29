@@ -71,7 +71,7 @@ class Operation:
                  seconds=24, max_requests=16, max_pages=1, max_items=100,
                  current=None, cooldowns=None):
         if (type(request_id) is not str or not re.fullmatch(r'[0-9a-f]{32}', request_id)
-                or kind not in SAFE_OPERATIONS | {'login', 'resolve'}
+                or kind not in SAFE_OPERATIONS | {'login', 'resolve', 'offline_delete'}
                 or type(seconds) not in (int, float) or not 0 < seconds <= SCAN_LIMITS['seconds']
                 or any(type(value) is not int or value < 1 for value in (max_requests, max_pages, max_items))):
             raise PanError('PAN_OPERATION_EXPIRED')
