@@ -329,6 +329,28 @@ def test_new_simplified_sibling_takes_priority_without_losing_ready_traditional(
     assert len(p.http) == 1
 
 
+def test_optional_simplified_read_expiring_during_uid_check_keeps_verified_track(replay, ready, monkeypatch):
+    from bobbi_core import prepared_subtitles
+    prepare_export(replay, ready, '.srt', SRT.encode('utf-16'), language='cht')
+    replay.add('.sc.ass', ASS.encode('utf-16'))
+    key = replay.key(replay.resolve())
+    clock = [time.monotonic()]
+    monkeypatch.setattr(prepared_subtitles, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
+    reader = replay.lease.playback_subtitles
+    client = reader.provider_factory()
+    monkeypatch.setattr(reader, 'provider_factory', lambda: client)
+    identity = client.provider.provider_identity
+    checks = []
+    def late():
+        checks.append(1)
+        if len(checks) == 2:
+            clock[0] += 8.1
+        return identity()
+    monkeypatch.setattr(client.provider, 'provider_identity', late)
+    result = replay.read(key)
+    assert len(checks) == 2 and Path(result['path']).read_bytes() == SRT.encode()
+
+
 @pytest.mark.parametrize('lines,accepted', [
     ('今日はいい天気ですね。明日も学校へ行きます。', False),
     ('あの日はもう戻らない', False),

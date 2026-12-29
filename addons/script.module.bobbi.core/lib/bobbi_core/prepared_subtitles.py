@@ -218,6 +218,10 @@ def _read(provider, qualifier, item, account, current):
         if (len(found) != 1 or found[0].get('file_id') != item['file_id'] or found[0].get('bytes') != size
                 or found[0].get('forbidden') or found[0].get('directory')):
             raise ValueError('Subtitle identity changed')
-    if not current() or provider.account_scope() != account or not current():
+    if not current():
+        raise ValueError('Subtitle request expired')
+    if provider.account_scope() != account:
         raise RuntimeError('Subtitle account changed')
+    if not current():
+        raise ValueError('Subtitle request expired')
     return bytes(raw)
