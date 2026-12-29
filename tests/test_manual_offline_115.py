@@ -260,3 +260,27 @@ def test_unsaved_torrent_kept_alive_on_slow_cloud(offline):
         wait_for_ready(owner, HASH, FILE, clock, lambda deadline: ticks.append(clock.now))
     assert ticks == list(range(10, 100, 10))
     assert sum(method == 'prepare_selected' for method, _ in calls) == 1
+
+
+def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
+    from test_bobbi_torrent_adapter import FakeOwner, Resolver, config
+    from bobbi_torrent import offline_115
+    rows = [dict(FILE, id=i, path=f'Series.S01E01.{height}p.mkv')
+            for i, height in enumerate((720, 1080), 1)]
+    other = dict(FILE, id=3, path='Series.S01E02.1080p.mkv')
+    clock = Clock()
+    owner = FakeOwner(clock)
+    owner.offline_data = {'target': RID}
+    picked = []
+    def choose(files):
+        assert files == rows
+        picked.append(files[1])
+        return files[1]
+    owner.choose_file = choose
+    monkeypatch.setattr(offline_115, 'wait_for_ready', lambda *a: pytest.fail('ambiguous cloud write'))
+    backend = SimpleNamespace(config=config(), ready=lambda *_: None, add=lambda *_: None,
+        status=lambda *a: dict(status(), file_stats=rows + [other]), preload=lambda *_: None,
+        opening_readable=lambda *_: True, stream_url=lambda *_: 'http://127.0.0.1:18090/stream/selected')
+    result = Resolver(backend, owner, SimpleNamespace(), clock=clock).resolve(request())
+    assert picked == [rows[1]] and result['file'] == rows[1]
+    assert result['file_evidence'] == 'USER_CONFIRMED_FILE'

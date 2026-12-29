@@ -272,6 +272,7 @@
       "lib/bobbi_core/movie_identity.py",
       "lib/bobbi_core/movie_release_kind.py",
       "lib/bobbi_core/movie_years.py",
+      "lib/bobbi_core/mp4_qualification.py",
       "lib/bobbi_core/next_discovery.py",
       "lib/bobbi_core/next_episode_summary.py",
       "lib/bobbi_core/next_release.py",
