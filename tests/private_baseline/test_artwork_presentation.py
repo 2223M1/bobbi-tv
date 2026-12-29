@@ -143,7 +143,8 @@ def test_one_wall_card_projects_the_original_date_known_id_and_art_once(endpoint
     monkeypatch.setattr(front, '_record', lambda _: dict(refresh_after=1e20, data={}))
     monkeypatch.setattr(cache, 'get', lambda key: None)
     row = dict(id=42, title='样本', original_title='Sample', release_date='2024-08-04',
-               overview='Short', poster_path='/original.jpg', backdrop_path='/backdrop.jpg')
+               overview='Short', poster_path='/original.jpg', backdrop_path='/backdrop.jpg',
+               vote_average=7.4, vote_count=23)
     before = deepcopy(row)
     if anime:
         _, card, folder = catalog._catalog_item(row, 'movies', {42: dict(zh='样本', en='Sample')})
@@ -154,6 +155,7 @@ def test_one_wall_card_projects_the_original_date_known_id_and_art_once(endpoint
     card.tag.setPremiered.assert_called_once_with('2024-08-04')
     card.tag.setYear.assert_called_once_with(2024)
     card.tag.setPlot.assert_called_once_with('Short')
+    card.tag.setRating.assert_called_once_with(7.4, votes=23)
     card.tag.setMediaType.assert_called_once_with('movie')
     assert card.art['thumb'] == card.art['icon'] and card.art['thumb'].endswith('/w185/original.jpg')
     assert card.art['poster'].endswith('/w342/original.jpg')

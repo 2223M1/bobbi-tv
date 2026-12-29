@@ -128,18 +128,9 @@ def warm(params):
             page.read()
             if (page.rows and page.current() and page.cache is not None
                     and (page.cache.written or page.cache.expires is not None) and not stopped()):
-                # An empty fill leaves the local listing untouched. Refresh
-                # only for new cards and never invalidate our own server cache.
+                # Only Home and the personal preview subscribe to this revision.
+                # An open directory keeps its current rows and selection.
                 bump(window, 'continue_watching')
-                if (owner[0] == 10025 and len(owner) == 2 and binding.is_current() and _surface(xbmc, xbmcgui) == owner
-                        # IsTopMost tests dialogs. On a plain Kodi 21 Videos
-                        # window it stays false even with no dialog open.
-                        and xbmc.getCondVisibility('Window.IsActive(videos) + !System.HasVisibleModalDialog + !Container.Scrolling + !Container.IsUpdating')
-                        and xbmcgui.getCurrentWindowDialogId() in (0, 9999)
-                        and _surface(xbmc, xbmcgui) == owner
-                        and xbmc.getInfoLabel('Container.FolderPath').startswith(
-                            'plugin://plugin.video.bobbi/?action=continue_watching_menu')):
-                    xbmc.executebuiltin('Container.Refresh')
             elif page.outcome == 'unavailable' and not stopped():
                 # A failing server must not be hammered by repeated Home
                 # opens. A manual retry changes the revision immediately.
@@ -384,13 +375,26 @@ class ResumeListing:
         finally:
             self.link_budget -= time.monotonic() - started
 
+    def _server_entry(self):
+        """The existing server view uses the warmed result or fetches on selection."""
+        from lib.utils.kodi.utils import build_url, translation
+        target = build_url('emby_rail', section='resume', rail='emby_resume',
+                           revision=self.server.cache.revision)
+        label = (translation(91932) or '媒体服务器') + ' · ' + (translation(90200) or '继续观看')
+        item = self.gui.ListItem(label=label, offscreen=True)
+        item.setProperty('IsPlayable', 'false')
+        return target, item, True
+
     def publish(self, rows):
+        outcome = self.server.outcome if self.server else None
         if self.destination is not None and not rows and not self.empty_state:
-            outcome = self.server.outcome if self.server else None
-            self.empty_state = 'history_error' if outcome == 'unavailable' else 'history'
+            if outcome == 'cold':
+                rows = [self._server_entry()]
+            else:
+                self.empty_state = 'history_error' if outcome == 'unavailable' else 'history'
         if not self.delivery.publish(rows):
             return False
-        if self.server is not None and self.server.outcome == 'cold' and self.delivery.active():
+        if outcome == 'cold' and self.delivery.active():
             self._schedule()
         return True
 

@@ -162,7 +162,7 @@ def scene(tmp_path, monkeypatch):
         execute(params, -1)
         assert (len(st.done), st.submitted) == before
 
-    st.show, st.fill, st.add = show, fill, add
+    st.show, st.fill, st.add, st.execute = show, fill, add, execute
     assert st.history.set_key('jt:lfh', {'local': ordinary()})
     return st
 
@@ -740,15 +740,18 @@ def test_observed_replacement_stays_invalid_if_the_original_window_returns(scene
     assert st.done == [dict(succeeded=False, cacheToDisc=False)]
 
 
-def test_first_page_refresh_preserves_directory_owner_and_never_sets_focus(scene):
+def test_first_page_keeps_local_selection_until_the_next_visit(scene):
     st = scene
     st.window = 10025
     st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&page=1'
     st.add()
     assert st.show('directory') == ['Local']
+    original = list(st.rows)
     st.fill()
-    assert st.commands[-1] == 'Container.Refresh' and not any('SetFocus' in cmd for cmd in st.commands)
+    assert st.rows == original and len(st.commands) == 1
+    assert st.props[REV] == '8' and st.props[SERVER] == '3'
     assert st.show('directory') == ['Server', 'Local']
+    assert st.requests == ['a']
 
 
 @pytest.mark.parametrize('arrival', ['same_page', 'different_page', 'back_after_arrival'])
@@ -765,7 +768,7 @@ def test_getdirectory_handoff_accepts_only_the_requested_page_and_never_the_prev
         st.fetch_hook = lambda _: setattr(st, 'folder', parent)
     st.fill()
     assert st.requests == ([] if arrival == 'different_page' else ['a'])
-    assert ('Container.Refresh' in st.commands) is (arrival == 'same_page')
+    assert len(st.commands) == 1
     assert st.props[REV] == ('8' if arrival == 'same_page' else '7')
     assert (st.root / 'emby_resume.cache').exists() is (arrival == 'same_page')
 
@@ -799,13 +802,56 @@ def test_first_empty_server_snapshot_opens_the_library_without_waiting_or_readdi
     assert len(st.commands) == 1
 
 
-def test_empty_fill_keeps_the_library_action_and_never_reopens_the_directory(scene):
+@pytest.mark.parametrize('warm', [True, False])
+def test_cold_directory_offers_server_progress_before_or_after_the_worker(scene, monkeypatch, warm):
+    import xbmcplugin
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
+    st.history.set_key('jt:lfh', {})
+    st.add()
+    assert len(st.show('directory')) == 1 and not st.requests
+    url, item, folder = st.rows[0]
+    assert folder and item.props['IsPlayable'] == 'false' and item.label
+    assert values(url) == dict(action='emby_rail', section='resume', rail='emby_resume', revision='3')
+    if warm:
+        st.fill()
+    rows = []
+    monkeypatch.setattr(xbmcplugin, 'addDirectoryItems', lambda handle, batch, count: rows.extend(batch) or True)
+    st.execute(values(url), 18)
+    assert [card.label for _, card, _ in rows] == ['Server']
+    assert st.done[-1] == dict(succeeded=True, cacheToDisc=False)
+    st.folder = url
+    st.fill()  # A queued or replayed worker cannot take over the new page.
+    assert st.requests == ['a'] and len(st.commands) == 1
+
+
+def test_cold_server_does_not_hide_a_local_read_error(scene, monkeypatch):
+    import xbmc, xbmcplugin
+    st = scene
+    st.window = 10025
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
+    st.add()
+    props = {}
+    def broken(_):
+        raise OSError('unavailable')
+    monkeypatch.setattr(ui, '_history_snapshot', broken)
+    monkeypatch.setattr(xbmc, 'getSkinDir', lambda: 'skin.bobbi.cinema')
+    monkeypatch.setattr(xbmcplugin, 'setProperty', lambda _, k, v: props.update({k: v}))
+    assert st.show('directory') == [] and not st.requests
+    assert props['Bobbi.Search.State'] == 'history_error'
+    st.fill()
+    assert st.show('directory') == ['Server'] and len(st.commands) == 1
+
+
+def test_empty_fill_returns_to_normal_empty_state_on_next_visit(scene):
     st = scene
     st.window = 10025
     st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
     st.history.set_key('jt:lfh', {})
     st.add(items=[])
-    assert st.show('directory') == []
+    assert len(st.show('directory')) == 1
+    assert values(st.rows[0][0])['action'] == 'emby_rail'
     st.fill()
     assert st.props[REV] == '7' and 'Container.Refresh' not in st.commands
     assert st.show('directory') == []
@@ -821,7 +867,7 @@ def test_new_cards_do_not_reload_behind_a_modal_or_move_a_browsing_list(scene, b
     st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu&visit=' + 'b' * 32
     st.history.set_key('jt:lfh', {})
     st.add()
-    assert st.show('directory', visit='b' * 32) == []
+    assert len(st.show('directory', visit='b' * 32)) == 1
     setattr(st, blocker, value)
     st.fill()
     assert len(st.requests) == 1 and 'Container.Refresh' not in st.commands

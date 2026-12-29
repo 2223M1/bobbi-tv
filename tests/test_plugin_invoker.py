@@ -623,8 +623,11 @@ def empty_timeline(host):
                                   provider=kind,server_id='lab'+char,user_id='1')))
 
     from contextlib import closing
-    assert host.invoke(query, before=seed) == []
-    assert len(stacks)==1 and host.directory['Bobbi.Search.State']=='history'
+    assert host.invoke(query, before=seed) == ['zh-CN/91932 · zh-CN/90200']
+    target, item, folder = host.rows[0]
+    assert folder and item.props['IsPlayable'] == 'false'
+    assert parse_qs(urlsplit(target).query) == dict(action=['emby_rail'], section=['resume'], rail=['emby_resume'])
+    assert len(stacks) == 1 and 'Bobbi.Search.State' not in host.directory
     assert len([s for s in reads if 'Skin.HasSetting(' in s]) <= 10
     assert not stacks[0].intersection({'bobbi_platform.cloud115',
         'bobbi_platform.server_emby','bobbi_platform.emby_session','bobbi_platform.emby_ws_client',

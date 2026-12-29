@@ -55,6 +55,7 @@ def real_metadata(catalog, monkeypatch, tmp_path):
 
     monkeypatch.setattr(gui, 'ListItem', Item)
     xbmc = sys.modules['xbmc']
+    monkeypatch.setattr(xbmc, 'LOGWARNING', 2, raising=False)
     monkeypatch.setattr(xbmc, 'Player', lambda: SimpleNamespace(isPlayingVideo=lambda: False))
     monkeypatch.setattr(xbmc, 'getCondVisibility', lambda _: False, raising=False)
     labels = {}
@@ -176,12 +177,13 @@ def test_real_apply_keeps_file_name_and_source_detail_in_actual_skin_fields(real
 
 @pytest.mark.parametrize('kind', ['season', 'episode'])
 @pytest.mark.parametrize('changed', ['', 'directory', 'work', 'season'])
-def test_season_only_hydration_refreshes_only_current_directory_and_selected_season(
+def test_season_hydration_preserves_the_current_card_and_enriches_the_next_visit(
         real_metadata, monkeypatch, kind, changed):
     front, catalog = real_metadata.front, real_metadata.catalog
     catalog.page['items'] = [card(kind, metadata_key='tmdb:tv:123', season=0, episode=2)]
     catalog.catalog.execute(catalog.params, 17, catalog.rpc)
-    _, item, _ = catalog.rows[0]
+    target, item, _ = catalog.rows[0]
+    initial_art = item.art.copy()
     assert item.properties['Bobbi.Metadata.Key'] == 'tv:123'
     assert item.properties['Bobbi.Metadata.SeasonKey'] == 'tv:123:season:0'
     start = 'plugin://plugin.video.bobbi/?action=personal_catalog&scope=first&view=episodes'
@@ -204,32 +206,37 @@ def test_season_only_hydration_refreshes_only_current_directory_and_selected_sea
     catalog.calls.clear()
     assert front.hydrate()
     assert fetched == ['tv:123:season:0'], 'Hot work data must not be fetched again'
-    assert catalog.calls == ([] if changed else [('builtin', 'Container.Refresh')])
-    if not changed:
-        catalog.rows.clear()
-        catalog.catalog.execute(catalog.params, 17, catalog.rpc)
-        refreshed = catalog.rows[0][1]
-        assert refreshed.art['poster'].endswith('/w342/specials.jpg')
-        if kind == 'episode':
-            assert refreshed.art['thumb'].endswith('/w780/special-2.jpg')
+    assert not catalog.calls and item.art == initial_art
+    catalog.rows.clear()
+    catalog.catalog.execute(catalog.params, 17, catalog.rpc)
+    new_target, refreshed, _ = catalog.rows[0]
+    assert new_target == target
+    assert refreshed.art['poster'].endswith('/w342/specials.jpg')
+    if kind == 'episode':
+        assert refreshed.art['thumb'].endswith('/w780/special-2.jpg')
 
 
-@pytest.mark.parametrize('same,selected,updated,allowed', [
-    (True, 'tv:123', {'tv:123'}, True), (False, 'tv:123', {'tv:123'}, False),
-    (True, 'tv:456', {'tv:123'}, False), (True, '', {'tv:123'}, False),
-])
-def test_late_metadata_never_refreshes_another_scope_or_entity(real_metadata, same, selected, updated, allowed):
-    start = 'plugin://plugin.video.bobbi/?action=personal_catalog&scope=first&view=works'
-    assert real_metadata.front._refresh_catalog(start, start if same else start.replace('first', 'second'), selected, updated) is allowed
-    assert not real_metadata.front._refresh_catalog('plugin://other/?action=personal_catalog',
-        'plugin://other/?action=personal_catalog', selected, updated)
-
-
-@pytest.mark.parametrize('selected,season', [('tv:456', 'tv:123:season:0'),
-    ('tv:123', 'tv:123:season:0:extra'), ('movie:123', 'movie:123:season:0'), ('', 'tv:123:season:0')])
-def test_season_refresh_requires_exact_related_public_key(real_metadata, selected, season):
-    path = 'plugin://plugin.video.bobbi/?action=personal_catalog&scope=first&view=episodes'
-    assert not real_metadata.front._refresh_catalog(path, path, selected, {season}, season)
+@pytest.mark.parametrize('result', ['changed', 'unchanged', 'offline'])
+def test_home_metadata_only_invalidates_stale_public_snapshots(real_metadata, monkeypatch, result):
+    from bobbi_core.rail_properties import RailProperties as Rail
+    front, catalog = real_metadata.front, real_metadata.catalog
+    monkeypatch.setattr(sys.modules['xbmc'], 'getCondVisibility', lambda cond: cond == 'Window.IsActive(home)')
+    catalog.props[Rail.PUBLIC_VISIT] = 'old'
+    original = real_metadata.store[front.PREFIX + 'tv:123']
+    original['refresh_after'] = 0
+    def fetch(key):
+        assert key == 'tv:123'
+        if result == 'offline':
+            raise OSError('offline')
+        return dict(original['data'], poster_path='/new.jpg') if result == 'changed' else original['data']
+    monkeypatch.setattr(front, '_fetch', fetch)
+    front._request('tv:123', True)
+    front.flush()
+    catalog.calls.clear()
+    assert front.hydrate() is (result == 'changed')
+    assert not catalog.calls
+    assert (catalog.props[Rail.PUBLIC_VISIT] != 'old') is (result == 'changed')
+    assert front.describe(123, 'tv')['poster'] == ('/new.jpg' if result == 'changed' else '/work.jpg')
 
 
 @pytest.mark.parametrize('mounted', [False, True])

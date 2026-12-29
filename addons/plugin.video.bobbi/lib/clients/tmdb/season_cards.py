@@ -4,10 +4,7 @@ Cards never fetch details while rendering. This is presentation data only: no
 playback route, library identity, search title or episode order is rewritten.
 """
 from datetime import date, timedelta
-import hashlib
-import json
 import os
-import sys
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from bobbi_platform.artwork import image_batch
@@ -81,7 +78,7 @@ def apply(item, identifier, series_title, english_title='', chinese_title=''):
     return apply_season(item, season_cover(identifier), series_title, english_title, chinese_title)
 
 
-def _queue(queue, add=(), origin='', take=False):
+def _queue(queue, add=(), *, take=False):
     """Short, non-blocking queue transaction; never hold its lock over HTTP."""
     with queue.lock('queue') as acquired:
         if not acquired:
@@ -89,26 +86,14 @@ def _queue(queue, add=(), origin='', take=False):
         value = queue.read(16384)
         if not isinstance(value, dict):
             value = {}
-        queued_ids, queued_origins = value.get('ids', []), value.get('origins', [])
+        queued_ids = value.get('ids', [])
         pending = [_id(v) for v in queued_ids[:MAX_QUEUE] if _id(v)] if isinstance(queued_ids, list) else []
-        origins = ([v for v in queued_origins[:8] if isinstance(v, str) and len(v) <= 64]
-                   if isinstance(queued_origins, list) else [])
         pending = list(dict.fromkeys(pending + list(add)))[:MAX_QUEUE]
-        if origin:
-            origins = list(dict.fromkeys(origins + [origin]))[-8:]
         selected = pending.pop(0) if take and pending else None
-        updated = dict(ids=pending, origins=origins if pending else [])
-        if (add or origin or selected) and updated != value and not queue.replace(updated):
+        updated = dict(ids=pending)
+        if (add or selected) and updated != value and not queue.replace(updated):
             return None
-        return dict(selected=selected, pending=pending, origins=origins)
-
-
-def _origin(url):
-    parsed = urlsplit(url)
-    if parsed.scheme != 'plugin' or parsed.netloc != 'plugin.video.bobbi':
-        return ''
-    query = parse_qs(parsed.query)
-    return hashlib.sha256(json.dumps(query, sort_keys=True).encode()).hexdigest()
+        return dict(selected=selected, pending=pending)
 
 
 def _playing():
@@ -146,8 +131,7 @@ def enqueue_directory(items, home=False):
                 identifiers.append(identifier)
         if not identifiers:
             return False
-        origin = 'home' if home else _origin(str(sys.argv[0]).rstrip('/') + '/' + str(sys.argv[2]))
-        result = _queue(queue, list(dict.fromkeys(identifiers))[:MAX_BATCH], origin=origin)
+        result = _queue(queue, list(dict.fromkeys(identifiers))[:MAX_BATCH])
         if result is not None and queue.binding.is_current():
             _wake()
             return True
@@ -262,8 +246,7 @@ def _hydrate_owned(queue):
     from lib.db.cached import cache, cache_profile
     from lib.utils.tmdb_init import ensure_tmdb_init
     from lib.utils.kodi.logging import kodilog
-    updated, origins = [], set()
-    guard, count = Lock(), [0]
+    guard, count, updated = Lock(), 0, False
     deadline = time.monotonic() + WORK_SECONDS
     if _playing():
         return False
@@ -275,16 +258,16 @@ def _hydrate_owned(queue):
             consume()
 
     def consume():
+        nonlocal count, updated
         while time.monotonic() + 6 < deadline and queue.binding.is_current() and not _playing():
             with guard:
-                if count[0] >= MAX_BATCH:
+                if count >= MAX_BATCH:
                     return
                 row = _queue(queue, take=True)
                 if not row or not row['selected']:
                     return
                 identifier = row['selected']
-                count[0] += 1
-                origins.update(row['origins'])
+                count += 1
             previous = _record(identifier)
             if _fresh(identifier, previous):
                 continue
@@ -313,9 +296,9 @@ def _hydrate_owned(queue):
                 return
             cache.set('am6b_season_card_v1:' + str(identifier), dict(schema=1, tmdb_id=identifier,
                 view=view, observed_at=observed, refresh_after=time.time() + delay), timedelta(days=7))
-            if view and view != previous.get('view'):
+            if view != previous.get('view'):
                 with guard:
-                    updated.append(identifier)
+                    updated = True
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [executor.submit(worker) for _ in range(2)]
@@ -326,8 +309,4 @@ def _hydrate_owned(queue):
     if updated and queue.binding.is_current():
         from lib.public_page import invalidate
         invalidate()
-    if updated and queue.binding.is_current() and not _playing():
-        home = xbmc.getCondVisibility('Window.IsActive(home)')
-        if 'home' in origins and home:
-            xbmc.executebuiltin('Container.Refresh')
-    return bool(updated)
+    return updated

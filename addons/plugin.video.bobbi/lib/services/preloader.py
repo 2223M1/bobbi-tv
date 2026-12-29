@@ -7,15 +7,14 @@ import xbmcgui
 from lib.clients.tmdb.anime_fast_catalog import (
     AM6B_DEFERRED_HYDRATION_SLOTS,
     AM6B_HYDRATION_PENDING_PREFIX,
-    AM6B_REFRESH_PENDING_PROPERTY,
     warm_am6b_primary_catalogs,
 )
-from lib.utils.kodi.utils import get_setting, kodilog
+from lib.utils.kodi.utils import kodilog
 
 AM6B_CATALOG_REFRESH_INTERVAL_SECONDS = 6 * 60 * 60
 AM6B_PRELOAD_STARTUP_GRACE_SECONDS = 20
 AM6B_PRELOAD_REQUIRED_IDLE_SECONDS = 12
-AM6B_PENDING_REFRESH_POLL_SECONDS = 2
+AM6B_PRELOAD_POLL_SECONDS = 2
 AM6B_ALLOWED_DEFERRED_PREFIXES = (
     "plugin://plugin.video.bobbi/?action=am6b_refresh_anime_catalog",
     "plugin://plugin.video.bobbi/?action=am6b_refresh_anime_search",
@@ -23,16 +22,7 @@ AM6B_ALLOWED_DEFERRED_PREFIXES = (
 
 
 class StartupPreloader:
-    """Low-priority cache warmer and deferred visible-metadata refresher.
-
-    Only the four page-one Chinese home rows are warmed.  Trend/detail/season
-    speculation was deliberately removed: it generated many requests and
-    SQLite writes for items the user might never open.  Every catalog cycle is
-    gated by network, playback, and remote-control idle state.  The same single
-    daemon thread consumes a lightweight pending-refresh marker so metadata
-    hydrated during playback or another window appears automatically after the
-    user returns, without a second provider request or a manual refresh.
-    """
+    """Warm four page-one shelves and resume deferred queries after playback."""
 
     def __init__(self, monitor=None):
         self.monitor = monitor
@@ -64,19 +54,17 @@ class StartupPreloader:
         while not monitor.abortRequested():
             self.navigation.tick(monitor, player)
             self._run_deferred_hydration(player)
-            self._refresh_pending_view(player)
             now = monotonic()
             if now >= next_catalog_refresh and self._safe_for_catalog_work(player):
                 self._preload_am6b_primary_catalogs(refresh_existing=True)
                 next_catalog_refresh = monotonic() + AM6B_CATALOG_REFRESH_INTERVAL_SECONDS
-            if monitor.waitForAbort(AM6B_PENDING_REFRESH_POLL_SECONDS):
+            if monitor.waitForAbort(AM6B_PRELOAD_POLL_SECONDS):
                 return
 
     def _wait_until_safe(self, monitor, player):
         while not monitor.abortRequested():
             self.navigation.tick(monitor, player)
             self._run_deferred_hydration(player)
-            self._refresh_pending_view(player)
             if self._safe_for_catalog_work(player):
                 return True
             if monitor.waitForAbort(1):
@@ -133,26 +121,6 @@ class StartupPreloader:
         except Exception:
             kodilog("[StartupPreloader] deferred hydration launch failed")
         return False
-
-    @staticmethod
-    def _refresh_pending_view(player):
-        """Consume hydrated metadata on Home, never reload a browsing directory."""
-        try:
-            window = xbmcgui.Window(10000)
-            if window.getProperty(AM6B_REFRESH_PENDING_PROPERTY) != "true":
-                return False
-            if (player.isPlaying() or xbmc.getCondVisibility('System.HasVisibleModalDialog')
-                    or int(xbmc.getGlobalIdleTime()) < AM6B_PRELOAD_REQUIRED_IDLE_SECONDS):
-                return False
-            home_active = xbmc.getCondVisibility("Window.IsActive(home)")
-            if not home_active:
-                return False
-            xbmc.executebuiltin("Container.Refresh")
-            window.clearProperty(AM6B_REFRESH_PENDING_PROPERTY)
-            return True
-        except Exception:
-            kodilog("[StartupPreloader] deferred metadata refresh failed")
-            return False
 
     @staticmethod
     def _preload_am6b_primary_catalogs(refresh_existing=False):

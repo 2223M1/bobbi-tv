@@ -38,7 +38,6 @@ AM6B_HYDRATION_LEASE_SECONDS = 45
 AM6B_HYDRATION_PLAYBACK_DEFER_SECONDS = 10
 AM6B_HYDRATION_FAILURE_COOLDOWN_SECONDS = 5 * 60
 AM6B_MAX_BACKGROUND_REQUESTS = 2
-AM6B_REFRESH_PENDING_PROPERTY = "AM6B.FastPath.RefreshPending"
 AM6B_HYDRATION_PENDING_PREFIX = "AM6B.FastPath.HydrationPending."
 AM6B_DEFERRED_HYDRATION_SLOTS = 2
 
@@ -231,26 +230,6 @@ def _queue_deferred_plugin_call(action, lease, **params):
         return False
 
 
-def _refresh_visible_container():
-    """Refresh Home only. Consume enriched results on the next explicit visit elsewhere."""
-    from lib.public_page import invalidate
-    invalidate()
-    window = None
-    try:
-        window = _window()
-        window.setProperty(AM6B_REFRESH_PENDING_PROPERTY, "true")
-        if _playback_active():
-            return False
-        home_active = xbmc.getCondVisibility("Window.IsActive(home)")
-        if home_active:
-            xbmc.executebuiltin("Container.Refresh")
-            window.clearProperty(AM6B_REFRESH_PENDING_PROPERTY)
-            return True
-    except Exception:
-        kodilog("AM6B metadata hydration completed without a visible refresh")
-    return False
-
-
 def _cached_anime_catalogs(category, submode, page):
     return {
         language: cache.get(_am6b_anime_catalog_cache_key(category, submode, page, language))
@@ -374,7 +353,7 @@ def _allowed_languages(raw):
     ][:AM6B_MAX_BACKGROUND_REQUESTS]
 
 
-def _hydrate_requests(lease, requests_to_run, deferred_call=None):
+def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page=False):
     """Run at most two metadata calls and hold a cooldown after failures."""
     requests_to_run = list(requests_to_run)[:AM6B_MAX_BACKGROUND_REQUESTS]
     window = None
@@ -395,8 +374,16 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None):
             return False
 
         from concurrent.futures import ThreadPoolExecutor
+        from lib.db.cached import request_profile
+        binding = request_profile()
+
+        def run(fetcher):
+            with cache_profile(binding):
+                if binding.is_current():
+                    return fetcher()
+
         with ThreadPoolExecutor(max_workers=min(AM6B_MAX_BACKGROUND_REQUESTS, len(requests_to_run))) as executor:
-            futures = [executor.submit(fetcher) for fetcher in requests_to_run]
+            futures = [executor.submit(run, fetcher) for fetcher in requests_to_run]
             for future in futures:
                 try:
                     if future.result() is not None:
@@ -407,12 +394,16 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None):
                     failures += 1
                     kodilog("AM6B bounded metadata hydration request failed")
 
+        if not binding.is_current():
+            preserve_lease = True
+            return False
         if failures:
             _set_lease(window, lease, AM6B_HYDRATION_FAILURE_COOLDOWN_SECONDS)
         else:
             _clear_lease(window, lease)
-        if successes:
-            _refresh_visible_container()
+        if successes and public_page:
+            from lib.public_page import invalidate
+            invalidate(window)
         return successes > 0
     finally:
         if window is not None and not preserve_lease and not failures and successes == 0:
@@ -449,6 +440,7 @@ def hydrate_am6b_anime_catalog(params):
     _hydrate_requests(
         lease,
         requests_to_run,
+        public_page=page == 1,
         deferred_call=lambda: _queue_deferred_plugin_call(
             "am6b_refresh_anime_catalog",
             lease,
@@ -506,7 +498,7 @@ def _wall_card(result, identifier, mode, titles, kind, *, localized=False, cards
     if not title:
         return None
     data = {key: _am6b_value(result, key) for key in
-            ('overview', 'poster_path', 'backdrop_path', 'first_air_date', 'release_date')}
+            ('overview', 'poster_path', 'backdrop_path', 'first_air_date', 'release_date', 'vote_average', 'vote_count')}
     data.update(title=title, original_title=original)
     display = describe(identifier, mode, data, titles)
     if not display['id']:
