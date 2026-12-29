@@ -557,12 +557,12 @@ class Session:
             from .discovery_service import NextDiscovery
             from .jackett_protocol import JackettProtocol
             from .candidate_metadata import candidate_metadata
-            from .discovery_playback import may_discover
+            from .discovery_playback import owner_allows
             searcher = JackettProtocol(c['jackett_endpoint'], _private(c['jackett_api_key_file']))
             self.discovery = NextDiscovery(self.queue, self.catalog, searcher,
                 lambda source, **kw: candidate_metadata(self.torrent_session, c['torrserver_endpoint'], source, **kw),
                 self.selector, self.metadata_cache, cancelled,
-                may_discover=lambda job: may_discover(job, playing=self.playing_probe))
+                may_discover=lambda job: owner_allows(job, self._owner_read, self.lease.scope))
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='bobbi-preparation-io')
         # Registered last: drain IO before closing providers/SQLite. Python3.8
         # has no cancel_futures; only one already-running future exists here.

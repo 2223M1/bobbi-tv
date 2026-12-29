@@ -408,7 +408,9 @@ class JackettProtocol:
     def search_tv(self, title, tmdb_id, season, episode, *, absolute_query=None,
                   cancelled=lambda: False, budget=MAX_BUDGET, candidate_priority=None):
         title = _text(title, 512)
-        if (type(tmdb_id) is not int or tmdb_id <= 0 or not _positive(season)
+        special = (type(season) is int and season == 0 and isinstance(absolute_query, AbsoluteEpisodeQuery)
+                   and absolute_query.provenance == 'tmdb-release-sequence')
+        if (type(tmdb_id) is not int or tmdb_id <= 0 or not (_positive(season) or special)
                 or not _positive(episode) or not callable(cancelled)):
             raise JackettProtocolError('invalid_target')
         if type(budget) not in (float, int) or not math.isfinite(budget) or not 0 < budget <= MAX_BUDGET:

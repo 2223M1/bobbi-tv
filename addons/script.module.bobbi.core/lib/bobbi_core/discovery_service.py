@@ -20,21 +20,21 @@ class NextDiscovery:
         if not targets or len(targets) != len(admitted):
             return None
         request, _ = targets[0]
-        if not request['media_id'].startswith('tmdb:tv:') or request['purpose'] not in ('current', 'manual'):
+        if (not request['media_id'].startswith('tmdb:tv:') or request['purpose'] != 'current'
+                or any(admitted[0].get(k) != request[k] for k in ('media_id', 'version_key'))):
             return None
-        # Same-pack proof may cover either or both future positions. Missing
-        # positions retain the real current anchor; a found next never recurses.
-        prefix, episode = request['media_id'].rsplit(':e', 1)
-        present = {item['media_id'] for item, _ in targets}
-        return [self.jobs.schedule(admitted[0]['task_id'], request['media_id'], request['version_key'], offset)
-                for offset in NEXT_OFFSETS if '{}:e{}'.format(prefix, int(episode) + offset) not in present]
+        # The ledger knows both the frozen order and same-pack targets added
+        # after the small foreground receipt. A found next never recurses.
+        keys = (self.jobs.schedule(admitted[0]['task_id'], request['media_id'], request['version_key'], offset)
+                for offset in NEXT_OFFSETS)
+        return [key for key in keys if key is not None]
 
     def claim(self): return self.jobs.claim()
 
     def perform(self, job):
         """IO thread only: no SQLite access. Cache only the winning proved list."""
         next_check, playback_seen = 0.0, False
-        def paused():
+        def paused(force=False):
             nonlocal next_check, playback_seen
             if self.cancelled() or playback_seen:
                 return True
@@ -42,7 +42,7 @@ class NextDiscovery:
             # complete()/SQLite owner. An already issued bounded request may
             # finish. Only the exact active source's next may continue;
             # unknown/new/unrelated playback or buffering pauses this job.
-            if self.clock() >= next_check:
+            if force or self.clock() >= next_check:
                 if self.may_discover is not None:
                     playback_seen = self.may_discover(job) is not True
                 elif self.playback_active is not None:
@@ -66,11 +66,11 @@ class NextDiscovery:
             return self.searcher.search_tv(*args, **kwargs)
         result = discover(job, self.catalog.lookup(job['payload']['anchor']['media']), SimpleNamespace(search_tv=search_tv),
                           metadata, self.selector, cancelled)
-        if paused():
-            return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED', 'evidence': result.get('evidence', {})}
         if result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY':
             source = result['request']['source_info_hash']
             result['metadata_cached'] = self.cache.store(observed[source])
+        if paused(force=result['state'] == 'SOURCE_PROVED_NOT_CLOUD_READY'):
+            return {'state': 'UNAVAILABLE', 'reason': 'CANCELLED', 'evidence': result.get('evidence', {})}
         return result
 
     def complete(self, job, result):

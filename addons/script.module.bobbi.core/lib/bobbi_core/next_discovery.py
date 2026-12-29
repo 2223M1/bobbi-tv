@@ -9,11 +9,12 @@ import re
 import time
 
 from bobbi_core.jackett_protocol import AbsoluteEpisodeQuery, public_magnet_hash
-from bobbi_core.next_release import verified_anchor, verified_next
+from bobbi_core.next_release import episode_id, verified_anchor, verified_next, window_target
 from bobbi_core.release_identity import bound_family
 from bobbi_core.candidate_titles import matches as matches_catalog_title
 from bobbi_core.catalog_identity import release_context, release_binding
 from bobbi_core.episode_identity import bind_selected_episode, load_mappings
+from bobbi_core.episode_sequence import catalog_following, release_number, sequence_digest
 from bobbi_core.source_intent import checked_target_offset
 
 BUDGET = 16.0  # One search <=8 s, remaining metadata lane <=8 s per call.
@@ -73,35 +74,49 @@ def discover(job, catalog, searcher, metadata_provider, selector, cancelled=lamb
     anchor, selection = job['payload']['anchor'], job['payload']['selection']
     target_offset = checked_target_offset(job['payload'].get('target_offset', 1))
     media, family, proof = verified_anchor(anchor, selection, catalog)
-    next_media = 'tmdb:tv:{}:s{}:e{}'.format(media['tmdb_id'], media['season'], media['episode'] + target_offset)
-    if job['media_id'] != next_media or job['version_key'] != hashlib.sha256(family.encode()).hexdigest():
+    target = window_target(media, selection, target_offset)
+    if (not target or job['media_id'] != episode_id(target)
+            or job['version_key'] != hashlib.sha256(family.encode()).hexdigest()):
         raise ValueError('Discovery job no longer matches its current-source anchor')
-    season, episode = media['season'], media['episode'] + target_offset
-    next_context = dict(media, episode=episode)
-    current_pair = release_context(media, catalog)
+    next_context = window_target(media, selection, target_offset, catalog=catalog)
+    if next_context is None:
+        if catalog_following(catalog, media['season'], media['episode']) == []:
+            return dict(state='END_OF_SEQUENCE', reason='END_OF_SEQUENCE', evidence=evidence)
+        return unavailable('NO_NEXT_CATALOG_EPISODE')
+    season, episode = next_context['season'], next_context['episode']
+    current_pair = release_context(media, catalog) if media['season'] else None
     try:
-        pair = release_context(next_context, catalog)
+        pair = release_context(next_context, catalog) if season else None
     except ValueError:
         return unavailable('NO_NEXT_CATALOG_EPISODE')
-    if current_pair and (not pair or pair['season'] != current_pair['season']):
+    if current_pair and 'following' not in selection['work_identity'] and (not pair or pair['season'] != current_pair['season']):
         return unavailable('RELEASE_SEASON_END')
     if pair:
         season, episode = pair['season'], pair['episode']
-    mapping = load_mappings() if mappings is None else mappings
-    binding = bind_selected_episode({'tmdb_id': media['tmdb_id']}, {'season': season, 'episode': episode},
-                                    anchor['selected']['source_info_hash'], mapping) if media['anime'] else None
+    source = anchor['selected']['source_info_hash']
     absolute = None
-    if pair:
-        binding = release_binding(next_context, catalog, anchor['selected']['source_info_hash'])
+    if season == 0:
+        number, digest = release_number(catalog, season, episode), sequence_digest(catalog)
+        if not number or not digest:
+            return unavailable('NO_NEXT_CATALOG_EPISODE')
+        absolute = AbsoluteEpisodeQuery(title=proof['matched_title'], media_id='tmdb:' + str(media['tmdb_id']),
+            season=season, episode=episode, absolute_episode=number, source_info_hash=source,
+            provenance='tmdb-release-sequence', mapping_sha256=digest)
+    elif pair:
+        binding = release_binding(next_context, catalog, source)
         absolute = AbsoluteEpisodeQuery(title=proof['matched_title'], **binding,
                                         mapping_sha256=pair['order_digest'])
-    elif binding:
-        raw = json.dumps(mapping.get('tmdb_show:{}:s{}'.format(media['tmdb_id'], season)), sort_keys=True, separators=(',', ':')).encode()
-        absolute = AbsoluteEpisodeQuery(title=proof['matched_title'], **binding, mapping_sha256=hashlib.sha256(raw).hexdigest())
+    elif media['anime']:
+        mapping = load_mappings() if mappings is None else mappings
+        binding = bind_selected_episode({'tmdb_id': media['tmdb_id']}, {'season': season, 'episode': episode},
+                                        source, mapping)
+        if binding:
+            raw = json.dumps(mapping.get('tmdb_show:{}:s{}'.format(media['tmdb_id'], season)), sort_keys=True, separators=(',', ':')).encode()
+            absolute = AbsoluteEpisodeQuery(title=proof['matched_title'], **binding, mapping_sha256=hashlib.sha256(raw).hexdigest())
     if remaining() <= 0 or cancelled(): return unavailable('CANCELLED_OR_DEADLINE')
     def priority(candidate):
         return candidate_priority(candidate, family, anchor['selected']['torrent_path'].rsplit('/', 1)[-1],
-                                  catalog, season, episode, pair['absolute_episode'] if pair else None)
+                                  catalog, season, episode, absolute.absolute_episode if absolute else None)
     found = searcher.search_tv(proof['matched_title'], media['tmdb_id'], season, episode,
         absolute_query=absolute, cancelled=cancelled, budget=min(8.0, remaining()), candidate_priority=priority)
     evidence.update(searched=True, candidate_count=len(found.candidates), search_complete=found.complete)

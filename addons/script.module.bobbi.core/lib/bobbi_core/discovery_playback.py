@@ -10,7 +10,9 @@ import re
 import socket
 import time
 
-from bobbi_core.source_intent import checked_target_offset
+from bobbi_core.ledger import encode
+from bobbi_core.next_release import episode_id, window_target
+from bobbi_core.source_intent import checked_body
 
 STARTED = 'Window(10000).Property(bobbi_cinema_started)'
 SELECTED = 'Window(10000).Property(bobbi_cinema_selection)'
@@ -33,6 +35,46 @@ def _source_hash(value):
     if re.fullmatch('[A-Za-z2-7]{32}', value):
         return base64.b32decode(value.upper()).hex()
     return None
+
+
+def _matches_window(job):
+    payload = job['payload']
+    anchor = payload['anchor']
+    target = window_target(anchor['media'], payload['selection'], payload.get('target_offset', 1))
+    return bool(anchor['purpose'] == 'current' and target and episode_id(target) == job['media_id'])
+
+
+def owner_allows(job, read, scope):
+    """Ask the bound playback owner once, without sending a path or URL."""
+    try:
+        if not _matches_window(job):
+            return False
+        anchor = job['payload']['anchor']
+        media, selected, source = checked_body(anchor)
+        result = read(dict(operation='discovery_guard', account=dict(scope), request_id=anchor['request_id'],
+            media_id=episode_id(media), version_key=job['version_key'], source_info_hash=source,
+            selected_sha256=hashlib.sha256(encode(selected).encode()).hexdigest()))
+        return isinstance(result, dict) and result.get('allowed') is True
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def matches_current(row, guard):
+    """Called only by the resident owner, after it observes the actual item."""
+    from bobbi_core.preparation_client import playback_intent
+    if (row['account'] != guard.get('account') or row['account'].get('authenticated') is not True
+            or row.get('local_bt') or not guard.get('request_id')):
+        return False
+    intent = playback_intent(row['data'])
+    if not intent:
+        return False
+    if 'resource_id' in intent:
+        return (row.get('advance_request_id') == guard['request_id']
+                and all(intent[k] == guard.get(k) for k in ('media_id', 'version_key', 'source_info_hash')))
+    return (intent['request_id'] == guard['request_id'] == row['request_id']
+            and episode_id(intent['media']) == guard.get('media_id')
+            and intent['selected']['source_info_hash'] == guard.get('source_info_hash')
+            and hashlib.sha256(encode(intent['selected']).encode()).hexdigest() == guard.get('selected_sha256'))
 
 
 def admitted(job, replies):
@@ -62,9 +104,7 @@ def admitted(job, replies):
                 or (episode['season'], episode['episode']) != (media['season'], media['episode'])
                 or source_hash is None
                 or source_hash != anchor['selected']['source_info_hash']): return False
-        offset = checked_target_offset(job['payload'].get('target_offset', 1))
-        expected = 'tmdb:tv:{}:s{}:e{}'.format(media['tmdb_id'], media['season'], media['episode'] + offset)
-        return job['media_id'] == expected
+        return _matches_window(job)
     except (ValueError, KeyError, TypeError, AttributeError):
         return False
 

@@ -488,10 +488,37 @@ class StandardPlayback:
         worker.start()
         self.prepare_worker = worker
 
+    def _bound_url(self, row):
+        """Recheck the Kodi item and generation on both sides of the path read."""
+        from bobbi_platform.standard_subtitle_ui import request_id
+        if not row or row['state'] != 'playing' or not self.player.isPlayingVideo():
+            return None
+        request = row['request_id']
+        if self.bound != request or self.bound_epoch != row['generation'] or request_id(self.player) != request:
+            return None
+        url = self.player.getPlayingFile()
+        if (url and url == row['data']['url'].partition('|')[0] and request_id(self.player) == request
+                and self.session.current_request(request) and self.session.current is row):
+            return url
+
+    def _discovery_allowed(self, body):
+        """Only the currently observed, opted-in selection can search another pack."""
+        import xbmc
+        from bobbi_core.discovery_playback import matches_current
+        row = self.session.current
+        try:
+            return bool(row and row['state'] == 'playing' and row['progress_observed'] is not None
+                and not row.get('pending_stop') and self.host.check_profile()
+                and self.session.next_policy(True) is True and self.player.isPlaying()
+                and not self.session.paused()
+                and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
+                and self._bound_url(row) and matches_current(row, body))
+        except (RuntimeError, AttributeError, KeyError, TypeError, OSError, ValueError):
+            return False
+
     def _resource_snapshot(self):
         """Read the currently attached prepared file. Never grant a player command."""
         from hashlib import sha256
-        from bobbi_platform.standard_subtitle_ui import request_id
 
         unknown = {'state': 'unknown'}
         row = self.session.current
@@ -502,19 +529,11 @@ class StandardPlayback:
                 if row and row['state'] in ('submitted', 'playing'):
                     return unknown
                 return {'state': 'idle'}
-            if not row or row['state'] != 'playing' or not self.player.isPlayingVideo():
+            resource = (row.get('data') or {}).get('prepared_resource_id') if row else None
+            url = self._bound_url(row) if resource else None
+            if not url:
                 return unknown
-            request = row['request_id']
-            resource = row['data'].get('prepared_resource_id')
-            if (not resource or self.bound != request or self.bound_epoch != row['generation']
-                    or request_id(self.player) != request):
-                return unknown
-            url = self.player.getPlayingFile()
-            if (not url or url != row['data']['url'].partition('|')[0]
-                    or request_id(self.player) != request or not self.session.current_request(request)
-                    or self.session.current is not row):
-                return unknown
-            return dict(state='playing', request_id=request, resource_id=resource,
+            return dict(state='playing', request_id=row['request_id'], resource_id=resource,
                         url_sha256=sha256(url.encode('utf-8')).hexdigest())
         except (RuntimeError, AttributeError, TypeError, OSError, ValueError):
             return unknown
@@ -527,6 +546,8 @@ class StandardPlayback:
             return {} if self.player.isPlaying() else self.session.dispatch(body)
         if operation == 'resource_snapshot' and len(body) == 1:
             return self._resource_snapshot()
+        if operation == 'discovery_guard':
+            return {'allowed': self._discovery_allowed(body)}
         if operation == 'font_preflight_guard':
             row = self.session.current
             if (not row or row['state'] != 'selected' or row['request_id'] != body.get('request_id')
