@@ -20,6 +20,8 @@ RESOLVERS = (('dns.alidns.com', '223.5.5.5'), ('doh.pub', '1.12.12.12'))
 MAX_BYTES = 8 * 1024 * 1024
 _DNS_CACHE, _DNS_LOCK = {}, Lock()
 _SUCCESS_ROUTE = {}
+_API_HINT_FIRST = {}  # Ordering only. Never dial without a fresh alias answer.
+_API_HINT_LIMIT = 4
 
 
 class _HandshakeEOF(ssl.SSLEOFError):
@@ -52,7 +54,7 @@ class HTTPS(http.client.HTTPSConnection):
             raw = socket.create_connection((self.address or self.host, 443), timeout)
         try:
             if self.api_budget:
-                # Only the initial TCP dial has a shorter allowance.
+                # The shorter TCP allowance does not apply to TLS.
                 raw.settimeout(min(3, _guard(*self.api_budget)))
             # Verify the ORIGINAL DNS hostname, never the substituted address.
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
@@ -203,12 +205,18 @@ def resolve(host, deadline, cancelled, connect=HTTPS):
     raise MetadataError('DNS')
 
 
-def _forget_success(host, address):
+def _forget_success(host, address, hints):
     if address is not None:
         with _DNS_LOCK:
             current = _SUCCESS_ROUTE.get(host)
             if current and current[0] == address:
                 _SUCCESS_ROUTE.pop(host, None)
+            # Rotate once per failed batch, even when all four dials time out.
+            if hints and address == hints[0] and _API_HINT_FIRST.get(host, address) == address:
+                if len(hints) > 1:
+                    _API_HINT_FIRST[host] = hints[1]
+                else:
+                    _API_HINT_FIRST.pop(host, None)
 
 
 def _api_address_candidates(deadline, cancelled):
@@ -219,17 +227,15 @@ def _api_address_candidates(deadline, cancelled):
     except OSError:
         rows = ()
     _guard(deadline, cancelled)
-    addresses = []
+    addresses = {}
     for _, _, _, _, address in sorted(rows, key=lambda row: row[0] != socket.AF_INET):
         try:
             ip = ipaddress.ip_address(address[0])
         except ValueError:
             continue
-        if ip.is_global and not ip.is_multicast and str(ip) not in addresses:
-            addresses.append(str(ip))
-            if len(addresses) == 2:
-                break
-    return addresses
+        if ip.is_global and not ip.is_multicast:
+            addresses[str(ip)] = None
+    return list(addresses)
 
 
 def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, headers=None,
@@ -256,14 +262,28 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
     # A TLS-verified successful official address may be reused only inside its
     # DNS TTL. Don't pay the same known-bad system route for every poster.
     addresses, resolved, attempted = ([route[0], None] if route else [None]), False, set()
-    alternate = set()
+    alternate = []
+    dial_timeout = 3.
     api_get = parts.hostname == 'api.themoviedb.org' and method == 'GET' and body is None
 
     def official_hints():
+        nonlocal dial_timeout
         _guard(deadline, cancelled)
-        choices = [a for a in api_addresses(deadline, cancelled) if a not in attempted][:2]
-        _guard(deadline, cancelled)
-        alternate.update(choices)
+        fresh = api_addresses(deadline, cancelled)
+        remaining = _guard(deadline, cancelled)
+        choices = [a for a in fresh if a not in attempted]
+        with _DNS_LOCK:
+            first = _API_HINT_FIRST.get(parts.hostname)
+            if first in choices:
+                start = choices.index(first)
+                choices = choices[start:] + choices[:start]
+            else:
+                _API_HINT_FIRST.pop(parts.hostname, None)
+        choices = choices[:_API_HINT_LIMIT]
+        if len(choices) > 2:
+            # Share the old two 3s TCP allowances. TLS keeps its own timeout.
+            dial_timeout = min(6., remaining) / len(choices)
+        alternate.extend(choices)
         return choices
 
     last = 'CONNECT'
@@ -271,7 +291,7 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
         address = addresses.pop(0)
         attempted.add(address)
         remaining = _guard(deadline, cancelled)
-        timeout = min(1., remaining / 2) if api_get and address is None else min(3, remaining)
+        timeout = min(1., remaining / 2) if api_get and address is None else min(dial_timeout, remaining)
         connection = connect(parts.hostname, ip=address, timeout=timeout)
         if api_get and connect is HTTPS:
             connection.api_budget = deadline, cancelled
@@ -285,32 +305,33 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
             raw = receive(response, connection, deadline, cancelled)
             if 300 <= response.status < 400:
                 raise MetadataError('REDIRECT')
-            if address is not None and address not in alternate and 200 <= response.status < 300:
+            if address is not None and 200 <= response.status < 300:
                 with _DNS_LOCK:
                     cached = _DNS_CACHE.get(parts.hostname)
-                    if cached and cached[0] > time.monotonic() and address in cached[1]:
+                    if address in alternate:
+                        _API_HINT_FIRST[parts.hostname] = address
+                    elif cached and cached[0] > time.monotonic() and address in cached[1]:
                         _SUCCESS_ROUTE[parts.hostname] = (address, cached[0])
             return dict(status=response.status, headers=dict(response.getheaders()), body=raw,
                         route=('api-address-direct' if address in alternate else
                                'doh-direct' if address is not None else 'system-direct'))
         except _HandshakeEOF:
-            _forget_success(parts.hostname, address)
+            _forget_success(parts.hostname, address, alternate)
             _guard(deadline, cancelled)
             if api_get:
                 if not alternate:
                     addresses = official_hints()
-                    # Use a single bounded alternative, not an extra fan-out.
-                    # No numeric address is cached beyond its DNS lifetime.
+                    # Only one alias lookup. Do not add another DNS wave.
                     resolved = True
                 if addresses:
                     continue
             raise MetadataError('TLS') from None
         except ssl.SSLError:
-            _forget_success(parts.hostname, address)
+            _forget_success(parts.hostname, address, alternate)
             raise MetadataError('TLS') from None
         except MetadataError as error:
             if error.stage != 'CANCELLED':
-                _forget_success(parts.hostname, address)
+                _forget_success(parts.hostname, address, alternate)
             raise
         except (socket.gaierror, OSError, http.client.HTTPException) as error:
             _guard(deadline, cancelled)
@@ -318,7 +339,7 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
             # Only idempotent GET can be retried after a possibly sent request.
             if method != 'GET':
                 raise MetadataError(last) from None
-            _forget_success(parts.hostname, address)
+            _forget_success(parts.hostname, address, alternate)
             if (api_get and address is None and stage == 'CONNECT' and not alternate
                     and isinstance(error, (socket.timeout, TimeoutError)) and getattr(connection, 'sock', None) is None):
                 addresses = official_hints()

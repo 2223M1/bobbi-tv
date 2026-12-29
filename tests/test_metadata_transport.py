@@ -16,6 +16,11 @@ transport = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(transport)
 
 
+@pytest.fixture(autouse=True)
+def reset_api_hint_order(monkeypatch):
+    monkeypatch.setattr(transport, '_API_HINT_FIRST', {})
+
+
 def test_request_budget_is_nested_cancelable_and_thread_local():
     from concurrent.futures import ThreadPoolExecutor
     cancelled = [False]
@@ -167,6 +172,86 @@ def test_api_connect_timeout_tries_official_hint_before_doh_and_keeps_original_r
     assert hints == [101.6] and not transport._SUCCESS_ROUTE
 
 
+@pytest.mark.parametrize('budget,share,stage', [(12., 1.5, 'CONNECT'), (4., .75, 'TIMEOUT')])
+def test_api_hints_share_budget_rotate_and_only_prefer_a_fresh_answer(monkeypatch, budget, share, stage):
+    host = 'api.themoviedb.org'
+    a, b, c, d = '8.8.8.8', '1.1.1.1', '9.9.9.9', '8.8.4.4'
+    answer, good = [a, b, c, d, '1.0.0.1'], 'offline'
+    now, dials, lookups = [0.], [], []
+    monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(transport, '_SUCCESS_ROUTE', {})
+
+    def lookup(name, port, **kw):
+        lookups.append(name)
+        return [(socket.AF_INET, 1, 6, '', (ip, port)) for ip in answer]
+
+    monkeypatch.setattr(transport.socket, 'getaddrinfo', lookup)
+
+    class Attempt(Connection):
+        def __init__(self, name, ip=None, timeout=0):
+            assert name == host
+            self.ip, self.timeout = ip, timeout
+
+        def request(self, *args, **kwargs):
+            dials.append((self.ip, self.timeout))
+            if self.ip != good:
+                now[0] += self.timeout
+                raise socket.timeout()
+
+    def fetch():
+        dials.clear()
+        return transport.fetch('https://' + host + '/3/discover/tv', now[0] + budget, connect=Attempt,
+                               resolver=lambda *a: pytest.fail('no second DNS wave'))
+
+    with pytest.raises(transport.MetadataError, match=stage):
+        fetch()
+    assert dials == [(None, 1.), (a, share), (b, share), (c, share), (d, share)]
+    assert now[0] == min(budget, 7.)
+
+    good = d
+    assert fetch()['route'] == 'api-address-direct'
+    assert dials == [(None, 1.), (b, share), (c, share), (d, share)]
+    # The previous success can move beyond the first four DNS rows.
+    answer = [b, a, '1.0.0.1', c, d]
+    assert fetch()['status'] == 200
+    assert dials == [(None, 1.), (d, share)]
+    answer, good = [c, a, b], c
+    assert fetch()['status'] == 200
+    assert [ip for ip, _ in dials] == [None, c]
+    good = None  # Normal HTTPS recovered. Skip the alias lookup entirely.
+    assert fetch()['route'] == 'system-direct'
+    assert dials == [(None, 1.)]
+    assert lookups == ['api.tmdb.org'] * 4 and not transport._SUCCESS_ROUTE
+
+
+@pytest.mark.parametrize('stage', ['CANCELLED', 'TLS', 'REDIRECT'])
+def test_api_hints_stop_on_cancel_certificate_or_redirect(stage):
+    hints, dials = ['8.8.8.8', '1.1.1.1', '9.9.9.9', '8.8.4.4'], []
+
+    class Attempt(Connection):
+        def __init__(self, host, ip=None, timeout=0):
+            self.ip = ip
+
+        def request(self, *args, **kwargs):
+            dials.append(self.ip)
+            if len(dials) < 3 or stage == 'CANCELLED':
+                raise socket.timeout()
+            if stage == 'TLS':
+                raise ssl.SSLCertVerificationError()
+
+        def getresponse(self):
+            response = Response()
+            response.status = 302
+            return response
+
+    with pytest.raises(transport.MetadataError, match=stage):
+        transport.fetch('https://api.themoviedb.org/3/movie/1', time.monotonic() + 12,
+                        cancelled=lambda: stage == 'CANCELLED' and len(dials) == 3,
+                        connect=Attempt, api_addresses=lambda *a: hints,
+                        resolver=lambda *a: pytest.fail('terminal failure'))
+    assert dials == [None, *hints[:2]]
+
+
 @pytest.mark.parametrize('when', ['cancelled', 'expired', 'during_lookup'])
 def test_cancel_or_exhaustion_stops_api_recovery(monkeypatch, when):
     clock, stopped, attempts = [10.], [False], []
@@ -188,11 +273,12 @@ def test_cancel_or_exhaustion_stops_api_recovery(monkeypatch, when):
     assert attempts == [1]
 
 
-@pytest.mark.parametrize('mode', ['normal', 'timeout', 'bad_certificate', 'handshake_timeout',
+@pytest.mark.parametrize('mode', ['normal', 'timeout', 'fourth', 'bad_certificate', 'handshake_timeout',
                                   'first_handshake_timeout', 'offline'])
 def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_host(monkeypatch, mode):
     host = 'api.themoviedb.org'
     now, dns, dials, sni, sent, limits = [0.], [], [], [], [], []
+    hints = ('8.8.8.8', '1.1.1.1', '9.9.9.9', '8.8.4.4')
     monkeypatch.setattr(transport, '_SUCCESS_ROUTE', {})
     monkeypatch.setattr(transport, '_DNS_CACHE', {})
     monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: now[0]))
@@ -201,6 +287,8 @@ def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_
         assert name in (host, 'api.tmdb.org') and port == 443
         if name == host:
             return [(socket.AF_INET, 1, 6, '', (ip, 443)) for ip in ('192.0.2.1', '192.0.2.2', '192.0.2.3')]
+        if mode == 'fourth':
+            return [(socket.AF_INET, 1, 6, '', (ip, 443)) for ip in hints]
         return [(socket.AF_INET6, 1, 6, '', ('2606:4700:4700::1111', 443, 0, 0)),
                 (socket.AF_INET, 1, 6, '', ('8.8.8.8', 443))]
     peer = SimpleNamespace(settimeout=limits.append, close=lambda: None, sendall=sent.append,
@@ -212,7 +300,7 @@ def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_
         if mode not in ('normal', 'first_handshake_timeout') and ip == '192.0.2.1':
             now[0] += .35
             raise ConnectionRefusedError()
-        if ip == '192.0.2.2' or mode == 'offline':
+        if ip == '192.0.2.2' or mode == 'offline' or (mode == 'fourth' and ip in hints[:3]):
             now[0] += timeout
             raise socket.timeout()
         return peer
@@ -230,7 +318,7 @@ def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_
     monkeypatch.setattr(context, 'wrap_socket', establish)
     monkeypatch.setattr(transport.ssl, 'create_default_context', lambda: context)
     def request():
-        return transport.fetch('https://' + host + '/3/discover/movie?page=2', 6.,
+        return transport.fetch('https://' + host + '/3/discover/movie?page=2', 12. if mode == 'fourth' else 6.,
                                resolver=lambda *a: pytest.fail('no extra DNS wave'))
     if mode in ('bad_certificate', 'handshake_timeout', 'first_handshake_timeout', 'offline'):
         with pytest.raises(transport.MetadataError, match='TIMEOUT' if mode == 'offline' else 'TLS'):
@@ -248,7 +336,10 @@ def test_api_multiple_system_ips_share_one_dial_and_tls_still_uses_the_original_
     else:
         assert dns == [host, 'api.tmdb.org']
         assert dials[:2] == [('192.0.2.1', 1.), ('192.0.2.2', .65)]
-        assert dials[2:] == [('8.8.8.8', 3.)] + ([('2606:4700:4700::1111', 2.)] if mode == 'offline' else [])
+        if mode == 'fourth':
+            assert dials[2:] == [(ip, 1.5) for ip in hints]
+        else:
+            assert dials[2:] == [('8.8.8.8', 3.)] + ([('2606:4700:4700::1111', 2.)] if mode == 'offline' else [])
     assert sni == ([] if mode == 'offline' else [host])
     assert not transport._SUCCESS_ROUTE
 
@@ -313,9 +404,10 @@ def test_only_a_closed_pre_http_handshake_tries_public_api_addresses(monkeypatch
         return conn if ip is None else Connection()
     def lookup(server, port, **kw):
         assert (server,port) == ('api.tmdb.org',443)
-        return [(0,0,0,'',(ip,port)) for ip in ('127.0.0.2','::1','224.0.0.1','8.8.8.8','8.8.8.8','1.1.1.1','9.9.9.9')]
+        rows = ('127.0.0.2','::1','224.0.0.1','8.8.8.8','8.8.8.8','1.1.1.1','9.9.9.9','8.8.4.4')
+        return [(0,0,0,'',(ip,port)) for ip in rows]
     monkeypatch.setattr(transport.socket, 'getaddrinfo', lookup)
-    assert transport._api_address_candidates(time.monotonic()+2,lambda:False) == ['8.8.8.8','1.1.1.1']
+    assert transport._api_address_candidates(time.monotonic()+2,lambda:False) == ['8.8.8.8','1.1.1.1','9.9.9.9','8.8.4.4']
     result = transport.fetch('https://'+host+'/3/movie/1',time.monotonic()+2,
         connect=connect, resolver=lambda *a: pytest.fail('one bounded recovery only'))
     assert result['status'] == 200 and result['route'] == 'api-address-direct'
