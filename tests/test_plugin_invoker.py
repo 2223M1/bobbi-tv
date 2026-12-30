@@ -528,8 +528,9 @@ def public_page(host):
     assert host.directory['Bobbi.FirstCard'] != visit
     assert host.invoke(rail) == first and 'Bobbi.FirstCard' not in host.directory
 
-    for query in (WALL+'&text=private', WALL+'&page=2', WALL+'&rail=popular_tv&revision=',
-                  WALL+'&rail=popular_movies&revision=3', SEARCH):
+    assert not host.invoke(WALL+'&rail=popular_movies&revision=3')
+    assert len(host.ended) == 1 and not host.ended[0]['succeeded']
+    for query in (WALL+'&text=private', WALL+'&page=2', WALL+'&rail=popular_tv&revision=', SEARCH):
         from lib.public_page import capture
         assert capture(['plugin://plugin.video.bobbi/', '12', '?'+query]) is None
     for field, change in (('poster', 'http://127.0.0.1:10001/secret'),

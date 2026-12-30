@@ -67,32 +67,30 @@ def _fits(cards, content):
 
 
 class Page:
-    def __init__(self, page, shelf, monitor=None):
-        import xbmc
-        import xbmcgui
+    def __init__(self, page, shelf, monitor, window, visit):
         from bobbi_platform.paths import ProfileBinding
         self.key, self.content, self.label, self.next = page
         self.shelf = shelf
-        self.monitor = monitor or xbmc.Monitor()
-        self.window = xbmcgui.Window(10000)
+        self.monitor, self.window = monitor, window
         self.binding = ProfileBinding()
         import hashlib
         self.profile = hashlib.sha256(os.fsencode(self.binding.root_name())).hexdigest()
         self.slot = Keys.PUBLIC_PREFIX + self.key
-        self.stamp = self._stamp()
+        self.stamp = self._stamp(visit)
         self.cards = []
 
-    def _stamp(self):
+    def _stamp(self, visit):
         import xbmc
-        return (self.window.getProperty(Keys.PUBLIC_VISIT), self.profile,
-                self.window.getProperty(Keys.revision_key(self.key)),
+        return (visit, self.profile, self.window.getProperty(Keys.revision_key(self.key)),
                 xbmc.getLanguage(xbmc.ISO_639_1))
 
     def current(self):
-        return (bool(self.stamp[0]) and self.binding.is_current()
-                and not self.monitor.abortRequested()
-                and self.window.getProperty('Bobbi.CancelRead') != 'true'
-                and self.stamp == self._stamp())
+        try:
+            return (self.binding.is_current() and not self.monitor.abortRequested()
+                    and self.window.getProperty('Bobbi.CancelRead') != 'true'
+                    and self.stamp == self._stamp(self.window.getProperty(Keys.PUBLIC_VISIT)))
+        except _MISS:
+            return False
 
     def add(self, display):
         import xbmcgui
@@ -145,36 +143,43 @@ def cached_shelves(window, monitor):
         if monitor.abortRequested() or window.getProperty(Keys.PUBLIC_VISIT) != visit:
             break
         if not xbmc.getCondVisibility(f'Skin.HasSetting(BobbiHideRail_{spec[0]})'):
-            yield Page(spec, True, monitor)
+            yield Page(spec, True, monitor, window, visit)
 
 
 def capture(argv):
-    """Fail closed on additional selectors, changed revisions, other skins or scripts."""
-    try:
-        if len(argv) < 3 or argv[0] != _PREFIX[:-1] or int(argv[1]) < 0 or not argv[2].startswith('?'):
-            return
-        query, _, params = argv[2][1:].partition('&rail=')
-        spec = _PAGES.get(query)
-        if not spec:
-            return
-        import xbmc
-        import xbmcgui
-        if xbmc.getSkinDir() != 'skin.bobbi.cinema' or not xbmcgui.Window(10000).getProperty(Keys.PUBLIC_VISIT):
-            return
-        page = Page(spec, bool(params))
-        if argv[2] != '?' + query and params != f'{page.key}&revision={page.stamp[2]}':
-            return
-        # A revoked invocation must still end its directory. It cannot fall
-        # through to a second profile or a Monitor created after AbortNotify.
-        return page
-    except _MISS:
+    """Unrelated routes may fall through. A superseded visit must finish here."""
+    if len(argv) < 3 or argv[0] != _PREFIX[:-1] or not argv[1].isdecimal() or not argv[2].startswith('?'):
         return
+    query, rail, params = argv[2][1:].partition('&rail=')
+    spec = _PAGES.get(query)
+    if not spec or rail and not params.startswith(spec[0] + '&revision='):
+        return
+    import xbmc
+    import xbmcgui
+    if xbmc.getSkinDir() != 'skin.bobbi.cinema':
+        return
+    monitor, window = xbmc.Monitor(), xbmcgui.Window(10000)
+    visit = window.getProperty(Keys.PUBLIC_VISIT)
+    if not visit:
+        return
+    page = Page(spec, bool(rail), monitor, window, visit)
+    if rail and params != f'{page.key}&revision={page.stamp[2]}':
+        raise ValueError('PUBLIC_RAIL_CHANGED')
+    return page
 
 
-def serve(page, handle):
+def serve(argv):
     """On a genuine miss the normal route keeps this page and its original visit."""
-    from lib.utils.kodi.directory_focus import delivery, finish_results
     import xbmcplugin
+    from lib.utils.kodi.directory_focus import delivery, finish_results
+    try:
+        page = capture(argv)
+    except _MISS:
+        delivery(xbmcplugin, int(argv[1]), lambda: False, lambda: True).finish()
+        return True, None
+    if not page:
+        return False, None
+    handle = int(argv[1])
     rows = None
     if page.current():
         try:
@@ -182,7 +187,7 @@ def serve(page, handle):
         except _MISS:
             pass
         if not rows and page.current():
-            return False
+            return False, page
     listing = delivery(xbmcplugin, handle, page.current, page.monitor.abortRequested, probe=not page.shelf)
     if rows and not listing.cancelled(boundary=True):
         xbmcplugin.setContent(handle, page.content)
@@ -191,4 +196,4 @@ def serve(page, handle):
         listing.publish(rows, completion=None if page.shelf else lambda: finish_results(handle))
     else:
         listing.finish()
-    return True
+    return True, None
