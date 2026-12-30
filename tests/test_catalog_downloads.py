@@ -14,7 +14,7 @@ import pytest
 
 from bobbi_core.file_ref import from_selected
 from bobbi_core.preparation_host import Lease, PreparationHost, ScopedProvider, configuration, downloads_enabled
-from bobbi_platform import catalog_downloads as downloads
+from bobbi_platform import catalog_downloads as downloads, catalog_ui
 from bobbi_platform.host import Host
 from test_catalog_saved_views import create, database, views
 from test_media_library_index import command
@@ -216,6 +216,36 @@ def test_idle_turn_resumes_without_reenumerating_committed_children(case, monkey
     assert len(case.host.catalog.index.query(case.drive.expected)['items']) == 3
 
 
+def test_idle_hint_stays_with_latest_scan_of_its_own_directory(case, monkeypatch):
+    monkeypatch.setattr(downloads, 'PAGES', 1)
+    case.rows[ROOT] = [entry(ROOT + '/%d.mkv' % i, i) for i in range(100, 121)]
+    tick(case)
+    owner, expected = case.host.catalog, case.drive.expected
+    [cloud] = owner.dispatch('catalog_sources', dict(expected=expected))['items']
+    # A newer manual task on an identically named folder cannot take over the hint.
+    manual = owner.dispatch('catalog_add', dict(expected=expected, name=cloud['name'], parent='43'))['source_id']
+    task = owner.index.start(manual, expected)
+    owner.index.finish(task, 'failed', 'PAN_BUDGET_EXHAUSTED')
+    sources = {r['id']: r for r in owner.dispatch('catalog_sources', dict(expected=expected))['items']}
+    paused = sources[cloud['id']]
+    assert '空闲时自动续扫' in catalog_ui.source_status(paused)
+    assert '请重新扫描' in catalog_ui.source_status(sources[manual])
+    assert paused['observation'] == dict(coverage='partial', availability='unverified',
+        latest_state='interrupted', recheck_required=True, indexed_count=20, scan_hint='SCAN_IDLE_PAUSED',
+        counts=dict(pages=1, scanned=20, discovered=20))
+    assert 'scan_hint' not in sources[manual]['observation']
+    assert 'scan_hint' not in owner.source_observation(dict(expected, epoch=expected['epoch'] + 1), cloud['id'])
+    assert tick(case)['result_summary'] == 'SCAN_RESUMED_PARTIAL'
+    checked = owner.source_observation(expected, cloud['id'])
+    assert checked['scan_hint'] == 'SCAN_RESUMED_PARTIAL' and checked['indexed_count'] == 21
+    assert checked['recheck_required'] and checked['coverage'] == 'partial'
+    task = owner.index.start(cloud['id'], expected)
+    assert 'scan_hint' not in owner.source_observation(expected, cloud['id'])
+    owner.index.finish(task, 'interrupted', 'SERVICE_RESTART')
+    stopped = owner.source_observation(expected, cloud['id'])
+    assert 'scan_hint' not in stopped and '请重新扫描' in catalog_ui.source_status(dict(observation=stopped))
+
+
 @pytest.mark.parametrize('bad', ['forbidden', 'no_id', 'wrong_id', 'directory', 'empty', 'oversized', 'sha1'])
 def test_skipped_items_preserve_unseen_members_and_admit_valid_siblings(case, bad):
     tick(case)
@@ -280,6 +310,8 @@ def test_resumed_same_name_directory_replacement_is_rejected(case, monkeypatch):
     case.rows[ROOT][1]['file_id'] = '999'
     assert tick(case)['result_summary'] == 'CATALOG_AUTHORITY_CHANGED'
     assert ROOT + '/B' not in case.visits
+    [source] = case.host.catalog.dispatch('catalog_sources', dict(expected=case.drive.expected))['items']
+    assert '核对账号和目录权限' in catalog_ui.source_status(source)
 
 
 def test_one_local_page_per_checkpoint_and_one_cd2_call_per_directory(case, monkeypatch):

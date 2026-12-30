@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from bobbi_platform import catalog_ui, cloud_hub
+from bobbi_platform import catalog_ui, cloud_hub, i18n
 
 
 @pytest.fixture
@@ -51,6 +51,39 @@ def test_native_observer_shows_requested_then_confirmed_cancel_without_inventing
     assert '已扫描 7 / 已发现 2' in observer.messages[1][1]
     assert all('%' not in str(message) for message in observer.messages)
     assert observer.closed and not any(action=='catalog_cancel' for _,action,_ in observer.calls)
+
+
+@pytest.mark.parametrize('locale', ['zh_cn', 'en_gb'])
+@pytest.mark.parametrize('reason,state,zh,en', [
+    ('SCAN_IDLE_PAUSED', 'interrupted', '空闲时自动续扫', 'Resumes when idle'),
+    ('SCAN_RESUMED_PARTIAL', 'interrupted', '已分批核对', 'Checked in batches'),
+    ('ACCOUNT_REVOKED', 'interrupted', '核对账号', 'Check account'),
+    ('CATALOG_AUTHORITY_CHANGED', 'failed', '核对账号', 'Check account'),
+], ids=['idle', 'resumed', 'revoked', 'changed'])
+def test_scan_guidance_matches_source_job_and_live_view(observer, monkeypatch, locale, reason, state, zh, en):
+    monkeypatch.setattr(i18n, 'current_locale', lambda: locale)
+    label = en if locale == 'en_gb' else zh
+    snapshot = job(state)
+    snapshot['items'][0]['result_summary'] = reason
+    expected = dict(observer.expected, provider='115')
+    observation = dict(latest_state=state, scan_hint=reason, coverage='partial', recheck_required=True)
+    card = catalog_ui.source_status(dict(observation=observation))
+    menus, messages, choices = [], [], iter([0, -1])
+    dialog = SimpleNamespace(select=lambda title, rows: menus.append(rows) or next(choices),
+                             ok=lambda title, message: messages.append(message))
+    context = SimpleNamespace(require_current=lambda: None), lambda *a, **kw: snapshot
+    catalog_ui._jobs(dialog, expected, context)
+    observer.responses = [snapshot]
+    catalog_ui._watch_jobs(expected)
+    for line in (card, menus[0][0], messages[0], observer.messages[1][1]):
+        assert label in line and reason not in line
+        if reason in ('SCAN_IDLE_PAUSED', 'SCAN_RESUMED_PARTIAL'):
+            assert all(word not in line for word in ('已中断', '重新扫描', 'Interrupted', 'Rescan'))
+        if reason != 'SCAN_IDLE_PAUSED':
+            assert '自动' not in line and 'when idle' not in line
+    offline = catalog_ui.source_status(dict(observation=dict(observation, availability='source_unavailable')))
+    assert offline.startswith(('来源离线', 'Source offline')) and label not in offline
+    assert 'rescan' not in offline.lower() and '重扫' not in offline
 
 
 def test_return_closes_only_observer_not_background_task(observer):

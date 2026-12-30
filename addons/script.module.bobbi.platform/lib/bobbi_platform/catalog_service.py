@@ -235,14 +235,18 @@ class CatalogService:
     def source_observation(self, expected, source_id):
         observation = self.index.source_observation(expected, source_id)
         latest = observation.pop('latest_job')
-        # Full task identities/reasons/cancellation remain on the existing job
-        # routes. Source cards need only this small, consistent summary.
+        # Only expose hints that change the next action, from this directory's
+        # scoped result. Task identity and diagnostics stay on the jobs route.
         observation.pop('present_count')
         observation.pop('absent_count')
         observation['latest_state'] = latest['state'] if latest else 'none'
         observation['counts'] = latest['counts'] if latest else dict(pages=0, scanned=0, discovered=0)
         if latest and latest['cancel_requested'] and latest['state'] in ('queued', 'running'):
             observation['latest_state'] = 'cancel_requested'
+        if latest and latest['state'] in ('interrupted', 'failed'):
+            reason = latest['result_summary']
+            if reason in ('SCAN_IDLE_PAUSED', 'SCAN_RESUMED_PARTIAL', 'ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
+                observation['scan_hint'] = reason
         return observation
 
     def _guard(self, expected):

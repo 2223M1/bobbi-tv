@@ -6,7 +6,8 @@ import time
 from .i18n import action_labels
 from .runtime import call
 
-LABELS = {'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
+LABELS = {'none': '尚未扫描', 'cancel_requested': '已请求取消，等待后台确认',
+          'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
           'interrupted': '已中断', 'failed': '未完成', 'canceled': '已取消',
           'unmatched': '待匹配', 'ambiguous': '身份不明确', 'proposed': '文件名建议',
           'confirmed': '人工确认', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '结果待核对',
@@ -15,6 +16,12 @@ PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
 SEGMENT_LABELS = {'intro': '片头', 'recap': '回顾', 'outro': '片尾', 'credits_scene': '彩蛋'}
 SCAN_REASONS = {
     'SCAN_IDLE_PAUSED': '已保留本轮进度，空闲时继续核对云下载目录。',
+    'SCAN_RESUMED_PARTIAL': '扫描期间目录可能有变化。本轮未见的文件仍保留在片库中。',
+    'PAN_BUDGET_EXHAUSTED': '已达到单次扫描上限。请重新扫描以继续核对目录。',
+    'SERVICE_STOPPED': '扫描服务已停止，已有记录保留。服务恢复后可重新扫描。',
+    'SERVICE_RESTART': '扫描服务曾重启，已有记录保留。可重新扫描以核对目录。',
+    'ACCOUNT_REVOKED': '账号已切换或授权已失效。请确认登录和访问权限后重新扫描。',
+    'CATALOG_AUTHORITY_CHANGED': '账号或目录已变化。请确认仍能访问原目录后重新扫描。',
     'SCAN_ITEMS_SKIPPED': '已收录可核验的文件。部分条目无法读取或核验，保留原片库记录。',
     'PROFILE_CHANGED': '用户配置已切换，旧任务已停止；原片库的已提交记录保留。',
     'CATALOG_NETWORK_INCOMPLETE': '网络目录未提供完整直接子项列表，未推断删除。原文件浏览仍可用。',
@@ -26,6 +33,21 @@ SCAN_REASONS = {
 }
 
 
+def _scan_hint(state, reason):
+    if state == 'interrupted':
+        if reason == 'SCAN_IDLE_PAUSED':
+            return _t(None, '已暂停，空闲时自动续扫', 'Paused · Resumes when idle')
+        if reason == 'SCAN_RESUMED_PARTIAL':
+            return _t(None, '已分批核对，保留旧记录', 'Checked in batches · Previous records kept')
+    if state in ('interrupted', 'failed') and reason in ('ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
+        return _t(None, '请核对账号和目录权限后重扫', 'Check account and folder access, then rescan')
+    return ''
+
+
+def _scan_label(row):
+    return _scan_hint(row['state'], row.get('result_summary')) or _lbl(row['state'])
+
+
 def source_status(source):
     """One bounded source observation; task details still use the existing jobs UI."""
     observation = source.get('observation') or {}
@@ -33,15 +55,17 @@ def source_status(source):
         return ''
     state = observation.get('latest_state', 'none')
     counts = observation.get('counts') or {}
-    lines = [{'none': _t(None, '尚未扫描', 'Not scanned'), 'cancel_requested': _t(None, '已请求取消，等待后台确认', 'Cancel requested, awaiting confirmation')}.get(state, _lbl(state))]
+    offline = observation.get('availability') == 'source_unavailable'
+    hint = '' if offline else _scan_hint(state, observation.get('scan_hint'))
+    lines = [hint or _lbl(state)]
     if observation.get('coverage') == 'partial':
         lines.append(_t(None, '部分结果', 'Partial results'))
     if state != 'none':
-        lines.append(_t(None, '已扫描 %s 项 / 发现 %s 文件 · 已收录 %s', 'Scanned %s / Found %s files · Indexed %s') % (
+        lines.append(_t(None, '本次扫描 %s 项 / 发现 %s 文件 · 累计收录 %s', 'Scanned %s / Found %s files this time · %s indexed in total') % (
             counts.get('scanned', 0), counts.get('discovered', 0), observation.get('indexed_count', 0)))
-    if observation.get('availability') == 'source_unavailable':
-        lines.append(_t(None, '来源离线，保留整理记录', 'Source offline, records kept'))
-    elif observation.get('recheck_required') and state not in ('none', 'queued', 'running', 'cancel_requested'):
+    if offline:
+        lines.insert(0, _t(None, '来源离线，保留整理记录', 'Source offline, records kept'))
+    elif not hint and observation.get('recheck_required') and state not in ('none', 'queued', 'running', 'cancel_requested'):
         lines.append(_t(None, '请重新扫描以更新文件状态', 'Rescan to update file status'))
     return ' · '.join(lines)
 
@@ -668,7 +692,7 @@ def _jobs(dialog, expected, context=None):
             dialog.ok(_t(None, '暂无后台任务', 'No Background Tasks'), _t(None, '尚未提交目录扫描。', 'No folder scans have been submitted yet.'))
             return
         choice = dialog.select(_t(32086, '扫描任务', 'Scan Tasks'), [
-            _t(None, '%s · 已扫描 %d / 已发现 %d%s', '%s · Scanned %d / Discovered %d%s') % (_lbl(r['state']),
+            _t(None, '%s · 已扫描 %d / 已发现 %d%s', '%s · Scanned %d / Discovered %d%s') % (_scan_label(r),
                 r['counts']['scanned'], r['counts']['discovered'], _t(None, ' · 正在取消', ' · Cancelling') if r['cancel_requested'] and r['state'] in ('queued', 'running') else '')
             for r in rows] + ([_t(None, '下一页', 'Next Page')] if result['next_offset'] is not None else []) + [_t(None, '实时查看本页任务（最长 2 分钟）', 'Watch Current Page Live (up to 2 min)')])
         binding.require_current()
@@ -684,7 +708,7 @@ def _jobs(dialog, expected, context=None):
         if row['state'] in ('running', 'queued') and dialog.yesno(_t(None, '请求取消扫描？', 'Request Scan Cancellation?'), _t(None, '仅停止本次扫描，已有索引和云端文件保留；后台确认停止后才会显示已取消。', 'Stops only this scan while keeping existing index and cloud files; shows Cancelled once confirmed by the worker.')):
             invoke('catalog_cancel', task_id=row['task_id'])
         else:
-            dialog.ok(_t(None, '任务状态', 'Task Status'), _lbl(row['state']) + '\n' +
+            dialog.ok(_t(None, '任务状态', 'Task Status'), _scan_label(row) + '\n' +
                       _reason_lbl(row['result_summary']))
 
 
@@ -736,7 +760,7 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
                 lines = []
                 for row in rows:
                     counts = row.get('counts') or {}
-                    state = (_prep_lbl(row['state']) if kind == 'preparation' else _lbl(row['state']))
+                    state = _prep_lbl(row['state']) if kind == 'preparation' else _scan_label(row)
                     if row.get('cancel_requested') and row['state'] in ('queued', 'running'):
                         state += _t(None, ' · 已请求取消，等待后台确认', ' · Cancel requested, awaiting confirmation')
                     lines.append(_t(None, '%s · 阶段 %s（不自动重试未知结果）', '%s · Stage %s (no automatic retry)') % (state, row.get('stage', 'unknown')) if kind == 'preparation' else
@@ -786,7 +810,7 @@ def manage_sources(expected, dialog, context=None):
         return open_library(dialog)
     sources = invoke('catalog_sources')['items']
     selected = dialog.select(_t(None, '索引来源（新增来源请在原文件目录操作）', 'Indexed Sources (add new folders while browsing files)'),
-        [plain_label(row['name']) + ('\n' + source_status(row) if source_status(row) else '') for row in sources])
+        ['\n'.join(filter(None, (plain_label(row['name']), source_status(row)))) for row in sources])
     if not 0 <= selected < len(sources):
         return
     source = sources[selected]
@@ -853,10 +877,12 @@ def manage(scope_check=None):
 
 
 LABELS_EN = {
+    'none': 'Not scanned',
+    'cancel_requested': 'Cancel requested, awaiting confirmation',
     'queued': 'Queued',
     'running': 'Scanning',
     'completed': 'Completed',
-    'interrupted': 'Interrupted, can rescan',
+    'interrupted': 'Interrupted',
     'failed': 'Incomplete',
     'canceled': 'Cancelled',
     'unmatched': 'Unmatched',
@@ -872,6 +898,14 @@ LABELS_EN = {
 PREPARATION_LABELS_EN = dict(LABELS_EN, running='Preparing', completed='Prepared')
 SEGMENT_LABELS_EN = {'intro': 'Intro', 'recap': 'Recap', 'outro': 'Outro', 'credits_scene': 'Stinger'}
 SCAN_REASONS_EN = {
+    'SCAN_IDLE_PAUSED': 'Progress saved. Cloud Downloads will be checked again when idle.',
+    'SCAN_RESUMED_PARTIAL': 'The folder may have changed during the scan. Files not seen this time remain in the library.',
+    'PAN_BUDGET_EXHAUSTED': 'This scan reached its limit. Rescan to continue checking the folder.',
+    'SERVICE_STOPPED': 'The scan service stopped. Previous records were kept. Rescan when the service is available.',
+    'SERVICE_RESTART': 'The scan service restarted. Previous records were kept. Rescan to check the folder.',
+    'ACCOUNT_REVOKED': 'The account changed or access expired. Check your sign-in and permissions before rescanning.',
+    'CATALOG_AUTHORITY_CHANGED': 'The account or folder changed. Check access to the original folder before rescanning.',
+    'SCAN_ITEMS_SKIPPED': 'Verified files were indexed. Earlier records were kept for files that could not be checked.',
     'PROFILE_CHANGED': 'Profile switched and previous task stopped; committed records in the original library are kept.',
     'CATALOG_NETWORK_INCOMPLETE': 'Network folder did not return a complete child listing; no deletions inferred.',
     'CATALOG_NETWORK_METADATA_REQUIRED': 'Network folder lacked file size or exact mtime; no deletions inferred.',
