@@ -840,7 +840,6 @@ def test_stock_host_handoff_reports_only_the_observed_file_and_clock(plugin, emb
     """The directory runs in its own interpreter thread. Only Host.tick drives the owner."""
     import importlib.util
     from pathlib import Path
-    import sys
 
     env = emby_env
     detail = env.srv.items['ua', '1001']
@@ -872,9 +871,12 @@ def test_stock_host_handoff_reports_only_the_observed_file_and_clock(plugin, emb
 
     monkeypatch.setattr(plugin.module.xbmc, 'Player', Player)
     monkeypatch.setattr(plugin.module.xbmc, 'getCondVisibility', lambda _: False, raising=False)
-    monkeypatch.setitem(sys.modules, 'lib.services.next_episode_summary', SimpleNamespace(
-        Display=lambda _: SimpleNamespace(clear=lambda: None, publish=lambda _: None)))
-    path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/services/standard_playback.py'
+    root = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'
+    monkeypatch.syspath_prepend(str(root))
+    from lib.services import next_episode_summary
+    monkeypatch.setattr(next_episode_summary, 'Display',
+                        lambda _: SimpleNamespace(clear=lambda: None, publish=lambda _: None))
+    path = root / 'lib/services/standard_playback.py'
     spec = importlib.util.spec_from_file_location('test_stock_owned_session', path)
     stock = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(stock)

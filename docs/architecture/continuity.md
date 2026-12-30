@@ -16,6 +16,12 @@
 4. **预告只读。** `standard_session` 区分已准备、需选择、暂不可用、确认结束。提示不抢焦点，暂停、跳转或打开菜单时让开。播放菜单只接受当前窗口与当前播放的操作。连续计数在接棒的文件实际起播后增加。
 5. **真正交接。** 自然片尾才允许 `standard_playback.open_next` 再次核对档案、账号、版本、文件、开关与取消状态。115 在最终核验时取得本次可用的播放地址，按当前视频重新选择字幕。Kodi 播放列表和窗口属性都不能替代该次核验。
 
+## 末章与下一集预告
+
+开启提示后，预告最早在用户设定的时间或百分比出现。影片有章节时，还要等画面到达末章。播放器先用实际播放时间核对 [Kodi 的章节刻度](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L692-L706)。缺少完整刻度时再读[当前章和总章数](https://github.com/xbmc/xbmc/blob/21.3-Omega/xbmc/guilib/guiinfo/PlayerGUIInfo.cpp#L183-L188)。若当前版本另有服务器章节或片尾标记，两边取较晚的起点。没有可用信息时沿用用户设定。
+
+例如一集长 1000 秒，用户选择提前 50 秒提示，片尾字幕从第 960 秒开始，彩蛋另列一章从第 996 秒开始。预告等到第 996 秒才显示剩余 4 秒。倒退回片尾字幕时预告收起。章节只能推迟显示，不能触发跳转、保存已看完或提前播放下一集。
+
 ## 同包的评论音轨
 
 有的蓝光合集只在个别集数附带 AAC 评论音轨。原厂没有 ffprobe 时，`matroska_pack` 复用资格核验已经读过的轨道头，核对 HEVC 编码信息、帧率和主 FLAC 音轨。只有明确标注为评论的附加音轨才能参与这种比较。不会为此多取视频数据。
@@ -27,4 +33,4 @@
 - 改文件解析时跑 `test_pack_source_intent.py` 和 `test_web_episode_packs.py`，覆盖菜单、错集、多版本、英文时间集名和跨季。
 - 改同包音画判断时跑 `test_matroska_pack.py` 和 `test_matroska_pack_continuity.py`，核对额外音轨、视频参数、数据缺失、快照重开和不同来源。
 - 改队列时跑 `test_same_pack_preparation.py`、`test_115_retired_pack.py` 和 `test_prepared_projection_limits.py`，核对启动恢复、晚到的历史请求与删除重选。
-- 改交接和菜单时跑 `test_115_advance_handoff.py`、`test_next_episode_prompt.py`、`test_episode_handoff_binding.py` 和 `test_torrent_seek.py`。真机核对新文件进度、字幕、手动停止、快速换源和自然片尾。按钮响应只能证明输入已送达。
+- 改交接和菜单时跑 `test_115_advance_handoff.py`、`test_next_episode_prompt.py`、`test_chapter_upnext.py`、`test_episode_handoff_binding.py` 和 `test_torrent_seek.py`。真机核对新文件进度、字幕、手动停止、快速换源和自然片尾。按钮响应只能证明输入已送达。

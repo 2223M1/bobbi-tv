@@ -473,7 +473,7 @@ class StandardPlayback:
     def __init__(self, host):
         import xbmc
         self.host = host
-        from lib.services.next_episode_summary import Display
+        from lib.services.next_episode_summary import Display, LastChapter
         self.next_display = Display('standard')
         self.next_display.clear()
         self.closed = False
@@ -497,7 +497,7 @@ class StandardPlayback:
         self.history = HistoryWriter(host.report, profile_root=getattr(host, 'plugin_root', None))
         self.session = StandardSession(getattr(host, 'playback_accounts', host.accounts), history=self.history.save,
             next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
-            next_prompt=_next_prompt,
+            next_prompt=_next_prompt, next_chapters=LastChapter(self),
             paused=lambda: xbmc.getCondVisibility('Player.Paused'),
             observer=getattr(host, 'notify_playback_event', None), trace=_trace_bt)
         parent = self

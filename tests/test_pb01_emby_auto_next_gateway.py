@@ -373,9 +373,10 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         ListItem=ListItem,
     ))
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=lambda *a: None))
-    monkeypatch.setitem(sys.modules, 'lib.services.next_episode_summary', SimpleNamespace(
-        Display=lambda *a: SimpleNamespace(clear=lambda: None, publish=lambda *a: None),
-    ))
+    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
+    from lib.services import next_episode_summary
+    monkeypatch.setattr(next_episode_summary, 'Display',
+                        lambda _: SimpleNamespace(clear=lambda: None, publish=lambda _: None))
 
     # Avoid real HistoryWriter thread touching disk during this focused contract test.
     monkeypatch.setattr(std_mod, 'HistoryWriter', lambda *a, **kw: SimpleNamespace(save=lambda *_: True, close=lambda: None))
