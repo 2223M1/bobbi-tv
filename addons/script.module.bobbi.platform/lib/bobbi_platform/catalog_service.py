@@ -872,6 +872,14 @@ class CatalogService:
             with self.lock:
                 self.operation = None
 
+    def _observe(self, expected, read):
+        # The caller checked the owner at entry. Reads of the local index do
+        # not grant a file, change state or need the scanner's write lock.
+        result = read()
+        self._profile()
+        self._guard(expected)
+        return result
+
     def dispatch(self, action, body):
         self._profile()
         if action == 'catalog_wall' and set(body) <= {'query', 'cursor', 'limit', 'stamp'}:
@@ -885,6 +893,7 @@ class CatalogService:
             return self.mounted.dispatch(action, body)
         expected = self._guard(body.get('expected'))
         args = {key: value for key, value in body.items() if key != 'expected'}
+        read = self._observe if expected['provider'] in dict(SERVER_PROVIDERS) else self.pans.accounts.run_if_current
         descriptors = {
             'catalog_holdings': ({'identities'}, self.index.holdings),
             'catalog_parent': ({'parent_id'}, self.index.parent_descriptor),
@@ -894,9 +903,9 @@ class CatalogService:
             fields, method = descriptors[action]
             if set(args) != fields:
                 raise ValueError('CATALOG_ACTION_INVALID')
-            return self.pans.accounts.run_if_current(expected, lambda: method(expected, **args))
+            return read(expected, lambda: method(expected, **args))
         if action == 'catalog_manual_records' and set(args) <= {'file_ids', 'offset', 'limit', 'projection_revision'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.manual_records(expected, **args))
+            return read(expected, lambda: self.index.manual_records(expected, **args))
         if action == 'catalog_sources' and not args:
             store = self._registry()
             try:
@@ -914,7 +923,7 @@ class CatalogService:
                 if expected['provider'] == '115':
                     item.update(title_match=choices.get(source, default), title_revision=revision)
                 return item
-            return self.pans.accounts.run_if_current(expected, lambda: source_list([describe(r) for r in rows]))
+            return read(expected, lambda: source_list([describe(r) for r in rows]))
         if (action == 'catalog_title_match' and expected['provider'] == '115'
                 and set(args) == {'source_id', 'enabled', 'revision'}):
             def update(store):
@@ -949,22 +958,17 @@ class CatalogService:
                         self.operation.cancelled.set()
             return result
         if action == 'catalog_jobs' and set(args) <= {'task', 'offset', 'limit'}:
-            # This account-scoped index read must not compete for the scanner's
-            # Registry write reservation. Discard the result if its owner changed.
-            result = self.index.jobs(expected, **args)
-            self._profile()
-            self._guard(expected)
-            return result
+            return self._observe(expected, lambda: self.index.jobs(expected, **args))
         if action == 'catalog_items' and set(args) <= {'source', 'state', 'offset', 'limit'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.items(expected, **args))
+            return read(expected, lambda: self.index.items(expected, **args))
         if action == 'catalog_item' and set(args) == {'file_id'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.item(expected, **args))
+            return read(expected, lambda: self.index.item(expected, **args))
         if action == 'catalog_query' and set(args) <= {'query', 'cursor', 'limit'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.query(expected, **args))
+            return read(expected, lambda: self.query(expected, **args))
         if action == 'catalog_receipt' and set(args) == {'request_id'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.receipt(expected, **args))
+            return read(expected, lambda: self.index.receipt(expected, **args))
         if action == 'catalog_group' and 'file_id' in args and set(args) <= {'file_id', 'source_id', 'offset', 'limit', 'projection_revision'}:
-            return self.pans.accounts.run_if_current(expected, lambda: self.index.group(expected, **args))
+            return read(expected, lambda: self.index.group(expected, **args))
         if (action == 'catalog_prepare_play'
                 and {'object_id', 'request_id', 'intent'} <= set(args)
                 <= {'object_id', 'request_id', 'intent', 'single', 'continuation', 'resumable'}):

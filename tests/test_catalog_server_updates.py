@@ -30,6 +30,43 @@ def drain(scene):
     assert not scene.service.worker.is_alive()
 
 
+@pytest.mark.parametrize('action,method,args', [
+    ('catalog_sources', 'source_observation', {}),
+    ('catalog_jobs', 'jobs', {}),
+    ('catalog_items', 'items', {}),
+    ('catalog_query', 'query', {'query': {'view': 'works'}}),
+])
+def test_index_reads_yield_to_server_edits_and_discard_late_results(scene, monkeypatch, action, method, args):
+    scan(scene)
+    read = getattr(scene.index, method)
+    changed = []
+
+    def replace_account(*a, **kw):
+        result = read(*a, **kw)
+        with closing(Registry(scene.pans.servers.path, timeout=0)) as writer:
+            src = writer.get(scene.expected['source_id'])
+            writer.save(replace(src, name='Changed during read'))
+        changed.append(True)
+        return result
+
+    monkeypatch.setattr(scene.index, method, replace_account)
+    with pytest.raises(ValueError, match='PAN_ACCOUNT_CHANGED'):
+        scene.service.dispatch(action, dict(args, expected=scene.expected))
+    assert changed == [True] and not scene.pans.play_tickets
+
+
+def test_unavailable_registry_during_failure_reporting_never_leaves_a_running_job(scene, monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise OSError('busy')
+
+    monkeypatch.setattr(NativePort, 'page', unavailable)
+    monkeypatch.setattr(scene.pans.accounts, 'is_current', unavailable)
+    task = scene.service.start_scan(scene.expected, scene.directory['id'])['task_id']
+    drain(scene)
+    result = scene.index._scan(task)
+    assert (result['state'], result['reason']) == ('failed', 'SCAN_UNAVAILABLE')
+
+
 def test_bounded_updates_refresh_known_ids_only_and_do_not_start_another_scan(scene):
     before = len(scene.wire.calls)
     assert notify(scene)

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from bobbi_core.library_contract import Source, LibraryError, server_location, validate_source
 from bobbi_core.server_ref import PROVIDERS
-from .libraries import ProfileRegistryGate, RegistryBusy
+from .libraries import ProfileRegistryGate, RegistryBusy, WORKER_WAIT
 from .paths import file_stamp
 from .pan_accounts import PanError, SERVER_PROVIDERS, empty_scope, scope
 
@@ -63,9 +63,7 @@ class Accounts:
             journal = None
         return (_stat_pair(self.path), journal)
 
-    def _registry(self, *, timeout=0, authorize=False):
-        # Strong checks retain the actual SQLite CAS, but a busy Registry is
-        # unavailable immediately, not a one-second wait on the playback actor.
+    def _registry(self, *, timeout=WORKER_WAIT, authorize=False):
         try:
             return self.registry.open(timeout=timeout, authorize=authorize)
         except LibraryError as error:
@@ -119,12 +117,12 @@ class Accounts:
                         pass  # Each consumer still checks its captured full scope.
         return value
 
-    def snapshot(self, provider, *, registry_timeout=0, authorize=False):
+    def snapshot(self, provider, *, registry_timeout=WORKER_WAIT, authorize=False):
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
         store = self._registry(timeout=registry_timeout, authorize=authorize)
         try:
-            value = self._snapshot(store, provider)
+            value, _ = self._snapshot(store, provider)
         finally:
             store.close()
         return self._notify(value)
@@ -162,26 +160,26 @@ class Accounts:
 
     def _snapshots(self, store, providers):
         _, bindings = store._server_bindings()
-        return [self._snapshot(store, provider, bindings) for provider in providers]
+        return [self._snapshot(store, provider, bindings)[0] for provider in providers]
 
     def _snapshot(self, store, provider, bindings=None):
+        """Read the selected identity and its credentials from one generation."""
         try:
             source, revision = self._source(store, provider, bindings)
         except PanError:
-            return empty_scope(provider)
+            return empty_scope(provider), None
         except LibraryError as exc:
             if str(exc) == 'SOURCE_NOT_FOUND':
-                return empty_scope(provider)
+                return empty_scope(provider), None
             if str(exc) == 'STORAGE_UNAVAILABLE':
                 raise OSError('Account storage temporarily unavailable') from None
             raise
         if source is None:
-            return empty_scope(provider)
+            return empty_scope(provider), None
         try:
-            self._credentials(source)
-            return self._scope(source, revision)
+            return self._scope(source, revision), self._credentials(source)
         except (PanError, LibraryError):
-            return empty_scope(provider)
+            return empty_scope(provider), None
 
     def require_current(self, expected, authenticated=True, *, registry_timeout=None):
         expected = scope(expected, authenticated=authenticated)
@@ -190,14 +188,14 @@ class Accounts:
             # A nested check sees this writer's snapshot. Settings and the
             # current profile may still change independently of SQLite.
             store, changes = transaction
-            current = self._snapshot(store, expected['provider'])
+            current, _ = self._snapshot(store, expected['provider'])
             if expected != current:
                 changes[expected['provider']] = expected, current
+        elif registry_timeout is None:
+            current = self.snapshot(expected['provider'])
         else:
-            # Catalog readers recheck on delivery. Network and playback
-            # admissions supply an explicit lock budget, including zero.
-            current = self.snapshot(expected['provider'], registry_timeout=registry_timeout or 0,
-                                    authorize=registry_timeout is not None and expected['authenticated'])
+            current = self.snapshot(expected['provider'], registry_timeout=registry_timeout,
+                                    authorize=expected['authenticated'])
         if expected != current:
             raise PanError('PAN_ACCOUNT_CHANGED')
         return expected
@@ -210,9 +208,10 @@ class Accounts:
             return False
 
     def run_if_current(self, expected, operation, authenticated=True):
-        return self.run_in_registry(expected, lambda _store: operation(), authenticated, read_only=True)
+        # The playback actor must never wait behind an edit.
+        return self.run_in_registry(expected, lambda _: operation(), authenticated, read_only=True, timeout=0)
 
-    def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False, timeout=0):
+    def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False, timeout=WORKER_WAIT):
         """Give a local write the same connection that fences the server generation."""
         expected = scope(expected, authenticated=authenticated)
         changes = {}
@@ -222,7 +221,8 @@ class Accounts:
         try:
             source, revision = self._source(store, expected['provider'])
             if source is None or self._scope(source, revision) != expected:
-                changes[expected['provider']] = expected, self._snapshot(store, expected['provider'])
+                current, _ = self._snapshot(store, expected['provider'])
+                changes[expected['provider']] = expected, current
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
                 self._credentials(source)
@@ -246,15 +246,12 @@ class Accounts:
                         self._notify(after)
 
     def credentials(self, expected):
-        self.require_current(expected)
-        store = self._registry()
-        try:
-            source, revision = self._source(store, expected['provider'])
-            if source is None or self._scope(source, revision) != expected:
-                raise PanError('PAN_ACCOUNT_CHANGED')
-            return self._credentials(source)
-        finally:
-            store.close()
+        expected = scope(expected, authenticated=True)
+        with closing(self._registry(authorize=True)) as store:
+            current, saved = self._snapshot(store, expected['provider'])
+        if self._notify(current) != expected:
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        return saved
 
     def _session_source(self, store, expected):
         if not self.current():
@@ -477,7 +474,7 @@ class Accounts:
         store = self._registry()
         try:
             _, binding = store.server_binding(provider)
-            if self._snapshot(store, provider) != expected:
+            if self._snapshot(store, provider)[0] != expected:
                 raise PanError('PAN_ACCOUNT_CHANGED')
             target, revision = store.source_snapshot(source_id)
             if (revision != generation or target.kind != 'media_server' or target.metadata['provider'] != provider

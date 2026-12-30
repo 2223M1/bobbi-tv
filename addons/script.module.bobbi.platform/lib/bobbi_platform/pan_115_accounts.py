@@ -58,10 +58,8 @@ class Accounts:
             return self._call(self.legacy.run_if_current, legacy_scope(expected), operation,
                               authenticated=authenticated)
         if expected['provider'] in dict(SERVER_PROVIDERS):
-            # The directory/stream worker can briefly wait for a writer. A
-            # timed out check cannot issue a ticket or replay the operation.
             return self._owner(expected['provider']).run_in_registry(
-                expected, lambda _: operation(), authenticated, read_only=True, timeout=.08)
+                expected, lambda _: operation(), authenticated, read_only=True)
         return self._owner(expected['provider']).run_if_current(expected, operation, authenticated)
 
     def credentials(self, expected):

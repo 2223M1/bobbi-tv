@@ -67,7 +67,12 @@ class NativePort:
         return self.pans.accounts.run_if_current(expected, write)
 
     def revoked(self, expected):
-        return not self.pans.accounts.is_current(expected)
+        try:
+            return not self.pans.accounts.is_current(expected)
+        except OSError:
+            # A busy registry during failure reporting proves no revocation.
+            # Preserve the original failure and let the worker close its job.
+            return False
 
     def page(self, operation, expected, parent, page, cursor, *, frontier_check=None):
         operation._last_scan_page_meta = None

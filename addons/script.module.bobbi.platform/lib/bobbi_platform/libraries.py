@@ -21,6 +21,11 @@ from bobbi_core.library_contract import (
 )
 
 
+# Allow a worker to overlap a WAL reopen or short edit. Owner-loop probes
+# still use zero, and no callback or remote request is ever replayed.
+WORKER_WAIT = .08
+
+
 class RegistryBusy(LibraryError):
     """A different SQLite connection prevented the read or edit."""
 
@@ -70,7 +75,7 @@ class ProfileRegistryGate:
             if identity != self._identity:
                 self._release()
                 self._reader = Registry(self.path, read_only=True, shared=True,
-                                        authorize=authorize, timeout=.08 if authorize else 0)
+                                        authorize=authorize, timeout=WORKER_WAIT if authorize else 0)
                 self._identity = identity
             elif authorize:
                 self._reader._authorize()
