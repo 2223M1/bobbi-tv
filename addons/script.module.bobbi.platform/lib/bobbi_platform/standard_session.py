@@ -33,7 +33,8 @@ class StandardSession:
 
     def __init__(self, accounts, history=lambda data: None, next_loader=None,
                  open_next=lambda data: None, clock=time.monotonic, *, paused=lambda: False,
-                 observer=None, next_policy=lambda prefetch: True, next_prompt=NextPrompt, trace=None):
+                 observer=None, next_policy=lambda prefetch: True, next_prompt=NextPrompt, trace=None,
+                 next_chapters=None):
         self.accounts, self.history = accounts, history
         self.next_loader, self.open_next, self.clock = next_loader, open_next, clock
         self.paused = paused
@@ -41,6 +42,7 @@ class StandardSession:
         self.trace = trace
         self.next_policy = next_policy
         self.next_prompt = next_prompt
+        self.next_chapters = next_chapters
         self.current = None
         self.generation = 0
         self.worker = self.job = None
@@ -598,6 +600,8 @@ class StandardSession:
                 row['prefetch'] = self.next_policy(True)
             row['next_settings_due'] = now + (5 if remaining <= 180 else 60)
         prompt = row['prompt']
+        if self.next_chapters and prompt and prompt.enabled and row.get('av_reported'):
+            prompt = row['prompt'] = self.next_chapters(row, prompt)
         lead = prompt.lead(row['duration']) if prompt else 0
         if row['next_data'] and row.get('av_reported') and 0 < remaining <= lead:
             # A lookup can finish late, or a seek can land inside the window.
