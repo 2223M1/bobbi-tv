@@ -46,7 +46,7 @@ class _NextLookup(Thread):
             self.failed = True  # Availability never changes release policy.
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, repr=False)
 class _Continuation:
     """One selection's preview, viewer decision and final EOF check."""
 
@@ -152,7 +152,7 @@ class _Continuation:
 
     @property
     def ready(self):
-        return self.candidate and (not self.candidate.get('_next_recheck') or self.final == 'checked')
+        return bool(self.candidate and (self.final == 'checked' or not self.needs_lookup(True)))
 
 
 class StandardSession:
@@ -241,17 +241,18 @@ class StandardSession:
                     result['card'] = stage
         return result
 
-    def can_decide_next(self, request, revision):
+    def can_decide_next(self, request, revision, *, stop=False):
         row = self.current
         return bool(row and row['state'] == 'playing' and request == row['request_id']
                     and not row.get('inactive') and not row.get('pending_stop')
-                    and row['clock'].live and row['clock'].revision == revision
+                    and (stop or row['clock'].live) and row['clock'].revision == revision
                     and self._next.prompt and self._next.order != [])
 
     def decide_next(self, request, choice, revision):
         """One explicit OSD decision. No stop, seek or handoff on this path."""
-        if (not self.can_decide_next(request, revision) or not self.current_request(request)
-                or not self.next_policy(False)):
+        # An already open menu can still cancel autoplay during a pause.
+        if (not self.can_decide_next(request, revision, stop=choice == 'stop')
+                or not self.current_request(request) or not self.next_policy(False)):
             return False
         episode = self._next
         offered = episode.offered(episode.prompt)
@@ -319,18 +320,19 @@ class StandardSession:
         self.select(data['request_id'], data['_account'])
         self._next.auto_count = count
 
-    def register(self, request, data):
+    def register(self, request, data, *, expected_av=0):
         check_media(data)
         if not self.current_request(request) or self.current['state'] != 'selected':
             return {'accepted': False}
         if data.get('request_id') != request or data.get('_account') != self.current['account']:
             raise ValueError('STANDARD_SELECTION_CHANGED')
-        self.current.update(data=deepcopy(data), state='submitted', submitted_at=self.clock())
+        self.current.update(data=deepcopy(data), state='submitted')
         exact_file = data.get('_pan_file') and data.get('_file_history') and data.get('selection_policy') == 'exact'
         self.current['clock'] = PlaybackClock(
+            submitted_at=self.clock(), expected_av=expected_av,
             rolling=self.rolling_episode(self.current), trace=bool(self.trace and data.get('_torrent')),
             checkpoint=FileProgressCheckpoint() if exact_file else None)
-        self.trace_event(self.current, 'REGISTERED', self.current['submitted_at'])
+        self.trace_event(self.current, 'REGISTERED', self.current['clock'].submitted_at)
         # Only the resident's onAVStarted + checked player read can add facts.
         self.current['data'].pop('_file_start_observation', None)
         self.current['data'].pop('_file_history_sequence', None)
@@ -540,23 +542,25 @@ class StandardSession:
         first = row['state'] == 'submitted'
         now = self.clock()
         clock = row['clock']
-        was_confirmed = clock.confirmed
+        was_confirmed, had_progress = clock.confirmed, clock.has_progress
         row['state'] = 'playing'
-        save, trigger, observed = clock.sample(now, position, duration, paused=bool(self.paused()),
-                                               revision=revision, first=first)
+        observed, trigger, checkpoint = clock.sample(
+            now, position, duration, paused=bool(self.paused()), revision=revision, first=first)
         if clock.confirmed and not was_confirmed:
             self.trace_event(row, 'CLOCK_ADVANCING', now)
         if first:
             self.trace_event(row, 'MATCHED_VIDEO', now)
-        if save:
-            self._save(row, save)
+        if observed and not had_progress:
+            self._save(row, 'STARTED')
         if first:
             self._emit_observation('AV_START', row, observed_clock=observed)
         elif trigger:
             self._emit_observation('PROGRESS', row, trigger=trigger, observed_clock=observed)
-        if (not clock.av_started and av_started_at is not None and row['submitted_at'] <= av_started_at
-                and av_generation >= row.get('expected_av', 0)):
-            clock.av_started = True
+        if row is not self.current or row['cancel'].is_set():
+            return False  # A callback retired this generation while publishing.
+        if checkpoint:
+            self._save(row, 'PROGRESS')  # Keep file sequence advancement after observer delivery.
+        if clock.match_av(av_started_at, av_generation):
             if self._next.auto_count is not None:
                 self._next.auto_count += 1
             self.trace_event(row, 'AV_STARTED', av_started_at)
@@ -615,6 +619,8 @@ class StandardSession:
         row['state'] = 'ended' if natural else 'retired'
         if natural:
             self._next.ended_at = self.clock()
+        else:
+            self._next.candidate = None
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)
         if not natural:
@@ -680,7 +686,7 @@ class StandardSession:
 
         def cancelled():
             return (stop.is_set() or episode.choice == 'stop' or not self.accounts.is_current(account)
-                    or episode.expired(self.clock()))
+                    or episode.ended_at is not None and episode.expired(self.clock()))
 
         self.worker = _NextLookup(episode, data, final, self.next_loader, cancelled)
         self.worker.start()
@@ -692,8 +698,8 @@ class StandardSession:
         worker.join()
         self.worker = None
         if (worker.owner is self._next and self._next.choice != 'stop'
-                and self.current_request(row['request_id'])):
-            self._next.accept(worker, self.clock())
+                and self.current_request(row['request_id']) and row is self.current):
+            worker.owner.accept(worker, self.clock())
 
     def tick(self, playing=None):
         row = self.current
@@ -719,7 +725,7 @@ class StandardSession:
         if not row or self.closed or row['cancel'].is_set() or self.current is not row:
             return
         if row['state'] == 'submitted' and (row.get('start_failure')
-                or self.clock() - row['submitted_at'] >= self.START_TIMEOUT):
+                or self.clock() - row['clock'].submitted_at >= self.START_TIMEOUT):
             # A successful Kodi submission is not evidence of an AV start.
             # Never stop a player or save an invented position on timeout.
             row['startup_expired'] = not playing
@@ -757,7 +763,7 @@ class StandardSession:
         if not self._allows_next(row) or not self._verified_for_next(row):
             self.retire('CONTINUITY_DISABLED')
             return
-        if self.current_request(row['request_id']):
+        if self.current_request(row['request_id']) and row is self.current:
             data, episode.candidate = episode.candidate, None
             row['state'] = 'continued'  # Claim once before sending anything.
             self.open_next(data)

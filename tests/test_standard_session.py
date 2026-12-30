@@ -272,3 +272,41 @@ def test_new_selection_may_observe_previous_video_during_resolution(actor):
     new = begin(actor, 'b'*32, 'https://media.example/new')
     assert not actor.owner.observe_other(old['request_id'], old['url'])
     assert actor.owner.current_request(new['request_id'])
+
+
+def test_start_notification_that_replaces_the_request_cannot_mark_the_child_as_started(actor):
+    session = actor.owner
+    first = begin(actor)
+    child = dict(first, request_id='b' * 32, url='https://media.example/child')
+
+    def replace(event):
+        if event['event'] == 'AV_START':
+            session.select_successor(child)
+            assert session.register(child['request_id'], child, expected_av=2)['accepted']
+
+    session.observer = replace
+    assert not session.observe(first['request_id'], first['url'], 1, 100, av_started_at=100., av_generation=1)
+    session.observer = None
+    assert session.current_request(child['request_id'])
+    assert session.observe(child['request_id'], child['url'], 1, 100, av_started_at=100., av_generation=1)
+    assert not session.current['clock'].av_started
+    assert session.observe(child['request_id'], child['url'], 2, 100, av_started_at=100., av_generation=2)
+    assert session.current['clock'].av_started and session._next.auto_count == 1
+
+
+@pytest.mark.parametrize('first_valid', [True, False])
+def test_file_checkpoint_follows_progress_observer_and_preserves_sequence(actor, first_valid):
+    session, events = actor.owner, []
+    session.history = lambda data: events.append(('save', data['terminal_reason'], data['_file_history_sequence']))
+    session.observer = lambda signal: events.append((
+        signal['event'], signal['data'].get('_file_history_sequence')))
+    req, url = 'a' * 32, 'https://media.example/movie'
+    session.select(req, actor.account)
+    session.register(req, dict(request_id=req, url=url, _account=actor.account, selection_policy='exact',
+                               _pan_file=True, _file_history={'fixture': True}))
+    assert session.observe(req, url, 0, 100 if first_valid else 0)
+    actor.clock[0] += 5
+    session.paused = lambda: True
+    assert session.observe(req, url, 5, 100)
+    start = [('save', 'STARTED', 1), ('AV_START', 1)] if first_valid else [('AV_START', None), ('save', 'STARTED', 1)]
+    assert events == start + [('PROGRESS', 1), ('save', 'PROGRESS', 2)]

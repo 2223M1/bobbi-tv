@@ -34,7 +34,8 @@ def test_late_local_back_cancels_both_stock_handoff_forms(entry, monkeypatch, di
                       url='https://fixture.invalid/sample.mkv'))
     assert cancelled.is_set() and not entry.opened
     assert entry.session.current['cancel'].is_set()
-    assert not entry.session.current.get('position')
+    clock = entry.session.current.get('clock')
+    assert clock is None or not clock.has_progress
 
 
 def test_shipped_requests_real_header_body_cancel_and_deadline():

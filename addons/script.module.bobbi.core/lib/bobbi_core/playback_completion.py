@@ -40,10 +40,12 @@ def observed_end(position, duration, observed_at, now, max_age=3):
             and 0 <= now - observed_at <= max_age)
 
 
-@dataclass(slots=True, eq=False)
+@dataclass(slots=True, eq=False, kw_only=True)
 class PlaybackClock:
     """Evidence for just one matched file. A gap preserves resume, never EOF."""
 
+    submitted_at: float
+    expected_av: int = 0
     rolling: bool = False
     trace: bool = False
     position: float = 0.
@@ -68,6 +70,13 @@ class PlaybackClock:
     def live(self):
         return self._end_at is not None
 
+    def match_av(self, started_at, generation):
+        if (not self.av_started and started_at is not None and self.submitted_at <= started_at
+                and generation >= self.expected_av):
+            self.av_started = True
+            return True
+        return False
+
     def gap(self):
         self._end_at = None
 
@@ -81,13 +90,13 @@ class PlaybackClock:
                 and 0 <= position <= duration and 0 < duration < 864000)
 
     def sample(self, now, position, duration, *, paused, revision, first):
-        """Return the history reason and observer trigger for this sample only."""
+        """Return validity, the observer trigger and whether a checkpoint is due."""
         observed = self.valid(position, duration)
         self.revision = revision
         self._end_at = now if observed and not paused else None
         if (self.rolling or self.trace) and not self.confirmed:
             self._track_motion(now, position)
-        save = trigger = None
+        trigger = None
         if first:
             self._last_emit = now
         elif observed and not self.has_progress:
@@ -101,13 +110,12 @@ class PlaybackClock:
         if trigger:
             self._last_emit = now
         self.paused = paused
+        checkpoint = False
         if observed:
-            if first or not self.has_progress:
-                save = 'STARTED'
-            if self.checkpoint and self.checkpoint.due(now, position, duration, paused=paused) and not first:
-                save = 'PROGRESS'
             self.position, self.duration, self._progress_at = float(position), float(duration), now
-        return save, trigger, observed
+            if self.checkpoint:
+                checkpoint = self.checkpoint.due(now, position, duration, paused=paused) and not first
+        return observed, trigger, checkpoint
 
     def _track_motion(self, now, position):
         # A Kodi clock may repeat for two or three owner ticks. Measure both

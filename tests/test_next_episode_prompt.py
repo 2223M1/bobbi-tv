@@ -327,6 +327,20 @@ def test_manual_selection_resets_quota_and_cannot_import_a_private_choice(episod
     assert e.props[K.NEXT_CHOICE] == 'ask'
 
 
+def test_existing_menu_can_still_cancel_autoplay_when_paused(episodes):
+    e = episodes
+    e.move(995)
+    e.view.open()
+    e.state.paused = True
+    e.actor.tick()
+    assert K.NEXT_CARD not in e.props
+    e.view.tap('stop_after')
+    assert e.props[K.NEXT_CHOICE] == 'stop'
+    e.state.paused = False
+    e.finish()
+    assert len(e.state.opened) == 1 and not e.view.actions
+
+
 def test_stop_after_without_candidate_never_asks_to_find_a_source(episodes):
     e = episodes
     row = e.session.current

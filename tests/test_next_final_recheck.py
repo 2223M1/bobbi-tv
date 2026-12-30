@@ -8,12 +8,12 @@ from test_standard_session import actor, begin, preview
 from test_standard_product import product, selected, handoff
 
 
-@pytest.mark.parametrize('transport', ['bt', '115'])
-def test_cached_next_is_rechecked_at_eof_and_only_final_result_opens_once(actor, transport):
+@pytest.mark.parametrize('transport,recheck', [('bt', True), ('115', True), ('bt', False)])
+def test_cached_next_is_rechecked_at_eof_and_only_final_result_opens_once(actor, transport, recheck):
     data = begin(actor)
     expected = dict(url='https://media.example/verified-115', _next_recheck=True, _next_transport='115')
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=True, _next_transport=transport))
+    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=recheck, _next_transport=transport))
     calls = []
     def load(current, cancelled):
         calls.append(deepcopy(current))

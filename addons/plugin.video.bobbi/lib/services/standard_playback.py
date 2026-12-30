@@ -938,9 +938,8 @@ class StandardPlayback:
                 return
             self.clear_subtitle_state()
             self.session.select_successor(data)
-            self.session.current['expected_av'] = self.av_generation + 1
             self.prepared_request = request  # Carry the same account/Host binding to its child.
-            receipt = self.session.register(request, data)
+            receipt = self.session.register(request, data, expected_av=self.av_generation + 1)
             if not receipt['accepted']:
                 return
             self._bind_prepared()
@@ -1037,7 +1036,7 @@ class StandardPlayback:
             else:
                 self.session.terminal(request, kind, playing)
         self._consume_overflows()
-        if ended and ended is self.session.current:
+        if ended and ended is self.session.current and ended['state'] == 'playing':
             self.session.terminal(ended['request_id'], 'ENDED', playing,
                                   revision=(self.stream_revision, self.last_seek[0]))
 
