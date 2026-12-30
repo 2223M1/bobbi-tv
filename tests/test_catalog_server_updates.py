@@ -404,8 +404,9 @@ def test_second_confirmed_scan_has_one_persistent_job_until_idle_or_revocation(s
     service.start_scan(expected, first)
     try:
         assert started.wait(5)
-        task = service.start_scan(expected, second)['task_id']
-        assert service.start_scan(expected, second)['task_id'] == task
+        body = dict(expected=expected, source_id=second)
+        task = service.dispatch('catalog_scan', body)['task_id']
+        assert service.dispatch('catalog_scan', body)['task_id'] == task
         assert service.index.waiting_scan() == (task, second, expected)
         if change == 'cancel':
             assert service.dispatch('catalog_cancel', dict(expected=expected, task_id=task))['state'] == 'canceled'

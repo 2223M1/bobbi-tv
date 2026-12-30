@@ -417,12 +417,14 @@ class CatalogService:
             self.play_receipts[request_id] = (binding, dict(result), None)
             return result
 
-    def start_scan(self, expected, source_id):
+    def start_scan(self, expected, source_id, *, defer=False):
         self._profile()
         expected = self._guard(expected)
         with self.lock:
             if self.stop.is_set():
                 raise ValueError('CATALOG_SERVICE_CLOSED')
+            if not defer and self.worker and self.worker.is_alive():
+                raise ValueError('CATALOG_SCAN_BUSY')
             source = self._source(source_id, expected)
             return self._admit(NativePort(self.pans), expected, source_id, source['parent'])
 
@@ -901,7 +903,7 @@ class CatalogService:
             row = self._edit_directory(expected, lambda store: store.save_directory(args['name'], expected, args['parent']))
             return dict(source_id=row['id'])
         if action == 'catalog_scan' and set(args) == {'source_id'}:
-            return self.start_scan(expected, args['source_id'])
+            return self.start_scan(expected, args['source_id'], defer=True)
         if action == 'catalog_remove' and set(args) == {'source_id'}:
             self._source(args['source_id'], expected)
             with self.lock:

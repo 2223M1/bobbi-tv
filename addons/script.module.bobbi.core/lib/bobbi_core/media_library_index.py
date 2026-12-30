@@ -1467,10 +1467,15 @@ class MediaIndex:
                 if not self._mounted_task_matches(row, source_id, namespace):
                     raise ValueError('CATALOG_ACCOUNT_MISMATCH')
                 return dict(items=[scan_snapshot(row)], next_offset=None)
-            ids = self.db.execute('SELECT id FROM scans WHERE provider IN (' + ','.join('?' for _ in PATH_KINDS) + ') AND account=? AND source=? '
-                f'ORDER BY {SCAN_RECENCY} LIMIT ?', (*PATH_KINDS, source_id, source_id, MAX_JOBS)).fetchall()
-            rows = [self._scan(row[0]) for row in ids]
-            rows = [row for row in rows if self._mounted_task_matches(row, source_id, namespace)]
+            jobs = self.db.execute('SELECT * FROM scans WHERE provider IN (' + ','.join('?' for _ in PATH_KINDS) + ') AND account=? AND source=? '
+                f'ORDER BY {SCAN_RECENCY} LIMIT ?', (*PATH_KINDS, source_id, source_id, MAX_JOBS))
+            rows = []
+            for saved in jobs:
+                row = dict(saved, scope=json.loads(saved['scope']))
+                if self._mounted_task_matches(row, source_id, namespace):
+                    rows.append(row)
+                    if len(rows) > offset + limit:
+                        break
             return dict(items=[scan_snapshot(row) for row in rows[offset:offset + limit]],
                 next_offset=offset + limit if len(rows) > offset + limit else None)
 

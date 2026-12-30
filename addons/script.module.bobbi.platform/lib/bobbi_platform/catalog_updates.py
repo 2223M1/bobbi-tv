@@ -150,7 +150,7 @@ class ServerUpdates:
         task = owner.index.completed_server_scans(expected, [source]).get(source)
         if not task:
             if owner.index.needs_server_scan(expected, source):
-                owner.start_scan(expected, source)
+                owner.start_scan(expected, source, defer=True)
             return
         if parent.startswith('item:'):
             return

@@ -96,7 +96,9 @@ class MountedCatalog:
                     continue
                 available = bool(scope['generation']) if kind == 'mounted_path' else None
                 observation = self.owner.source_observation(scope, source.id)
-                has_jobs = observation['latest_state'] != 'none'
+                # A directory result outlives the 128 entries the task menu can open.
+                has_jobs = observation['latest_state'] != 'none' and bool(
+                    self.owner.index.mounted_jobs(source.id, scope['namespace'], limit=1)['items'])
                 has_items = bool(observation['indexed_count'])
                 if kind == 'mounted_path' and not available and not has_jobs and not has_items:
                     continue
