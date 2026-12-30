@@ -106,8 +106,8 @@ class HomeCache:
         self.window = window
         self.prop = 'Bobbi.Rail.Revision.' + rail
         self.revision = revision
-        self.scope = json.dumps([str(root), str(profile.root('plugin.video.bobbi')), rail, revision, binding, view,
-                                 [(s.id, rev) for s, rev in sources]]).encode()
+        self.profile, self.binding, self.sources, self.view = profile, binding, sources, view
+        self.scope = self._scope(revision)
         try:
             self.key = _key(root, self.scope)
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
@@ -115,11 +115,13 @@ class HomeCache:
             self.key = None
         self.lock_path = root / (rail + '.lock')
         self.ticket = None
-        self.sources = sources
-        self.binding = binding
-        self.profile = profile
         self.expires = None
         self.written = False
+
+    def _scope(self, revision):
+        return json.dumps([str(self.path.parent), str(self.profile.root('plugin.video.bobbi')),
+                           self.path.stem, revision, self.binding, self.view,
+                           [(s.id, rev) for s, rev in self.sources]]).encode()
 
     def matches_revision(self):
         try:
@@ -191,22 +193,36 @@ class HomeCache:
             pass
         return None
 
-    def write(self, created, partial, pages, store, stopped):
+    def write(self, created, partial, pages, store, stopped, *, refresh=None):
         # No Kodi handle probes after endOfDirectory. A switch during
         # publication invalidates even a successfully submitted listing.
         try:
+            self.written = False
             if (self.ticket is None or self.path.is_symlink() or stopped() or not self.profile.is_current()
                     or not self.sources_current(store)):
                 return
             body = _cache_body(created, partial, pages, self.sources)
             if body is None:
                 return
+            # An unfocused Home rail may read the completed snapshot immediately.
+            # Sign for the exact URL it will receive. A busy page keeps its revision.
+            revision = None
+            if refresh and re.fullmatch('[0-9]{0,18}', self.revision) and refresh():
+                revision = str(int(self.revision or 0) + 1)
+                next_key = _key(self.path.parent, self._scope(revision))
             fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix='.emby-home-')
             try:
                 with os.fdopen(fd, 'wb') as stream:
                     stream.write(hmac.digest(self.key, body, 'sha256') + body)
-                if stopped() or not self.profile.is_current() or not self.current(created):
-                    return
+                    if stopped() or not self.profile.is_current() or not self.current(created):
+                        return
+                    # A skin query may take a frame. Recheck focus outside the
+                    # short write lease, then validate all owners once more.
+                    if revision and refresh():
+                        stream.seek(0)
+                        stream.write(hmac.digest(next_key, body, 'sha256'))
+                    else:
+                        revision = None
                 # Compare and replace under the same short lease. A nested
                 # refresh of this rail can supersede us during endOfDirectory.
                 with closing(InstanceLock(self.lock_path)) as lock:
@@ -216,8 +232,10 @@ class HomeCache:
                             and self.profile.is_current() and self.sources_current(store) and self.current(created)):
                         os.replace(temp, self.path)
                         self.written = True
+                if self.written and revision and not stopped() and self.profile.is_current() and self.matches_revision():
+                    self.window.setProperty(self.prop, revision)
             finally:
                 if os.path.exists(temp):
                     os.unlink(temp)
-        except (LibraryError, OSError, ValueError, TypeError, KeyError):
+        except (LibraryError, OSError, ValueError, TypeError, KeyError, RuntimeError):
             pass

@@ -1,6 +1,7 @@
 """Home skin routes against a real temporary Registry and a simulated Emby clock."""
 from contextlib import closing, nullcontext
 import json
+from threading import Event, current_thread, enumerate as active_threads
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
 
@@ -96,10 +97,13 @@ def test_rail_requests_only_its_share_of_each_account(home, accounts, limit):
     assert home.visit() == (0, 0., accounts)
 
 
-def test_six_full_sources_share_twenty_places_and_cached_order(home, plugin, monkeypatch):
+@pytest.mark.parametrize('section', ['resume', 'recent'])
+def test_six_full_sources_share_twenty_places_and_cached_order(home, plugin, monkeypatch, section):
     from collections import Counter
     for user in 'bcdef':
         home.save(user)
+    if section == 'recent':
+        home.delay = .01  # All 18 calls fit even if the simulated clock advances serially.
     original = server_http.Session.request
 
     def full_page(session, path, **kwargs):
@@ -110,11 +114,17 @@ def test_six_full_sources_share_twenty_places_and_cached_order(home, plugin, mon
         return dict(Items=values, TotalRecordCount=4)
 
     monkeypatch.setattr(server_http.Session, 'request', full_page)
-    assert home.visit()[2] == 20
+    first = home.visit(section)
     labels = [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows]
+    assert first[0] == 18 and 0 < len(labels) <= 20 and home.limits == [4] * 6
+    assert home.visit(section) == (0, 0., 20)
+    complete = [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows]
+    if section == 'resume' or len(labels) == 20:
+        assert labels == complete
+    labels = complete
     assert labels[0] == 'f' * 32
     assert sorted(Counter(labels).values()) == [3, 3, 3, 3, 4, 4]
-    assert home.visit() == (0, 0., 20)
+    assert home.visit(section) == (0, 0., 20)
     assert [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows] == labels
 
 
@@ -297,6 +307,137 @@ def test_multiple_stalled_accounts_leave_time_for_last_source(home, plugin):
     assert home.visit() == (5, 6., 0)
 
 
+@pytest.mark.parametrize('fast, change', [
+    ('b', 'idle'), ('a', 'idle'), ('a', 'focused'), ('a', 'focus_arrives'),
+    ('a', 'profile'), ('a', 'revision'), ('a', 'runtime'), ('a', 'account'),
+])
+def test_recent_ends_before_late_identity_and_reloads_only_unfocused_home(home, plugin, monkeypatch, fast, change):
+    home.save('b')  # b is the active account, a is last.
+    owner, release = current_thread(), Event()
+    api = plugin.module.xbmcplugin
+    request, end, add = server_http.Session.request, api.endOfDirectory, api.addDirectoryItems
+    prop = 'Bobbi.Rail.Revision.emby_recent'
+    checks = []
+
+    def read(session, path, **kwargs):
+        if session.secret[-1] != fast and path == '/System/Info/Public':
+            assert release.wait(3), 'a slow server blocked the directory'
+        return request(session, path, **kwargs)
+
+    def batch(handle, rows, size):
+        assert current_thread() is owner and not plugin.ended and not plugin.rows
+        return add(handle, rows, size)
+
+    def finish(handle, **kw):
+        assert current_thread() is owner
+        end(handle, **kw)
+        if release.is_set():
+            return
+        assert kw['succeeded'] and len(plugin.rows) == 1
+        target, card, folder = plugin.rows[0]
+        params = dict(parse_qsl(urlsplit(target).query))
+        assert not folder and card.properties['IsPlayable'] == 'true'
+        assert params['action'] == 'emby_play' and params['source'] == fast * 32
+        if change == 'profile':
+            monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'new'))
+        elif change == 'revision':
+            plugin.props[prop] = '3'
+        elif change == 'runtime':
+            (plugin.path.parent / 'runtime.json').unlink()
+        elif change == 'account':
+            home.save('a')
+        release.set()
+
+    def visible(condition):
+        with closing(emby_home_cache.InstanceLock(plugin.path.parent / 'emby_recent.lock')) as lock:
+            lock.acquire()
+        assert all(guard in condition for guard in ('Window.IsActive(home)', '!System.HasVisibleModalDialog',
+            '!Player.HasMedia', '!Control.HasFocus(9825)', '!Container(9825).IsUpdating',
+            '!Skin.HasSetting(BobbiHideRail_emby_recent)'))
+        checks.append(condition)
+        return change != 'focused' and (change != 'focus_arrives' or len(checks) == 1)
+
+    monkeypatch.setattr(server_http.Session, 'request', read)
+    monkeypatch.setattr(api, 'endOfDirectory', finish)
+    monkeypatch.setattr(api, 'addDirectoryItems', batch)
+    monkeypatch.setattr('xbmc.getCondVisibility', visible, raising=False)
+    monkeypatch.setattr('xbmc.getSkinDir', lambda: 'skin.bobbi.cinema', raising=False)
+    home.visit('recent')
+    assert not any(t.name == 'BobbiRecent' for t in active_threads())
+    assert not plugin.calls and len(plugin.rows) == 1
+    assert plugin.props[prop] == {'idle': '2', 'revision': '3'}.get(change, '1')
+    cache = plugin.path.parent / 'emby_recent.cache'
+    if change in ('profile', 'account', 'revision', 'runtime'):
+        assert not cache.exists() and not (plugin.path.parent / 'new' / cache.name).exists()
+        return
+    assert checks and len(home.calls) == 6
+    assert home.visit('recent') == (0, 0., 2)
+    assert [card.properties['Bobbi.Emby.SourceId'] for _, card, _ in plugin.rows] == ['b' * 32, 'a' * 32]
+    assert home.visit('recent') == (0, 0., 2) and plugin.props[prop] == ('2' if change == 'idle' else '1')
+    home.now += emby_home_cache.TTL
+    assert home.visit('recent')[0] == 6
+
+
+@pytest.mark.parametrize('owner', ['back', 'profile', 'revision'])
+def test_recent_lost_owner_interrupts_pending_requests_and_joins(home, plugin, monkeypatch, owner):
+    home.save('b')
+    entered, stopped, pause = set(), set(), Event()
+    api = plugin.module.xbmcplugin
+
+    def waiting(session, path, **kwargs):
+        user = session.secret[-1]
+        entered.add(user)
+        if len(entered) == 2:
+            home.now += .1  # Advance the simulated 50 ms handle probe.
+            if owner == 'profile':
+                monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'new'))
+            elif owner == 'revision':
+                plugin.props['Bobbi.Rail.Revision.emby_recent'] = '2'
+        for _ in range(300):
+            if session.cancelled():
+                stopped.add(user)
+                raise TimeoutError
+            pause.wait(.01)
+        raise AssertionError('origin was never cancelled')
+
+    def probe(handle, rows, size):
+        assert not rows and not plugin.ended
+        return not (owner == 'back' and len(entered) == 2)
+
+    monkeypatch.setattr(server_http.Session, 'request', waiting)
+    monkeypatch.setattr(api, 'addDirectoryItems', probe)
+    home.visit('recent')
+    assert entered == stopped == set('ab') and not any(t.name == 'BobbiRecent' for t in active_threads())
+    assert not plugin.ended[0][1]['succeeded'] and not (plugin.path.parent / 'emby_recent.cache').exists()
+
+
+@pytest.mark.parametrize('early', ['empty', 'malformed', 'failed'])
+def test_recent_waits_for_a_usable_first_card(home, plugin, monkeypatch, early):
+    home.save('b')
+    request, replied = server_http.Session.request, Event()
+
+    def read(session, path, **kwargs):
+        data = request(session, path, **kwargs)
+        if path == '/Users/b/Items':
+            replied.set()
+            if early == 'failed':
+                raise TimeoutError
+            if early == 'empty':
+                return dict(Items=[], TotalRecordCount=0)
+            data['Items'][0].pop('Name')
+        elif path == '/Users/a/Items':
+            assert replied.wait(3)
+            Event().wait(.08)  # More than the coalescing window.
+        return data
+
+    monkeypatch.setattr(server_http.Session, 'request', read)
+    assert home.visit('recent') == (6, .6, 1)
+    assert plugin.rows[0][1].properties['Bobbi.Emby.SourceId'] == 'a' * 32
+    assert home.visit('recent') == (0, 0., 1)
+    home.now += emby_home_cache.PARTIAL_TTL
+    assert home.visit('recent')[0] == (0 if early == 'empty' else 6)
+
+
 @pytest.mark.parametrize('change', ['removed', 'account', 'revision', 'no_runtime_revision'])
 def test_set_content_may_revoke_rows_before_submission(home, plugin, monkeypatch, change):
     home.save('b')
@@ -401,7 +542,8 @@ def test_registry_error_during_identity_uses_short_partial_ttl(home, monkeypatch
 
     def transient(store, source_id):
         nonlocal failed
-        if not failed and home.calls and home.calls[-1] == ('a', '/Users/a'):
+        # Another server can finish identity at the same time.
+        if not failed and source_id == 'a' * 32 and ('a', '/Users/a') in home.calls:
             failed = True
             raise LibraryError('STORAGE_UNAVAILABLE')
         return snapshot(store, source_id)

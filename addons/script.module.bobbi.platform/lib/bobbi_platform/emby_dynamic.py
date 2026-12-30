@@ -344,6 +344,18 @@ class _KodiListingAdapter:
     def end_directory(self, *, succeeded: bool, cache_to_disc: bool = False):
         self._plugin.endOfDirectory(self.handle, succeeded=succeeded, cacheToDisc=cache_to_disc)
 
+    def can_refresh_recent(self):
+        from .home_rails_meta import HOME_RAIL_CONTROL_IDS
+        control = HOME_RAIL_CONTROL_IDS['emby_recent']
+        try:
+            return (self._xbmc.getSkinDir() == 'skin.bobbi.cinema'
+                    and self._xbmc.getCondVisibility(
+                        'Window.IsActive(home) + !System.HasVisibleModalDialog + !Player.HasMedia + '
+                        f'!Control.HasFocus({control}) + !Container({control}).IsUpdating + '
+                        '!Skin.HasSetting(BobbiHideRail_emby_recent)') is True)
+        except (AttributeError, RuntimeError):
+            return False
+
 
 def execute(handle, params, store, item, *, binding=None, previous=None, handoff=VISIBLE_PAGE_HANDOFF):
     import xbmc
@@ -1029,6 +1041,29 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
             publish_page(store.path.parent, store, source, revision, records)
         return records
 
+    def fetch_recent(binding, source, revision, limit, budget, cancelled, owned):
+        from contextlib import closing
+        # A worker never borrows the directory's SQLite connection or handle.
+        with closing(ProfileRegistryGate.for_binding(binding).open(read_only=True, timeout=0)) as store:
+            def current():
+                return not cancelled() and owned(store)
+
+            if not current() or not _same_source(store, source, revision):
+                return None
+            records = fetch_origin(source, revision, 'view:recent', limit, budget,
+                                   cancelled=cancelled, current=current, store=store)
+            if records is None or not current() or not _same_source(store, source, revision):
+                return None
+            # Empty or malformed replies cannot finish a rail before a good neighbour.
+            valid = []
+            for record in records:
+                try:
+                    if projection(record) is not None:
+                        valid.append(record)
+                except (PanError, ValueError, TypeError, KeyError, AttributeError):
+                    continue
+            return valid if valid or not records else None
+
     def render_card(root, store, record, source, revision, tag, *, resume, multi_source):
         data = projection(record)
         if data is None:
@@ -1061,6 +1096,7 @@ def execute_home_rail(handle: int, params: dict, *, registry_factory=None, colle
         registry_opener=open_registry,
         cache_factory=make_cache,
         origin_fetcher=fetch_origin,
+        recent_fetcher=fetch_recent if registry_factory is None and collector is None else None,
         card_renderer=render_card,
         content_type_fn=_content_type,
         clock=lambda: time.monotonic(),

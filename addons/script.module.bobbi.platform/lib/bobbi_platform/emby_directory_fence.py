@@ -383,6 +383,70 @@ def finish_home_listing(listing, rows, succeeded: bool, stopped) -> bool:
         listing.end_directory(succeeded=published, cache_to_disc=False)
 
 
+def _recent_batches(sources, load, current):
+    """One bounded read per source. Only the directory thread ever probes Kodi."""
+    from queue import Empty, SimpleQueue
+    from threading import Event, Thread
+
+    ready, stop, workers = SimpleQueue(), Event(), []
+
+    def fetch(index, source, revision):
+        try:
+            page = load(source, revision, stop.is_set)
+        except (PanError, LibraryError, ValueError, OSError, RuntimeError):
+            page = None
+        except BaseException as error:
+            ready.put((index, error))
+            return
+        ready.put((index, page))
+
+    try:
+        if any(source.location.startswith('https://') for source, _ in sources):
+            # The TLS context is cached, but concurrent first misses would each
+            # load the operating system trust store into this same interpreter.
+            from bobbi_core.bounded_http import default_tls_context
+            try:
+                default_tls_context()
+            except OSError:
+                pass  # Independent HTTP sources can still be used.
+        for index, (source, revision) in enumerate(sources):
+            if not current():
+                return
+            worker = Thread(target=fetch, args=(index, source, revision), name='BobbiRecent')
+            worker.start()
+            workers.append(worker)
+        remaining = len(workers)
+        for initial in (True, False):
+            pages, failed, until = {}, False, None
+            while remaining:
+                if not current():
+                    return
+                timeout = .05 if until is None else until - time.monotonic()
+                if timeout <= 0:
+                    break
+                try:
+                    index, page = ready.get(timeout=timeout)
+                except Empty:
+                    continue
+                if isinstance(page, BaseException):
+                    raise page
+                remaining -= 1
+                if page is None:
+                    failed = True
+                else:
+                    pages[str(index)] = page
+                    if initial and page and until is None:
+                        # A small grace period avoids reloading a row of equally fast servers.
+                        until = time.monotonic() + .03
+            yield pages, remaining, failed
+            if not remaining:
+                return
+    finally:
+        stop.set()
+        for worker in workers:
+            worker.join()
+
+
 class EmbyHomeRailFence:
     """Deep Home rail orchestrator behind explicit listing, store, cache, and origin adapters."""
 
@@ -398,6 +462,7 @@ class EmbyHomeRailFence:
         content_type_fn,
         clock=time.monotonic,
         observer=None,
+        recent_fetcher=None,
     ):
         self.listing = listing
         self.binding_factory = binding_factory
@@ -408,6 +473,7 @@ class EmbyHomeRailFence:
         self.content_type_fn = content_type_fn
         self.clock = clock
         self.observer = observer
+        self.recent_fetcher = recent_fetcher
 
     def execute(self, params: dict, *, cache_only=False):
         started = self.clock()
@@ -421,6 +487,8 @@ class EmbyHomeRailFence:
         published_sources = []
         emby_sources = []
         cache = cached_pages = None
+        recent = None
+        pending = 0
         pages = {}
         assembled = started
 
@@ -476,16 +544,18 @@ class EmbyHomeRailFence:
 
             cancelled = self.listing.make_cancel_probe(stopped, self.clock)
 
+            def owned(registry, at=None):
+                # Both live workers and the publisher use this same authority.
+                # Only a cache hit also depends on the snapshot key and TTL.
+                return ((cache is None or (cache.matches_revision() if at is None else cache.current(at)))
+                        and binding.is_current() and same_server_selection(registry, browse_binding))
+
             def current() -> bool:
                 nonlocal outcome
                 if cancelled():
                     outcome = None
                     return False
-                if (
-                    (cache is not None and not cache.matches_revision())
-                    or not binding.is_current()
-                    or not same_server_selection(store, browse_binding)
-                ):
+                if not owned(store):
                     outcome = 'changed'
                     return False
                 return True
@@ -525,6 +595,22 @@ class EmbyHomeRailFence:
                 succeeded = current()
                 return 'cold' if succeeded else outcome
 
+            hit = cached_pages is not None
+            if (not hit and multi_source and section == 'recent' and params.get('rail') == 'emby_recent'
+                    and cache.ticket is not None and self.recent_fetcher is not None):
+                budget = home_source_budget(rail_deadline - self.clock(), len(emby_sources), 0)
+
+                def load(source, rev, stop):
+                    return self.recent_fetcher(binding, source, rev, per_source_limit, budget, stop, owned)
+
+                recent = _recent_batches(emby_sources, load, current)
+                first = next(recent, None)
+                if first is None:
+                    return outcome
+                cached_pages, pending, failed = first
+                if failed:
+                    outcome = 'unavailable'
+
             for index, (source, rev) in enumerate(emby_sources):
                 if len(rows) >= PAGE:
                     break
@@ -535,7 +621,9 @@ class EmbyHomeRailFence:
                 if section in ('favorites', 'genres') and not protocol(source.metadata['provider']).favorites:
                     continue
                 if cached_pages is not None:
-                    page_rows = cached_pages.get(str(index), [])
+                    if str(index) not in cached_pages:
+                        continue
+                    page_rows = cached_pages[str(index)]
                 else:
                     remaining = rail_deadline - self.clock()
                     if remaining <= 0.25:
@@ -609,19 +697,7 @@ class EmbyHomeRailFence:
             rows = live_rows
 
             assembled = self.clock()
-            # A cache hit must revalidate its HMAC key and TTL; a live fetch
-            # only depends on the rail revision, profile, and Emby binding so
-            # host runtime.json rotation at Kodi boot does not fail the rail.
-            cache_valid = (
-                True
-                if cache is None
-                else (cache.current(assembled) if cached_pages is not None else cache.matches_revision())
-            )
-            if (
-                not cache_valid
-                or not binding.is_current()
-                or not same_server_selection(store, browse_binding)
-            ):
+            if not owned(store, assembled if hit else None):
                 outcome = 'changed'
                 return outcome
             succeeded = True
@@ -634,10 +710,26 @@ class EmbyHomeRailFence:
                         complete_empty = (outcome == 'ok' and not rows
                                           and len(pages) == len(emby_sources))
                         if rows or complete_empty:
-                            cache.write(assembled, outcome != 'ok' or complete_empty, pages, store, stopped)
+                            partial = bool(pending) or outcome != 'ok' or complete_empty
+                            cache.write(assembled, partial, pages, store, stopped)
+                        if pending and cache.written:
+                            # Kodi's manual-reset SetDone releases the directory job.
+                            # Never probe its handle or create more ListItems afterwards.
+                            cancelled = stopped
+                            completed = next(recent, None)
+                            if completed is not None and current():
+                                late, _, failed = completed
+                                if failed:
+                                    outcome = 'unavailable'
+                                if late:
+                                    pages.update(late)
+                                    refresh = self.listing.can_refresh_recent if any(late.values()) else None
+                                    cache.write(self.clock(), outcome != 'ok', pages, store, stopped, refresh=refresh)
                     if succeeded and not published:
                         outcome = None
             finally:
+                if recent is not None:
+                    recent.close()
                 if store is not None and close_store:
                     store.close()
             if emby_sources and outcome is not None and not stopped() and self.observer is not None:
