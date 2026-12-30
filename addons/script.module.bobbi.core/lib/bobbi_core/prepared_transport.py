@@ -29,6 +29,7 @@ class _Binding(NamedTuple):
     identity: tuple
     qualification: str
     verification_id: str
+    mounted_ass_pair: bool
 
 
 def _identity(row):
@@ -92,10 +93,10 @@ def bind_playback(row, preparation):
         proof = preparation.claim_video(row['account'], lookup, video_key)
         if not proof:
             return
-        qualification, verification_id = proof
+        qualification, verification_id, mounted_ass_pair = proof
         if not re.fullmatch('[a-f0-9]{64}', qualification) or not re.fullmatch('[a-f0-9]{32}', verification_id):
             return
-        row['prepared_binding'] = _Binding(identity, qualification, verification_id)
+        row['prepared_binding'] = _Binding(identity, qualification, verification_id, mounted_ass_pair)
         if data.get('file_evidence') in (None, 'UNVERIFIED'):
             data['file_evidence'] = 'AUTO_VERIFIED_FILE'
     except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):

@@ -8,6 +8,46 @@ PROPERTIES = {'audio': ('audiostreams', 'currentaudiostream'), 'subtitle': ('sub
 TRACK_FIELDS = ('index', 'language', 'name', 'codec', 'channels', 'isforced', 'isdefault', 'isoriginal', 'isimpaired')
 
 
+def external_marker():
+    try:
+        import xbmc
+        marker = xbmc.getLocalizedString(21602)
+        if isinstance(marker, str) and marker.strip():
+            return marker.strip()
+    except (AttributeError, ImportError, RuntimeError):
+        pass
+    return '(External)'
+
+
+def ass_script_hint(row, marker):
+    # Kodi consumes .sc as ISO 639-1 Sardinian but leaves .tc in the name.
+    name = str(row.get('name') or '').strip().casefold()
+    language = str(row.get('language') or '').casefold()
+    if language == 'srd' and name == marker.casefold():
+        return 'sc'
+    if language in ('', 'und', 'unknown') and name == 'tc ' + marker.casefold():
+        return 'tc'
+
+
+def mounted_ass_scripts(session, rows, marker):
+    """Match the two stock Kodi labels to an exact, verified .sc.ass/.tc.ass pair."""
+    if not session or not getattr(session.get('prepared_binding'), 'mounted_ass_pair', False):
+        return {}
+    from bobbi_core.prepared_transport import verified_playback
+    if not verified_playback(session):
+        return {}
+    matches = {}
+    for row in rows:
+        script = ass_script_hint(row, marker)
+        if not script:
+            continue
+        if (script in matches or row.get('isforced') is True
+                or str(row.get('codec') or '').casefold() not in ('', 'ass')):
+            return {}
+        matches[script] = row['index']
+    return {index: script for script, index in matches.items()} if len(matches) == 2 else {}
+
+
 class LocalProjection(NamedTuple):
     """A queryless GetItem label is never enough to control the player."""
     label: str

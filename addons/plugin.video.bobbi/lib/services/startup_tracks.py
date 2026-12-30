@@ -2,7 +2,7 @@
 import re
 from threading import Event
 from bobbi_platform.standard_session import matches_path
-from lib.services.native_streams import LocalProjection, snapshot
+from lib.services.native_streams import LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, snapshot
 from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 
 
@@ -39,14 +39,12 @@ def _selected_stream(table):
         return next((row for row in table['rows'] if row['index'] == index), None)
 
 
-def _chinese_rows(rows, data):
+def _chinese_rows(rows, data, marker, scripts):
     """Recover Kodi's external labels without changing the observed stream table."""
     supplied = set()
     if not rows:
         return rows, supplied
-    import xbmc
-
-    marker = (getattr(xbmc, 'getLocalizedString', lambda _: '')(21602) or '(External)').casefold()
+    marker = marker.casefold()
     files = (data.get('subtitles_path') or []) if data.get('_auto_subtitles') is True else []
     attached = {path.replace('\\', '/').rsplit('/', 1)[-1].casefold() for path in files if isinstance(path, str)}
     hashes = {name[:32] for name in attached if _CAPTION_FILE.fullmatch(name)}
@@ -56,6 +54,9 @@ def _chinese_rows(rows, data):
         episode = int(tv['season']), int(tv['episode'])
     eligible, labels, sardinian = {}, set(), []
     for row in rows:
+        if row['index'] in scripts:
+            eligible[row['index']] = dict(row, language=scripts[row['index']])
+            continue
         name = str(row.get('name') or '').strip().casefold()
         label = name[:-len(marker)].strip() if name.endswith(marker) else None
         if label is None and name.endswith(('.ass', '.ssa', '.srt', '.vtt')):
@@ -81,13 +82,13 @@ def _chinese_rows(rows, data):
                 labels.add(label)
         eligible[row['index']] = row
 
-    # Stock Kodi consumes .sc as ISO 639-1 Sardinian. Require a companion
-    # .tc with the same external label or the actual automatic .sc attachment.
+    # Prepared files need the resident receipt above. Other sources may
+    # identify a pair by a shared release label or a supplied attachment.
     if len(sardinian) == 1:
         index, label = sardinian[0]
         if not label and any(path.endswith(('.sc.ass', '.sc.ssa', '.sc.srt')) for path in attached):
             supplied.add(index)
-        if index in supplied or (label + ' tc').strip() in labels:
+        if index in supplied or (not data.get('prepared_resource_id') and (label + ' tc').strip() in labels):
             eligible[index] = dict(eligible[index], language='sc')
     return list(eligible.values()), supplied
 
@@ -289,7 +290,11 @@ class PlaybackSubtitleController:
         self.subtitle_language = language
         before = read('subtitle')
         chinese = language.casefold() in CHINESE_CODES
-        rows, supplied = _chinese_rows(before['rows'], data) if chinese else (before['rows'], ())
+        rows, supplied, scripts = before['rows'], (), {}
+        if chinese and rows:
+            marker = external_marker()
+            scripts = mounted_ass_scripts(row, rows, marker)
+            rows, supplied = _chinese_rows(rows, data, marker, scripts)
         if not self._startup_selection(row, before, supplied):
             return
         # A restored hidden dialogue track is remembered Off. An absent
@@ -299,7 +304,11 @@ class PlaybackSubtitleController:
                   if chinese else _choice('subtitle', rows, language))
         candidate = row.get('subtitle')
         if choice:
-            if current_index == choice['index']:
+            # An unverified pair cannot justify switching in either direction.
+            if current_index == choice['index'] or (
+                    chinese and data.get('prepared_resource_id') and not scripts
+                    and ass_script_hint(_selected_stream(before) or {}, marker) == 'sc'
+                    and ass_script_hint(choice, marker) == 'tc'):
                 self.finish()
                 return
         elif not chinese:
@@ -331,6 +340,9 @@ class PlaybackSubtitleController:
         # going through the OSD or waiting for the next AVChange callback.
         after = read('subtitle')
         if not self._startup_selection(row, after, supplied) or after['proof'] != before['proof']:
+            return
+        if scripts and scripts != mounted_ass_scripts(row, after['rows'], marker):
+            self.finish()
             return
         if not choice and (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)):
             self.finish()

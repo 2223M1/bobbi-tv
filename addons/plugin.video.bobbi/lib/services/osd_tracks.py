@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
-from lib.services.native_streams import PROPERTIES, snapshot
+from lib.services.native_streams import PROPERTIES, external_marker, mounted_ass_scripts, snapshot
 
 PAGE = 6
 # Each button keeps the full spoken caption. Its visual columns and checkmark
@@ -73,15 +73,6 @@ def _attachment_formats(session, request):
     return formats
 
 
-def _external_marker():
-    try:
-        import xbmc
-        marker = xbmc.getLocalizedString(21602)
-        return marker.strip() if isinstance(marker, str) else ''
-    except (AttributeError, ImportError, RuntimeError):
-        return ''
-
-
 def _subtitle_label(name, codec, marker, formats):
     title = name.strip() if isinstance(name, str) else ''
     external = False
@@ -139,13 +130,18 @@ class TrackRow:
     search: str
 
 
-def _row(row, current, en, *, audio=False, marker='', formats=None):
+def _row(row, current, en, *, audio=False, marker='', formats=None, script=None):
     language = _text(row.get('language')) or 'UND'
     names = _LANG.get(language.casefold().replace('_', '-').split('-')[0], (language, language))
     codec = _text(row.get('codec')).upper()
     if audio:
         name = _text(row.get('name'))
         details = _audio_label(name, codec, row.get('channels'))
+    elif script:
+        language = script
+        names = (('简体中文', 'Simplified Chinese') if script == 'sc' else ('繁体中文', 'Traditional Chinese'))
+        name, codec = '', 'ASS'
+        details = (('外挂字幕', 'External')[en], codec)
     else:
         name, codec, external = _subtitle_label(row.get('name'), codec, marker, formats)
         flag = ((row.get('isforced') is True and name.casefold() in ('forced', '强制', '強制'))
@@ -172,7 +168,10 @@ class Tracks:
         self.video = video
         self.observed = video.player_id, video.file_key
         self.en = is_english()
-        self.marker = _external_marker() if kind == 'subtitle' else ''
+        self.marker = external_marker() if kind == 'subtitle' else ''
+        self.session = (session if kind == 'subtitle' and video.request and session
+                        and session.get('request_id') == video.request
+                        and (session.get('data') or {}).get('url') == video.file_key[-1] else None)
         self.formats = _attachment_formats(session, video.request) if kind == 'subtitle' else {}
         self.words = ()
         self.page = 0
@@ -183,8 +182,9 @@ class Tracks:
     def _replace(self, seen):
         self.seen = seen
         current = None if seen['visible'] is False else seen['current']
+        self.scripts = mounted_ass_scripts(self.session, seen['rows'], self.marker)
         self.rows = [_row(row, current, self.en, audio=self.kind == 'audio', marker=self.marker,
-                          formats=self.formats) for row in seen['rows']]
+                          formats=self.formats, script=self.scripts.get(row['index'])) for row in seen['rows']]
         self._filter()
         last = max(0, (len(self.filtered) - 1) // PAGE)
         self.page = next((i // PAGE for i, row in enumerate(self.filtered) if row.current), min(self.page, last))
@@ -201,7 +201,8 @@ class Tracks:
                     and (self.kind == 'audio' or props.get('subtitleenabled') is self.seen['visible'])):
                 return False
         seen = snapshot(self.rpc, self.kind, 'standard', observed=self.observed)
-        if seen['proof'] != self.seen['proof']:
+        if (seen['proof'] != self.seen['proof']
+                or self.scripts != mounted_ass_scripts(self.session, seen['rows'], self.marker)):
             require_current()
             self._replace(seen)
             self.publish(require_current)
@@ -283,6 +284,8 @@ class Tracks:
             raise ValueError('OSD_BAD_TRACK')
         current = snapshot(self.rpc, self.kind, 'standard')
         if self.seen['proof'] != current['proof']:
+            return False
+        if action != 'toggle' and self.scripts != mounted_ass_scripts(self.session, current['rows'], self.marker):
             return False
         require_current()
         if self.rpc(method, dict(params, playerid=current['player'])) != 'OK':

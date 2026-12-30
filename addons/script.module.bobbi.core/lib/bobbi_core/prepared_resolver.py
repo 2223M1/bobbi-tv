@@ -125,7 +125,6 @@ class PreparedResolver:
                     # A simplified sibling appeared after preparation. Keep the
                     # local traditional export if this optional read fails.
                     caption['prefer_simplified'] = True
-                    choices = choices[:1]
                 result['caption'] = caption
             self.subtitles.remember(result, choices)
         return result

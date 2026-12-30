@@ -393,6 +393,133 @@ def test_qualified_binding_survives_natural_end_only_for_this_file(episode, repl
     assert not verified_playback(p.row)
 
 
+@pytest.fixture
+def mounted_pair(episode, replay, ready, monkeypatch):
+    from lib.services import osd_tracks, startup_tracks
+    import xbmc
+    p = episode
+    p.settings['auto_audio'] = False
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho' if p.settings['subtitle_automation'] else None)
+    monkeypatch.setattr(osd_tracks, 'is_english', lambda: False)
+    monkeypatch.setattr(xbmc, 'getLocalizedString', lambda _: '（外挂）', raising=False)
+    p.sub_rows = [dict(index=0, language='srd', name='（外挂）'),
+                  dict(index=1, language='', name='tc （外挂）'),
+                  dict(index=2, language='jpn', name='Main Subtitle')]
+    stem = replay.rows[0]['name'][:-4]
+    replay.rows.extend(file_row(stem + suffix) for suffix in ('.sc.ass', '.tc.ass'))
+    ready.lane.resolver.address = None
+
+    def start():
+        data = replay.resolve()
+        p.label = data['url']
+        p.play(data)
+        p.open()
+        p.panel('subtitle')
+        return p.osd.tracks
+
+    p.start_pair = start
+    return p
+
+
+@pytest.mark.parametrize('case', ['simplified', 'traditional_first', 'off', 'resume_off', 'manual'])
+def test_mounted_ass_pair_projects_scripts_without_changing_kodi_proof(mounted_pair, replay, product, case):
+    p = mounted_pair
+    if case == 'traditional_first':
+        p.sub_rows[:2] = [dict(row, index=i) for i, row in enumerate(reversed(p.sub_rows[:2]))]
+    if case == 'off':
+        p.settings['subtitle_automation'] = p.visible = False
+    if case == 'resume_off':
+        replay.data['_resume_offset_seconds'] = 100
+        p.visible = False
+    if case == 'manual':
+        p.sub = 1
+    raw = deepcopy(p.sub_rows)
+    tracks = p.start_pair()
+    assert verified_playback(p.row)
+    labels = ['简体中文', '繁体中文']
+    if case == 'traditional_first':
+        labels.reverse()
+    assert [r.language for r in tracks.visible] == ['1   ' + labels[0], '2   ' + labels[1], '3   日语']
+    assert all(r.detail == '外挂字幕 · ASS' for r in tracks.visible[:2])
+    assert tracks.seen['rows'] == raw == p.sub_rows
+    product.clock[0] += 2
+    p.actor.tick()
+    assert p.changes() == ([('Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))]
+                           if case == 'traditional_first' else [])
+    assert not p.actor.subtitle_worker and not replay.http and len(replay.checks) == 1
+    p.pick('toggle')
+    assert p.changes()[-1] == ('Player.SetSubtitle', dict(playerid=1, subtitle='off' if p.visible else 'on'))
+
+
+def test_mounted_ass_pair_requires_the_same_receipt_at_the_automatic_switch(mounted_pair, monkeypatch):
+    p = mounted_pair
+    p.sub_rows[:2] = [dict(row, index=i) for i, row in enumerate(reversed(p.sub_rows[:2]))]
+    original, reads = kodi.rpc, []
+
+    def revoke(method, params):
+        result = original(method, params)
+        if method == 'Player.GetProperties' and 'subtitles' in params['properties']:
+            reads.append(method)
+            if len(reads) == 2:
+                p.actor.session.current.pop('prepared_binding')
+        return result
+
+    monkeypatch.setattr(kodi, 'rpc', revoke)
+    p.start_pair()
+    assert len(reads) == 2 and not p.changes()
+
+
+def test_mounted_ass_pair_rechecks_evidence_before_osd_pick_but_allows_off(mounted_pair):
+    p = mounted_pair
+    tracks = p.start_pair()
+    p.row.pop('prepared_binding')
+    p.pick('1')
+    assert not p.changes() and tracks.visible[0].language == '1   srd'
+    p.pick('toggle')
+    assert p.changes() == [('Player.SetSubtitle', dict(playerid=1, subtitle='off'))]
+
+
+@pytest.mark.parametrize('traditional_first', [False, True])
+def test_unproven_mounted_pair_does_not_switch_in_either_direction(mounted_pair, replay, traditional_first):
+    p = mounted_pair
+    replay.rows.pop()
+    if traditional_first:
+        p.sub_rows[:2] = [dict(row, index=i) for i, row in enumerate(reversed(p.sub_rows[:2]))]
+    p.start_pair()
+    assert not p.changes() and not p.actor.subtitle_worker and not replay.http
+
+
+@pytest.mark.parametrize('fault', ['missing', 'unverified', 'other_episode', 'duplicate_file', 'same_id',
+                                   'duplicate_stream', 'foreign', 'embedded', 'codec', 'http'])
+def test_mounted_ass_pair_requires_both_exact_files_and_unambiguous_kodi_rows(mounted_pair, replay, ready, fault):
+    p = mounted_pair
+    p.settings['subtitle_automation'] = False
+    if fault == 'missing':
+        replay.rows.pop()
+    if fault == 'unverified':
+        p.actor.host.preparation = None
+    if fault == 'other_episode':
+        replay.rows[-1] = file_row(replay.rows[-1]['name'].replace('S01E02', 'S01E03'))
+    if fault == 'duplicate_file':
+        replay.rows.append(dict(replay.rows[-1], file_id='another'))
+    if fault == 'same_id':
+        replay.rows[-1]['file_id'] = replay.rows[-2]['file_id']
+    if fault == 'duplicate_stream':
+        p.sub_rows.append(dict(p.sub_rows[1], index=3))
+    if fault == 'foreign':
+        p.sub_rows[1]['language'] = 'eng'
+    if fault == 'embedded':
+        p.sub_rows[0]['name'] = 'Sardinian'
+    if fault == 'codec':
+        p.sub_rows[1]['codec'] = 'srt'
+    if fault == 'http':
+        ready.lane.resolver.address = lambda *_: ENDPOINT + '/static/exact/selected.mkv'
+    tracks = p.start_pair()
+    assert tracks.visible[0].language == '1   srd'
+    assert tracks.visible[1].language == ('2   英语' if fault == 'foreign' else '2   UND')
+    assert not p.changes() and not replay.http and len(replay.checks) == 1
+
+
 @pytest.mark.parametrize('changed', ['missing', 'file', 'episode'])
 def test_pending_next_resolve_cannot_retarget_the_selected_video(replay, changed):
     from bobbi_core.video_context import video_identity

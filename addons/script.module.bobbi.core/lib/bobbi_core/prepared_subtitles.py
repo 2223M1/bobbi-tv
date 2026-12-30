@@ -130,7 +130,16 @@ class PreparedSubtitles:
         # will use embedded tracks. No address or credential enters the key.
         verification = None
         if result.get('state') == 'ready' and result.get('qualification'):
-            verification = (result['video_context']['key'], result['qualification'], result['verification_id'])
+            # Only the mount lets Kodi pick up these files on its own. Keep
+            # the exact pair as a fact on the receipt, never pass paths to IPC.
+            stem = result['path'].rsplit('.', 1)[0]
+            pair = (not result.get('playback_url') and len(siblings) == 2
+                    and siblings[0]['file_id'] != siblings[1]['file_id']
+                    and all(item['path'] == stem + suffix for item, suffix in
+                            zip(siblings, ('.sc.ass', '.tc.ass'))))
+            verification = (result['video_context']['key'], result['qualification'], result['verification_id'], pair)
+        if (result.get('caption') or {}).get('prefer_simplified'):
+            siblings = siblings[:1]  # The existing local export is the traditional fallback.
         now = time.monotonic()
         with self.lock:
             self.pending = {k: v for k, v in self.pending.items() if v[0] > now and k != key}
