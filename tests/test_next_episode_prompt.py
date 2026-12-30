@@ -377,7 +377,6 @@ def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monk
     e.manual('c', tv_data=dict(season=1, episode=12))
     e.move(600)
     view, calls = e.view, []
-    view.notify('Player.OnAVStart', 'xbmc')
     monkeypatch.setattr(e.session, 'change_episode', lambda request, step: calls.append(step))
     view.active.add('videoosd')
     seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]

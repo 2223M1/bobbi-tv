@@ -57,6 +57,7 @@ def attach(owner, monitor):
         controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui)
         controls.start()
         monitor.bind_input(controls.notify)
+        owner.on_video_read = controls._sync_playback
         return controls
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return None
@@ -122,6 +123,13 @@ class StockOSD:
         self.next_playback = self.owner.session.generation, self.owner.av_generation
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
 
+    def _sync_playback(self):
+        # Player and Monitor arrive independently. Reserve input for the
+        # observed selection before the user opens the menu, even if the
+        # Monitor announcement has not run yet. Track changes keep the seed.
+        if self.next_playback != (self.owner.session.generation, self.owner.av_generation) and self._ours():
+            self._reserve_visit()
+
     def _seed(self):
         self._reserve_visit()
         self.next_panel = uuid4().hex
@@ -145,6 +153,8 @@ class StockOSD:
         self.chapter = None
         self.events.clear()
         self.monitor.bind_input(None)
+        if self.owner.on_video_read == self._sync_playback:
+            self.owner.on_video_read = None
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
                         Keys.TRANSPORT_SCOPE, Keys.STREAM_PANEL, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK, *SIGNAL_FIELDS)

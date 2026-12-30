@@ -540,6 +540,7 @@ class StandardPlayback:
         self._heap_sample = None
         self._heap_checked = 0
         self._item_key, self._item_request = None, ''
+        self.on_video_read = None
         self.last_seek = (0, None)
         self.seek_gates = []
         self._overflow_lock = Lock()
@@ -1149,6 +1150,8 @@ class StandardPlayback:
         if key != self._item_key:
             self._item_request = request_id(self.player)
             self._item_key = key
+            if self.on_video_read:
+                self.on_video_read()
         return self._item_request
 
     def _terminal_events(self, playing):
