@@ -249,6 +249,7 @@ class _Tracks:
     controller: _TrackController | None = None
     opening: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
+    precise: dict = field(default_factory=dict)
     manual_audio: bool = False
     manual_subtitle: bool = False
 
@@ -527,6 +528,10 @@ class StandardSession:
         if self.closed or child.generation != self.generation + 1 or child.cancel.is_set():
             return False
         self.accounts.require_current(child.account, authenticated=False)
+        parent = self.current
+        if (parent and parent.account == child.account and parent.preparation.binding
+                and child.preparation.binding and same_series(media(parent.data), media(child.data))):
+            child.tracks.precise, parent.tracks.precise = parent.tracks.precise, {}
         self._activate(child)
         self.trace_event(child, 'REGISTERED', child.clock.submitted_at)
         return self.current_request(child.request_id)

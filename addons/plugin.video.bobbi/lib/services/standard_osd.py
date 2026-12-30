@@ -840,7 +840,7 @@ class StockOSD:
                 if row and self.video.request == row.request_id:
                     # A verified manual pick can precede the first AV sample.
                     row.tracks.manual_choice(tracks.kind)
-                    if row.tracks.opening:
+                    if row.tracks.opening or row.preparation.binding:
                         from lib.services.playback_history import watch_choice
                         watch_choice(row, tracks, target)
                 # Retire the view before the setter. A lost reply must not
