@@ -56,7 +56,7 @@ try:
         row = standard.session.current
         if len(result['samples']) < 30:
             sample = dict(playing=standard.player.isPlaying(), video=standard.player.isPlayingVideo(),
-                          session_state=row['state'] if row else None)
+                          session_state=row.state if row else None)
             if sample['video']:
                 try:
                     sample.update(file=standard.player.getPlayingFile(), seconds=standard.player.getTime(),
@@ -64,8 +64,8 @@ try:
                         unique=standard.player.getVideoInfoTag().getUniqueID('bobbi_request'))
                 except Exception as error:sample['error']=type(error).__name__
             result['samples'].append(sample)
-        if row and row['state'] == 'playing':
-            requests.add(row['request_id'])
+        if row and row.state == 'playing':
+            requests.add(row.request_id)
         if len([r for r in result['history'] if r['terminal_reason'] == 'NATURAL_EOF']) == 2:
             break
     result['real_av_requests'] = len(requests)

@@ -197,7 +197,7 @@ def run_case(repo, root, transition, modules):
             obj._run_progressive_window = window
             with patch.dict(sys.modules, callbacks):
                 result = obj.doModal()
-            assert stock.current['state']=='retired'
+            assert stock.current.state=='retired'
             stock.close()
             assert result is False and 'binding_failure' in records, 'Manual retry must fail and return to the picker'
             fresh = query() if manager.snapshot()['authenticated'] else None

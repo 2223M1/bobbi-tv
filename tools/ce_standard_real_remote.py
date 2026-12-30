@@ -86,7 +86,8 @@ try:
         data = resolve_selected(data, cancelled)
         reports = []
         view = SimpleNamespace(accounts=accounts,report=reports.append,bind_owner=lambda fn:None,
-                               sidecar_candidate=None, check_profile=lambda: not cancelled(),
+                               sidecar_candidate=None, stopping=SimpleNamespace(is_set=cancelled),
+                               check_profile=lambda: not cancelled(),
                                subtitle_candidates=lambda: None)
         standard = StandardPlayback(view)
         standard.session.history = lambda value: result['history'].append({k:value.get(k) for k in
@@ -112,18 +113,18 @@ try:
             now = time.monotonic()
             if now-sampled >= 1:
                 sampled=now
-                sample=dict(at=now,request_id=row['request_id'],state=row['state'],
-                    tv_data=(row['data'] or {}).get('tv_data'),position=row['position'],duration=row['duration'])
+                sample=dict(at=now,request_id=row.request_id,state=row.state,
+                    tv_data=row.data.get('tv_data'),position=row.clock.position,duration=row.clock.duration)
                 result['samples'].append(sample)
-            if row['request_id'] != data['request_id'] and row['state']=='playing':
+            if row.request_id != data['request_id'] and row.state=='playing':
                 child_started = child_started or now
                 if now-child_started >= 12: break
-            if row['state']=='retired': break
+            if row.state=='retired': break
         row=standard.session.current
-        child=(row['data'] or {})
+        child=row.data
         result.update(state='complete',reports=reports,last_handoff=standard.last_handoff,
             successor_title=child.get('source_title'),successor_episode=child.get('tv_data'),
-            passed=bool(child_started and row['state']=='playing' and child.get('tv_data')=={'season':1,'episode':2}
+            passed=bool(child_started and row.state=='playing' and child.get('tv_data')=={'season':1,'episode':2}
                 and any(h['request_id']==data['request_id'] and h['terminal_reason']=='NATURAL_EOF' for h in result['history'])))
         # Stock Player.Stop is not an atomic instance-bound operation. The
         # operator can stop the observed successor using the ordinary remote.
