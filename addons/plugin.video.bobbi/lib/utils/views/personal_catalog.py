@@ -473,10 +473,13 @@ def _append_cards(entry, account, query, page, mode, source_name):
     projections = {}  # One immutable work/season view per directory render.
     cards = page['items']
     if (len(cards) > 1 and query.get('view') == 'files' and query.get('parent_entity_id')
-            and not mode and query.get('sort', 'name') == 'name' and not page.get('next_cursor')):
+            and not mode and query.get('sort', 'name') == 'name'
+            and not page.get('next_cursor') and not page.get('truncated')):
         from bobbi_platform.kodi import preferred_version
         continuing = [i for i, row in enumerate(cards) if 0 < progress.get(row['entity_id'], 0) < 100]
-        choice = preferred_version((row.get('file_name') for row in cards), resumable=continuing)
+        specs = (row.get('file_name') if row.get('review_state') == 'confirmed' and not row.get('truncated')
+                 and len(row.get('file_name') or '') < 160 else None for row in cards)
+        choice = preferred_version(specs, resumable=continuing)
         if choice and cards[choice].get('availability') == 'observed_present':
             cards = list(cards)
             cards.insert(0, cards.pop(choice))
