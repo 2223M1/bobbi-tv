@@ -613,11 +613,12 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     assert result['state'] == 'ready' and 'pack' not in result
     data = dict(scene.media, url=result['path'], size=result['bytes'], filename=result['filename'], transient_url=True)
     data.pop('is_torrent')
+    actor.clock = cold.clock
     assert player.dispatch(dict(operation='register', data=data, request_id=RID))['accepted']
     monkeypatch.setattr(kodi, 'standard_handoff', picker.module.standard_handoff)
     player.player = SimpleNamespace(isPlaying=lambda: False)
     player.av_generation = 0
-    actor.next_loader, actor.open_next, actor.clock = player.next_with_subtitle, player.open_next, cold.clock
+    actor.next_loader, actor.open_next = player.next_with_subtitle, player.open_next
     actor.next_policy = lambda prefetch: (case != 'no_prefetch' if prefetch else case != 'policy_off')
     def tick(playing):
         actor.tick(playing)
@@ -627,8 +628,10 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
             actor.tick(playing)
     def playing():
         row = actor.current
-        row['av_reported'] = True
-        assert actor.observe(row['request_id'], row['data']['url'], 1955, 2000)
+        player.av_generation += 1
+        assert actor.observe(row['request_id'], row['data']['url'], 1955, 2000,
+                             av_started_at=cold.clock(), av_generation=player.av_generation)
+        assert row['clock'].av_started
         tick(True)
         return row
     def end(row):
@@ -639,11 +642,12 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
         tick(False)
     row = playing()
     assert not cold.sent and not closed and not picker.opened
+    preview = actor._next.candidate
     if case in ('changed_edition', 'gap'):
-        assert not row['next_data']
+        assert not preview
     else:
-        assert row['next_data'] and row['next_data']['tv_data']['episode'] == 2
-        assert row['next_data']['_next_recheck'] and 'url' not in row['next_data']
+        assert preview and preview['tv_data']['episode'] == 2
+        assert preview['_next_recheck'] and 'url' not in preview
     if case == 'gone':
         cold.jobs.clear()
     if case == 'swapped':
@@ -659,7 +663,7 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
         assert len(picker.opened) == 1 and picker.opened[-1][1].endswith('/fixture/2')
         child = playing()
         assert child['data']['tv_data']['episode'] == 2 and '_torrent' not in child['data']
-        assert child['next_data']['tv_data']['episode'] == 3
+        assert actor._next.candidate['tv_data']['episode'] == 3
         end(child)
         assert len(picker.opened) == 2 and picker.opened[-1][1].endswith('/fixture/3')
         assert len(closed) == 2
