@@ -84,7 +84,7 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
     position = 99 if action == 'EOF' else 42
     reason = {'STOP': 'STOP', 'EOF': 'NATURAL_EOF', 'CLOSE': 'SERVICE_CLOSED'}[action]
     disk.observe(position)
-    accepted, submitted, errors = [], Event(), []
+    accepted, errors = [], []
     original = actor.session.history
     def save(data):
         if action == 'EOF':
@@ -92,7 +92,6 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
             assert data['terminal_reason'] == 'NATURAL_EOF' and data['completed'] is True
         result = original(data)
         accepted.append(result)
-        submitted.set()
         return result
     actor.session.history = save
     closer = None
@@ -103,7 +102,9 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
                 except BaseException as error: errors.append(error)
             closer = Thread(target=close)
             closer.start()
-            assert submitted.wait(2) and closer.is_alive()
+            # A save can be accepted before retire() changes the row.
+            # The writer closes after retirement, still blocked on release.
+            assert writer.done.wait(2) and closer.is_alive()
         else:
             disk.product.state.playing = False
             callback = actor.player.onPlayBackEnded if action == 'EOF' else actor.player.onPlayBackStopped
