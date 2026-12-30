@@ -185,8 +185,9 @@ class ManualMagnet:
         transfer = self._transfer()
         if transfer and transfer['state'] not in ('ready', 'mapping'):
             # Pending and uncertain transfers already have a read-only poller.
+            self.submittable = False
             return None
-        if self.submittable and self.clock() >= self.lookup_end:
+        if transfer is None and self.submittable and self.clock() >= self.lookup_end:
             self.reply = dict(state='unavailable')
             self.due = float('inf')
             return None

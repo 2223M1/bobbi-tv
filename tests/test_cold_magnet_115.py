@@ -536,6 +536,30 @@ def test_busy_lane_and_slow_cd2_reads_have_distinct_budgets(scene, picker, cold)
     assert scene.client.magnet(intent, status=True)['state'] == 'ready'
 
 
+def test_reselecting_an_inflight_pack_can_finish_after_the_initial_lookup_window(scene, picker, cold):
+    service, task = scene.service, '7' * 32
+    queue = service.queue
+    assert queue.begin_submission(task, 1000000, 900000, magnet=(HASH, TOTAL), click='1' * 32)
+    queue.submitted(task, True)
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    assert scene.client.magnet(intent, status=False)['task']['state'] == 'submitted'
+    assert service.magnet.take() is None
+    cold.clock.now += 40
+    scene.clock[0] += 40
+    poll = service.worker.next_action()
+    assert poll.kind == 'poll'
+    service.worker.complete(poll, service.worker.perform(poll))
+    inspect = service.magnet.take()
+    assert inspect and not inspect[1]
+    service._complete('magnet', inspect, service.magnet.perform(inspect))
+    assert scene.client.magnet(intent, status=True)['state'] == 'ready'
+    assert not cold.sent
+
+
 @pytest.mark.parametrize('case', ['new', 'old', 'no_capacity', 'cancel', 'automatic', 'retained_bt'])
 def test_only_a_fresh_manual_click_can_reopen_an_explicitly_removed_transfer(scene, picker, cold, case):
     service = scene.service
