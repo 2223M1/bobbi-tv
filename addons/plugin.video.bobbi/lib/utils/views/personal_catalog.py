@@ -7,7 +7,7 @@ from bobbi_platform.catalog_routes import route, scope_key, scope_params
 
 FILTER_FIELDS = ('source_id', 'review_state', 'availability', 'media_kind', 'text', 'sort')
 from bobbi_core.typed_ref import KINDS as TYPED_KINDS, action_prefix, request_scope
-from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS
+from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS, verified_resume_record
 from bobbi_core.catalog_display import wide_title
 FILTER_CHOICES = {
     'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '未分类'))),
@@ -541,19 +541,35 @@ def _append_cards(entry, account, query, page, mode, source_name):
         if rail and account and not mounted:
             properties['node.visible'] = ('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)'
                 % ('115.personal' if account['provider'] == '115' else account['provider'], presentation_scope))
-        if card['entity_id'] in progress:
-            properties['PercentPlayed'] = progress[card['entity_id']]
-            detail += _tr(91617, ' · 本文件已观看 %d%%') % progress[card['entity_id']]
-        properties['Bobbi.Catalog.ActionLabel'] = (
-            _tr(91618, '整理原文件') if mode == 'review' and card['entity_kind'] == 'file' else
-            _tr(91621, '播放本文件') if not folder and card['entity_kind'] != 'file' else
-            (_tr(91619, '从头播放本文件') if mounted else
-             _tr(91621, '播放本文件') if account.get('provider') in SERVER_PROVIDERS else
-             _tr(91620, '继续播放本文件') if card['entity_id'] in progress else _tr(91621, '播放本文件'))
-            if card['entity_kind'] == 'file' else
-            _tr(91622, '选择文件版本') if card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie' else
-            _tr(91623, '选择分集') if card['entity_kind'] == 'season' else
-            _tr(91624, '选择季集') if card.get('media_kind') == 'tv' else _tr(91625, '查看原文件'))
+        if card['entity_kind'] == 'file':
+            percent = progress.get(card['entity_id'])
+            server = account.get('provider') in SERVER_PROVIDERS
+            from_start = bool(mounted)
+            if percent is not None:
+                properties['PercentPlayed'] = percent
+                detail += _tr(91617, ' · 本文件已观看 %d%%') % percent
+                # A remembered percentage is not proof of a resumable server file.
+                # Only records already matched to this account and file reach here.
+                if server and not verified_resume_record(history[card['entity_id']]):
+                    from_start = True
+                    detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
+            if mode == 'review':
+                action = _tr(91618, '整理原文件')
+            elif from_start:
+                action = _tr(91619, '从头播放本文件')
+            elif not server and percent is not None:
+                action = _tr(91620, '继续播放本文件')
+            else:
+                action = _tr(91621, '播放本文件')
+        elif not folder:
+            action = _tr(91621, '播放本文件')
+        elif card['entity_kind'] == 'episode' or card.get('media_kind') == 'movie':
+            action = _tr(91622, '选择文件版本')
+        elif card['entity_kind'] == 'season':
+            action = _tr(91623, '选择分集')
+        else:
+            action = _tr(91624, '选择季集') if card.get('media_kind') == 'tv' else _tr(91625, '查看原文件')
+        properties['Bobbi.Catalog.ActionLabel'] = action
         if source_name:
             properties['Bobbi.Search.Source'] = source_name
             detail = source_name + ' · ' + detail

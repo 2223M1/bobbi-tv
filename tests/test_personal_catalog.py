@@ -114,6 +114,30 @@ def test_file_card_describes_what_select_can_do_before_identity_check(catalog, p
     assert '历史进度仅供查看' not in item.label2
 
 
+@pytest.mark.parametrize('stamp', [True, False])
+def test_only_a_verified_server_history_can_offer_a_resume_point(catalog, monkeypatch, stamp):
+    from lib.db import file_history
+    from bobbi_core.file_ref import from_selected
+    from bobbi_core.server_ref import file_id
+    catalog.account = dict(provider='jellyfin', account_id='jellyfin:' + 'f'*64, epoch=0,
+        authenticated=True, source_id='b'*32, generation='c'*64)
+    ref = from_selected(catalog.account, dict(file_id=file_id('one','media','part'), name='one.mkv', size=100,
+        directory=False, server_id='library'), '0')
+    row = dict(version=1, id=ref['id'], file_ref=ref, position=25, duration=100,
+        completion_reason='STOP', updated_at=1, generation=1, session_id='a'*32, sequence=2)
+    if stamp:
+        row['resume_stamp'] = 'd'*64
+    monkeypatch.setattr(file_history, 'FileHistory', lambda: SimpleNamespace(database=SimpleNamespace(
+        get_key_checked=lambda key: {ref['id']: row})))
+    catalog.page['items'] = [card('file', ref['id'])]
+    params = dict(provider='jellyfin', scope=catalog.catalog.scope_key(catalog.account), view='files')
+    catalog.catalog.execute(params, 17, catalog.rpc)
+    _, item, _ = catalog.rows[0]
+    assert item.properties['PercentPlayed'] == '25'
+    assert item.properties['Bobbi.Catalog.ActionLabel'] == ('播放本文件' if stamp else '从头播放本文件')
+    assert ('历史进度仅供查看' in item.label2) == (not stamp)
+
+
 def test_cursor_stale_restarts_once_and_keeps_query(catalog):
     catalog.page['items'], catalog.page['next_cursor'] = [card()], 'b'*32
     def stale(body):
