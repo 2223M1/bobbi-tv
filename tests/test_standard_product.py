@@ -283,18 +283,21 @@ def test_end_callback_cannot_outrun_known_failure_or_stop(product, order, stop, 
     assert not any(row['completed'] for row in state.saved)
 
 
-def test_duplicate_end_after_fresh_seek_sample_is_delivered_once(product):
+@pytest.mark.parametrize('advancing', [False, True])
+def test_duplicate_end_after_seek_requires_motion_and_is_delivered_once(product, advancing):
     actor, state = product.actor, product.state
     actor.session.next_loader = None
     handoff(product, selected(product))
     actor.player.onPlayBackSeek(98000, 98000)
-    state.position = 99
-    actor.tick()
+    for position in ([98, 98.5, 99] if advancing else [99, 99, 99]):
+        product.clock[0] += .5
+        state.position = position
+        actor.tick()
     state.playing = False
     for _ in range(2):
         actor.player.onPlayBackEnded()
         actor.tick()
-    assert [row['terminal_reason'] for row in state.saved] == ['STARTED', 'NATURAL_EOF']
+    assert [row['terminal_reason'] for row in state.saved] == ['STARTED', 'NATURAL_EOF' if advancing else 'ERROR']
 
 
 def test_torrent_milestones_are_scoped_and_never_log_paths_or_clock_positions(product, monkeypatch):

@@ -12,7 +12,7 @@ import time
 from typing import Literal, Protocol
 from uuid import uuid4
 
-from bobbi_core.next_episode_summary import NextPrompt, NextResolution, media, same_series
+from bobbi_core.next_episode_summary import NextPrompt, NextResolution, episode_ref, media, same_series
 from bobbi_core.playback_completion import FileProgressCheckpoint, PlaybackClock
 from bobbi_core.prepared_transport import PlaybackBinding
 from .playback import check_media
@@ -95,10 +95,7 @@ class _Continuation:
         clock, data = row.clock, row.data
         remaining = clock.duration - clock.position
         if now >= self.settings_due or (self.prefetch is None and remaining <= 120):
-            from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
-            eligible = (data.get('selection_policy') == 'exact' and not data.get('_pan_file')
-                        and data.get('file_evidence') not in PLAY_ONCE_EVIDENCE and media(data))
-            self.prompt = session.next_prompt() if eligible and policy(False) else None
+            self.prompt = session.next_prompt() if episode_ref(data) and policy(False) else None
             if remaining <= 120 or self.prefetch is not None:
                 self.prefetch = policy(True)
             self.settings_due = now + (5 if remaining <= 180 else 60)
@@ -267,7 +264,7 @@ class PlaybackRequest:
     state: Literal['selected', 'submitted', 'playing', 'ended', 'continued', 'retired'] = 'selected'
     data: dict = field(default_factory=dict)
     clock: PlaybackClock | None = None
-    pending_stop: tuple[str, float] | None = None
+    pending_stop: tuple[str, tuple | None] | None = None
     inactive: bool = False
     history_error: bool = False
     facts_av: int | None = None
@@ -752,15 +749,18 @@ class StandardSession:
         row = self.current
         if kind == 'STOPPED':
             row.recovery.block()
+        now = self.clock()
+        skipped = bool(kind == 'ENDED' and row.clock and row.clock.skipped_tail(now, revision)
+                       and episode_ref(row.data))
         if playing:
-            # Kodi sometimes delivers STOP/ERROR just before isPlaying falls.
-            # Keep it on this generation only. Never infer EOF from an idle poll.
-            if kind in ('STOPPED', 'ERROR') and row.state == 'playing':
-                row.pending_stop = kind, self.clock() + .5
+            # Only a matched terminal seek can correlate an early Ended with
+            # the upcoming idle state. STOP and ERROR always veto this request.
+            if row.state == 'playing' and (kind in ('STOPPED', 'ERROR') or skipped and not row.pending_stop):
+                row.pending_stop = kind, revision
             return False
         pending, row.pending_stop = row.pending_stop, None
-        if pending and kind == 'ENDED' and self.clock() <= pending[1]:
-            kind = pending[0]
+        if pending and kind == 'ENDED' and pending[0] != 'ENDED':
+            kind, skipped = pending[0], False
         if row.state == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
@@ -770,17 +770,18 @@ class StandardSession:
             return False
         # Standard Ended can also mean an early read failure. A recent observed
         # end position is required; a percent threshold alone is not EOF.
-        natural = kind == 'ENDED' and row.clock.at_end(self.clock(), revision)
-        reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' else 'ERROR')
-        self.trace_event(row, 'EARLY_END' if kind == 'ENDED' and not natural else reason)
-        row.state = 'ended' if natural else 'retired'
-        if natural:
-            row.next_episode.ended_at = self.clock()
+        natural = kind == 'ENDED' and row.clock.at_end(now, revision)
+        reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' or skipped else 'ERROR')
+        handoff = natural or skipped
+        self.trace_event(row, 'EARLY_END' if kind == 'ENDED' and not handoff else reason)
+        row.state = 'ended' if handoff else 'retired'
+        if handoff:
+            row.next_episode.ended_at = now
         else:
             row.next_episode.candidate = None
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)
-        if not natural:
+        if not handoff:
             row.cancel.set()
         return natural
 
@@ -861,17 +862,17 @@ class StandardSession:
                 and self.current_request(row.request_id) and row is self.current):
             worker.owner.accept(worker, self.clock())
 
-    def tick(self, playing=None):
+    def tick(self, playing=None, *, revision=None):
         row = self.current
         if playing is not None and row and row.state == 'playing':
             # An idle poll hides the notice. A late EOF still needs its evidence.
             row.inactive = not playing
-        if row and row.pending_stop is not None:
-            kind, deadline = row.pending_stop
-            if self.clock() > deadline:
+        if row and row.pending_stop:
+            kind, captured = row.pending_stop
+            if kind == 'ENDED' and (revision != captured or not row.clock.skipped_tail(self.clock(), revision)):
                 row.pending_stop = None
             elif not playing:
-                self.terminal(row.request_id, kind)
+                self.terminal(row.request_id, kind, revision=captured)
         if row and not row.cancel.is_set() and not self.closed:
             probe = getattr(self.accounts, 'probe_current', self.accounts.is_current)
             current = probe(row.account)

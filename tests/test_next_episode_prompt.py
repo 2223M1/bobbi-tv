@@ -104,6 +104,114 @@ def episodes(product, pad, monkeypatch):
                            finish=finish, child=start_child, clock=product.clock)
 
 
+@pytest.mark.parametrize('case', ['no_sample', 'one', 'static', 'gap', 'early_end', 'double_end',
+                                  'rewind', 'pause', 'stop', 'error', 'stale_end', 'expired', 'disabled'])
+def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(episodes, case):
+    e = episodes
+    e.move(600)
+    source = e.session.current
+    events = []
+    e.session.observer = events.append
+    if case == 'stale_end':
+        e.actor.player.onPlayBackEnded()
+    e.actor.player.onPlayBackSeek(1000000, 400000)
+    if case not in ('no_sample', 'stale_end'):
+        for _ in range(4 if case == 'static' else 1):
+            e.clock[0] += .1
+            e.move(1000)
+    if case == 'gap':
+        e.state.total = 0
+        e.actor.tick()
+    if case == 'rewind':
+        e.actor.player.onPlayBackSeek(90000, -910000)
+        e.move(1000)  # The old clock survived one more tick.
+    if case == 'pause':
+        e.actor.player.onPlayBackPaused()
+    if case == 'disabled':
+        e.settings['cinema_continuity_enabled'] = False
+    if case == 'expired':
+        e.clock[0] += 5
+    if case in ('stop', 'error'):
+        getattr(e.actor.player, 'onPlayBackStopped' if case == 'stop' else 'onPlayBackError')()
+        e.actor.tick()
+        e.clock[0] += .8
+    if case == 'early_end':
+        e.actor.player.onPlayBackEnded()
+        e.actor.tick()
+    e.state.playing = False
+    if case not in ('stale_end', 'early_end'):
+        e.actor.player.onPlayBackEnded()
+    if case == 'double_end':
+        e.actor.player.onPlayBackEnded()
+    for elapsed in (0, .1, .3, 1):
+        e.clock[0] += elapsed
+        e.actor.tick()
+        if e.session.worker:
+            e.session.worker.join(1)
+    expected = case in ('no_sample', 'one', 'static', 'gap', 'early_end', 'double_end')
+    assert len(e.state.opened) == 1 + expected
+    saved = [row for row in e.state.saved if row['request_id'] == source.request_id]
+    assert all(not row['completed'] and row['current_time'] <= 600 for row in saved)
+    assert all(event['position'] <= 600 for event in events)
+    if expected:
+        assert saved[-1]['terminal_reason'] == 'STOP' and saved[-1]['current_time'] == 600
+        assert len([event for event in events if event['event'] == 'TERMINAL']) == 1
+
+
+def test_failed_seek_does_not_suppress_subsequent_progress(episodes):
+    e = episodes
+    e.move(600)
+    e.actor.player.onPlayBackSeek(1000000, 400000)
+    e.clock[0] += 6
+    e.move(605)
+    e.state.playing = False
+    e.actor.player.onPlayBackStopped()
+    e.actor.tick()
+    assert e.state.saved[-1]['current_time'] == 605
+    assert not e.state.saved[-1]['completed']
+
+
+@pytest.mark.parametrize('invalid', ['pause_first', 'track_first', 'late_track', 'chapter', 'wrong_start',
+                                    'rewind_late_tail', 'old_keeps_playing', 'rejected', 'wrong_duration'])
+def test_skip_requires_the_same_live_clock_until_the_matching_end(episodes, invalid):
+    e = episodes
+    e.move(600)
+    player = e.actor.player
+    if invalid == 'pause_first':
+        player.onPlayBackPaused()
+    if invalid == 'track_first':
+        player.onAVChange()
+    player.onPlayBackSeek(1000000, 100000 if invalid == 'wrong_start' else 400000)
+    if invalid == 'late_track':
+        player.onPlayBackEnded()
+        e.actor.tick()
+        player.onAVChange()
+    if invalid == 'chapter':
+        player.onPlayBackSeekChapter(2)
+    if invalid == 'rewind_late_tail':
+        player.onPlayBackSeek(600000, -400000)
+        e.move(600)
+        e.move(1000)
+    if invalid == 'old_keeps_playing':
+        for i in range(1, 6):
+            e.clock[0] += .2
+            e.move(600 + i * .2)
+    if invalid == 'rejected':
+        e.move(810)
+    if invalid == 'wrong_duration':
+        e.state.total = 2000
+        e.move(1000)
+    e.state.playing = False
+    if invalid != 'late_track':
+        player.onPlayBackEnded()
+    for _ in range(4):
+        e.clock[0] += .35
+        e.actor.tick()
+        if e.session.worker:
+            e.session.worker.join(1)
+    assert len(e.state.opened) == 1 and not any(row['completed'] for row in e.state.saved)
+
+
 def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, monkeypatch):
     e = episodes
     row = e.session.current

@@ -140,17 +140,23 @@ def same_series(current_ref, next_ref):
                 and current_ref.rsplit(':', 2)[0] == next_ref.rsplit(':', 2)[0])
 
 
+def episode_ref(data):
+    """One-file grants and directory paths never authorize a neighbouring file."""
+    if (type(data) is dict and data.get('selection_policy') == 'exact' and not data.get('_pan_file')
+            and not data.get('_mounted_path') and data.get('file_evidence') not in PLAY_ONCE_EVIDENCE):
+        return media(data)
+
+
 def project(current, candidate=None, *, preparing=False, failed=False, selection=None, resolution=None):
     """Only existing verified adapter results enter candidate/selection.
 
     No filename, title, adjacent array entry or user mapping is identity proof.
     An unresolved candidate is deliberately not advertised as ready.
     """
-    current_ref = media(current)
+    current_ref = episode_ref(current)
     result = dict(schema=1, state='unavailable', reason_code='IDENTITY_UNAVAILABLE',
                   current_media_ref=None, next_media_ref=None, release_family_ref=None)
-    if (not current_ref or current.get('selection_policy') != 'exact'
-            or current.get('file_evidence') in PLAY_ONCE_EVIDENCE or current.get('_pan_file')):
+    if not current_ref:
         return result
     result['current_media_ref'] = current_ref
     result.update(state='preparing' if preparing else 'unavailable', reason_code='NOT_PREPARED')

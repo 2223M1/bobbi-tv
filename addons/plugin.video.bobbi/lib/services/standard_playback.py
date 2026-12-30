@@ -553,8 +553,13 @@ class StandardPlayback:
                 # Native Kodi reports the requested absolute time in milliseconds.
                 # Count all senders so a newer phone seek supersedes an OSD tap.
                 parent.last_seek = (parent.last_seek[0] + 1, time)
+                parent.event('SEEK', parent.session.clock(), parent.revision(), time, seekOffset)
+            def onPlayBackSeekChapter(self, chapter):
+                self.onPlayBackSeek(None, None)
+            def onPlayBackPaused(self):
+                parent.event('PAUSE')
             def onPlayBackEnded(self):
-                parent.event('ENDED')
+                parent.event('ENDED', parent.revision())
             def onPlayBackStopped(self):
                 parent.event('STOPPED')
             def onPlayBackError(self):
@@ -573,7 +578,7 @@ class StandardPlayback:
         import xbmc
         try:
             return bool(not self.closed and row and row.state == 'playing'
-                and row.clock.revision == (self.stream_revision, self.last_seek[0])
+                and row.clock.revision == self.revision()
                 and self.host.check_profile() is True and not self.session.paused() and self.player.isPlaying()
                 and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
                 and self._bound_url(row))
@@ -865,7 +870,7 @@ class StandardPlayback:
                                               'Player.Forwarding | Player.Rewinding | System.HasVisibleModalDialog')
                     or self.session.current is not row or row.state != 'playing' or row.pending_stop
                     or row.cancel.is_set() or not clock.live
-                    or revision != (self.stream_revision, self.last_seek[0])):
+                    or revision != self.revision()):
                 return False
             images = getattr(self.host, 'images', None)
             if images is not None:
@@ -921,7 +926,7 @@ class StandardPlayback:
     def decide_next(self, request, choice):
         row = self.session.current
         if (not row or self.bound != request or self.bound_epoch != row.generation
-                or not self.session.decide_next(request, choice, (self.stream_revision, self.last_seek[0]))):
+                or not self.session.decide_next(request, choice, self.revision())):
             raise ValueError('NEXT_DECISION_STALE')
         self._publish_next_summary()
 
@@ -981,7 +986,10 @@ class StandardPlayback:
         self.subtitle_worker.start()
         return True
 
-    def event(self, kind):
+    def revision(self):
+        return self.stream_revision, self.last_seek[0]
+
+    def event(self, kind, *details):
         if getattr(self, 'closed', False):
             return
         # Callback captures the association established by actual AV samples
@@ -990,7 +998,7 @@ class StandardPlayback:
         request = getattr(self, 'bound', '') or ''
         epoch = getattr(self, 'bound_epoch', 0)
         try:
-            self.events.put_nowait((request, epoch, kind))
+            self.events.put_nowait((request, epoch, kind, *details))
         except Full:
             if request and not getattr(self, 'closed', False):
                 lock = getattr(self, '_overflow_lock', None)
@@ -1108,11 +1116,11 @@ class StandardPlayback:
                 queued = self.events.get_nowait()
             except Empty:
                 break
-            if len(queued) == 3:
-                request, epoch, kind = queued
+            if len(queued) >= 3:
+                request, epoch, kind, *details = queued
             else:
                 request, kind = queued
-                epoch = 0
+                epoch, details = 0, []
             row = self.session.current
             if (kind == 'STOPPED' and row and row.replacing_video is not None
                     and row.replacing_video == (request, epoch, self.av_generation)):
@@ -1125,14 +1133,19 @@ class StandardPlayback:
             if (not request or not row or row.request_id != request
                     or (epoch and row.generation != epoch)):
                 continue
-            if kind == 'ENDED':
-                ended = row
+            if kind == 'SEEK' and row.clock:
+                row.clock.seek(*details)
+            elif kind == 'PAUSE' and row.clock:
+                row.clock.pause()
+            elif kind == 'ENDED':
+                ended = (row, details[0] if details else None)
             else:
                 self.session.terminal(request, kind, playing)
         self._consume_overflows()
-        if ended and ended is self.session.current and ended.state == 'playing':
-            self.session.terminal(ended.request_id, 'ENDED', playing,
-                                  revision=(self.stream_revision, self.last_seek[0]))
+        if ended and ended[0] is self.session.current and ended[0].state == 'playing':
+            row, revision = ended
+            if revision is None or revision == self.revision():
+                self.session.terminal(row.request_id, 'ENDED', playing, revision=revision)
 
     def tick(self):
         if self.closed:
@@ -1150,7 +1163,7 @@ class StandardPlayback:
             if row and row.state == 'playing':
                 row.clock.gap()  # Restored only by another matched clock sample.
             try:
-                revision = self.stream_revision, self.last_seek[0]
+                revision = self.revision()
                 url = self.player.getPlayingFile()
                 # Music items need not expose a VideoInfoTag. Read their path
                 # without asking a video-only API before checking takeover.
@@ -1190,7 +1203,7 @@ class StandardPlayback:
             selection = row.data.get('_share_selection')
             if streams and selection:
                 row.recovery.failure = streams.failed_start(row.account, selection, row.data['url'])
-        self.session.tick(playing=playing)
+        self.session.tick(playing=playing, revision=self.revision() if row and row.pending_stop else None)
         row = self.session.current
         if not playing and row and row.switch_stopped is not None:
             self._switch_idle(row)

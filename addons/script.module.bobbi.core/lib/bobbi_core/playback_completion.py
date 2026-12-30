@@ -1,4 +1,4 @@
-"""Position corroboration only; never creates EOF or player-control authority."""
+"""Playback evidence for one file. Only the owner can act on Kodi's end event."""
 from dataclasses import dataclass
 import math
 
@@ -40,6 +40,33 @@ def observed_end(position, duration, observed_at, now, max_age=3):
             and 0 <= now - observed_at <= max_age)
 
 
+@dataclass(slots=True)
+class _TailSeek:
+    """Keep the last trusted bookmark until playback advances after a seek."""
+
+    revision: tuple
+    at: float
+    target: float
+    exact: bool
+    landing: tuple | None = None
+
+    def settled(self, now, position, duration, before):
+        # Kodi can keep reporting the old clock while the seek is in flight.
+        # In particular a rewind can still show the *previous* end position.
+        elapsed = now - self.at
+        if not observed_end(position, duration, now, now):
+            # A rejected seek may leave the original video running. A repeated
+            # old position is no evidence that the rewind actually settled.
+            return elapsed > 3 or abs(position - before) > .1
+        if self.exact or abs(position - self.target) > elapsed + 1:
+            return False
+        if self.landing is None:
+            self.landing = now, position
+            return False
+        start, initial = self.landing
+        return now > start and .05 < position - max(initial, self.target) <= (now - start) * 2 + .1
+
+
 @dataclass(slots=True, eq=False, kw_only=True)
 class PlaybackClock:
     """Evidence for just one matched file. A gap preserves resume, never EOF."""
@@ -61,6 +88,7 @@ class PlaybackClock:
     _moving_from: float = 0.
     _last_motion: float = 0.
     checkpoint: FileProgressCheckpoint | None = None
+    _seek: _TailSeek | None = None
 
     @property
     def has_progress(self):
@@ -80,6 +108,32 @@ class PlaybackClock:
     def gap(self):
         self._end_at = None
 
+    def seek(self, at, revision, target_ms, offset_ms):
+        """A native request, not a position sample. Supersede any older intent."""
+        matched = self.live and self.revision and self.revision[0] == revision[0]
+        self.gap()
+        self._seek = None
+        if not self.has_progress:
+            return
+        elapsed = at - self._progress_at
+        # SeekPercentage multiplies the native duration by a float and
+        # truncates to whole milliseconds. Do not accept a rounded UI percent.
+        total = self.duration * 1000
+        exact = (matched and self.av_started and type(target_ms) is int and type(offset_ms) is int
+                 and offset_ms > 0 and 0 <= elapsed <= 3
+                 and abs(target_ms - total) <= max(1, total * 2**-23)
+                 and abs((target_ms - offset_ms) / 1000 - self.position) <= elapsed * 2 + 1)
+        self._seek = _TailSeek(revision, at, target_ms / 1000 if type(target_ms) is int else 0., exact)
+
+    def pause(self):
+        self.gap()
+        if self._seek:
+            self._seek.exact = False
+
+    def skipped_tail(self, now, revision):
+        jump = self._seek
+        return bool(jump and jump.exact and jump.revision == revision and 0 <= now - jump.at <= 3)
+
     def at_end(self, now, revision):
         return ((revision is None or self.revision is None or self.revision == revision)
                 and observed_end(self.position, self.duration, self._end_at, now))
@@ -93,6 +147,13 @@ class PlaybackClock:
         """Return validity, the observer trigger and whether a checkpoint is due."""
         observed = self.valid(position, duration)
         self.revision = revision
+        if self._seek:
+            if paused or revision != self._seek.revision or observed and duration != self.duration:
+                self._seek.exact = False
+            if observed and self._seek.settled(now, position, duration, self.position):
+                self._seek = None
+            else:
+                observed = False
         self._end_at = now if observed and not paused else None
         if (self.rolling or self.trace) and not self.confirmed:
             self._track_motion(now, position)
