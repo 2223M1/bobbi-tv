@@ -12,6 +12,25 @@ def rpc(method, params=None):
     return response['result']
 
 
+def preferred_version(specs, *, resumable=()):
+    """Initial focus only. A prior file takes precedence over preferred resolution."""
+    if resumable:
+        return resumable[0] if len(resumable) == 1 else None
+    from bobbi_core.resolution import preferred_resolution, resolution_class
+    try:
+        import xbmcaddon
+        settings = xbmcaddon.Addon('plugin.video.bobbi')
+        if settings.getSettingBool('auto_play') is not True:
+            return None
+        requested = preferred_resolution(settings.getSetting('auto_play_quality'))
+    except (ImportError, RuntimeError, AttributeError, TypeError, ValueError):
+        return None
+    if requested:
+        matches = [i for i, spec in enumerate(specs) if resolution_class(spec) == requested]
+        if len(matches) == 1:
+            return matches[0]
+
+
 def _resume_percent(data):
     """A selected Continue Watching row may supply a percentage before AV start."""
     if (data.get('selection_policy') != 'exact' or any(data.get(k) for k in

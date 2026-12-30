@@ -1,5 +1,6 @@
 """Exercise actual Cinema movie/episode continuations without starting Kodi or a player."""
 import json
+from dataclasses import replace
 from threading import Event
 from types import SimpleNamespace
 
@@ -85,7 +86,7 @@ def test_auto_play_reuses_rank_evidence(window, monkeypatch):
 
 def owned(file_id):
     def call(*a, **kw):
-        return dict(scope='scope', truncated=False, items=[dict(file=file_id, name='Fixture 1080p.mkv',
+        return dict(scope='scope', truncated=False, auto_group=file_id*64, items=[dict(file=file_id, name='Fixture 1080p.mkv',
                     libraries={}, version='a', size=2**30, stamp='stamp')])
     target = owned_sources.target_for(dict(tmdb_id=42), 'movies', {})
     return owned_sources.candidates((None, None, call), 'emby', target)[0]
@@ -127,7 +128,8 @@ def test_ok_owns_picker_before_the_click_and_only_the_click_can_select(window, m
 @pytest.mark.parametrize('case', ['eligible', 'multiple', 'partial', 'pending', 'timeout', 'hand',
                                    'back', 'missing_transport', 'quality', 'wrong', 'risk', 'generic',
                                    'stale', 'filtered', 'failed', 'profile', 'post_hand', 'post_back',
-                                   'post_profile', 'post_disabled', 'post_reopened'])
+                                   'post_profile', 'post_disabled', 'post_reopened', 'missing_group',
+                                   'same_copies', 'other_cut_filtered', 'late_alias'])
 def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, case):
     from bobbi_core import share_failure
     monkeypatch.setattr(share_failure, 'account_scope', lambda **kw: None)
@@ -159,9 +161,18 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
     window._source_closed = Event()
     if case == 'missing_transport':
         session.indexed_transport = None
-    window.filter_applied = case == 'filtered'
-    window._filtered_rows = lambda rows: []
+    window.filter_applied = case in ('filtered', 'other_cut_filtered')
+    window._filtered_rows = lambda rows: rows[:1] if case == 'other_cut_filtered' else []
     first = owned('a')
+    if case == 'missing_group':
+        first.auto_group = ''
+    if case == 'late_alias':
+        take = session.capture
+        def changed(*args, **kwargs):
+            selected = take(*args, **kwargs)
+            session.set_metadata(dict(catalog_aliases=['Other']))
+            return selected
+        monkeypatch.setattr(session, 'capture', changed)
     if case == 'wrong':
         first.catalogIdentity['tmdb_id'] = '43'
     elif case == 'stale':
@@ -170,7 +181,14 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
         first.title += ' AV1'
     elif case == 'generic':
         first = TorrentStream(type='Direct', title=first.title, guid='other', catalogIdentity=first.catalogIdentity)
-    window.list_sources = [first, owned('b')] if case == 'multiple' else [first]
+    window.list_sources = [first]
+    if case in ('multiple', 'other_cut_filtered', 'same_copies'):
+        second = owned('b')
+        if case == 'same_copies':
+            second.auto_group = first.auto_group
+        elif case == 'other_cut_filtered':
+            second.title, second.sourceReleaseNote = 'Fixture.2160p.mkv', 'Extended cut'
+        window.list_sources.append(second)
     state = {'partial': 'PARTIAL', 'pending': 'RUNNING', 'timeout': 'RUNNING'}.get(case, 'COMPLETE')
     session.publish(session.epoch, 'owned-emby:1', window.list_sources, state=state)
     if case == 'hand':
@@ -184,8 +202,12 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
     window._resolve_item = resolve
     window._maybe_auto_select()
     window._maybe_auto_select()
-    assert selected == ([first] if case in ('eligible', 'failed') else [])
-    assert bool(session.confirmed) is (case == 'eligible')
+    if case in ('eligible', 'failed', 'same_copies'):
+        assert selected == [replace(first, match=dict(first.match, auto_group=first.auto_group))]
+        assert 'auto_group' not in first.match
+    else:
+        assert not selected
+    assert bool(session.confirmed) is (case in ('eligible', 'same_copies'))
     if case == 'failed':
         assert session.capture(session.epoch, session.key(first)) == first
 
@@ -264,7 +286,7 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
     ctx = window.item_information = dict(mode=mode, query='Fixture', ids=dict(tmdb_id='42'), tv_data=tv)
     target = owned_sources.target_for(ctx['ids'], mode, tv)
     def call(*a, **kw):
-        return dict(scope='scope', truncated=False, items=[dict(file='one', name=filename,
+        return dict(scope='scope', truncated=False, auto_group='1'*64, items=[dict(file='one', name=filename,
                     libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
     pool = window.source_session = SourceListSession(ctx, lambda rows: rank_sources(rows, ctx))
     pool.indexed_transport = (SimpleNamespace(is_current=lambda: True), None, call)
@@ -286,7 +308,7 @@ def test_filename_disagreement_cannot_auto_handoff(window, monkeypatch, mode, fi
     window._maybe_auto_select()
     assert bool(pool.confirmed) is eligible
     if eligible:
-        assert window._pending_selection == rows[0]
+        assert window._pending_selection == replace(rows[0], match=dict(rows[0].match, auto_group=rows[0].auto_group))
     else:
         assert window._pending_selection is None
         assert pool.capture(pool.epoch, pool.key(rows[0])) == rows[0]
@@ -341,7 +363,7 @@ def test_detail_through_real_search_and_stock_picker(entry_filters, monkeypatch,
         marker = '2024' if mode == 'movies' else 'S01E02'
         if extra:
             marker += '.' + extra
-        return dict(scope='scope', truncated=False, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
+        return dict(scope='scope', truncated=False, auto_group='1'*64, items=[dict(file='one', name=f'Fixture.{marker}.1080p.mkv',
                     route=dict(provider='emby', scope='scope'),
                     libraries={'1'*32: 'Library'}, version='version-a', size=2**30, stamp='stamp')])
     client = object()
@@ -381,6 +403,7 @@ def test_detail_through_real_search_and_stock_picker(entry_filters, monkeypatch,
     params, options = selected[0]
     assert params == dict(scope='scope', object_id='one', provider='emby')
     assert options['single']['picker_match']['stamp'] == 'stamp'
+    assert options['single']['picker_match']['auto_group'] == '1'*64
     assert options['transport'][1:] == (client, call)
     assert set(options) == {'single', 'transport', 'request_sink'}
 

@@ -52,7 +52,7 @@ def candidates(transport, provider, target):
             guid='owned:' + kind + ':' + route['scope'] + ':' + record['file'],
             title=record['name'], size=record['size'], sourceReleaseNote=record['version'],
             sourceLibraries=labels, catalogIdentity=identity, indexed_params=dict(route, object_id=record['file']),
-            match=proof, reviewed=record.get('reviewed', True)))
+            match=proof, reviewed=record.get('reviewed', True), auto_group=page.get('auto_group', '')))
     return SearchResults(rows, SearchCompletion(planned=1, succeeded=1, truncated=int(page['truncated'])))
 
 

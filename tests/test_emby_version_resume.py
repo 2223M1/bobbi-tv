@@ -83,6 +83,7 @@ def test_two_cuts_a_b_a_restore_only_the_selected_actual_file(plugin, emby_env, 
     assert env.srv.items[('ua', '1001')]['UserData']['PlaybackPositionTicks'] == 70 * TICKS_PER_SECOND
 
     again_a, _, _ = _route(plugin, env, 0, mode='resume')
+    assert env.initial_choices[2] == 1  # Last stopped B is highlighted, but the user chose A.
     assert float(again_a.properties['StartOffset']) == 300
     assert len(env.selections) == 2
     assert any('5:00' in label or '05:00' in label for label in env.selections[-1][1])

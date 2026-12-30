@@ -104,3 +104,5 @@ class OwnedFile(TorrentStream):
     indexed_params: dict = field(default_factory=dict)
     match: dict = field(default_factory=dict)
     reviewed: bool = True
+    # Missing or ambiguous group evidence always leaves a manual choice.
+    auto_group: str = ''

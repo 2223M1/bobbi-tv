@@ -15,6 +15,11 @@ def dimension_tags(text):
     return _DIMENSIONS.finditer(text)
 
 
+def preferred_resolution(value):
+    """Only the four choices exposed by the TV playback preference."""
+    return {'4k': 2160, '1080p': 1080, '720p': 720, '480p': 480}.get(str(value).lower())
+
+
 def resolution_class(title):
     """Return 480/720/1080/2160/4320, or 0 for absent/ambiguous claims.
 

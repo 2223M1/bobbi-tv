@@ -48,6 +48,27 @@ def add_version(scene):
     return other
 
 
+@pytest.mark.parametrize('automatic', [True, False])
+def test_second_cut_between_ticket_and_claim_only_blocks_automatic_choice(catalog, automatic):
+    from bobbi_platform.catalog_picker import project
+    service, _, expected, ref, source, state = catalog
+    confirm(catalog)
+    target = dict(key='tmdb:movie:42', season=None, episode=None)
+    page = project(service.index, expected, target, {source['id']: source['name']})
+    row, = page['items']
+    proof = dict(target=target, stamp=row['stamp'], libraries=[source['id']])
+    if automatic:
+        proof['auto_group'] = page['auto_group']
+    ticket = play(catalog, single=dict(picker_match=proof))['ticket']
+    add_version(catalog)
+    if automatic:
+        with pytest.raises(PanError, match='CATALOG_SINGLE_CHANGED'):
+            service.claim_play(ticket)
+    else:
+        assert service.claim_play(ticket)['file_ref'] == ref
+    assert state.calls == 1
+
+
 @pytest.mark.parametrize('kind', ['movie', 'tv'])
 def test_confirmed_movie_or_episode_claims_existing_exact_file_once(catalog, kind):
     service, pans, expected, ref, source, state = catalog
@@ -223,6 +244,22 @@ def test_multi_version_render_keeps_choose_file_label(ui_catalog):
     assert item.properties['Bobbi.Catalog.Variants'] == target
     manual = dict(parse_qsl(urlsplit(target).query))
     assert manual['action'] == 'personal_catalog' and manual['view'] == 'files'
+
+
+@pytest.mark.parametrize('enabled,expected', [(True, 'b'), (False, 'a')])
+def test_version_list_prefers_the_requested_resolution_without_claiming_a_ticket(ui_catalog, monkeypatch, enabled, expected):
+    ui = ui_catalog
+    settings = SimpleNamespace(getSettingBool=lambda key: enabled, getSetting=lambda key: '1080p')
+    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(Addon=lambda *_: settings))
+    empty = SimpleNamespace(get_key_checked=lambda _: {})
+    monkeypatch.setattr('lib.db.file_history.FileHistory', lambda: SimpleNamespace(database=empty))
+    ui.params.update(view='files', parent_entity_id='f'*64)
+    ui.page['items'] = [card('file', key*64, file_name=f'Film.{pixels}p.mkv', file_size=8192)
+                        for key, pixels in (('a', 2160), ('b', 1080))]
+    ui.catalog.execute(ui.params, 17, ui.rpc)
+    targets = [dict(parse_qsl(urlsplit(row[0]).query))['object_id'] for row in ui.rows]
+    assert targets[0] == expected*64 and set(targets) == {'a'*64, 'b'*64}
+    assert not ui.resolved
 
 
 @pytest.mark.parametrize('change', ['multiple', 'unavailable', 'unconfirmed', 'tv_work', 'season', 'mounted'])

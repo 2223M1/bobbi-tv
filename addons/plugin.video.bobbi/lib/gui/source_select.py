@@ -419,15 +419,24 @@ class SourceSelect(BaseWindow):
             owned_target_fn=target_for,
         )
 
-    def _unique_auto_play_choice(self):
-        snapshot = self.source_session.snapshot(full=True, pin_focus=False)
+    def _unique_auto_play_choice(self, snapshot):
+        from lib.domain.torrent import OwnedFile
+
         context = dict(self.item_information, **snapshot['metadata'])
-        rows = [source for _, source in snapshot['entries']]
+        # A quality or language filter must not silently decide which cut
+        # to watch. Only matching copies can share the first eligible choice.
+        personal = [s for _, s in snapshot['entries'] if isinstance(s, OwnedFile) or s.preparedResourceId]
+        if not personal:
+            return None
+        if len(personal) > 1 or isinstance(personal[0], OwnedFile):
+            group = getattr(personal[0], 'auto_group', None)
+            if not group or any(not isinstance(s, OwnedFile) or s.auto_group != group for s in personal):
+                return None
+        if not all(self._eligible_for_auto_play(row, context) for row in personal):
+            return None
         if self.filter_applied:
-            rows = self._filtered_rows(rows)
-        choices = (row for row in rows if self._eligible_for_auto_play(row, context))
-        first = next(choices, None)
-        return first if next(choices, None) is None else None
+            personal = self._filtered_rows(personal)
+        return personal[0] if personal else None
 
     def _auto_play_still_allowed(self, selected, key):
         session = self.source_session
@@ -468,7 +477,10 @@ class SourceSelect(BaseWindow):
         if any(row['state'] != 'COMPLETE' for row in providers):
             return
 
-        source = self._unique_auto_play_choice()
+        snapshot = session.snapshot(full=True, pin_focus=False)
+        if snapshot['revision'] != status['revision']:
+            return
+        source = self._unique_auto_play_choice(snapshot)
         if source is None or self._source_interacted or self._source_closed.is_set():
             return
         key = session.key(source)
@@ -476,10 +488,15 @@ class SourceSelect(BaseWindow):
         if selected is None:
             return
         position = next((i for i, row in enumerate(self.list_sources) if session.key(row) == key), 0)
-        if not self._auto_play_still_allowed(selected, key):
+        if (not self._auto_play_still_allowed(selected, key)
+                or session.content_revision != snapshot['content_revision']):
             if session.confirmed == key:
                 session.reopen()
             return
+        if getattr(selected, 'auto_group', ''):
+            # capture() returned a copy. A subsequent manual pick keeps its
+            # own exact file proof even when a different cut arrives.
+            selected.match['auto_group'] = selected.auto_group
         self.position = position
         self._resolve_item(selected, pack_select=False)
         if not self._selection_locked:

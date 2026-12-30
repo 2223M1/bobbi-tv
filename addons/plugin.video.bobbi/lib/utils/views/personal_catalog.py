@@ -471,7 +471,16 @@ def _append_cards(entry, account, query, page, mode, source_name):
         'observed_absent': _tr(91331, '来源未发现此文件'), 'source_unavailable': _tr(91332, '来源暂不可用'),
         'unverified': _tr(91333, '需重新扫描')}
     projections = {}  # One immutable work/season view per directory render.
-    for card in page['items']:
+    cards = page['items']
+    if (len(cards) > 1 and query.get('view') == 'files' and query.get('parent_entity_id')
+            and not mode and query.get('sort', 'name') == 'name' and not page.get('next_cursor')):
+        from bobbi_platform.kodi import preferred_version
+        continuing = [i for i, row in enumerate(cards) if 0 < progress.get(row['entity_id'], 0) < 100]
+        choice = preferred_version((row.get('file_name') for row in cards), resumable=continuing)
+        if choice and cards[choice].get('availability') == 'observed_present':
+            cards = list(cards)
+            cards.insert(0, cards.pop(choice))
+    for card in cards:
         account = single_scope or card.get('owner')
         mounted = account and account.get('reference_kind') in TYPED_KINDS
         presentation_scope = scope_key(account) if account else wall_stamp

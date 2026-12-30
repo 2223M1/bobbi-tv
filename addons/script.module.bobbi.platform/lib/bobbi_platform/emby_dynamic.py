@@ -63,7 +63,7 @@ def clean(value, limit, fallback=''):
     return ''.join(c if ord(c) >= 32 else ' ' for c in value[:limit]).strip().replace('[', '［').replace(']', '］') or fallback
 
 
-def version_labels(versions):
+def version_labels(versions, *, resolutions=None):
     """Distinguish only otherwise identical labels, using this item response."""
     names, facts = [], []
     for media in versions:
@@ -74,6 +74,8 @@ def version_labels(versions):
         video = next((t for t in tracks if t.get('Type') == 'Video'), {})
         width, height = video.get('Width'), video.get('Height')
         resolution = (f'{width}×{height}' if all(type(v) is int and 0 < v <= 32768 for v in (width, height)) else '')
+        if resolutions is not None:
+            resolutions.append(resolution or name)
         ticks = media.get('RunTimeTicks')
         duration = _fmt_clock(ticks / TICKS_PER_SECOND) if type(ticks) is int and 0 < ticks < TICKS_PER_SECOND * 864000 else ''
         langs = ', '.join(dict.fromkeys(clean(t.get('Language'), 16) for t in tracks
@@ -554,10 +556,19 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 if 'resume_cut' in params and (resume_mode != 'resume' or len(ids) != 1
                                                 or params['resume_cut'] != _resume_cut(entry, ids[0])):
                     raise PanError('PAN_FILE_CHANGED')
-                labels = version_labels(versions)
+                origin = dict(provider=provider, server_id=saved['server_id'], user_id=saved['user_id'],
+                              source_id=source.id, source_generation=rev, item_id=entry)
+                resolutions = []
+                labels = version_labels(versions, resolutions=resolutions)
                 current()
                 reservation.require_current()
-                index = 0 if len(ids) == 1 else dialog.select(_t(f'选择 {label} 文件版本', f'Select {label} Media Version'), labels)
+                index = 0
+                if len(ids) > 1:
+                    from .emby_version_resume import last_unfinished
+                    from .kodi import preferred_version
+                    initial = preferred_version(resolutions, resumable=last_unfinished(store, origin, ids))
+                    index = dialog.select(_t(f'选择 {label} 文件版本', f'Select {label} Media Version'),
+                                          labels, **({'preselect': initial} if initial else {}))
                 if not 0 <= index < len(ids):
                     return
                 current()
@@ -567,7 +578,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 start_over = True
                 chosen_resume = 0.0
                 if resume_sec > 0 and len(ids) == 1:
-                    if resume_mode == 'resume' and len(ids) == 1:
+                    if resume_mode == 'resume':
                         chosen_resume = resume_sec
                         start_over = False
                     elif resume_mode == 'start_over':
@@ -575,7 +586,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                         start_over = True
                     else:
                         pick_resume = dialog.select(
-                            (_t('所选版本：', 'Selected version: ') + labels[index] if len(ids) > 1 else _t('选择播放起点', 'Choose Playback Start')),
+                            _t('选择播放起点', 'Choose Playback Start'),
                             [
                                 _t(f'继续观看 ({_fmt_clock(resume_sec)})', f'Resume from {_fmt_clock(resume_sec)}'),
                                 _t('从头播放', 'Play from Start'),
@@ -612,12 +623,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     start_over, chosen_resume = True, 0.0
 
                 source_meta = {
-                    'provider': provider,
-                    'server_id': saved['server_id'],
-                    'user_id': saved['user_id'],
-                    'source_id': source.id,
-                    'source_generation': rev,
-                    'item_id': entry,
+                    **origin,
                     'media_source_id': ids[index],
                     'play_session_id': str(result.get('play_session_id') or ''),
                     **initial_progress(detail),

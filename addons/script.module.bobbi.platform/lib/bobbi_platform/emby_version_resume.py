@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import sqlite3
 import time
 
 from bobbi_core.server_ref import PROVIDERS, identifier
@@ -40,8 +41,12 @@ def key(meta):
 
 def _record(db, record_key):
     row = db.execute('SELECT value FROM metadata WHERE key=?', (record_key,)).fetchone()
+    return _parse_record(row[0]) if row else None
+
+
+def _parse_record(raw):
     try:
-        value = json.loads(row[0]) if row and len(row[0]) <= 1024 else None
+        value = json.loads(raw) if isinstance(raw, str) and len(raw) <= 1024 else None
     except (ValueError, TypeError):
         return None
     if (not isinstance(value, dict) or set(value) != {
@@ -53,6 +58,21 @@ def _record(db, record_key):
             or not re.fullmatch('[0-9a-f]{64}', str(value['fingerprint']))):
         return None
     return value
+
+
+def last_unfinished(store, meta, ids):
+    """One local query for initial focus. Only load() can grant a resume offset."""
+    choices = {selection_key(dict(meta, media_source_id=mid)): i for i, mid in enumerate(ids)}
+    if None in choices or not 1 <= len(choices) <= MAX_RECORDS_PER_SOURCE:
+        return []
+    try:
+        rows = store.db.execute('SELECT key,value FROM metadata WHERE key IN ('
+                                + ','.join('?' for _ in choices) + ')', tuple(choices))
+        last = max(((v['updated'], choices[k]) for k, raw in rows if (v := _parse_record(raw))
+                    and 0 < v['ticks'] < v['duration']), default=None)
+    except (AttributeError, sqlite3.Error):
+        return []
+    return [last[1]] if last else []
 
 
 def _apply(root, meta, operation, *, write=False):

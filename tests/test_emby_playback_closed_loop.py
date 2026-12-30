@@ -388,9 +388,10 @@ def emby_env(plugin, tmp_path, monkeypatch, request):
 
     picks = []
     dialogs = []
-    selections = []
-    def select(title, opts):
+    selections, initial_choices = [], []
+    def select(title, opts, *, preselect=-1):
         selections.append((title, opts))
+        initial_choices.append(preselect)
         return picks.pop(0) if picks else 0
     dialog = SimpleNamespace(
         select=select,
@@ -413,6 +414,7 @@ def emby_env(plugin, tmp_path, monkeypatch, request):
             picks=picks,
             dialogs=dialogs,
             selections=selections,
+            initial_choices=initial_choices,
             tmp_path=tmp_path,
         )
     finally:

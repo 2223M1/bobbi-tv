@@ -82,6 +82,36 @@ def test_late_higher_quality_and_two_named_scope_filters(scene):
         CatalogService._single_selection(s.service, expected, ref['id'], {'picker_match':sources[0].match})
 
 
+@pytest.mark.parametrize('difference', ['', 'content', 'unknown', 'size', 'cut', 'review'])
+def test_only_independently_reviewed_identical_115_copies_can_share_an_auto_choice(index, difference):
+    account = scope(provider='115')
+    def copy(key):
+        return from_selected(account, dict(file_id=key, name='Film 1080p.mkv', size=100,
+                              directory=False, sha1='a'*40), 'folder')
+    first, second = copy('1'), copy('2')
+    if difference == 'content':
+        second['fingerprint']['value'] = 'b'*40
+    elif difference == 'unknown':
+        second['fingerprint'] = None
+    elif difference == 'size':
+        second['size'] += 1
+    elif difference == 'review':
+        second['name'] = 'Film {tmdb-42} 1080p.mkv'
+    insert(index, [first, second], expected=account)
+    for raw in (first, second):
+        if raw is second and difference == 'review':
+            continue
+        edit = command(raw, title='Film')
+        cut = 'Extended' if difference == 'cut' and raw is second else 'Theatrical'
+        edit['mapping'].update(kind='movie', tmdb_id=42, version=cut)
+        index.apply(account, uuid4().hex, [edit])
+    target = owned.target_for({'tmdb_id': 42}, 'movies', {})
+    page = cp.project(index, account, target, {'a'*32: 'Films'})
+    assert len(page['items']) == 2 and not page['truncated']
+    assert bool(page['auto_group']) == (not difference)
+    assert all('fingerprint' not in item and 'sha1' not in item for item in page['items'])
+
+
 def test_episode_number_and_absent_or_removed_membership_cannot_borrow_other_library(scene):
     s = scene
     p='jellyfin'

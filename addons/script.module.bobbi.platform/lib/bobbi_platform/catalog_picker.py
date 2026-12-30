@@ -24,6 +24,12 @@ def target_key(target):
     return key, season, episode
 
 
+def _selection_revision(index, scope):
+    # File stamps alone do not notice a second cut added to a different source.
+    generation, revision = index.db.execute('SELECT generation,revision FROM catalog_meta WHERE singleton=1').fetchone()
+    return opaque(scope, generation, revision)
+
+
 def _variants(index, sources, target, *, file_id=None, owner=None):
     key, season, episode = target_key(target)
     result = dict(items=[], truncated=False)
@@ -61,8 +67,14 @@ def _variants(index, sources, target, *, file_id=None, owner=None):
             "AND p.review_state IN ('confirmed','auto_matched') "
             'AND NOT EXISTS(SELECT 1 FROM file_supplements e WHERE e.file=p.id)' + clause +
             ') SELECT * FROM matches WHERE libraries IS NOT NULL ORDER BY id LIMIT 129', args).fetchall()
+        if rows and file_id is None:
+            first = sources.owners[rows[0]['libraries'].split(',')[0]]
+            result['auto_group'] = _selection_revision(index, scope_key(first))
 
     repeated = Counter(label.strip().casefold() for label in sources.names.values())
+    # One explicit choice can cover copies of the exact same 115 file.
+    # Neither a common movie id nor similar release names prove a cut.
+    copies = set()
     remaining = REPLY_BYTES - len(wire(result))
     for row in rows:
         ids = sorted(row['libraries'].split(','))
@@ -77,6 +89,13 @@ def _variants(index, sources, target, *, file_id=None, owner=None):
                     version=(json.loads(row['mapping'] or '{}').get('version') or '')[:80],
                     stamp=opaque(ref, row['revision'], row['review_state']), libraries=labels,
                     reviewed=row['review_state'] == 'confirmed')
+        if len(rows) > 1:
+            digest = ref.get('fingerprint') or {}
+            if (ref.get('provider') == '115' and digest.get('kind') == '115_sha1'
+                    and re.fullmatch('[0-9a-f]{40}', digest.get('value', ''))):
+                copies.add((ref['account_id'], ref['size'], digest['value'], item['version']))
+            else:
+                copies.add(row['id'])
         if owner is None:
             item['route'] = scope_params(sources.owners[ids[0]])
         remaining -= len(wire(item)) + bool(result['items'])
@@ -84,6 +103,8 @@ def _variants(index, sources, target, *, file_id=None, owner=None):
             result['truncated'] = True
             break
         result['items'].append(item)
+    if result['truncated'] or len(copies) > 1 or not all(item['reviewed'] for item in result['items']):
+        result['auto_group'] = ''
     return result
 
 
@@ -128,13 +149,17 @@ def discover(host, target, provider=None):
 
 def require_match(catalog, expected, file_id, proof):
     from .pan_accounts import PanError
-    if type(proof) is not dict or set(proof) != {'target', 'stamp', 'libraries'}:
+    if type(proof) is not dict or set(proof) - {'auto_group'} != {'target', 'stamp', 'libraries'}:
         raise PanError('CATALOG_SINGLE_CHANGED')
     sources = proof['libraries']
     if (type(sources) is not list or not 1 <= len(sources) <= 128
             or any(type(s) is not str or not re.fullmatch('[0-9a-f]{32}', s) for s in sources)):
         raise PanError('CATALOG_SINGLE_CHANGED')
-    rows = project(catalog.index, expected, proof['target'], registered(catalog, expected), file_id=file_id)['items']
+    names = registered(catalog, expected)
+    with catalog.index.lock:
+        if 'auto_group' in proof and proof['auto_group'] != _selection_revision(catalog.index, scope_key(expected)):
+            raise PanError('CATALOG_SINGLE_CHANGED')
+        rows = project(catalog.index, expected, proof['target'], names, file_id=file_id)['items']
     if not (len(rows) == 1 and rows[0]['stamp'] == proof['stamp']
             and set(sources).issubset(rows[0]['libraries'])):
         raise PanError('CATALOG_SINGLE_CHANGED')

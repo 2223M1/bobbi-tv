@@ -1181,8 +1181,9 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                     and not (playback_context or {}).get('playnext_context') else None)
     if (params.get('_cinema_play') is True and owned_target and not preferred and not catalog_sources
             and setting('auto_play', False) is True):
+        from bobbi_core.resolution import preferred_resolution
         quality = str(setting('auto_play_quality', '')).lower()
-        session.auto_quality = {'4k': 2160, '1080p': 1080, '720p': 720, '480p': 480}.get(quality)
+        session.auto_quality = preferred_resolution(quality)
         session.auto_prepared = prepared_session
 
         def auto_play_current():
