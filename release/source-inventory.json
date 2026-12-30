@@ -557,7 +557,7 @@
       "lib/bobbi_core/library_directory.py": "994c838b559f241ed28d60add039596a93224b5aaff58341e00b5bcbdeebb38c",
       "lib/bobbi_core/library_labels.py": "994d07f6f13f302519d80dd67aad1ec14d2f9820ebe5bc8b613c8ce0a62dfb57",
       "lib/bobbi_core/magnet_file.py": "39d3407ce2900f1b86ee5531b392b7dc0b5db4ede0a34ab923443fe92f72227d",
-      "lib/bobbi_core/manual_magnet.py": "4aab33d2968bcb1cf4bfaaee8c124d8873a2b0fb5a22fbca6aad2b9089132292",
+      "lib/bobbi_core/manual_magnet.py": "473546b4bcb49309525a84d6220cc5dce2bec84e751a609f06f791b2bd672030",
       "lib/bobbi_core/manual_subtitle.py": "22811138020b16727fa6d1de070fe88918aad572771100b911ec94592691f067",
       "lib/bobbi_core/matroska_hdr.py": "f2d91445ba52ba239c5b50f4a9da61d2d5d2158e5933bcea5cebf35e1ab0e379",
       "lib/bobbi_core/matroska_pack.py": "9dd3643cad9907a5f8025c392fdf180d99b5ea399665297dd10ab46a4643c491",
