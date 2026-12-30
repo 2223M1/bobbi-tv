@@ -89,7 +89,7 @@ class HistoryWriter:
 
     def run(self):
         self._database = None
-        switch_heap = None
+        playback_heap = None
         while True:
             self.ready.wait()
             with self.admission:
@@ -103,13 +103,10 @@ class HistoryWriter:
             if empty:
                 if eligible is not None:
                     try:
-                        from bobbi_platform.ce_memory import PlaybackHeap, SwitchHeap
-                        if playing:
-                            PlaybackHeap().check(eligible)
-                        else:
-                            if switch_heap is None:
-                                switch_heap = SwitchHeap()
-                            switch_heap.check(eligible)
+                        if playback_heap is None:
+                            from bobbi_platform.ce_memory import PlaybackHeap
+                            playback_heap = PlaybackHeap()
+                        playback_heap.check(eligible)
                     except Exception:
                         self.diagnose('PLAYBACK_HEAP_UNAVAILABLE' if playing else 'SWITCH_HEAP_UNAVAILABLE')
                     finally:

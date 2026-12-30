@@ -94,7 +94,7 @@ def test_stale_playback_check_after_slow_history_write(product, track_table, mon
     actor.host.images.cache.release_hot.assert_not_called()
 
 
-@pytest.mark.parametrize('anonymous', [223, 224, 270])
+@pytest.mark.parametrize('anonymous', [159, 160, 224, 270])
 def test_worker_returns_only_free_pages_above_playback_floor(product, track_table, monkeypatch, tmp_path, anonymous):
     from lib.services import startup_tracks
     from lib.services.standard_playback import HistoryWriter
@@ -127,4 +127,4 @@ def test_worker_returns_only_free_pages_above_playback_floor(product, track_tabl
     assert completed.wait(2)
     advance(product, 10)
     assert writer.accepted == writer.completed == 1 and not state.reports
-    assert actions == (['art', 'trim'] if anonymous >= 224 else [])
+    assert actions == (['art', 'trim'] if anonymous >= 160 else [])

@@ -107,7 +107,7 @@ def test_housekeeping_cannot_delay_or_displace_a_write(product, monkeypatch, tmp
         writer.done.wait(3)
 
     writer._persist = persist
-    monkeypatch.setattr(ce_memory.SwitchHeap, 'check', lambda self, idle: checks.append(idle))
+    monkeypatch.setattr(ce_memory.PlaybackHeap, 'check', lambda self, idle: checks.append(idle))
     try:
         assert writer.save(1) and entered.wait(1)
         with writer.admission:
@@ -122,15 +122,17 @@ def test_housekeeping_cannot_delay_or_displace_a_write(product, monkeypatch, tmp
     assert writer.accepted == writer.completed == 2
 
 
-def test_switch_only_trims_large_anon_bursts_and_home_never_waits(monkeypatch):
+def test_switch_and_stable_playback_share_growth_and_never_block_home(monkeypatch):
     monkeypatch.setattr(ce_memory, 'coreelec', lambda: True)
-    sizes = iter([140, 224, 408, 260, 280])
+    sizes = iter([140, 159, 224, 147, 170, 190, 141])
     monkeypatch.setattr(ce_memory, '_anonymous_kib', lambda: next(sizes) * 1024)
-    home, switch = ce_memory.IdleHeap(), ce_memory.SwitchHeap()
+    home, playback = ce_memory.IdleHeap(), ce_memory.PlaybackHeap()
     release = Mock(side_effect=lambda: home.check(lambda: pytest.fail('overlapping trim')))
     monkeypatch.setattr(ce_memory, '_release_pages', release)
     idle = Mock(return_value=True)
     for _ in range(4):
-        switch.check(idle)
+        playback.check(idle)
     idle.assert_called_once_with()
     release.assert_called_once_with()
+    playback.check(idle)
+    assert release.call_count == 2
