@@ -58,8 +58,8 @@ def test_first_and_terminal_batches_are_immediate_but_running_bursts_coalesce(pi
                         state='COMPLETE' if number == 5 else 'RUNNING')
 
     run_picker(picker, monkeypatch, step)
-    assert seen[-1] == ['5', '4']
-    assert any(row and row[0] in ('2', '3', '4') for row in seen)
+    assert seen[-1] == ['1', '5']  # The first batch received actual list focus.
+    assert any(len(row) == 2 and row[1] in ('2', '3', '4') for row in seen)
     assert control.resets <= 3  # Opening plus at most two ranked replacements.
     assert not picker.picks
 
@@ -115,7 +115,9 @@ def test_remote_repeats_do_not_rebind_until_quiet_then_keep_the_last_native_card
             picker.close()
 
     run_picker(picker, monkeypatch, step)
-    assert marks[0][2] == marks[-1][2] and control.binds == marks[0][2] + 1
+    # One reset/bind pair reorders the unpinned rows after navigation ends.
+    assert marks[0][2] == marks[-1][2] and control.binds == marks[0][2] + 2
+    assert [row.guid for row in picker.list_sources][:2] == ['new1', 'new2']
     assert picker.picks == ['1']
 
 
@@ -136,6 +138,59 @@ def test_terminal_update_waits_for_a_pressed_native_click(picker, monkeypatch):
 
     run_picker(picker, monkeypatch, step)
     assert picker.picks == ['chosen']
+
+
+@pytest.mark.parametrize('click_first', [True, False])
+def test_visible_kamigami_stays_first_as_dbd_moves_ahead_of_other_cards(picker, monkeypatch, click_first):
+    session, control = picker.source_session, picker.display_list
+    session.limit = 3
+    early = release('Kamigami', 1, infoHash='a' * 40)
+    session.publish(session.epoch, 'initial', [early])
+    first = []
+
+    def step(clock):
+        if not first:
+            assert clock.focus == 1000
+            first.append(control.getSelectedItem())
+            session.publish(session.epoch, 'fixture', [release('other', 3), release('DBD', 40)])
+            return
+        assert [row.guid for row in picker.list_sources] == ['Kamigami', 'DBD', 'other']
+        assert control.getSelectedItem() is first[0] and control.position == 0
+        assert control.gui_items[1].getProperty('recommendation_status') == '推荐'
+        if not click_first:
+            picker.onAction(OK)
+        picker.onClick(1000)
+        if click_first:
+            picker.onAction(OK)
+        picker.onClick(1000)
+        picker.close()
+
+    run_picker(picker, monkeypatch, step)
+    assert picker.picks == ['Kamigami']
+
+
+def test_superseded_visible_card_requires_a_fresh_click_even_if_click_is_dispatched_first(picker, monkeypatch):
+    session = picker.source_session
+    session.publish(session.epoch, 'initial', [release('old', 1, infoHash='a' * 40)])
+    seen = []
+
+    def step(clock):
+        seen.append(picker.list_sources[0].guid)
+        if len(seen) == 1:
+            session.publish(session.epoch, 'fixture', [
+                release('new', 30, 'S01E02.1080p.[简中外挂]', infoHash='a' * 40)])
+        elif len(seen) == 2:
+            picker.onClick(1000)
+            picker.onAction(OK)
+            picker.onClick(1000)
+            assert not picker.picks and picker.last_error and not session.confirmed
+        else:
+            picker.onClick(1000)
+            picker.onAction(OK)
+            picker.close()
+
+    run_picker(picker, monkeypatch, step)
+    assert seen == ['old', 'new', 'new'] and picker.picks == ['new']
 
 
 @pytest.mark.parametrize('seeds', [1, 40])

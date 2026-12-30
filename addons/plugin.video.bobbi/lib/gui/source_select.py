@@ -204,6 +204,8 @@ class SourceSelect(BaseWindow):
         self._rendered_keys = []
         self._cursor_after_bind = None
         self._pressed_source = None
+        self._displaced_focus = False
+        self._list_clicked = False
         self._clicked_first = False
         self._revoked_key = None
         self._quality_items = {}
@@ -346,6 +348,7 @@ class SourceSelect(BaseWindow):
                 if monitor.waitForAbort(interval) or self._source_closed.is_set() or not current():
                     break
                 self._clicked_first = False
+                self._list_clicked = False
                 if not self._source_ready.is_set() and monotonic() >= opening_deadline:
                     notification('未能打开片源列表，请返回后重试。', time=5000)
                     break
@@ -572,8 +575,16 @@ class SourceSelect(BaseWindow):
     def handle_action(self, action_id: int, control_id: Optional[int] = None) -> None:
         # Back and a queued click can be dispatched by the same native wait.
         closed = getattr(self, '_source_closed', None)
-        if closed is not None and closed.is_set():
+        if ((closed is not None and closed.is_set()) or getattr(self, '_selection_locked', False)
+                or getattr(self, '_source_modal', False)):
             return
+        if action_id == 7 and control_id == 1000 and getattr(self, '_source_ready', None) is not None:
+            # A failed first click must not let a queued repeat confirm the
+            # replacement card during the same dispatch.
+            if getattr(self, '_list_clicked', False):
+                self._pressed_source = None
+                return
+            self._list_clicked = True
         self._clicked_first = (action_id == 7 and getattr(self, '_source_ready', None) is not None
                                and getattr(self, '_pressed_source', None) is None)
         if action_id == 7 and control_id != 1000:
@@ -591,6 +602,7 @@ class SourceSelect(BaseWindow):
             self._source_modal = False
 
     def _source_moved(self, control_id):
+        self._displaced_focus = False
         self._navigation_until = monotonic() + _NAVIGATION_QUIET
         pending = getattr(self, '_cursor_after_bind', None)
         keys = getattr(self, '_rendered_keys', ())
@@ -856,6 +868,9 @@ class SourceSelect(BaseWindow):
         return key, position
 
     def _handle_context_menu_action(self):
+        if getattr(self, '_displaced_focus', False):
+            self._request_reselection()
+            return
         key, self.position = self._source_cursor()
         if not 0 <= self.position < len(self.list_sources):
             return
@@ -924,6 +939,11 @@ class SourceSelect(BaseWindow):
             selected_quality = selected_item.getProperty("quality")
             self._change_filter('quality_tab', selected_quality)
 
+    def _request_reselection(self):
+        self._displaced_focus = False
+        self.last_error = _RESELECT
+        self.setProperty('playback_error', self.last_error)
+
     def _handle_select_action(self, control_id):
         from lib.portable import selection_current
         pressed, self._pressed_source = getattr(self, '_pressed_source', None), None
@@ -934,14 +954,14 @@ class SourceSelect(BaseWindow):
         if getattr(self, 'source_session', None):
             session = self.source_session
             selected_source = None
-            if (0 <= self.position < len(self.list_sources)
+            if (not getattr(self, '_displaced_focus', False)
+                    and 0 <= self.position < len(self.list_sources)
                     and (pressed is None or pressed == (session.epoch, key)) and _native_source_matches(key)
                     and key == session.key(self.list_sources[self.position])):
                 session.focus(key, self.position)
                 selected_source = session.capture(session.epoch, key, collect_siblings=True)
             if selected_source is None:
-                self.last_error = _RESELECT
-                self.setProperty('playback_error', self.last_error)
+                self._request_reselection()
                 return
         else:
             if not 0 <= self.position < len(self.list_sources):
@@ -1035,8 +1055,17 @@ class SourceSelect(BaseWindow):
         if not incremental:
             self._cursor_after_bind = None
             self.display_list.reset()
+        # Row zero is already a visible choice once the dialog has focused
+        # it, even before the first directional key. A late better score or
+        # saved preference may not claim that same OK click.
+        focused = False
+        if session and incremental and previous_keys and not filter_change:
+            with contextlib.suppress(RuntimeError):
+                focused = self.getFocusId() == 1000
+        if focused:
+            self._restore_key = None
         alternate = self._share_alternative(self.list_sources, incremental) if session else None
-        if alternate and (not incremental or not self._source_interacted):
+        if alternate and not focused and (not incremental or not self._source_interacted):
             # Work on the filtered view before its cap. Only the viewer can
             # capture this distinct card; a later navigation always wins.
             self.list_sources = [alternate] + [row for row in self.list_sources if row is not alternate]
@@ -1047,16 +1076,16 @@ class SourceSelect(BaseWindow):
         selected_position = previous_keys.index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         film_quality = cinema_quality_order(context)
-        hold_order = bool(getattr(self, '_source_interacted', False))
-        if hold_order and selected_key in previous_keys and hasattr(session, 'focus'):
+        hold_order = bool(getattr(self, '_source_interacted', False)) and not focused
+        if (focused or hold_order) and selected_key in previous_keys and hasattr(session, 'focus'):
             session.focus(selected_key, selected_position)
-        if (session and incremental and not hold_order and not filter_change
+        if (session and incremental and not focused and not hold_order and not filter_change
                 and not selected_position and selected_key != getattr(session, 'focus_key', None)):
             selected_key = None
         pinned_key = None
         if session is not None:
             reserve = selected_key or (getattr(self, '_restore_key', None) if not hold_order else None)
-            if len(self.list_sources) > session.limit:
+            if focused or len(self.list_sources) > session.limit:
                 pinned_key = selected_key
             self.list_sources = source_presenter.apply_display_budget(
                 self.list_sources,
@@ -1083,6 +1112,12 @@ class SourceSelect(BaseWindow):
             cards.pop(removed_key, None)
             card_values.pop(removed_key, None)
         self.list_sources = [desired[key] for key in keys]
+        if focused and selected_key and selected_key not in desired:
+            # A deduplicated or withdrawn card cannot be pinned. Kodi may
+            # send onClick before onAction after the new list has bound.
+            self._displaced_focus = True
+        elif filter_change:
+            self._displaced_focus = False
         if not incremental or getattr(self, '_failed_source', None):
             self._show_playback_error(keys)
         card_fields = getattr(self, '_card_fields', None)
@@ -1379,7 +1414,8 @@ class SourceSelect(BaseWindow):
         from lib.clients.owned_sources import OwnedFile
         from lib.portable import queue_selected, selection_current
 
-        if self._selection_locked or not selection_current(self):
+        closed = getattr(self, '_source_closed', None)
+        if self._selection_locked or (closed is not None and closed.is_set()) or not selection_current(self):
             return
         session = getattr(self, 'source_session', None)
         self._restore_position = getattr(self, 'position', -1)

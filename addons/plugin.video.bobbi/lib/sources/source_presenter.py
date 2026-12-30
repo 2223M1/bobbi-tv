@@ -418,7 +418,7 @@ def plan_incremental_list_order(
     filter_applied: bool,
     filtered_sources: Optional[Sequence[TorrentStream]],
 ) -> Tuple[List[str], Dict[str, TorrentStream], List[int], bool, Optional[str]]:
-    """Follow the full ranking until navigation. A filter always requests a fresh order."""
+    """Apply the live ranking around the focused slot. Explicit filters reset it."""
     effective_recommended = recommended_key
     if filter_applied:
         eligible = filtered_sources or []
@@ -431,17 +431,13 @@ def plan_incremental_list_order(
     keys = list(previous_keys) if incremental else []
     surviving = [key for key in keys if key in desired]
     final_keys = list(desired)
-    if hold_order and not filter_change:
+    if not filter_change and pinned_key in surviving:
+        final_keys.remove(pinned_key)
+        final_keys.insert(keys.index(pinned_key), pinned_key)
+    elif hold_order and not filter_change:
         existing = set(surviving)
         incoming = (key for key in desired if key not in existing)
-        # At the display cap, fill vacated slots instead of shifting every
-        # surviving card around the one the viewer is navigating to.
-        if (pinned_key in existing and len(desired) >= len(keys)
-                and keys.index(pinned_key) != surviving.index(pinned_key)):
-            surviving_slots = [key if key in existing else next(incoming) for key in keys]
-            final_keys = surviving_slots + list(incoming)
-        else:
-            final_keys = surviving + list(incoming)
+        final_keys = surviving + list(incoming)
     removed_positions = [pos for pos in range(len(keys) - 1, -1, -1) if keys[pos] not in desired]
     # removeItem queues a whole-list bind for each removal on stock Kodi.
     reorder = final_keys[:len(surviving)] != surviving or len(removed_positions) > 1
