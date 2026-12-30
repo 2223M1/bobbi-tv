@@ -101,6 +101,7 @@ class DownloadsPort(NativePort):
         self.factory, self.current, self.scheduler = factory, current, scheduler
         self.parent, self.rows = None, None
         self.folders = {}
+        self.skipped_items = False
 
     @contextmanager
     def scan(self, expected, task, cancel, **budget):
@@ -126,19 +127,31 @@ class DownloadsPort(NativePort):
         from .catalog_service import MAX_DIRECTORIES
         operation.consume_request()
         rows = _read(self.provider, path, lambda: self.check(operation))
-        names, ids = set(), set()
+        names, ids, readable = set(), set(), []
         for row in rows:
-            name, key = row['name'], _id(row['file_id'])
-            if (row['forbidden'] or key == fid or key in ids or name in names or '/' in name
-                    or scope_path(row['path']) != path + '/' + name):
+            name = row['name']
+            if name in names or '/' in name or scope_path(row['path']) != path + '/' + name:
                 raise ValueError('SCAN_INVALID_PAGE')
             names.add(name)
+            # An inaccessible sibling can have no usable ID at all. Never
+            # admit it, but retain the incomplete observation across turns.
+            if row['forbidden']:
+                self.skipped_items = True
+                continue
+            try:
+                key = _id(row['file_id'])
+            except ValueError:
+                self.skipped_items = True
+                continue
+            if key == fid or key in ids:
+                raise ValueError('SCAN_INVALID_PAGE')
             ids.add(key)
             if row['directory']:
                 if len(self.folders) >= MAX_DIRECTORIES:
                     raise ValueError('SCAN_DIRECTORY_LIMIT')
                 self.folders[row['path']] = key
-        return rows
+            readable.append(row)
+        return readable
 
     def page(self, operation, expected, parent, page, cursor, *, frontier_check):
         fid, _, path = parent.partition(':')
@@ -169,7 +182,13 @@ class DownloadsPort(NativePort):
             elif row['name'].lower().endswith(VIDEO_SUFFIXES):
                 selected = dict(directory=False, file_id=row['file_id'], name=row['name'],
                                 size=row['bytes'], sha1=row['hashes'].get('sha1'))
-                reference = from_selected(expected, selected, fid)
+                try:
+                    reference = from_selected(expected, selected, fid)
+                except ValueError as error:
+                    if str(error) != 'FILE_REF_INVALID':
+                        raise
+                    self.skipped_items = True
             items.append(dict(directory=folder, reference=reference))
         return dict(items=items, has_more=more, declared_total=total, incremental=True,
+                    skipped_items=self.skipped_items,
                     signature=tuple((r['file_id'], r['directory']) for r in rows))

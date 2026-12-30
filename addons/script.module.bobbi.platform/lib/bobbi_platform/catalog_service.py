@@ -788,6 +788,7 @@ class CatalogService:
                             dir_count=dir_count,
                             partial_latch=hit_dir_limit,
                             incremental=result.get('incremental') is True,
+                            skipped_items=result.get('skipped_items') is True,
                             continuation=(
                                 dict(
                                     priority=(0 if is_leaf else getattr(port, 'page_priority', 1)),

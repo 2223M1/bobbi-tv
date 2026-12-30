@@ -15,6 +15,7 @@ PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
 SEGMENT_LABELS = {'intro': '片头', 'recap': '回顾', 'outro': '片尾', 'credits_scene': '彩蛋'}
 SCAN_REASONS = {
     'SCAN_IDLE_PAUSED': '已保留本轮进度，空闲时继续核对云下载目录。',
+    'SCAN_ITEMS_SKIPPED': '已收录可核验的文件。部分条目无法读取或核验，保留原片库记录。',
     'PROFILE_CHANGED': '用户配置已切换，旧任务已停止；原片库的已提交记录保留。',
     'CATALOG_NETWORK_INCOMPLETE': '网络目录未提供完整直接子项列表，未推断删除。原文件浏览仍可用。',
     'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，未推断删除。原文件浏览仍可用。',

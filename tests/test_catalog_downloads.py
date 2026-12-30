@@ -142,8 +142,10 @@ def test_sparse_listing_preserves_stronger_identity_and_user_source_name(case):
     saved = from_selected(expected, SELECTED, '42')
     assert owner.index.trusted_file(expected, saved['id']) == saved
     case.rows[ROOT][0]['bytes'] += 1
-    assert tick(case)['state'] == 'failed'
+    case.rows[ROOT].append(entry(ROOT + '/Sibling.mkv', 102))
+    assert tick(case)['result_summary'] == 'SCAN_ITEMS_SKIPPED'
     assert owner.index.trusted_file(expected, saved['id']) == saved
+    assert len(owner.index.query(expected)['items']) == 2
 
 
 @pytest.mark.parametrize('stop', ['busy', 'playing', 'unverified', 'revoked', 'stopping', 'delay', 'disabled'])
@@ -164,7 +166,8 @@ def test_no_background_io_until_authorized_and_idle(case, stop):
     assert not case.visits and not case.host.catalog and not case.host.index_worker
 
 
-@pytest.mark.parametrize('failure', ['escape', 'duplicate', 'wrong_id', 'forbidden', 'mismatch', 'uid', 'network'])
+@pytest.mark.parametrize('failure', ['escape', 'duplicate', 'self_id', 'duplicate_id', 'forbidden_escape',
+                                    'mismatch', 'uid', 'network'])
 def test_untrusted_or_incomplete_list_never_withdraws_records(case, failure):
     tick(case)
     expected, index = case.drive.expected, case.host.catalog.index
@@ -174,10 +177,13 @@ def test_untrusted_or_incomplete_list_never_withdraws_records(case, failure):
         rows[0]['path'] = ROOT + '/../New.mkv'
     elif failure == 'duplicate':
         rows.append(entry(ROOT + '/New.mkv', 104))
-    elif failure == 'wrong_id':
-        rows[0]['file_id'] = '0'
-    elif failure == 'forbidden':
+    elif failure == 'self_id':
+        rows[0]['file_id'] = '42'
+    elif failure == 'duplicate_id':
+        rows.append(entry(ROOT + '/Other.mkv', 103))
+    elif failure == 'forbidden_escape':
         rows[0]['forbidden'] = True
+        rows[0]['path'] = '/115open/another/New.mkv'
     def before(path):
         if path == ROOT:
             if failure == 'network':
@@ -207,7 +213,37 @@ def test_idle_turn_resumes_without_reenumerating_committed_children(case, monkey
     assert len(case.host.catalog.index.query(case.drive.expected)['items']) == 3
 
 
-def test_deep_idle_walk_survives_reopen_and_reads_each_of_78_packs_once(case):
+@pytest.mark.parametrize('bad', ['forbidden', 'no_id', 'wrong_id', 'directory', 'empty', 'oversized', 'sha1'])
+def test_skipped_items_preserve_unseen_members_and_admit_valid_siblings(case, bad):
+    tick(case)
+    index, expected = case.host.catalog.index, case.drive.expected
+    item = entry(ROOT + ('/Locked' if bad == 'directory' else '/Unusable.mkv'), 104, bad == 'directory')
+    if bad in ('forbidden', 'no_id', 'directory'):
+        item['forbidden'] = True
+        if bad == 'no_id':
+            item['file_id'] = ''
+    elif bad == 'wrong_id':
+        item['file_id'] = '0'
+    elif bad == 'empty':
+        item['bytes'] = 0
+    elif bad == 'oversized':
+        item['bytes'] = 513 * 1024**3
+    else:
+        item['hashes'] = dict(sha1='invalid')
+    case.rows[ROOT] = [item, entry(ROOT + '/Sibling.mkv', 102)]
+    job = tick(case)
+    assert job['state'] == 'interrupted' and job['result_summary'] == 'SCAN_ITEMS_SKIPPED'
+    assert item['path'] not in case.visits and item['name'] not in json.dumps(job)
+    assert index.db.execute('SELECT COUNT(*) FROM objects').fetchone()[0] == 2
+    assert index.db.execute('SELECT SUM(available) FROM memberships').fetchone()[0] == 2
+    assert index.query(expected, query=dict(text='Sibling'))['items']
+    case.rows[ROOT] = case.rows[ROOT][1:]
+    assert tick(case)['state'] == 'completed'
+    assert index.db.execute('SELECT SUM(available) FROM memberships').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('excluded', [False, True])
+def test_deep_idle_walk_survives_reopen_and_reads_each_of_78_packs_once(case, excluded):
     host = case.host
     case.rows[ROOT] = [entry(ROOT + '/Film%d.mp4' % i, i + 50) for i in range(4)]
     packs = [ROOT + '/Pack%02d' % n for n in range(78)]
@@ -215,12 +251,15 @@ def test_deep_idle_walk_survives_reopen_and_reads_each_of_78_packs_once(case):
         case.rows[ROOT].append(entry(path, n + 100, True))
         case.rows[path] = [entry(path + '/Pack%02d.S01E%02d.mkv' % (n, i + 1), 200 + 4*n + i)
                            for i in range(4)]
+    if excluded:
+        case.rows[packs[7]][:0] = [dict(entry(packs[7] + '/Notes.txt', 600), forbidden=True),
+                                   dict(entry(packs[7] + '/Pending.mkv', 601), bytes=0)]
     for turn in range(14):
         if turn == 3:
             host.catalog.close()
             host.catalog = None
         job = tick(case)
-        if job['result_summary'] == 'SCAN_RESUMED_PARTIAL':
+        if job['result_summary'] == ('SCAN_ITEMS_SKIPPED' if excluded else 'SCAN_RESUMED_PARTIAL'):
             break
         assert job['result_summary'] == 'SCAN_IDLE_PAUSED'
     else:

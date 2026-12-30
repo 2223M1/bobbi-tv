@@ -23,6 +23,8 @@ from . import catalog_query
 
 TERMINAL = ('completed', 'failed', 'canceled', 'interrupted')
 FRONTIER_PROOF_VERSION = 1
+# Existing scan_state.partial_latch values are 0 (complete) or 1 (directory limit).
+PARTIAL_DIRECTORIES, PARTIAL_ITEMS = 1, 2
 RESUMABLE_SCAN_REASONS = frozenset({
     'SCAN_IDLE_PAUSED',
     'PAN_BUDGET_EXHAUSTED',
@@ -1045,24 +1047,24 @@ class MediaIndex:
                             'SET generation=excluded.generation,available=1', (source, file, generation))
         return discovered, available
 
-    def _unchanged_member(self, run, ref):
+    def _incremental_member(self, run, ref):
         """Track positive observations in the current transaction without rewriting old rows."""
         saved = self.db.execute(
             'SELECT o.ref,m.available FROM objects o LEFT JOIN memberships m ON m.file=o.id AND m.source=? '
             'WHERE o.id=?', (run['source'], ref['id'])).fetchone()
         if not saved:
-            return False
+            return 'update'
         previous = json.loads(saved['ref'])
         if previous['fingerprint'] and not ref['fingerprint']:
             # A sparse directory response cannot weaken evidence needed for playback.
             if previous['size'] != ref['size']:
-                raise ValueError('SCAN_INVALID_PAGE')
+                return 'unverified'
             ref['fingerprint'] = previous['fingerprint']
         if not saved['available'] or previous != ref:
-            return False
+            return 'update'
         self.db.execute('INSERT OR IGNORE INTO temp.scan_point_observations VALUES(?,?)',
                         (run['id'], ref['id']))
-        return True
+        return 'unchanged'
 
     def _project_file(self, file):
         now = self.now()
@@ -1150,6 +1152,7 @@ class MediaIndex:
             if self.db.execute('SELECT 1 FROM scan_batches WHERE task=? AND digest=?', (task, batch_id)).fetchone():
                 return
             discovered, changed = 0, False
+            skipped_items = bool(frontier_step and frontier_step.get('skipped_items'))
             active = self.db.execute('SELECT active FROM catalog_sources WHERE source=?', (run['source'],)).fetchone()
             self.db.execute('INSERT INTO catalog_sources VALUES(?,1) ON CONFLICT(source) DO UPDATE SET active=1', (run['source'],))
             if active and not active[0]:
@@ -1161,9 +1164,11 @@ class MediaIndex:
                 identity_scope = (ref['reference_kind'], ref['source_id']) if mounted else (ref['provider'], ref['account_id'])
                 if identity_scope != (run['provider'], run['account']):
                     raise ValueError('CATALOG_ACCOUNT_MISMATCH')
-                if (not mounted and frontier_step and frontier_step.get('incremental')
-                        and self._unchanged_member(run, ref)):
-                    continue
+                if not mounted and frontier_step and frontier_step.get('incremental'):
+                    observation = self._incremental_member(run, ref)
+                    if observation != 'update':
+                        skipped_items |= observation == 'unverified'
+                        continue
                 ref_changed = False
                 if mounted:
                     if (ref['namespace'], ref.get('mount_generation', ref.get('source_generation'))) != (run['scope']['namespace'], run['scope']['generation']):
@@ -1277,7 +1282,11 @@ class MediaIndex:
                     ).fetchone()[0]
                     if queued_cnt > 65536:
                         raise ValueError('SCAN_FRONTIER_LIMIT')
-                    new_latch = 1 if (fstate['partial_latch'] or frontier_step.get('partial_latch')) else 0
+                    new_latch = fstate['partial_latch']
+                    if frontier_step.get('partial_latch'):
+                        new_latch |= PARTIAL_DIRECTORIES
+                    if skipped_items:
+                        new_latch |= PARTIAL_ITEMS
                     self.frontier_db.execute(
                         'UPDATE scan_state SET last_batch=?,last_batch_task=?,dir_count=?,partial_latch=?,proof_version=?,updated=? WHERE source=?',
                         (batch_id, task, frontier_step['dir_count'], new_latch, FRONTIER_PROOF_VERSION, now, src),
@@ -1298,11 +1307,13 @@ class MediaIndex:
                 state, reason = 'canceled', 'CANCEL_CONFIRMED'
             scan_gen = fstate['scan_generation'] if fstate is not None else task
             if state == 'completed' and fstate is not None:
-                partial_latch = bool(fstate['partial_latch'])
+                partial_latch = fstate['partial_latch']
                 resumed = bool(fstate['resumed'])
                 with self.frontier_db:
                     self._clear_frontier(row['source'])
-                if partial_latch:
+                if partial_latch == PARTIAL_ITEMS:
+                    state, reason = 'interrupted', 'SCAN_ITEMS_SKIPPED'
+                elif partial_latch:
                     state, reason = 'interrupted', 'SCAN_DIRECTORY_LIMIT'
                 elif resumed:
                     # Multi-run resumed scans without an immutable upstream snapshot
