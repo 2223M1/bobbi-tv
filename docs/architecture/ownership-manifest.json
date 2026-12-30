@@ -2165,7 +2165,51 @@
         "path": "addons/script.module.bobbi.core/lib/bobbi_core/prepared_continuity.py",
         "symbol": "episode_step"
       },
-      "note": "Follow the published current-file binding and the verified order. A partial view restricts cross-pack choices."
+      "note": "Check both directions against published file bindings and verified episode order. A partial view restricts cross-pack choices."
+    },
+    {
+      "source": "file:addons/script.module.bobbi.core/lib/bobbi_core/playback_completion.py",
+      "target": "state:player",
+      "kind": "participates_in",
+      "status": "candidate",
+      "evidence": {
+        "path": "addons/script.module.bobbi.core/lib/bobbi_core/playback_completion.py",
+        "symbol": "PlaybackClock.skipped_tail"
+      },
+      "note": "Correlate an exact seek with the active video. Only demonstrated playback can corroborate completion."
+    },
+    {
+      "source": "file:addons/plugin.video.bobbi/lib/services/standard_playback.py",
+      "target": "protocol:osd-control",
+      "kind": "participates_in",
+      "status": "candidate",
+      "evidence": {
+        "path": "addons/plugin.video.bobbi/lib/services/standard_playback.py",
+        "symbol": "StandardPlayback.open_next"
+      },
+      "note": "The manual and automatic paths stage one candidate and check for late cancellation before submission."
+    },
+    {
+      "source": "state:player",
+      "target": "file:tests/test_next_episode_prompt.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_next_episode_prompt.py",
+        "symbol": "test_toolbar_owns_one_verified_change_until_back_stop_or_handoff"
+      },
+      "note": "Check both buttons during playback, pause, cancellation and overlapping end events."
+    },
+    {
+      "source": "protocol:osd-control",
+      "target": "file:tests/test_episode_recovery.py",
+      "kind": "covered_by",
+      "status": "candidate",
+      "evidence": {
+        "path": "tests/test_episode_recovery.py",
+        "symbol": "test_idle_recovery_is_single_use_scoped_and_never_retries_on_its_own"
+      },
+      "note": "Each offer belongs to a single playback, directory and login."
     },
     {
       "source": "file:addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
