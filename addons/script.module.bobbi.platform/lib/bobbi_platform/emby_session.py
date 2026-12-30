@@ -397,6 +397,10 @@ def checked_episode_version(client, detail, media, origin, *, refresh=False):
         client._identity(user_scoped_read=True)
         current = _episode_detail(client, dict(detail, Id=selected), detail['SeasonId'],
                                   detail.get('SeriesId'), origin['server_id'])
+    # On Emby only this field is relative to the requested item: the same
+    # alternate becomes the default when reading its own authenticated detail.
+    if selected != entry and media.get('Type') == 'Grouping':
+        media = dict(media, Type='Default')
     if media not in (current.get('MediaSources') or ()) or items and edition_items(current) != items:
         raise PanError('PAN_FILE_CHANGED')
     return current

@@ -385,8 +385,10 @@ def emby_editions(series):
     a = episode(2, 2, 'mA', 'mB')
     a['Id'] = 'A'
     for source, entry in zip(a['MediaSources'], ('A', 'B')):
-        source.update(ItemId=entry, Name='same')
+        source.update(ItemId=entry, Name='same', Type='Default' if entry == 'A' else 'Grouping')
     b = dict(deepcopy(a), Id='B')
+    for source in b['MediaSources']:
+        source['Type'] = 'Default' if source['ItemId'] == 'B' else 'Grouping'
     series.rows[2][1] = b
     original = series.client._item
     series.client._item = lambda entry: deepcopy(a) if entry == 'A' else original(entry)
@@ -420,7 +422,8 @@ def test_emby_alias_keeps_the_same_file_across_both_directions(series, direction
         assert series.opened[-1]['item_id'] == entry
 
 
-@pytest.mark.parametrize('issue', ['wrong_series', 'changed_media', 'other_group', 'missing_pair', 'duplicate_pair'])
+@pytest.mark.parametrize('issue', ['wrong_series', 'changed_media', 'placeholder', 'other_group',
+                                   'missing_pair', 'duplicate_pair'])
 def test_emby_alias_must_be_a_confirmed_unique_pair(series, issue):
     a, b = emby_editions(series)
     data = series.current(2, 1)
@@ -429,6 +432,8 @@ def test_emby_alias_must_be_a_confirmed_unique_pair(series, issue):
         b['SeriesId'] = 'other'
     elif issue == 'changed_media':
         b['MediaSources'][1]['Size'] = 99
+    elif issue == 'placeholder':
+        b['MediaSources'][1]['Type'] = 'Placeholder'
     elif issue == 'other_group':
         b['MediaSources'][0]['ItemId'] = 'unrelated'
     elif issue == 'missing_pair':
