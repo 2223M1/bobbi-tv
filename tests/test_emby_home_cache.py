@@ -460,8 +460,47 @@ def test_set_content_may_revoke_rows_before_submission(home, plugin, monkeypatch
         assert not home.calls
     if change == 'removed':
         assert [row[1].properties['Bobbi.Emby.SourceId'] for row in plugin.rows] == ['b' * 32]
+        assert plugin.ended[0][1]['succeeded']
     else:
         assert not plugin.rows and not plugin.ended[0][1]['succeeded']
+
+
+@pytest.mark.parametrize('warm', [False, True])
+@pytest.mark.parametrize('section,change', [
+    ('recent', 'revision'), ('recent', 'profile'), ('recent', 'remove'), ('recent', 'recreate'),
+    ('resume', 'inactive'),
+])
+def test_revoke_while_kodi_copies_the_batch(home, plugin, monkeypatch, warm, section, change):
+    if change == 'inactive':
+        home.save('b')  # Removing a must be detected even though b stays selected.
+    count = 2 if change == 'inactive' else 1
+    cache = plugin.path.parent / ('emby_' + section + '.cache')
+    if warm:
+        assert home.visit(section)[2] == count
+    previous = cache.read_bytes() if warm else None
+    api = plugin.module.xbmcplugin
+    add = api.addDirectoryItems
+
+    def post(handle, rows, size):
+        assert not plugin.rows and not plugin.ended  # No handle probes after the batch.
+        result = add(handle, rows, size)
+        if rows:
+            if change == 'revision':
+                plugin.props['Bobbi.Rail.Revision.emby_recent'] = '2'
+            elif change == 'profile':
+                monkeypatch.setattr(plugin.module.xbmcvfs, 'translatePath', lambda _: str(plugin.path.parent / 'other'))
+            else:
+                with closing(Registry(plugin.path)) as store:
+                    store.remove('a' * 32)
+                if change == 'recreate':
+                    home.save('a')
+        return result
+
+    monkeypatch.setattr(api, 'addDirectoryItems', post)
+    calls, _, posted = home.visit(section)
+    assert posted == count and calls == (0 if warm else 3 * count)
+    assert plugin.ended == [((17,), dict(succeeded=False, cacheToDisc=False))]
+    assert (cache.read_bytes() if cache.exists() else None) == previous
 
 
 def test_stale_widget_request_with_no_runtime_does_not_start_read(home, plugin):

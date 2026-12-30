@@ -373,11 +373,12 @@ class EmbyDirectoryFence:
         return False
 
 
-def finish_home_listing(listing, rows, succeeded: bool, stopped) -> bool:
-    """Publish Home rail rows and end directory once, without post-submit probes."""
+def finish_home_listing(listing, rows, succeeded: bool, stopped, *, confirm=None) -> bool:
+    """Recheck ownership after Kodi copies the batch, without probing its handle again."""
     published = False
     try:
-        published = succeeded and publish_rows(listing.submit_items, rows, stopped)
+        published = (succeeded and publish_rows(listing.submit_items, rows, stopped)
+                     and (confirm is None or confirm()))
         return published
     finally:
         listing.end_directory(succeeded=published, cache_to_disc=False)
@@ -491,6 +492,7 @@ class EmbyHomeRailFence:
         pending = 0
         pages = {}
         assembled = started
+        confirm = None
 
         stopped = self.listing.is_aborted
 
@@ -614,10 +616,6 @@ class EmbyHomeRailFence:
             for index, (source, rev) in enumerate(emby_sources):
                 if len(rows) >= PAGE:
                     break
-                if not current():
-                    return outcome
-                if not same_source(store, source, rev):
-                    continue
                 if section in ('favorites', 'genres') and not protocol(source.metadata['provider']).favorites:
                     continue
                 if cached_pages is not None:
@@ -625,6 +623,10 @@ class EmbyHomeRailFence:
                         continue
                     page_rows = cached_pages[str(index)]
                 else:
+                    if not current():
+                        return outcome
+                    if not same_source(store, source, rev):
+                        continue
                     remaining = rail_deadline - self.clock()
                     if remaining <= 0.25:
                         outcome = 'unavailable'
@@ -688,10 +690,11 @@ class EmbyHomeRailFence:
                 except RuntimeError:
                     outcome = None
                     return outcome
-            live_rows = []
+            live_rows, live_sources = [], []
             for source, rev, lo, hi in published_sources:
                 if same_source(store, source, rev):
                     live_rows.extend(rows[lo:hi])
+                    live_sources.append((source, rev))
             if len(live_rows) != len(rows):
                 pages.clear()
             rows = live_rows
@@ -700,12 +703,17 @@ class EmbyHomeRailFence:
             if not owned(store, assembled if hit else None):
                 outcome = 'changed'
                 return outcome
+
+            def confirm():
+                # Selection alone cannot detect removal of a non-active account.
+                return (owned(store, self.clock() if hit else None)
+                        and all(same_source(store, source, rev) for source, rev in live_sources))
+
             succeeded = True
-            return outcome
         finally:
             try:
                 if self.listing.has_handle:
-                    published = finish_home_listing(self.listing, rows, succeeded, stopped)
+                    published = finish_home_listing(self.listing, rows, succeeded, stopped, confirm=confirm)
                     if published and pages and cache is not None:
                         complete_empty = (outcome == 'ok' and not rows
                                           and len(pages) == len(emby_sources))
@@ -734,3 +742,4 @@ class EmbyHomeRailFence:
                     store.close()
             if emby_sources and outcome is not None and not stopped() and self.observer is not None:
                 self.observer(root, 'emby_browse', outcome, started)
+        return outcome
