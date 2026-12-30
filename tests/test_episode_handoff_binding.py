@@ -27,13 +27,24 @@ def playback(rig, product, monkeypatch):
     monkeypatch.setattr(socket, 'getaddrinfo', deny)
     monkeypatch.setattr('bobbi_platform.host.Runtime', lambda *_: SimpleNamespace(close=lambda: None))
     settings = dict(cinema_continuity_enabled=True, include_tvshow_specials=True, autoscrape_next_episode=False)
-    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=settings.get))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils',
+                        SimpleNamespace(ADDON_ID='plugin.video.bobbi', get_setting=settings.get))
     actor, state = product.actor, product.state
     actor.session.next_policy = product.module._next_enabled
     monkeypatch.setattr(actor, '_attach_seek_gate', lambda *_: None)
     _, source, videos, manual = rig.select('kamigami', 13)
     rig.drain()
     server = rig.service
+    # Mounted subtitles have a separate, optional download client. Keep the
+    # real preflight enabled and let its first verified sibling time out.
+    captions = []
+
+    def offline_caption(path):
+        captions.append(path)
+        raise TimeoutError('optional fixture subtitle is offline')
+
+    server.lease.playback_subtitles.provider_factory = lambda: SimpleNamespace(
+        download_path=offline_caption, session=SimpleNamespace(close=lambda: None))
     resolver = server.resolve_lane.resolver
     resolver.provider = rig.cloud
     addresses = []
@@ -120,7 +131,8 @@ def playback(rig, product, monkeypatch):
         tick()
         assert not rig.cloud.adds
 
-    return SimpleNamespace(start=start, finish=finish, actor=actor, state=state, resolver=resolver, addresses=addresses)
+    return SimpleNamespace(start=start, finish=finish, actor=actor, state=state, resolver=resolver,
+                           addresses=addresses, captions=captions)
 
 
 @pytest.mark.parametrize('route', ['external', 'no_ticket', 'forged', 'foreign_host', 'wrong_path', 'wrong_file', 'unbound'])
@@ -157,6 +169,9 @@ def test_exact_local_bt_requires_a_unique_cloud_path_again_at_eof(playback, rig,
         rig.cloud.folders[file['path'].rsplit('/', 1)[0]].insert(0, dict(file, file_id='another'))
     before = len(p.addresses)
     p.finish()
+    assert len(p.captions) == int(mounted and not duplicate)
+    if p.captions:
+        assert p.captions[0].endswith('.GB.ass')
     if duplicate:
         assert len(p.state.opened) == 1 and len(p.addresses) == before
     else:
