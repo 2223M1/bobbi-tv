@@ -114,7 +114,8 @@ class MediaIndex:
                     'task TEXT NOT NULL,file TEXT NOT NULL,PRIMARY KEY(task,file))')
                 catalog_query.create_projection(self.db)
                 meta = self.db.execute('SELECT * FROM catalog_meta WHERE singleton=1').fetchone()
-                rebuild = (meta is None or meta['schema'] != catalog_query.PROJECTION_SCHEMA or self.db.execute(
+                check_episodes = meta and meta['schema'] == 8 and catalog_query.PROJECTION_SCHEMA == 9
+                rebuild = (meta is None or (not check_episodes and meta['schema'] != catalog_query.PROJECTION_SCHEMA) or self.db.execute(
                     'SELECT count(*) FROM catalog_rows').fetchone()[0] != self.db.execute(
                     'SELECT (SELECT count(*) FROM objects)+(SELECT count(*) FROM typed_objects)').fetchone()[0])
                 if rebuild:
@@ -125,6 +126,8 @@ class MediaIndex:
                     self.db.execute('INSERT OR IGNORE INTO catalog_sources SELECT DISTINCT source,1 FROM memberships')
                     self._rebuild_projection()
                 else:
+                    if check_episodes:
+                        self._recheck_episodes()
                     self._page_indexes()
                 self._directory_results()
                 if version != 4:
@@ -447,6 +450,17 @@ class MediaIndex:
         self._page_indexes()
         self.db.execute('INSERT OR REPLACE INTO catalog_meta VALUES(1,?,?,?)',
             (catalog_query.PROJECTION_SCHEMA, uuid4().hex, revision))
+
+    def _recheck_episodes(self):
+        """Only automatic TV rows changed meaning. Never re-date or edit a file."""
+        # Drive the cursor from the immutable observations. The projection is
+        # looked up by id, so replacing a conflicted row cannot move the cursor.
+        rows = self.db.execute(catalog_query.PROJECT_ROWS +
+            "CROSS JOIN catalog_rows p ON p.id=o.id WHERE p.review_state='auto_matched' AND p.media_kind='tv'")
+        for row in rows:
+            catalog_query.project(self.db, row['id'], row=row, previous_state='auto_matched')
+        self.db.execute('UPDATE catalog_meta SET schema=?,generation=?,revision=revision+1 WHERE singleton=1',
+                        (catalog_query.PROJECTION_SCHEMA, uuid4().hex))
 
     def _page_indexes(self):
         # Upgrade the read model in place and restore the same paths on an explicit rebuild.

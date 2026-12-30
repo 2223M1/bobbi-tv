@@ -20,7 +20,7 @@ REPLY_BYTES = 15000
 CURSOR_SECONDS = 600
 DIRECTORY_TTL = 20
 DETAIL_TTL = 60
-PROJECTION_SCHEMA = 8  # Public work keys, private file identity and review evidence.
+PROJECTION_SCHEMA = 9  # Reject conflicting episode numbers in automatic groupings.
 VIEWS = ('works', 'seasons', 'episodes', 'files', 'supplements')
 AVAILABILITY = ('observed_present', 'observed_absent', 'source_unavailable', 'unverified')
 ROW_SCHEMA = ('id TEXT PRIMARY KEY,provider TEXT NOT NULL,account TEXT NOT NULL,'
@@ -173,7 +173,7 @@ PROJECT_ROWS = ('SELECT o.id,o.provider,o.account,o.ref,r.state,r.mapping,r.cand
         'LEFT JOIN reviews r ON r.file=o.id LEFT JOIN object_times t ON t.file=o.id ')
 
 
-def project(db, file_id, table='catalog_rows', row=None):
+def project(db, file_id, table='catalog_rows', row=None, *, previous_state=None):
     assert table in ('catalog_rows', 'catalog_rows_build')
     if row is None:
         row = db.execute(PROJECT_ROWS + 'WHERE o.id=?', (file_id,)).fetchone()
@@ -204,6 +204,8 @@ def project(db, file_id, table='catalog_rows', row=None):
         decision = automatic(ref, candidates, description)
         if decision:
             state, mapping = decision['state'], decision.get('mapping')
+    if state == previous_state:
+        return  # v8 -> v9 can only invalidate an automatic episode grouping.
     if mapping:
         title = mapping['title']
         if state in ('confirmed', 'auto_matched') and mapping['kind'] in ('movie', 'tv'):

@@ -162,6 +162,43 @@ def test_restart_and_deleted_projection_rebuild_keep_authority_and_unknown_dates
         index.close()
 
 
+def test_legacy_episode_wall_rechecks_only_automatic_rows_without_redating_files(tmp_path, monkeypatch):
+    from contextlib import closing
+    from bobbi_core import catalog_match
+    path = tmp_path / 'episodes.sqlite3'
+    rows = [ref(i+1, name='Show.' + token + '.mkv') for i, token in
+            enumerate(('E04-E05', 'S02E03', 'E04', 'E03-E04'))]
+    nfo = catalog_match.parse_nfo(b'<episodedetails><showtitle>Show</showtitle><showtmdbid>42</showtmdbid>'
+                                  b'<season>2</season><episode>3</episode></episodedetails>')
+    evidence = {r['id']: [dict(origin='nfo', description=nfo)] for r in rows}
+
+    def authority(index):
+        return [sorted(tuple(r) for r in index.db.execute('SELECT * FROM ' + table))
+                for table in ('objects', 'memberships', 'reviews', 'review_changes', 'object_times')]
+
+    with closing(MediaIndex(path)) as old:
+        with monkeypatch.context() as legacy:
+            legacy.setattr('bobbi_core.filename_semantics.FilenameSemantics.contradicts_episode', lambda *_: False)
+            task = old.start('a' * 32, scope())
+            old.begin(task)
+            old.frontier_batch(task, rows, dict(page=1), len(rows), evidence=evidence)
+            old.finish(task, 'completed')
+        confirm(old, rows[2], kind='tv', season=2, episode=4)
+        with old.transaction():
+            old.db.execute('UPDATE catalog_meta SET schema=8')
+        saved = authority(old)
+        assert old.db.execute("SELECT count(*) FROM catalog_rows WHERE review_state='auto_matched'").fetchone()[0] == 3
+    with closing(MediaIndex(path)) as upgraded:
+        states = dict(upgraded.db.execute('SELECT id,review_state FROM catalog_rows'))
+        assert [states[r['id']] for r in rows] == ['ambiguous', 'auto_matched', 'confirmed', 'ambiguous']
+        assert all(states[r['id']] == upgraded.item(scope(), r['id'])['state'] for r in rows)
+        assert authority(upgraded) == saved
+        assert upgraded.db.execute('SELECT schema FROM catalog_meta').fetchone()[0] == catalog_query.PROJECTION_SCHEMA
+    monkeypatch.setattr(catalog_query, 'project', lambda *_a, **_k: pytest.fail('repeat migration'))
+    with closing(MediaIndex(path)) as again:
+        assert authority(again) == saved
+
+
 def test_schema1_backup_migration_does_not_invent_first_seen(tmp_path):
     path = tmp_path / 'catalog.sqlite3'
     index = MediaIndex(path)
