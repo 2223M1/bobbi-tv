@@ -40,7 +40,7 @@ def _scan_hint(state, reason):
         if reason == 'SCAN_RESUMED_PARTIAL':
             return _t(None, '已分批核对，保留旧记录', 'Checked in batches')
     if state in ('interrupted', 'failed') and reason in ('ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
-        return _t(None, '请核对账号和目录权限后重扫', 'Check account and folder access')
+        return _t(None, '请核对账号和目录权限后重扫', 'Check account access')
     return ''
 
 
@@ -887,7 +887,7 @@ def manage(scope_check=None):
 
 LABELS_EN = {
     'none': 'Not scanned',
-    'cancel_requested': 'Cancel requested, awaiting confirmation',
+    'cancel_requested': 'Cancel requested',
     'queued': 'Queued',
     'running': 'Scanning',
     'completed': 'Completed',

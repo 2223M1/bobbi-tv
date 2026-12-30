@@ -102,6 +102,14 @@ def test_two_line_tv_picker_keeps_the_action_and_total_visible(observer, monkeyp
     assert labels == ['电影\n扫描完成 · 已收录 21', '115 · 云下载\n已暂停，空闲时自动续扫 · 已收录 803']
 
 
+def test_english_picker_keeps_six_digit_totals_on_the_status_line(monkeypatch):
+    monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
+    for state, reason, label in [('cancel_requested', '', 'Cancel requested'),
+                                 ('interrupted', 'ACCOUNT_REVOKED', 'Check account access')]:
+        row = dict(observation=dict(latest_state=state, indexed_count=123456, scan_hint=reason))
+        assert catalog_ui.source_status(row, compact=True) == label + ' · 123456 indexed'
+
+
 def test_return_closes_only_observer_not_background_task(observer):
     observer.responses=[job()];observer.cancel_at=1
     catalog_ui._watch_jobs({'provider':'quark'})
