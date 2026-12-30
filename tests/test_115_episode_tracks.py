@@ -257,3 +257,34 @@ def test_a_long_chain_only_keeps_the_last_eight_manually_selected_files(chain):
     assert p.sub == 1
     p.play(13)
     assert p.sub == 0
+
+
+@pytest.mark.parametrize('case', ['native', 'different', 'ambiguous', 'already_active', 'later_change',
+                                  'not_restored', 'revoked'])
+def test_a_fast_pick_can_only_protect_an_independently_observed_native_restoration(chain, product, case):
+    p = chain
+    if case == 'ambiguous':
+        p.sub_rows.append(dict(index=2, language='eng', name='Another English track'))
+    if case == 'already_active':
+        p.sub = 0
+    if case == 'not_restored':
+        p.sub_rows.append(dict(index=2, language='spa'))
+
+    def decoder():
+        if case == 'revoked':
+            p.row.preparation.binding = p.row.preparation.binding._replace(qualification='e' * 64)
+        return 'chi' if case == 'different' else p.sub_rows[p.sub]['language']
+
+    p.actor.player.getSubtitles = decoder
+    p.choose('subtitle', '2' if case == 'not_restored' else '0', confirm=False)
+    product.clock[0] += .5
+    p.actor.tick()
+    if case == 'later_change':
+        p.sub = 1
+        product.clock[0] += .7
+        p.actor.tick()
+    p.play(13)
+    assert p.visible and p.sub == 1
+    p.play(12, _resume_offset_seconds=39)
+    assert p.visible and p.sub == (0 if case == 'native' else 1)
+    assert len(p.changes()) == (0 if case == 'native' else 1)

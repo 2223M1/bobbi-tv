@@ -115,6 +115,15 @@ def _episode_key(row):
                 row.data['video_context']['key'], row.preparation.binding.qualification)
 
 
+def _remember(row, episode, kind, key):
+    # Only the verified successor inherits this bounded, in-memory selection.
+    recent = row.tracks.precise
+    recent[episode] = recent.pop(episode, {})
+    recent[episode][kind] = key
+    if len(recent) > 8:
+        del recent[next(iter(recent))]
+
+
 def restore_choices(owner, row, read, rpc, current, pending):
     """Keep Kodi's own restoration when it matches. Never infer a pick from a default."""
     from lib.services.native_streams import selected_stream, startup_default, track_command
@@ -123,7 +132,8 @@ def restore_choices(owner, row, read, rpc, current, pending):
     handled, waiting = set(), {}
     for kind, previous_visibility in pending.items():
         wanted = choices.get(kind)
-        if not wanted or getattr(row.tracks, 'manual_' + kind):
+        native = kind == 'subtitle' and choices.get('native_subtitle')
+        if not (wanted or native) or getattr(row.tracks, 'manual_' + kind):
             continue
         try:
             if not current():
@@ -145,6 +155,11 @@ def restore_choices(owner, row, read, rpc, current, pending):
                     continue
                 keys = _keys(kind, opening['rows'])
             active, visible = opening['current'], opening['visible']
+            if not wanted:
+                # The last decoder read can protect a native restoration, never send a setter.
+                if visible and keys.get(active) == native and current():
+                    handled.add(kind)
+                continue
             target = 'off' if wanted == 'off' else next((i for i, key in keys.items() if key == wanted), None)
             if target is None:
                 continue
@@ -167,7 +182,8 @@ def restore_choices(owner, row, read, rpc, current, pending):
             if confirmed.get(kind) == wanted and not getattr(row.tracks, 'manual_' + kind) and current():
                 rpc(*track_command(kind, seen['player'], target))
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-            handled.add(kind)  # A lost response never permits replay.
+            if wanted:
+                handled.add(kind)  # A lost response never permits replay.
     return handled, waiting
 
 
@@ -180,6 +196,9 @@ def watch_choice(row, tracks, target):
         return
     if episode:
         row.tracks.precise.get(episode, {}).pop(kind, None)
+        if kind == 'subtitle':
+            row.tracks.precise.get(episode, {}).pop('native_subtitle', None)
+    language = None
     if target == 'on':
         target = tracks.seen['current']
     if target == 'off':
@@ -188,9 +207,16 @@ def watch_choice(row, tracks, target):
         key = _keys(kind, tracks.seen['rows']).get(target)
         if not key or (opening and opening['keys'].get(target) != key):
             return
+        if (episode and kind == 'subtitle' and tracks.seen['visible']
+                and type(tracks.seen['current']) is int and target != tracks.seen['current']):
+            rows = tracks.seen['rows']
+            code = next(r.get('language') for r in rows if r['index'] == target)
+            if (code and code not in ('und', 'unknown')
+                    and sum((r.get('language') or r.get('name')) == code for r in rows) == 1):
+                language = code
     else:
         return
-    row.tracks.pending[kind] = (tracks.video, key, None, False, episode)
+    row.tracks.pending[kind] = (tracks.video, key, None, False, episode, language)
 
 
 def confirm_choices(owner, row):
@@ -200,35 +226,46 @@ def confirm_choices(owner, row):
     from bobbi_platform.kodi import rpc
     from lib.services.native_streams import snapshot
     pending, now = row.tracks.pending, owner.session.clock()
-    for kind, (video, key, due, second, episode) in tuple(pending.items()):
+    for kind, (video, key, due, second, episode, language) in tuple(pending.items()):
         if due is None:
-            pending[kind] = video, key, now + 1.05, False, episode
+            pending[kind] = video, key, now + 1.05, False, episode, None
+            if not language:
+                continue
+        elif now < due:
             continue
-        if now < due:
-            continue
-        del pending[kind]
+        else:
+            del pending[kind]
         try:
             revision = owner.stream_revision
             video.require(owner, video.generation)
-            seen = snapshot(rpc, kind, 'standard', path_matches=lambda path: path == video.file_key[-1])
+            if language:
+                # Kodi's Python getSubtitles() reads CURRENT_STREAM in the decoder.
+                # JSON-RPC can still report an optimistic index during this first second.
+                if owner.player.getSubtitles() != language:
+                    continue
+            else:
+                seen = snapshot(rpc, kind, 'standard', path_matches=lambda path: path == video.file_key[-1])
+                if seen['player'] != video.player_id:
+                    continue
             video.require(owner, video.generation)
-            if (seen['player'] != video.player_id or owner.stream_revision != revision
-                    or row.pending_stop or not owner._bound_url(row) or (episode and episode != _episode_key(row))):
+            if (owner.stream_revision != revision or row.pending_stop or not owner._bound_url(row)
+                    or (episode and episode != _episode_key(row))):
+                continue
+            if language:
+                _remember(row, episode, 'native_subtitle', key)
                 continue
             active = seen['current']
             observed = 'off' if seen['visible'] is False else (
                 _keys(kind, seen['rows']).get(active) if type(active) is int else None)
             if observed == key and kind not in pending:
                 if not second:
-                    pending[kind] = video, key, owner.session.clock() + 1.05, True, episode
+                    pending[kind] = video, key, owner.session.clock() + 1.05, True, episode, None
                 elif episode:
-                    # Only the verified successor inherits this bounded, in-memory selection.
-                    recent = row.tracks.precise
-                    recent[episode] = recent.pop(episode, {})
-                    recent[episode][kind] = key
-                    if len(recent) > 8:
-                        del recent[next(iter(recent))]
+                    _remember(row, episode, kind, key)
                 else:
                     row.data.setdefault('_file_track_choices', dict(epoch=row.account['epoch']))[kind] = key
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
             pass
+        finally:
+            if episode and kind == 'subtitle' and kind not in pending:
+                row.tracks.precise.get(episode, {}).pop('native_subtitle', None)
