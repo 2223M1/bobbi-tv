@@ -86,7 +86,11 @@ class ManualMagnet:
 
     def _transfer(self):
         key = transfer_key(self.queue.account, self.queue.destination, self.intent['source_info_hash'])
-        return self.queue.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+        row = self.queue.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+        if (row and row['state'] == 'suppressed' and self.intent['release_bytes']
+                and self.queue.can_reopen_magnet(row, self.intent['request_id'])):
+            return None
+        return row
 
     def retire(self, source):
         if self.intent and self.intent['source_info_hash'] == source:
@@ -116,8 +120,12 @@ class ManualMagnet:
         if now >= self.expires:
             self.reply = dict(state='unavailable')
         transfer = self._transfer()
-        if transfer and (transfer['state'] in ('failed', 'suppressed', 'space_blocked')
-                         or json.loads(transfer['payload']).get('_removed_from_cloud')):
+        if transfer and json.loads(transfer['payload']).get('_removed_from_cloud'):
+            # A previously bound BT job needs the original live-table checks
+            # before a new click can reuse its deduplication key.
+            self.reply = dict(state='retired')
+            self.due = float('inf')
+        elif transfer and transfer['state'] in ('failed', 'suppressed', 'space_blocked'):
             self.reply = dict(state='unavailable')
             self.due = float('inf')
         reply = self.reply
@@ -196,7 +204,7 @@ class ManualMagnet:
             capacity = result['capacity']
             if self.clock() < self.lookup_end and not self.worker.followup and self.queue.begin_submission(
                     task, capacity['total'], capacity['free'],
-                    magnet=(body['source_info_hash'], body['release_bytes'])):
+                    magnet=(body['source_info_hash'], body['release_bytes']), click=body['request_id']):
                 # The durable submitting row is consumed by the existing
                 # single-shot writer, including its lost-reply recovery.
                 self.worker.magnet_guard = lambda key: key == task and self._can_submit(body)

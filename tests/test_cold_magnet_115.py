@@ -532,3 +532,51 @@ def test_busy_lane_and_slow_cd2_reads_have_distinct_budgets(scene, picker, cold)
     service._complete('magnet', inspect, service.magnet.perform(inspect))
     assert calls == [DEST]
     assert scene.client.magnet(intent, status=True)['state'] == 'ready'
+
+
+@pytest.mark.parametrize('case', ['new', 'old', 'no_capacity', 'cancel', 'automatic', 'retained_bt'])
+def test_only_a_fresh_manual_click_can_reopen_an_explicitly_removed_transfer(scene, picker, cold, case):
+    service = scene.service
+    queue = service.queue
+    original = RID if case == 'old' else 'a' * 32
+    assert queue.begin_submission('7' * 32, 1000000, 900000, magnet=(HASH, TOTAL), click=original)
+    queue.submitted('7' * 32, True)
+    if case == 'retained_bt':
+        from test_selected_115_preparation import LocalTorrent
+        service.torrent_session = LocalTorrent()
+        (request, selection), = service._validate(scene.intent)
+        queue.request(request, dict(selection, request_id=original))
+    queue.retire_offline(ACCOUNT, DEST, HASH, True)
+    cold.jobs.clear()
+    if case == 'no_capacity':
+        cold.capacity['free'] = 0
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    if case == 'automatic':
+        with pytest.raises(ValueError):
+            scene.client.call('prepare', dict(scene.intent, purpose='current'))
+        return
+    state = scene.client.magnet(intent, status=False)['state']
+    if case == 'retained_bt':
+        assert state == 'retired'
+        assert scene.client.call('prepare_selected', scene.intent)['state'] == 'queued'
+        checked = service.intake.take()
+        service._complete('intent', checked, service._validate(checked))
+        assert queue.db.execute("SELECT 1 FROM tasks WHERE state='queued'").fetchone()
+        return
+    if case == 'old':
+        assert state == 'retired' and not service.magnet.take()
+        return
+    inspect = service.magnet.take()
+    service._complete('magnet', inspect, service.magnet.perform(inspect))
+    if case == 'cancel':
+        scene.player.session.retire('CANCELLED')
+    action = service.worker.next_action()
+    if action:
+        service.worker.complete(action, service.worker.perform(action))
+    assert cold.sent == ([(MAGNET, DEST)] if case == 'new' else [])
+    old = queue.status('7' * 32)
+    assert old['state'] == 'suppressed' and old['dedup_key'].startswith('removed:') == (case == 'new')

@@ -81,8 +81,8 @@ def magnet_media(owner, choice, clock=monotonic):
                 if (reply.get('request_id') != owner.request_id
                         or reply.get('source_info_hash') != data['info_hash']):
                     break
-                if reply.get('state') == 'missing' and not intent['release_bytes']:
-                    return None  # No write grant spent. Try a verified BT file table.
+                if reply.get('state') == 'retired' or reply.get('state') == 'missing' and not intent['release_bytes']:
+                    return None  # A verified BT table must authorize any new transfer.
                 if reply.get('state') == 'ready':
                     if (type(reply['bytes']) is not int or reply['bytes'] <= 0
                             or not isinstance(reply['filename'], str) or not reply['filename']):

@@ -368,6 +368,12 @@ class StandardSession:
         if (selected['torrent_file_id'] < 1 or not (chosen == 'bt:' + source
                 or chosen.startswith('transport:') and row.get('source_info_hash') == source)):
             return False
+        original = row.get('offline_intent')
+        if (original and original.get('source_info_hash') == source
+                and original['media'] == intent['media'] and 'selected' not in original):
+            # A retired BT mapping needs stronger evidence. Pin the exact
+            # file and close the previous cloud-only grant before validation.
+            row['offline_intent'] = deepcopy(intent)
         return row.setdefault('offline_intent', deepcopy(intent)) == intent
 
     @staticmethod

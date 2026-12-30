@@ -252,11 +252,22 @@ class PreparationQueue:
         return (json.loads(row['payload']).get('_manual_magnet') is True
                 and not self.db.execute('SELECT 1 FROM preparation_targets WHERE task=?', (row['id'],)).fetchone())
 
+    def can_reopen_magnet(self, row, click):
+        """A fresh click can replace a removed cloud-only job, never a BT mapping."""
+        payload = json.loads(row['payload'])
+        original = payload.get('_magnet_request')
+        return (row['state'] == 'suppressed' and payload.get('_removed_from_cloud') is True
+                and self._unbound_magnet(row) and original and click and original != click
+                and not self.db.execute('''SELECT 1 FROM tasks WHERE provider='115' AND account=? AND destination=?
+                    AND source_hash=? AND json_extract(payload,'$._magnet_request')=?''',
+                    (self.account, self.destination, row['source_hash'], click)).fetchone())
+
     def _release_retired_key(self, row, request, selection):
         # Keep the old task ID inert and its files playable. The new click
         # must acquire its own cloud observation and qualify each file.
         digest, click = selection['metadata_sha256'], selection['request_id']
         if (row['reserved_bytes'] != request['bytes_required'] and not self._unbound_magnet(row)
+                or json.loads(row['payload']).get('_magnet_request') == click
                 or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
                 or not isinstance(click, str) or not re.fullmatch('[0-9a-f]{32}', click)
                 or self.db.execute('''SELECT 1 FROM preparation_targets WHERE task=?
@@ -430,7 +441,7 @@ class PreparationQueue:
                 self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
                                 (str(self.generation() + 1),))
 
-    def begin_submission(self, task, total, free, *, magnet=None):
+    def begin_submission(self, task, total, free, *, magnet=None, click=None):
         # Persist the uncertainty boundary BEFORE calling AddOfflineFiles.
         with self.ledger.transaction():
             if magnet is not None:
@@ -439,9 +450,10 @@ class PreparationQueue:
                 source, size = magnet
                 scope_path(self.destination)
                 key = transfer_key(self.account, self.destination, source)
+                old = self.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
                 if (not self.account
                         or not re.fullmatch('[0-9a-f]{40}', source) or type(size) is not int or not 0 < size < 2**63
-                        or self.db.execute('SELECT 1 FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+                        or old and not self.can_reopen_magnet(old, click)
                         or self.db.execute("SELECT COUNT(*) FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')").fetchone()[0] >= 256):
                     return False
                 provider, account = '115', self.account
@@ -462,7 +474,11 @@ class PreparationQueue:
                     self.db.execute("UPDATE tasks SET state='space_blocked',updated=? WHERE id=?", (self.now(), task))
                 return False
             if magnet is not None:
-                payload = encode(dict(_manual_magnet=True, _manual_until=self.now() + MANUAL_WINDOW))
+                if old:
+                    self.db.execute("UPDATE tasks SET dedup_key='removed:' || id WHERE id=?", (old['id'],))
+                payload = encode(dict(_manual_magnet=True, _magnet_request=click,
+                                      _previous_removed=old['id'] if old else None,
+                                      _manual_until=self.now() + MANUAL_WINDOW))
                 self.db.execute('''INSERT INTO tasks(id,source_hash,payload,state,reserved_bytes,updated,
                     provider,account,destination,dedup_key,priority,attempts) VALUES(?,?,?,'submitting',?,?,'115',?,?,?,?,1)''',
                     (task, source, payload, size, self.now(), self.account, self.destination, key, BACKGROUND_TRANSFER))
@@ -480,6 +496,10 @@ class PreparationQueue:
                 raise ValueError('Not an unsent manual transfer')
             if not self.db.execute('SELECT 1 FROM preparation_targets WHERE task=?', (task,)).fetchone():
                 self.db.execute('DELETE FROM tasks WHERE id=?', (task,))
+                previous = row['payload'].get('_previous_removed')
+                if previous:
+                    self.db.execute("UPDATE tasks SET dedup_key=? WHERE id=? AND dedup_key='removed:' || id",
+                                    (row['dedup_key'], previous))
             else:
                 row['payload'].pop('_manual_magnet')
                 self.db.execute("UPDATE tasks SET state='queued',payload=?,updated=? WHERE id=?",
