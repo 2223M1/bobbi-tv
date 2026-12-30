@@ -35,7 +35,12 @@ def valid_target(target):
 
 
 def valid_binding(body):
-    return (set(body) == {'operation', 'request_id', 'selection_identity', 'generation', 'info_hash'}
+    fields = {'operation', 'request_id', 'selection_identity', 'generation', 'info_hash'}
+    if 'release_bytes' in body:
+        if type(body['release_bytes']) is not int or not 0 < body['release_bytes'] < 2**63:
+            return False
+        fields.add('release_bytes')
+    return (set(body) == fields
             and type(body['generation']) is int and body['generation'] > 0 and bool(body['info_hash'])
             and valid_target(dict(selection_identity=body['selection_identity'], info_hash=body['info_hash'])))
 

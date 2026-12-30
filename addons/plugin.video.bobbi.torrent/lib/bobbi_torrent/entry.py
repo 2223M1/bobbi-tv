@@ -238,7 +238,16 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
     owner = Owner(request['request_id'], protocol=selection, window=window, prepared_session=prepared_session)
     owner.cancel_probe = cancelled
     owner.force_picker = choose_file
+    if data.pop('_auto_local_fallback', False) is True:
+        owner.choose_file = None
     owner.active()
+    with requests.Session() as session:
+        session.trust_env = False
+        return _resolve_selected(request, data, owner, selection, session, offline_115)
+
+
+def _resolve_selected(request, data, owner, selection, session, offline_115):
+    download = None
     if offline_115:
         from .offline_115 import cached_media, magnet_media
         # Only the current picker may opt in, never the plugin URL.
@@ -251,11 +260,19 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
             'title', 'source_title', 'mode', 'ids', 'tv_data', 'anime', '_account', 'filename',
             'fileIdx', 'file_idx', 'expected_file') if key in data}
         if request['action'] == 'play_url':
+            from dataclasses import replace
+            from .resolver import download_url
             from .torrent_identity import TorrentPolicy
             if not choice or not choice.origin:
                 raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
             # Neither an advertised hash nor an old ready entry proves this URL's contents.
             owner.torrent_policy = TorrentPolicy(choice.origin, choice.download_identity)
+            with owner.show_progress(metainfo=True):
+                download = download_url(request['url'], owner, session)
+                raw, info_hash, _ = download
+                selection.resolve_torrent(owner.request_id, request['url'], info_hash, info_hash)
+                owner.bind_offline_torrent(info_hash, raw)
+            choice = replace(choice, release_bytes=owner.torrent_policy.release_bytes)
         else:
             from bobbi_core.public_torrent import public_magnet_fields
             try:
@@ -265,15 +282,19 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
             if not public:
                 raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
             owner.offline_data['info_hash'] = selection.source[3:]
+        if owner.offline_data is not None:
             hit = cached_media(owner) or magnet_media(owner, choice)
             if hit is not None:
+                if download is not None:
+                    hit['info_hash'] = info_hash
                 return hit
-    backend = Backend(playback_config(cancelled=cancelled))
+    owner.active()
+    backend = Backend(playback_config(cancelled=owner.cancel_probe))
     try:
-        with owner.show_progress(), requests.Session() as session:
-            session.trust_env = False
+        with owner.show_progress():
             try:
-                result = Resolver(backend, owner, session).resolve(request)
+                options = {'download': download} if download is not None else {}
+                result = Resolver(backend, owner, session).resolve(request, **options)
             except BackendError as error:
                 ready = getattr(owner.ready_probe, 'ready', None)
                 if not ready or error.category != 'prepared_ready':

@@ -609,9 +609,18 @@ class StandardSession:
             if (not valid_binding(body) or row.source.mode != 'offline_115' or not target
                     or target['info_hash'] and target['info_hash'] != body['info_hash']
                     or row.state != 'selected' or row.generation != body['generation']
-                    or not check_profile() or row.source.info_hash not in (None, body['info_hash'])):
+                    or not check_profile()):
                 return {}
-            row.source.info_hash = body['info_hash']
+            # Once inspected, neither the hash nor the byte budget can change.
+            # Legacy hash-only bindings remain read-only for manual_magnet.
+            if row.source.info_hash is not None:
+                if (row.source.info_hash != body['info_hash']
+                        or target.get('release_bytes') != body.get('release_bytes')):
+                    return {}
+            else:
+                row.source.info_hash = body['info_hash']
+                if 'release_bytes' in body:
+                    target['release_bytes'] = body['release_bytes']
         proof = {'source_info_hash': row.source.info_hash} if row.source.info_hash is not None else {}
         return dict(request_id=request, generation=row.generation, state=row.state,
                     selection_identity=chosen, account=deepcopy(row.account), **proof)

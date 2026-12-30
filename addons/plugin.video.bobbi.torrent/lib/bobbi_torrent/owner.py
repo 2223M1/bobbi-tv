@@ -63,7 +63,7 @@ class Owner:
         self.active()
         if self.prepared_session.account_current(self.offline_data['_account']) is not True:
             raise BackendError('TORRENT_OFFLINE_ACCOUNT_CHANGED', 'superseded')
-        self.protocol.bind_offline_hash(info_hash)
+        self.protocol.bind_offline_hash(info_hash, self.torrent_policy.release_bytes)
         self.offline_data.update(info_hash=info_hash, _offline_transport=self.protocol.source)
         self.active()
 
@@ -105,12 +105,14 @@ class Owner:
         self.active()
 
     @contextmanager
-    def show_progress(self, *, cloud=False):
+    def show_progress(self, *, cloud=False, metainfo=False):
         """Only inline stock resolution owns a modal, never a second player."""
         self._show_dialog = True
         try:
             if cloud:
                 self.progress('offline', {'state': 'lookup'})
+            elif metainfo:
+                self.progress('metainfo')
             else:
                 self._paint('download', 0)
             yield
@@ -129,6 +131,7 @@ class Owner:
         import xbmcgui
         messages = {
             'download': (32006, '正在连接 BT 后台', 'Connecting to BT backend'),
+            'metainfo': (None, '正在核验种子文件', 'Verifying torrent file'),
             'metadata': (32007, '正在读取文件列表', 'Reading file list'),
             'buffering': (32008, '正在缓冲所选文件', 'Buffering selected file'),
             'local': (None, '正在用本机 BT 缓冲所选文件', 'Buffering the selected file via local BitTorrent'),

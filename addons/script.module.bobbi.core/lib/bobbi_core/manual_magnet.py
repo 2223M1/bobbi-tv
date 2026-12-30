@@ -36,7 +36,9 @@ def authorize(row, intent, *, status):
         return False
     if (row.state != 'selected' or row.source.mode != 'offline_115'
             or row.request_id != intent['request_id'] or row.generation != intent['generation']
-            or row.source.ticket != 'bt:' + intent['source_info_hash']):
+            or not row.source.matches(intent['source_info_hash'])
+            or row.source.ticket.startswith('transport:')
+            and (row.source.target or {}).get('selection_identity') != row.source.ticket):
         return False
     # A lookup without an entire release size cannot spend the write grant.
     if not intent['release_bytes']:

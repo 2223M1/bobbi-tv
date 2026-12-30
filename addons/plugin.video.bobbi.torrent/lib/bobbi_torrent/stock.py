@@ -138,10 +138,11 @@ class Selection:
             raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         return self.source
 
-    def bind_offline_hash(self, info_hash):
+    def bind_offline_hash(self, info_hash, release_bytes):
         """Keep the original transport identity for episode, movie and final checks."""
         ticket = self._call('torrent_bind', selection_identity=self.source,
-                            generation=self.reserved['generation'], info_hash=info_hash)
+                            generation=self.reserved['generation'], info_hash=info_hash,
+                            release_bytes=release_bytes)
         if ticket != dict(self.reserved, source_info_hash=info_hash):
             raise BackendError('TORRENT_SELECTION_CHANGED', 'superseded', dict(stage='binding'))
         self.reserved, self.expected_hash = ticket, info_hash

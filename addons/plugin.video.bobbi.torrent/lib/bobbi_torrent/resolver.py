@@ -216,20 +216,47 @@ def _head_behind(samples, detail, remaining):
     return fastest * remaining < detail['selected_opening_target'] - count
 
 
+def download_url(locator, owner, session, clock=time.monotonic):
+    """Fetch once under the selected request, before or after engine setup."""
+    from bobbi_core.torrent_startup import DOWNLOAD_SECONDS
+    from requests.exceptions import Timeout as RequestTimeout
+    from .http_io import RequestIO
+    deadline = clock() + DOWNLOAD_SECONDS
+
+    def check_download(check=owner.active):
+        check()
+        if clock() >= deadline:
+            raise TimeoutError('TORRENT_DOWNLOAD_TIMEOUT')
+
+    local = getattr(owner, 'check_cancelled', owner.active)
+    try:
+        with RequestIO(session, check_download, poll=lambda: check_download(local)):
+            options = {'torrent_policy': owner.torrent_policy} if getattr(owner, 'torrent_policy', None) else {}
+            return resolve_http(locator, session.get, check_download, clock, deadline, **options)
+    except BackendError:
+        raise
+    except (TimeoutError, RequestTimeout):
+        owner.active()
+        raise BackendError('TORRENT_DOWNLOAD_TIMEOUT', 'torrent_download_timeout', dict(stage='download')) from None
+    except Exception:
+        owner.active()
+        raise BackendError('TORRENT_DOWNLOAD_FAILED', 'torrent_download_failed', dict(stage='download')) from None
+
+
 class Resolver:
     def __init__(self, backend, owner, session, clock=time.monotonic):
         self.backend, self.owner, self.session, self.clock = backend, owner, session, clock
         self.session.trust_env = False
         self.buffer_snapshot = {}
 
-    def resolve(self, request):
+    def resolve(self, request, *, download=None):
         self.stage = 'backend'
         self.substage = None
         self.metadata_polls = 0
         self.started = self.stage_started = self.clock()
         self.stages, self.buffer_snapshot = {}, {}
         try:
-            return self._resolve(request)
+            return self._resolve(request, download)
         except BackendError as error:
             # Fixed enums/counts only. Do not retain metadata, file paths,
             # transport URLs, backend credentials or exception messages.
@@ -327,9 +354,8 @@ class Resolver:
             raise errors[0]
         return choice
 
-    def _resolve(self, request):
-        from bobbi_core.torrent_startup import DOWNLOAD_SECONDS, CONTROL_SECONDS
-        from requests.exceptions import Timeout as RequestTimeout
+    def _resolve(self, request, download):
+        from bobbi_core.torrent_startup import CONTROL_SECONDS
         expected = checked_expected_file(request['expected_file']) if 'expected_file' in request else None
         owner, backend = self.owner, self.backend
         owner.active()
@@ -337,41 +363,19 @@ class Resolver:
         self.phase('download')
         owner.progress('download')
         locator = request['magnet'] if request['action'] == 'play_magnet' else request['url']
-        raw, magnet = None, ''
-        try:
-            if request['action'] == 'play_magnet':
-                info_hash, magnet = magnet_hash(locator), locator
-            else:
-                from .http_io import RequestIO
-                deadline = self.clock() + DOWNLOAD_SECONDS
-
-                def check_download(check=owner.active):
-                    check()
-                    if self.clock() >= deadline:
-                        raise TimeoutError('TORRENT_DOWNLOAD_TIMEOUT')
-
-                # The resolver owns this session. Interrupt stalled headers
-                # and bodies without touching the control or media sockets.
-                local = getattr(owner, 'check_cancelled', owner.active)
-                with RequestIO(self.session, check_download, poll=lambda: check_download(local)):
-                    options = {'torrent_policy': owner.torrent_policy} if getattr(owner, 'torrent_policy', None) else {}
-                    raw, info_hash, magnet = resolve_http(locator, self.session.get, check_download,
-                        self.clock, deadline, **options)
-        except BackendError:
-            raise
-        except (TimeoutError, RequestTimeout):
-            owner.active()
-            raise BackendError('TORRENT_DOWNLOAD_TIMEOUT', 'torrent_download_timeout') from None
-        except Exception:
-            owner.active()
-            raise BackendError('TORRENT_DOWNLOAD_FAILED', 'torrent_download_failed') from None
+        if request['action'] == 'play_magnet':
+            try:
+                raw, info_hash, magnet = None, magnet_hash(locator), locator
+            except ValueError:
+                owner.active()
+                raise BackendError('TORRENT_DOWNLOAD_FAILED', 'torrent_download_failed') from None
+        else:
+            raw, info_hash, magnet = download or download_url(locator, owner, self.session, self.clock)
         if expected is not None and info_hash != expected['source_info_hash']:
             raise BackendError('TORRENT_EXPECTED_FILE_MISMATCH', 'source_identity_mismatch')
         owner.active()
         try:
             resolution = owner.protocol.resolve_torrent(owner.request_id, locator, info_hash, info_hash)
-            if request['action'] == 'play_url' and getattr(owner, 'offline_data', None) is not None:
-                owner.bind_offline_torrent(info_hash, raw)
         except BackendError:
             raise
         except (ValueError, RuntimeError):

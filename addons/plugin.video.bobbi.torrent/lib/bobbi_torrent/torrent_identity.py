@@ -85,6 +85,9 @@ class TorrentPolicy:
         self.public = True
         self.fields = set()
         self.verified = None
+        self.release_bytes = 0
+        self._size = self._piece_size = self._piece_count = 0
+        self._files = self._lengths = self._paths = 0
 
     def redirect(self, url):
         from bobbi_core.playback_request import digest
@@ -93,7 +96,15 @@ class TorrentPolicy:
                 or self.download_identity and self.download_identity != 'transport:' + digest(url)):
             raise ValueError('Invalid torrent redirect')
 
-    def observe(self, key, prefix, value, info, tracker):
+    def child(self, section, key):
+        if section == 'info' and key == b'files':
+            return 'files'
+        if section == 'files':
+            return 'file'
+        if section == 'file' and key == b'path':
+            return 'path'
+
+    def observe(self, key, prefix, value, section, tracker):
         marker = key.lower() if key and len(key) <= 64 else None
         if marker == b'private' and value != 0 or marker in (
                 b'passkey', b'token', b'auth', b'password', b'url-list', b'httpseeds'):
@@ -103,18 +114,41 @@ class TorrentPolicy:
             if (not isinstance(value, bytes) or len(value) > 512
                     or not public_tracker(value.decode('ascii', errors='replace'))):
                 self.public = False
-        if not info:
+        if section == 'files':
+            self._files += 1
+            if prefix[:1] != b'd':
+                self.public = False
+        elif section == 'file':
+            if key == b'length' and type(value) is int and value >= 0:
+                self._lengths += 1
+                self._size += value
+            if key == b'path' and prefix[:1] == b'l' and prefix != b'le':
+                self._paths += 1
+        elif section == 'path' or section == 'info' and key == b'name':
+            if (not isinstance(value, bytes) or not value or value in (b'.', b'..')
+                    or b'/' in value or b'\\' in value or b'\x00' in value):
+                self.public = False
+        if section != 'info':
             return
-        if (key == b'name' and isinstance(value, bytes) and value
-                or key == b'pieces' and isinstance(value, bytes) and value and len(value) % 20 == 0
-                or key in (b'piece length', b'length') and type(value) is int and value > 0
-                or key == b'files' and prefix == b'ld'):
+        if key == b'pieces' and isinstance(value, bytes) and len(value) % 20 == 0:
+            self._piece_count = len(value) // 20
+        elif key == b'piece length' and type(value) is int and value > 0:
+            self._piece_size = value
+        elif key == b'length' and type(value) is int and value > 0:
+            self._size += value
+        elif key == b'files' and prefix != b'ld':
+            self.public = False
+        if key in (b'length', b'files', b'name'):
             self.fields.add(key)
 
     def finish(self, info_hash):
-        required = {b'name', b'pieces', b'piece length'}
-        if self.public and self.fields in (required | {b'length'}, required | {b'files'}):
-            self.verified = info_hash
+        # The feed can report the size of just one episode. Account for every
+        # v1 file (including padding) and require complete piece coverage.
+        single = self.fields == {b'name', b'length'}
+        pack = self.fields == {b'name', b'files'} and 0 < self._files == self._paths == self._lengths
+        if (self.public and (single or pack) and 0 < self._size < 2**63 and self._piece_size
+                and self._piece_count == (self._size - 1) // self._piece_size + 1):
+            self.verified, self.release_bytes = info_hash, self._size
 
 
 def torrent_hash(raw, *, torrent_policy=None):
@@ -123,7 +157,7 @@ def torrent_hash(raw, *, torrent_policy=None):
     info_span = None
     nodes = 0
 
-    def parse(offset, depth=0, info=False, tracker=False):
+    def parse(offset, depth=0, section=None, tracker=False):
         nonlocal info_span, nodes
         nodes += 1
         if depth > 64 or nodes > 200000 or offset >= len(raw):
@@ -146,10 +180,13 @@ def torrent_hash(raw, *, torrent_policy=None):
                         raise ValueError('Invalid torrent dictionary')
                     keys.add(key)
                 start = pos
-                tracking = tracker or key in (b'announce', b'announce-list')
-                pos, value = parse(pos, depth + 1, depth == 0 and key == b'info', tracking)
+                tracking = tracker or bool(key and len(key) <= 13 and key.lower() in (b'announce', b'announce-list'))
+                child = None
                 if torrent_policy:
-                    torrent_policy.observe(key, raw[start:start+2], value, info, tracking)
+                    child = 'info' if depth == 0 and key == b'info' else torrent_policy.child(section, key)
+                pos, value = parse(pos, depth + 1, child, tracking)
+                if torrent_policy:
+                    torrent_policy.observe(key, raw[start:start+2], value, section, tracking)
                 if depth == 0 and key == b'info':
                     if raw[start:start + 1] != b'd' or pos == start + 2:
                         raise ValueError('Invalid torrent info')

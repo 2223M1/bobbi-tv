@@ -9,6 +9,7 @@ import pytest
 import requests
 
 from test_bobbi_torrent_adapter import Clock, Response, config, producer
+from test_cold_magnet_115 import TOTAL, cold
 from test_ce2077_search_completion import garden
 from test_ce2089_anime_query_cache import garden_row
 from test_portable_picker import picker, source
@@ -60,9 +61,132 @@ def test_public_policy_reads_exact_bencoded_fields_without_changing_local_identi
     policy = TorrentPolicy('acgrip')
     assert torrent_hash(body, torrent_policy=policy) == torrent_hash(body) == expected
     assert policy.verified == (expected if allowed else None)
+    assert policy.release_bytes == (TOTAL if allowed else 0)
     policy = TorrentPolicy('acgrip')
     torrent_hash(b'd4:infod4:name1:aee', torrent_policy=policy)
     assert policy.verified is None
+
+
+@pytest.mark.parametrize('files,allowed', [
+    (b'6:lengthi16384e', 16384),
+    (b'6:lengthi0e', 0),
+    (b'6:lengthi16385e', 0),  # Two pieces required.
+    (b'6:lengthi9223372036854775808e', 0),
+    (b'5:filesld6:lengthi12e4:pathl1:a1:bee' + b'd6:lengthi0e4:pathl1:ceee', 12),
+    (b'5:filesld6:lengthi12e4:pathl1:aee' + b'd4:pathl1:beee', 0),
+    (b'5:filesld6:lengthi12e4:pathl1:aee' + b'd6:lengthi-4e4:pathl1:beee', 0),
+    (b'5:filesld6:lengthi12e4:pathl2:..eee', 0),
+    (b'5:filesld6:lengthi12e4:pathleee', 0),
+    (b'5:filesld6:lengthi12e4:pathl1:aeee6:lengthi1e', 0),
+    (b'5:filesld6:lengthi12e4:pathl1:aee1:xe', 0),
+])
+def test_only_a_complete_v1_size_can_authorize_a_cloud_download(files, allowed):
+    info = b'd' + files + b'4:name1:a12:piece lengthi16384e6:pieces20:' + b'x' * 20 + b'e'
+    policy = TorrentPolicy('acgrip')
+    actual = torrent_hash(b'd4:info' + info + b'e', torrent_policy=policy)
+    assert actual == hashlib.sha1(info).hexdigest()
+    assert policy.verified == (actual if allowed else None) and policy.release_bytes == allowed
+
+
+@pytest.mark.parametrize('case', ['existing', 'new', 'lost', 'lost_ipc', 'cancel', 'switch', 'private', 'outage'])
+def test_verified_metainfo_uses_the_stock_cloud_grant_before_any_engine(scene, picker, cold, monkeypatch, case):
+    from test_cold_magnet_115 import choose
+    body, actual = metainfo(b'7:privatei1e' if case == 'private' else b'')
+    advertised = actual.upper() if case == 'new' else ''
+    call, choice = choose(scene, picker, source(type='Torrent', url=RELAY, guid=DIRECT, infoHash=advertised,
+        title='Series [Group]', size=1, indexer='Jackett', publicBtOrigin=source_origin('acgrip', RELAY)))
+    service, calls, downloads, local = scene.service, [], [], []
+    cold.ready.update(info_hash=actual)
+    if case in ('new', 'lost', 'cancel'):
+        cold.jobs.clear()
+    payload = produced_request(RID, advertised, 1, 2, 'Series [Group]', locator=RELAY, action='play_url')
+    payload.pop('action')
+    data = dict(scene.media, tv_data=dict(season=1, episode=2), _offline_choice=choice, info_hash=advertised,
+                url='plugin://plugin.video.bobbi.torrent/play_url?' + urlencode(payload))
+
+    def fetch(session, url, **kwargs):
+        assert not session.trust_env and not calls and not local
+        downloads.append(url)
+        response = Response(body, 200)
+        response.raise_for_status = lambda: None
+        return response
+
+    original = scene.client.call
+    def prepare(method, intent):
+        assert downloads == [RELAY] and not local and method in ('manual_magnet', 'magnet_status')
+        assert intent['source_info_hash'] == actual and intent['release_bytes'] == TOTAL
+        assert 'local-secret' not in str(intent) and 'http' not in str(intent)
+        calls.append(method)
+        if case == 'outage':
+            raise TimeoutError()
+        result = original(method, intent)
+        if case == 'lost_ipc' and method == 'manual_magnet':
+            raise TimeoutError()
+        return result
+    scene.client.call = prepare
+    if case == 'lost':
+        submit = cold.provider.add_offline
+        def lost(*args):
+            submit(*args)
+            raise TimeoutError()
+        cold.provider.add_offline = lost
+
+    def tick(delay):
+        cold.clock.now += delay
+        scene.clock[0] += 1
+        if case == 'switch':
+            scene.accounts.logout(scene.scope)
+            return
+        action = service.magnet.take()
+        if action:
+            service._complete('magnet', action, service.magnet.perform(action))
+        action = service.worker.next_action()
+        if action:
+            service.worker.complete(action, service.worker.perform(action))
+    xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
+    xbmc.LOGINFO, xbmc.log = 1, lambda *_: None
+    xbmc.Monitor = lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=tick)
+    gui.DialogProgress = lambda: SimpleNamespace(create=lambda *_: None, update=lambda *_: None,
+        iscanceled=lambda: case == 'cancel' and bool(cold.sent), close=lambda: None)
+    monkeypatch.setattr(requests.Session, 'get', fetch)
+    def configure(**kwargs):
+        assert case in ('outage', 'private')
+        assert downloads == [RELAY]
+        return config(buffering_seconds=6)
+    monkeypatch.setattr(entry, 'playback_config', configure)
+    monkeypatch.setattr(entry, 'Backend', lambda settings: SimpleNamespace(config=settings, ready=lambda *_: None,
+        close=lambda: None, add=lambda h, m, raw, *_: local.append((h, m, raw)), preload=lambda *_: None,
+        opening_readable=lambda *_: True, stream_url=lambda *_: 'http://127.0.0.1:8090/stream/selected',
+        status=lambda *_: dict(hash=actual, name='Series S01', file_stats=FILES, preloaded_bytes=1, preload_size=1)))
+    def resolve():
+        return entry.resolve_for_stock(data, call, lambda: False, scene.client, offline_115=True)
+    if case in ('switch', 'cancel'):
+        with pytest.raises(BackendError) as error:
+            resolve()
+        assert error.value.category == ('cancelled' if case == 'cancel' else 'superseded')
+    elif case in ('outage', 'private'):
+        assert resolve()['resolved_backend'] == 'local_torrserver'
+        assert local == [(actual, '', body)]
+        assert calls == ([] if case == 'private' else ['manual_magnet', 'magnet_status', 'magnet_status'])
+    else:
+        hit = resolve()
+        assert hit['info_hash'] == actual and hit['url'] == 'http://127.0.0.1:19798/fixture/2'
+        assert calls.count('manual_magnet') == 1 and not local
+        row = scene.player.session.current
+        assert row.source.ticket == choice.selection_identity and row.source.info_hash == actual
+        assert row.source.target['release_bytes'] == TOTAL
+        rebind = dict(operation='torrent_bind', request_id=RID, generation=row.generation,
+                      selection_identity=choice.selection_identity, info_hash=actual)
+        for size in (True, 0, -1, TOTAL + 1, 2**63):
+            assert not scene.player.dispatch(dict(rebind, release_bytes=size))
+        assert not scene.player.dispatch(rebind)
+        data.update(hit)
+        data.pop('is_torrent')
+        register = dict(operation='register', request_id=RID, data=data)
+        assert scene.player.dispatch(register)['accepted'] is True
+        assert scene.player.dispatch(register)['accepted'] is False
+    assert downloads == [RELAY]
+    assert cold.sent == ([('magnet:?xt=urn:btih:' + actual, DEST)] if case in ('new', 'lost', 'cancel') else [])
 
 
 @pytest.mark.parametrize('station,link,attrs,eligible', [
@@ -330,6 +454,13 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
     monkeypatch.setattr(entry, 'Resolver', lambda *args: resolver(*args, clock=clock))
     original = scene.client.call
     def prepare(method, intent):
+        if method == 'manual_magnet':
+            # A previously removed mapping requires a live BT table before
+            # the existing exact-file path can consider a new transfer.
+            assert case in ('relay', 'direct', 'relay_redirect', 'late', 'rejected')
+            assert not local and intent['release_bytes'] == TOTAL
+            assert 'local-secret' not in str(intent) and 'http' not in str(intent)
+            return dict(request_id=RID, source_info_hash=actual, state='retired')
         if case == 'late' and method == 'status':
             return dict(request_id=RID, state='validating')
         assert method == 'prepare_selected'
