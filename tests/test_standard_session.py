@@ -310,7 +310,7 @@ def test_start_notification_that_replaces_the_request_cannot_mark_the_child_as_s
     assert not session.observe(first['request_id'], first['url'], 1, 100, av_started_at=100., av_generation=1)
     session.observer = None
     assert session.current_request(child['request_id'])
-    assert session.observe(child['request_id'], child['url'], 1, 100, av_started_at=100., av_generation=1)
+    assert not session.observe(child['request_id'], child['url'], 1, 100, av_started_at=100., av_generation=1)
     assert not session.current.clock.av_started
     assert session.observe(child['request_id'], child['url'], 2, 100, av_started_at=100., av_generation=2)
     assert session.current.clock.av_started and session.current.next_episode.auto_count == 1

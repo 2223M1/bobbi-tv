@@ -772,8 +772,9 @@ class StandardSession:
         started = clock.match_av(av_started_at, av_generation)
         if clock.expected_av and not clock.av_started:
             # During Player.play() Kodi can already expose the new ListItem
-            # and path while getTime() is still the previous file's clock.
-            position = duration = None
+            # and path while getTime() and Stop still belong to the old file.
+            # Keep the startup deadline and the old callback association.
+            return False
         row.state = 'playing'
         observed, trigger, checkpoint = clock.sample(
             now, position, duration, paused=bool(self.paused()), revision=revision, first=first)

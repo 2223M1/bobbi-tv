@@ -51,8 +51,8 @@ def test_previous_files_clock_cannot_replace_a_return_bookmark_before_av(case, s
     child = session.stage_episode(data, expected_av=3, direction=-1)
     assert session.select_successor(child)
     for pos in (0, 5.906, 5.906):
-        assert session.observe(child.request_id, data['url'], pos, 60., av_generation=2, av_started_at=99.)
-    assert not child.clock.has_progress and not any(f['observed_clock'] for f in facts)
+        assert not session.observe(child.request_id, data['url'], pos, 60., av_generation=2, av_started_at=99.)
+    assert child.state == 'submitted' and not child.clock.has_progress and not facts
     if started:
         assert session.observe(child.request_id, data['url'], 34.5, 60., av_generation=3, av_started_at=100.)
     session.terminal(child.request_id, 'STOPPED')

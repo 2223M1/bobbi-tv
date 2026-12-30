@@ -91,7 +91,7 @@ def episodes(product, pad, monkeypatch):
         state.url, state.item = state.opened[-1]
         state.playing, state.position = True, 1.
         actor.tick()
-        assert row.state == 'playing' and session.current.next_episode.auto_count == count - 1
+        assert row.state == 'submitted' and session.current.next_episode.auto_count == count - 1
         if report:
             actor.player.onAVStarted()
             actor.tick()
@@ -633,6 +633,25 @@ def test_missing_av_and_hidden_notice_do_not_bypass_protection(episodes):
     assert K.NEXT_CARD not in e.props
     e.finish()
     assert len(e.state.opened) == 4 and e.session.current.state == 'retired'
+
+
+@pytest.mark.parametrize('action', ['stop', 'error', 'timeout'])
+def test_only_av_starts_the_successor_not_a_stale_clock_or_a_late_stop(episodes, action):
+    e = episodes
+    e.finish()
+    e.child(1, report=False)
+    child = e.session.current
+    if action == 'timeout':
+        e.state.playing = False
+        e.clock[0] += 21
+        e.actor.tick()
+        assert child.state == 'retired' and not child.clock.has_progress
+        return
+    getattr(e.actor.player, 'onPlayBackStopped' if action == 'stop' else 'onPlayBackError')()
+    e.actor.tick()
+    e.actor.player.onAVStarted()
+    e.move(12)
+    assert child.clock.av_started and child.clock.position == 12 and not child.pending_stop
 
 
 def test_manual_selection_resets_quota_and_cannot_import_a_private_choice(episodes):
