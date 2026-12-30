@@ -1173,6 +1173,9 @@ class StandardPlayback:
             if kind != 'ENDED':
                 interrupted = True
             if kind == 'SEEK' and row.clock:
+                # A new seek wins even if its end event closes the OSD before
+                # it can revoke an older, still pending episode button.
+                self.session.cancel_change()
                 row.clock.seek(*details)
             elif kind == 'PAUSE' and row.clock:
                 row.clock.pause()

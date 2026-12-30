@@ -46,12 +46,14 @@ class _NextLookup(Thread):
     def resolution(self):
         if self.result:
             return NextResolution('candidate', self.result)
-        return self.data.get('_continuation_result')
+        failure = self.data.get('_continuation_result')
+        if isinstance(failure, NextResolution) and failure.outcome != 'candidate':
+            return failure
 
     def run(self):
         try:
             self.result = self.loader(self.data, self.cancelled)
-        except (TimeoutError, ConnectionError):
+        except OSError:
             self.data['_continuation_result'] = NextResolution('offline')
         except Exception:
             self.data['_continuation_result'] = NextResolution('error')
@@ -128,6 +130,8 @@ class _Continuation:
             and (data.get('prepared_source_info_hash') or data.get('info_hash')))
 
     def needs_lookup(self, final):
+        if self.resolution and self.candidate:
+            return final  # Keep the file identity after an unsuccessful manual check, not a play permit.
         return (not self.candidate or self.candidate.get('_next_transport') == 'bt'
                 or (final and self.candidate.get('_next_recheck')))
 
@@ -163,7 +167,9 @@ class _Continuation:
     def accept(self, job, now):
         self.candidate = job.result
         self.resolution = None if self.candidate else job.resolution
-        if '_continuation_order' in job.data:
+        if self.resolution and self.resolution.outcome == 'confirmed_end':
+            self.order = []
+        elif '_continuation_order' in job.data:
             self.order = job.data['_continuation_order']
         if job.final:
             self.final = 'checked'
@@ -171,7 +177,7 @@ class _Continuation:
 
     @property
     def ready(self):
-        return bool(self.candidate and (self.final == 'checked' or not self.needs_lookup(True)))
+        return bool(not self.resolution and self.candidate and (self.final == 'checked' or not self.needs_lookup(True)))
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -986,24 +992,27 @@ class StandardSession:
     def take_change(self):
         """Called after the OSD drains Back and other queued inputs."""
         job, row = self.change, self.current
+        if job and not job.done and self.clock() < job.deadline:
+            return None  # tick() already checks the account while the resolver runs.
         if (not job or not row or row.next_episode is not job.owner or row.state not in ('playing', 'ended')
-                or row.pending_stop or row.state == 'playing' and row.inactive
-                or not self.current_request(row.request_id)):
+                or row.pending_stop or row.state == 'playing' and row.inactive or not self.current_request(row.request_id)):
             self.cancel_change()
             return NextResolution('cancelled')
         if self.clock() >= job.deadline:
             self.cancel_change()
             return NextResolution('offline', detail='timeout')
-        if not job.done:
-            return None
         result = job.resolution or NextResolution('error', detail='unavailable')
         if result.candidate and (not same_series(episode_ref(row.data), episode_ref(result.candidate))
                 or result.candidate.get('_account') != row.account or not self._verified_for_next(row)):
             self.cancel_change()
             return NextResolution('error', detail='identity_changed')
         if result.outcome not in ('candidate', 'cancelled') and job.data['_continuation_direction'] == 1:
-            row.next_episode.resolution = result
-            row.next_episode.notice_at = None
+            episode = row.next_episode
+            episode.resolution = result
+            episode.notice_at = None
+            if result.outcome == 'confirmed_end' or job.data.get('_continuation_order') == []:
+                self._discard_candidate(episode)
+                episode.order = []
         self.change = None
         return result
 

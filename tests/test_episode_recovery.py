@@ -153,3 +153,55 @@ def test_paused_end_seek_with_zero_wrap_offers_one_confirmed_step(episodes, monk
     assert len(dialogs) == 1 and dialogs[0][1][0] == '播放下一集'
     assert len(e.state.opened) == 1 + resume
     assert not e.state.saved[-1]['completed'] and e.state.saved[-1]['current_time'] == 600
+
+
+def test_a_manual_finale_replaces_the_old_forward_preview(episodes):
+    e = episodes
+    e.move(993)
+    assert e.session.current.next_episode.candidate
+    checks = failures(e, NextResolution('confirmed_end'))
+    e.view.open()
+    e.view.tap('transport_next')
+    pump(e)
+    assert e.props[K.NEXT_STATE] == 'complete' and K.NEXT_CHOICE not in e.props
+    assert not e.session.current.next_episode.candidate
+    e.finish()
+    assert checks == [1] and len(e.state.opened) == 1
+
+
+def test_transient_manual_failure_still_pins_the_original_file_at_eof(episodes):
+    e = episodes
+    e.move(992)
+    pinned = e.session.current.next_episode.candidate['video_context']
+    calls = failures(e, NextResolution('offline'))
+    e.view.open()
+    e.view.tap('transport_next')
+    pump(e)
+    assert e.props[K.NEXT_STATE] == 'offline'
+    e.finish()
+    assert calls == [1, None] and e.calls[-1]['_continuation_video_context'] == pinned
+
+
+def test_new_native_seek_supersedes_a_previous_button_even_in_one_callback_batch(episodes):
+    e = episodes
+    e.move(999.5)
+    requests = []
+    loader = e.session.next_loader
+
+    def resolve(current, cancelled):
+        direction = current.get('_continuation_direction')
+        requests.append(direction)
+        if direction == -1:
+            return dict(e.session.current.next_episode.candidate, url='https://media.example/obsolete')
+        return loader(current, cancelled)
+
+    e.session.next_loader = resolve
+    e.view.open()
+    e.view.tap('transport_previous')
+    e.session.worker.join(1)
+    e.actor.player.onPlayBackSeek(1000000, 500)
+    e.actor.player.onPlayBackEnded()
+    e.state.playing = False
+    pump(e)
+    assert requests == [-1, None] and e.state.opened[-1][0].endswith('/2.mkv')
+    assert len(e.state.opened) == 2 and not e.state.saved[-1]['completed']
