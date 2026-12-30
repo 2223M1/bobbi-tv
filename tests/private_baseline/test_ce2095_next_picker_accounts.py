@@ -88,13 +88,16 @@ def expire_start(scene):
     scene.owner.tick()
 
 
-def finish_episode(scene):
+def finish_episode(scene, *, eligible=True):
     owner = scene.owner
     assert owner.session.observe(scene.data['request_id'], scene.data['url'], 99, 100)
     owner.bound, owner.bound_epoch = scene.data['request_id'], owner.session.generation
     owner.event('ENDED')
     owner.tick()
-    owner.session.worker.join(2)
+    if eligible:
+        owner.session.worker.join(2)
+    else:
+        assert owner.session.worker is None  # A one-file grant cannot start a lookup.
     scene.clock += .5
     owner.tick()
     owner.tick()
@@ -181,7 +184,7 @@ def test_no_automatic_popup_without_verified_eligible_eof(scene, metadata, chang
     elif change == 'stopped':
         scene.owner.event('STOPPED')
         scene.owner.tick()
-    finish_episode(scene)
+    finish_episode(scene, eligible=change != 'unverified')
     if scene.commands:
         assert not scene.open()
     assert not scene.searches and not scene.prompts

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
-from bobbi_core.next_episode_summary import project, checked, label
+from bobbi_core.next_episode_summary import NextResolution, project, checked, label
 from test_standard_session import actor, begin, preview
 from test_standard_product import product, selected, handoff
 
@@ -32,8 +32,13 @@ def test_current_manual_file_mapping_does_not_grant_continuation():
 
 def test_absence_error_and_selection_are_not_complete():
     assert project(episode())['state'] == 'unavailable'
-    assert project(episode(), failed=True)['state'] == 'error'
-    assert project(episode(), selection=episode(2))['state'] == 'needs_selection'
+    assert project(episode(), resolution=NextResolution('error'))['state'] == 'error'
+    selection = NextResolution('needs_selection', selection=episode(2))
+    assert project(episode(), resolution=selection)['state'] == 'needs_selection'
+    with pytest.raises(ValueError):
+        NextResolution('cancelled', candidate=episode(2))
+    with pytest.raises(ValueError):
+        NextResolution('candidate')
     pending = project(episode(), preparing=True)
     assert pending['state'] == 'preparing' and label(pending) == '正在准备下一集'
 
@@ -186,7 +191,7 @@ def test_partial_write_is_repaired_even_when_true_state_returns_to_previous_valu
             raise RuntimeError('Temporary property failure')
         original(key, value)
     monkeypatch.setattr(window, 'setProperty', write)
-    display.publish(project(episode(), failed=True))
+    display.publish(project(episode(), resolution=NextResolution('error')))
     assert product.state.props['Bobbi.Next.State'] == 'error'
     display.publish(old)
     assert product.state.props['Bobbi.Next.State'] == 'preparing'

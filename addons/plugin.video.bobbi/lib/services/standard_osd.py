@@ -502,7 +502,9 @@ class StockOSD:
         self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
         self.video, self.scope = None, ''
         video = Video.observe(self.owner, self.rpc, self.generation)
-        data = video.require(self.owner, self.generation)
+        # observe() just matched this exact file and generation. The next
+        # volatile read (_signal) and the button both recheck them.
+        data = self.owner.session.current.data if video.request else {}
         if not self._ours() or not self._visible('videoosd'):
             return
         self.video, self.scope = video, token

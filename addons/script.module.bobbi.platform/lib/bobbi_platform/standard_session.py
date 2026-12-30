@@ -1049,7 +1049,7 @@ class StandardSession:
         result = self.take_change()
         if result:
             direction = job.data['_continuation_direction']
-            if result.candidate:
+            if result.outcome == 'candidate':
                 self._deliver(row, result.candidate, direction)
             else:
                 self._offer_episode(row, result, direction)

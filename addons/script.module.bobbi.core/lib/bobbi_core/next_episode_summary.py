@@ -97,7 +97,9 @@ class NextResolution:
     detail: str = ''
 
     def __post_init__(self):
-        if self.outcome not in OUTCOMES:
+        if (self.outcome not in OUTCOMES
+                or self.outcome == 'candidate' and not isinstance(self.candidate, dict)
+                or self.outcome != 'candidate' and self.candidate is not None):
             raise ValueError('NEXT_RESOLUTION_INVALID')
 
 
@@ -148,7 +150,7 @@ def episode_ref(data):
         return media(data)
 
 
-def project(current, candidate=None, *, preparing=False, failed=False, selection=None, resolution=None):
+def project(current, candidate=None, *, preparing=False, resolution=None):
     """Only existing verified adapter results enter candidate/selection.
 
     No filename, title, adjacent array entry or user mapping is identity proof.
@@ -192,10 +194,6 @@ def project(current, candidate=None, *, preparing=False, failed=False, selection
                 result.update(state='error', reason_code='PREPARATION_FAILED')
             return result
         candidate = resolution.candidate
-    if failed:
-        result.update(state='error', reason_code='PREPARATION_FAILED')
-    if selection and media(selection) and media(selection) != current_ref:
-        result.update(state='needs_selection', reason_code='MANUAL_SOURCE_REQUIRED', next_media_ref=media(selection))
     candidate_ref = media(candidate)
     if same_series(current_ref, candidate_ref):
         family = candidate.get('prepared_version_key')
