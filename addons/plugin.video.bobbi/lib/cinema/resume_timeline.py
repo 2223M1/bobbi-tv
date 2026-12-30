@@ -43,14 +43,21 @@ def _directory_tag(params):
     return sha256(json.dumps(values, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def _surface(xbmc, xbmcgui):
-    window = xbmcgui.getCurrentWindowId()
-    path = xbmc.getInfoLabel('Container.FolderPath') if window == 10025 else ''
+def history_folder(path):
+    """Return the foreground Continue Watching query, including its page and filters."""
     if path.startswith('plugin://plugin.video.bobbi/?'):
         from urllib.parse import parse_qsl
         params = dict(parse_qsl(path.partition('?')[2]))
         if params.get('action') == 'continue_watching_menu':
-            return [window, _directory_tag(params)]
+            return params
+
+
+def _surface(xbmc, xbmcgui):
+    window = xbmcgui.getCurrentWindowId()
+    path = xbmc.getInfoLabel('Container.FolderPath') if window == 10025 else ''
+    params = history_folder(path)
+    if params:
+        return [window, _directory_tag(params)]
     return [window, sha256(path.encode('utf-8')).hexdigest()]
 
 

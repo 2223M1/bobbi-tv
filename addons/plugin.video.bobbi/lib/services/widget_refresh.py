@@ -191,6 +191,17 @@ class WidgetRefreshService:
         self._ack_container_refresh(rec)
 
     def _defer_history_refresh(self):
+        # Videos rebuilds the same folder on Stop. Its native list never
+        # reports IsUpdating. Keep one coalesced Home update until we leave
+        # that folder: changing the revision in GetDirectory ejects it to root.
+        try:
+            import xbmcgui
+            if xbmcgui.getCurrentWindowId() == 10025:
+                from lib.cinema.resume_timeline import history_folder
+                if history_folder(xbmc.getInfoLabel('Container.FolderPath')):
+                    return True
+        except (AttributeError, ImportError, RuntimeError):
+            pass
         # Kodi briefly shows an idle Home between Stop and the next Open.
         # Changing the provider URL then starts work the next video tears down.
         session = getattr(getattr(self.host, 'playback', None), 'session', None)

@@ -689,6 +689,48 @@ def test_loading_home_with_pending_history_still_reports_failures_and_revocation
         assert not st.submitted and not st.commands and not st.requests
 
 
+@pytest.mark.parametrize('change', ['stop', 'server', 'relogin', 'back'])
+def test_stop_does_not_eject_the_foreground_continue_directory(scene, change, monkeypatch):
+    from lib.services import widget_refresh
+    st = scene
+    st.window, st.modal = 10025, 10138
+    st.folder = 'plugin://plugin.video.bobbi/?action=continue_watching_menu'
+    account = dict(provider='115', account_id='115:' + 'a' * 64, epoch=1, authenticated=True)
+    row = file_record(st, account, 'file_1')
+    refresh = widget_refresh.WidgetRefreshService(window=st.home)
+    now = [10.]
+    monkeypatch.setattr(widget_refresh, 'monotonic', lambda: now[0])
+    before = st.props[REV]
+    refresh._offer({'continue_watching': 'progress'})
+    refresh.tick()
+
+    def stopped():
+        assert st.history.set_key(KEY, {row['id']: dict(row, position=76., sequence=3)})
+        refresh._offer({'continue_watching': 'latest'})
+        if change == 'server':
+            refresh._offer({'emby_resume': 'revoked'})
+        elif change == 'relogin':
+            # Same account hash after logging back in. Its old request still expires.
+            st.props[REV] = str(int(before) + 1)
+        elif change == 'back':
+            st.window = 10000
+        now[0] += refresh.interval
+        refresh.tick()
+        return True
+
+    st.submitted_hook = stopped
+    st.show('directory')
+    if change != 'stop':
+        assert st.done == [dict(succeeded=False, cacheToDisc=False)]
+        return
+    assert st.done == [dict(cache=False)] and st.submitted == 1
+    assert any(values(url).get('history_id') == row['id'] for url, *_ in st.rows)
+    assert st.props[REV] == before
+    st.window, st.folder = 10000, ''
+    refresh.tick()
+    assert st.props[REV] == str(int(before) + 1) and refresh.pending is None
+
+
 @pytest.mark.parametrize('arrival', ['same_page', 'new_page', 'exit', 'back_after_arrival'])
 def test_local_history_directory_still_belongs_to_its_original_visit(scene, arrival):
     st = scene
