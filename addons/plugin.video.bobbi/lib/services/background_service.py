@@ -314,6 +314,13 @@ class CinemaServices:
             kodilog('Auxiliary startup failed: ' + type(error).__name__, level=xbmc.LOGERROR)
 
     def _start_maintenance(self):
+        # Older launchers cannot request the handoff. This worker runs on
+        # entry into Cinema, after the new platform's install has completed.
+        try:
+            from bobbi_platform.glass_settings import refresh_owned
+            refresh_owned(current=lambda: self._active() and not self._player.isPlaying())
+        except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+            kodilog('Optional glass launcher unchanged', level=xbmc.LOGWARNING)
         for job in (UpdateCheck(self._worker_monitor()),
                     AutoUpdateCheck(self._worker_monitor(), self._auto_update_wake)):
             self._auxiliary_workers.append(self._start_worker(job.run))

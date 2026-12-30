@@ -716,11 +716,12 @@ def test_overlay_excludes_optics_without_changing_the_user_unit(tmp_path, name, 
     assert path.read_bytes() == raw and list(folder.iterdir()) == [path]
 
 
-def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(tmp_path, monkeypatch):
+@pytest.mark.parametrize('upgrade', [False, True])
+def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(tmp_path, monkeypatch, upgrade):
     """Stock CoreELEC 21.3 kodi.bin qualifies with ZERO custom kodi.bin bind-mount (no 60-am6b-*.conf)."""
     glass_host.clear_qualification_cache()
     storage = tmp_path / 'storage'
-    stage_post_2185_install(storage, sequence=2026102255)
+    stage_post_2185_install(storage, sequence=2026102290)
     lib_dir = populate_qualified_lib_dir(tmp_path / 'usr_lib')
     proc_dir = populate_qualified_proc(tmp_path / 'proc')
     stock_kodi = tmp_path / 'stock_kodi.bin'
@@ -744,18 +745,41 @@ def test_stock_coreelec_kodi_without_native_60_dropin_qualifies_and_arms_opt_in(
     assert 'native_60' not in dropins
     assert host.available() is True
 
-    receipt = host.enable()
-    assert receipt['stage'] == 'confirmed'
-    assert 'native_60' not in receipt
+    runtime_dir = tmp_path / 'run_glass'
+    runtime_dir.mkdir()
+    monkeypatch.delenv('LD_PRELOAD', raising=False)
+
+    def start_from_unit():
+        # Follow the actual published snapshot. Calling boot.main directly
+        # would bypass the stale launcher that caused the second restart.
+        import runpy
+        digest, kind = units.recognize(host.drop.read_bytes(), None)
+        snapshot = host.snapshot.parent.parent / digest / host.snapshot.name
+        assert kind == 'opt_in' and boot.sha(snapshot) == digest
+        runpy.run_path(str(snapshot))['main'](opt_in=True, storage=storage, exe=stock_kodi,
+            runtime=runtime_dir, lib_dirs=(lib_dir,), proc_root=proc_dir)
+
+    if upgrade:
+        import subprocess
+        old = host.snapshot.parent.parent / units.CE2284_HASH / host.snapshot.name
+        old.parent.mkdir(parents=True)
+        old.write_bytes(subprocess.check_output(['git', 'show',
+            'a8cd4356:addons/script.module.bobbi.platform/lib/bobbi_platform/ce_glass_boot.py'], cwd=ROOT))
+        host.drop.parent.mkdir(parents=True)
+        host.drop.write_bytes(gs.OLD_UNITS[units.CE2284_HASH])
+        start_from_unit()
+        assert not (runtime_dir / 'loader.env').exists()
+        monkeypatch.setattr(gs, '_is_master_profile', lambda: True)
+        assert gs.refresh_owned(current=lambda: True) is True
+    else:
+        receipt = host.enable()
+        assert receipt['stage'] == 'confirmed'
+        assert 'native_60' not in receipt
     assert reloaded == [['systemctl', 'daemon-reload']]
     assert (storage / gs.DROP).read_bytes() == gs.UNIT
     assert units.WAVE5_HASH in gs.OLD_UNITS and units.CE2254_HASH in gs.OLD_UNITS
     assert boot.WAVE5_RENDERER != boot.PACKAGED_RENDERER
-
-    runtime_dir = tmp_path / 'run_glass'
-    runtime_dir.mkdir()
-    monkeypatch.delenv('LD_PRELOAD', raising=False)
-    boot.main(opt_in=True, storage=storage, exe=stock_kodi, runtime=runtime_dir, lib_dirs=(lib_dir,), proc_root=proc_dir)
+    start_from_unit()
     loader_env = (runtime_dir / 'loader.env').read_text(encoding='ascii')
     assert loader_env == f'LD_PRELOAD={runtime_dir / "libbobbi_liquid_glass.so"}\n'
     assert boot.sha(runtime_dir / 'libbobbi_liquid_glass.so') == boot.PACKAGED_RENDERER

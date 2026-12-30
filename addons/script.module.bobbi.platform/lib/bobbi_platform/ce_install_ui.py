@@ -9,17 +9,39 @@ from .bootstrap_i18n import active_locale, button_labels, normalize_locale, tr
 from .ce_entry import _ENTRY_BOOTSTRAP_FILES, ensure_entry_synced_from_recovery, sync_entry_from_bundle
 from .ce_install_errors import diagnosis, failure_message
 from .ce_install_language import ensure_host_language, readable_text
-from .ce_installer import Installer, MANAGED, PlaybackActive, installed_sequence, installed_watermark
+from .ce_installer import Installer, MANAGED, PlaybackActive, _GLASS_DROP_REL, installed_sequence, installed_watermark
 from .ce_kodi_host import KodiHost, _StartProfileBinding
 from .paths import ProfileBinding, installation_root, profile
 from .updates import UpdateError, _Lock, auto_update_enabled
+
+
+def _refresh_upgrade_glass(installer, host, sequence=None):
+    """Ask the running platform, never the launcher's frozen copy, before reporting success."""
+    try:
+        storage = installer._storage_root()
+        if storage is None or not (storage / _GLASS_DROP_REL).is_file():
+            return
+        state = installer._read()
+        if (not state or state['phase'] != 'complete'
+                or (sequence is not None and state['sequence'] != sequence)
+                or not installer.preferences.samefile(installer.work)):
+            return
+        from .runtime import call
+        if call('refresh_owned_glass', {'tx': state['tx']}, timeout=12) is not False:
+            return
+    except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+        pass  # An optional launcher cannot undo a completed installation.
+    xbmc = getattr(host, 'xbmc', None)
+    if hasattr(xbmc, 'log'):
+        xbmc.log('[bobbi-install] GLASS_REFRESH_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
 
 
 def recover_interactive(installer, dialog, report=None, *, host=None):
     """Persistent host failure must never hide rollback/exit behind recover."""
     while True:
         try:
-            installer.recover()
+            if installer.recover():
+                _refresh_upgrade_glass(installer, host)
             return True
         except (OSError, ValueError, RuntimeError) as error:
             if report:
@@ -146,6 +168,7 @@ def _install_selected(installer, host, selected, mode, sequence=None):
             selected, getattr(installer, 'addons', None), getattr(installer, 'trust', None),
             host=host, work=getattr(installer, 'work', None), expected_sequence=sequence,
             report_outcome=outcome)
+        _refresh_upgrade_glass(installer, host, sequence)
     status = outcome.get('status')
     pending = status not in ('updated', 'unchanged', 'kept_newer')
     xbmc = getattr(host, 'xbmc', None)

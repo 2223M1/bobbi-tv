@@ -345,6 +345,7 @@ def execute_migration(
     place_fn,
     systemctl_runner=None,
     fault_hook=None,
+    current=None,
 ) -> dict[str, object]:
     """Run or resume the 4-stage crash-safe migration (prepare -> quarantine_85 -> publish_86 -> confirmed)."""
     storage = Path(storage)
@@ -372,6 +373,8 @@ def execute_migration(
 
     if hashlib.sha256(guard_bytes).hexdigest() != guard_hash:
         raise ValueError('GLASS_GUARD_CHANGED')
+    if current is not None and (not inspection['owned_86'] or not current()):
+        raise ValueError('GLASS_FILE_CHANGED')
 
     # Stage 1: prepare
     place_fn(snapshot_path, guard_bytes)
@@ -419,16 +422,19 @@ def execute_migration(
     if fault_hook is not None:
         fault_hook('after_quarantine_85', receipt)
 
-    # Stage 3: publish_86
-    _ordinary(drop_86_path)
-    if drop_86_path.exists():
-        current_86 = drop_86_path.read_bytes()
-        if current_86 != unit_bytes:
-            if any(current_86 == old_u for old_u in old_units.values()):
-                drop_86_path.unlink()
-            else:
-                raise ValueError('GLASS_FILE_CHANGED')
-    place_fn(drop_86_path, unit_bytes)
+    # Atomically replace the exact old unit. A crash must not turn a refresh
+    # into a missing launcher, indistinguishable from an explicit opt-out.
+    from .profile_files import ProfileFile
+    drop = ProfileFile(drop_dir, drop_86_path.name)
+    previous = drop.read()
+    if current is not None and (previous is None or not current()):
+        raise ValueError('GLASS_FILE_CHANGED')
+    if previous is None:
+        place_fn(drop_86_path, unit_bytes)
+    elif previous != unit_bytes:
+        if previous not in old_units.values():
+            raise ValueError('GLASS_FILE_CHANGED')
+        drop.replace(previous, unit_bytes, current or (lambda: True))
     receipt['stage'] = 'publish_86'
     _atomic_write_json(receipt_path, receipt)
     if fault_hook is not None:

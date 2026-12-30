@@ -287,7 +287,7 @@ class Installer:
         except (OSError, UpdateError):
             return None
 
-    def _plan_glass_opt_in_revert(self, stage):
+    def _plan_glass_opt_in_revert(self, stage, *, rollback=False):
         """Identify a proven self-owned 86 drop-in that a restored generation will not recognize."""
         storage = self._storage_root()
         if storage is None:
@@ -300,6 +300,8 @@ class Installer:
         if matched is None:
             return None
         digest, kind = matched
+        if rollback and (live_boot is None or hashlib.sha256(live_boot).hexdigest() != digest):
+            return None  # Do not retire a previous launcher that was never migrated.
         target_boot = _read_ordinary_bytes(stage / _GLASS_BOOT_REL, limit=256 * 1024) if stage is not None else None
         target_hash = hashlib.sha256(target_boot).hexdigest() if target_boot is not None else None
         if target_hash == digest:
@@ -393,7 +395,7 @@ class Installer:
             return False
 
     def _glass_reload_pending(self, state):
-        if not isinstance(state, dict) or state.get('phase') != 'complete':
+        if not isinstance(state, dict) or state.get('phase') not in ('complete', 'restored'):
             return False
         if self._valid_glass_revert_plan(state) is None:
             return False
@@ -431,6 +433,9 @@ class Installer:
         if parsed is None:
             return
         plan = state['glass_opt_in']
+        if plan.get('rollback'):
+            self._revert_glass_opt_in(state)
+            return
         if str(plan.get('outcome', '')).startswith('preserved_'):
             return
         storage = self._storage_root()
@@ -547,6 +552,7 @@ class Installer:
             state.pop('recovery_archive', None)
             state.update(previous)
         self._publish_terminal(state)
+        self._cleanup_reverted_glass_snapshot(state)
 
     def _publish_terminal(self, state):
         from .ce_recovery import record_transaction
@@ -629,6 +635,12 @@ class Installer:
             self._check_idle()
             self._restore_preflight(state)
             previous = dict(state)
+            # A direct rollback can also cross a guard change. The old UI
+            # cannot own a future 86, so use the same safe fallback as a saved restore.
+            if state.get('previous_program') and not state.get('glass_opt_in'):
+                plan = self._plan_glass_opt_in_revert(self.work / state['tx'] / 'backup', rollback=True)
+                if plan:
+                    state['glass_opt_in'] = dict(plan, rollback=True)
             prepare_skin = getattr(self.host, 'prepare_install_skin', None)
             if prepare_skin:
                 prepare_skin()

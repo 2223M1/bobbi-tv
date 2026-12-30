@@ -419,6 +419,10 @@ class Host:
             raise ValueError('RUNTIME_NOT_READY')
         if not isinstance(body, dict):
             raise ValueError('RUNTIME_FIELDS')
+        if action == 'refresh_owned_glass' and set(body) == {'tx'} and isinstance(body['tx'], str):
+            from .glass_settings import refresh_owned
+            return refresh_owned(tx=body['tx'], current=lambda: (
+                not self.stopping.is_set() and self.check_profile() and self.can_quiesce()))
         if action == 'server_art_page' and set(body) == {'source', 'generation', 'issued', 'pairs', 'signature'}:
             return bool(self.primary_art and self.primary_art.observe(**body))
         if action == 'library_directory' and set(body) == {'source', 'rev', 'relative', 'offset', 'limit'}:

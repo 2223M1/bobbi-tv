@@ -9,7 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from . import ce_glass_boot as boot, ce_glass_host as glass_host
-from .ce_glass_units import GUARD_HASH, OLD_UNITS, UNIT
+from .ce_glass_units import GUARD_HASH, OLD_UNITS, UNIT, recognize
 from .ce_update_notice import coreelec
 from .paths import ProfileBinding
 
@@ -63,8 +63,17 @@ SNAPSHOT = Path('.local/share/bobbi-glass-optin') / GUARD_HASH / 'ce_glass_boot.
 DROP = Path('.config/system.d/kodi.service.d/86-bobbi-opt-in-glass.conf')
 
 
-def _previous(path):
-    return any(_matches(path, unit) for unit in OLD_UNITS.values())
+def _owned_unit(path):
+    """Read once, including when the installation predates several renderers."""
+    from .profile_files import read_plain
+    _ordinary(path)
+    try:
+        raw = read_plain(path)
+    except ValueError:
+        return None
+    match = recognize(raw, None)
+    if match:
+        return match[0], raw
 
 
 def _has(xbmc, key):
@@ -157,6 +166,7 @@ class HostOptics:
         self.master = master
         self.drop = self.storage / DROP
         self.snapshot = self.storage / SNAPSHOT
+        self.journal = self.storage / '.kodi/userdata/addon_data/script.bobbi.start/installation.json'
 
     def mapped(self):
         _, is_mapped, _ = glass_host.renderer_process(
@@ -187,9 +197,8 @@ class HostOptics:
             return False
         addons = self.storage / '.kodi/addons'
         state = self.storage / '.local/share/bobbi-private-updates/state.json'
-        journal = self.storage / '.kodi/userdata/addon_data/script.bobbi.start/installation.json'
         return boot.verified_module(
-            state, addons, self.exe, installation=journal,
+            state, addons, self.exe, installation=self.journal,
             lib_dirs=self.lib_dirs, proc_root=self.proc_root,
         ) == addons / boot.PACKAGED_FILE
 
@@ -198,8 +207,10 @@ class HostOptics:
             return 'material'
         return 'stock' if self.available() else ('live' if self.mapped() else 'material')
 
-    def enable(self, *, fault_hook=None):
+    def enable(self, *, fault_hook=None, current=None):
         if not self.available():
+            if current is not None:
+                return
             raise ValueError('GLASS_HOST_CHANGED')
         source = Path(boot.__file__)
         _ordinary(source)
@@ -207,21 +218,56 @@ class HostOptics:
             storage=self.storage, snapshot_path=self.snapshot, guard_bytes=source.read_bytes(),
             guard_hash=GUARD_HASH, drop_86_path=self.drop, unit_bytes=UNIT,
             old_units=OLD_UNITS, place_fn=_place,
-            systemctl_runner=self.systemctl_runner, fault_hook=fault_hook,
+            systemctl_runner=self.systemctl_runner, fault_hook=fault_hook, current=current,
         )
+
+    def refresh(self, current, tx):
+        """Only replace a known old launcher or finish reloading our own publication."""
+        from .ce_installer import read_installation
+        from .updates import _Lock
+        owned = _owned_unit(self.drop)
+        if not owned:
+            return
+        digest, before = owned
+        if digest == GUARD_HASH:
+            receipt = glass_host._read_receipt(self.storage / glass_host.RECEIPT_REL)
+            if (not receipt or receipt.get('guard_hash') != GUARD_HASH
+                    or receipt.get('unit_sha256') != hashlib.sha256(UNIT).hexdigest()
+                    or receipt.get('daemon_reloaded') is not False):
+                return
+
+        def permitted():
+            return ((current is None or current()) and _is_master_profile() and _matches(self.drop, before)
+                    and boot.opted_in(self.storage / '.kodi/userdata'))
+
+        work = self.journal.parent
+        if not permitted() or not work.is_dir():
+            return
+        with _Lock(work / 'installation.lock'):
+            state = read_installation(work)
+            if (not state or state['phase'] != 'complete' or state.get('host_pending')
+                    or (tx is not None and tx != state['tx']) or not permitted()):
+                return
+            if current is not None and not any(
+                    row['id'] == 'script.module.bobbi.platform' and row['had_old'] for row in state['items']):
+                return
+            receipt = self.enable(current=permitted)
+            return bool(receipt and receipt.get('stage') == 'confirmed' and receipt.get('daemon_reloaded') is True)
 
     def disable(self):
         if not self.master or not coreelec():
             return
-        for digest, unit in ((GUARD_HASH, UNIT), *OLD_UNITS.items()):
-            if _matches(self.drop, unit):
-                self.drop.unlink()
-                snapshot = self.snapshot.parent.parent / digest / self.snapshot.name
-                _ordinary(snapshot)
-                if snapshot.exists() and boot.sha(snapshot) == digest:
-                    snapshot.unlink()
-                glass_host.daemon_reload(self.systemctl_runner)
-                break
+        owned = _owned_unit(self.drop)
+        if not owned:
+            return
+        digest, unit = owned
+        if _matches(self.drop, unit):
+            self.drop.unlink()
+            snapshot = self.snapshot.parent.parent / digest / self.snapshot.name
+            _ordinary(snapshot)
+            if snapshot.exists() and boot.sha(snapshot) == digest:
+                snapshot.unlink()
+            glass_host.daemon_reload(self.systemctl_runner)
 
     def runtime_status(self, *, opted_in=None, now=None, pid=None, cjk=None):
         automatic = False
@@ -247,7 +293,7 @@ class HostOptics:
         # An already mapped process can prove rendering from the heartbeat.
         # Full installation qualification is only needed to offer a new launch.
         check_host = process is not None and process[1] is False and not automatic
-        owned_86 = check_host and self.drop.exists() and (_matches(self.drop, UNIT) or _previous(self.drop))
+        owned_86 = check_host and _owned_unit(self.drop) is not None
         return glass_host.inspect_runtime_status(
             opted_in=user_on, is_coreelec=is_ce, host_available=check_host and self.available(),
             owned_86_present=owned_86, storage=self.storage, runtime_dir=boot.RUNTIME,
@@ -890,18 +936,18 @@ def runtime_summary_line(host=None):
     return prefix + str(st['label'])
 
 
-def refresh_owned():
+def refresh_owned(*, current=None, tx=None):
     """Carry forward existing explicit consent after a signed upgrade, never enroll a new user."""
-    from .paths import profile_root
-    if not coreelec() or profile_root() != Path('/storage/.kodi/userdata/addon_data/script.module.bobbi.platform'):
+    if not coreelec() or not _is_master_profile():
         return
     host = HostOptics(True)
-    if _previous(host.drop) and boot.opted_in(host.storage / '.kodi/userdata') and host.available():
-        host.enable()
-    try:
-        sync_runtime_property(host)
-    except Exception:
-        pass
+    result = host.refresh(current, tx)
+    if current is None:
+        try:
+            sync_runtime_property(host)
+        except Exception:
+            pass
+    return result
 
 
 def toggle(dialog, host, enabled, apply, current, *, apply_automatic=None):

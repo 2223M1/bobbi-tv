@@ -9,7 +9,7 @@ import pytest
 
 
 def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatch):
-    from bobbi_platform import ce_update_notice as notice
+    from bobbi_platform import ce_update_notice as notice, glass_settings
     from lib import portable_runtime
     from threading import get_ident
     registrations = []
@@ -50,7 +50,9 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
     monkeypatch.setattr(service, 'get_setting',
                         lambda key, default=None: key == 'debrid_expiration_enabled')
     reports = []
-    player = object()
+    glass_calls = []
+    monkeypatch.setattr(glass_settings, 'refresh_owned', lambda *, current: glass_calls.append((get_ident(), current)))
+    player = SimpleNamespace(isPlaying=lambda: False)
     monitor = xbmc.Monitor()
     actor = portable_runtime._maintenance(monitor, reports.append, player, lambda: True)
     assert type(actor) is service.CinemaServices and not reports
@@ -58,6 +60,9 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
         assert all(event.wait(2) for event in entered)
         actor._auxiliary_thread.join(2)
         assert actor._auxiliary_status == 'COMPLETE' and not actor._auxiliary_thread.is_alive()
+        assert len(glass_calls) == 1
+        thread_id, current = glass_calls[0]
+        assert thread_id == actor._auxiliary_thread.ident and thread_id != owner and current()
         assert registrations == [owner]
         worker = actor._worker_monitor()
         assert worker.monitor is monitor and worker.player is player
@@ -67,6 +72,7 @@ def test_managed_stock_kodi_runs_one_set_of_idle_jobs_and_drains_them(monkeypatc
     finally:
         actor.close()
     assert sorted(stopped) == [0, 1, 2]
+    assert not current()
     assert len(actor._auxiliary_workers) == 3
     assert all(not worker.is_alive() for worker in actor._auxiliary_workers)
     monkeypatch.setattr(notice, 'supported', lambda: False)

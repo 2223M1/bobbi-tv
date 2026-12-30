@@ -30,6 +30,7 @@ from test_ce_general_installer import ACTIVE_UPSTREAMS, archive as base_archive
 
 CE2209_COMMIT = 'f1d3ee6c0c39374300f5d97d0c8ee7605f121716'
 CE2209_GUARD_HASH = units.PRE_RESUME_HASH
+CE2284_COMMIT = 'a8cd43568361ec78a65159538e7a43311de3f106'
 
 
 def _git_show_bytes(commit: str, relpath: str) -> bytes:
@@ -582,6 +583,109 @@ def test_normal_upgrade_and_same_guard_restore_keep_owned_86(tmp_path, signing, 
     env.installer.restore_saved(g1_point['name'])
     assert env.drop_86.read_bytes() == gs.UNIT
     assert snapshot.read_bytes() == current_boot_bytes
+
+
+@pytest.fixture
+def glass_upgrade(tmp_path, signing, monkeypatch):
+    from threading import Event
+    from bobbi_platform import host, runtime
+
+    env = _make_ce_storage_env(tmp_path, signing)
+    old = _git_show_bytes(CE2284_COMMIT, 'addons/' + ce_installer._GLASS_BOOT_REL.as_posix())
+    assert hashlib.sha256(old).hexdigest() == units.CE2284_HASH
+    env.installer.apply(_build_package(tmp_path / 'old.zip', signing, 2026102284, '1.0.0', old))
+    env.old = gs.OLD_UNITS[units.CE2284_HASH]
+    env.drop_dir.mkdir(parents=True)
+    env.drop_86.write_bytes(env.old)
+    prior = env.storage / ce_installer._GLASS_OPTIN_DIR_REL / units.CE2284_HASH / 'ce_glass_boot.py'
+    prior.parent.mkdir(parents=True)
+    prior.write_bytes(old)
+    env.candidate = _build_package(tmp_path / 'next.zip', signing, 2026102290, '2.0.0',
+                                   (ROOT / 'addons' / ce_installer._GLASS_BOOT_REL).read_bytes())
+    env.receipt = env.storage / glass_host.RECEIPT_REL
+    monkeypatch.setattr(gs, 'coreelec', lambda: True)
+    monkeypatch.setattr(gs, '_is_master_profile', lambda: True)
+    monkeypatch.setattr(gs.HostOptics, 'storage', env.storage)
+    monkeypatch.setattr(gs.HostOptics, 'systemctl_runner', staticmethod(env.host.systemctl_runner))
+    monkeypatch.setattr(gs.HostOptics, 'available', lambda self: self.inspect_dropins()['available']
+                        and boot._release(env.storage / 'none', env.work / 'installation.json') is not None)
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace())
+    service = host.Host.__new__(host.Host)
+    service.accounts, service.stopping = object(), Event()
+    service.profile_revoked, service.profile_current = False, lambda: True
+    service.can_quiesce = lambda: True
+    listener = runtime.Runtime(service.dispatch, tmp_path / 'runtime.json')
+    monkeypatch.setattr(runtime, 'profile', lambda name: tmp_path / name)
+    listener.start()
+    try:
+        yield env
+    finally:
+        listener.close()
+
+
+@pytest.mark.parametrize('mode', ['offline', 'online', 'auto', 'recover', 'ce2284'])
+def test_upgrade_publishes_the_new_guard_before_returning_to_kodi(glass_upgrade, mode, tmp_path, monkeypatch):
+    from bobbi_platform import ce_install_ui as ui
+    e = glass_upgrade
+    if mode == 'recover':
+        activate = e.host.activate
+        def interrupt(_):
+            raise RuntimeError('interrupted')
+        e.host.activate = interrupt
+        with pytest.raises(RuntimeError, match='interrupted'):
+            e.installer.apply(e.candidate)
+        assert e.installer._read()['phase'] == 'activation_pending'
+        assert e.drop_86.read_bytes() == e.old and not e.reload_calls
+        e.host.activate = activate
+        assert ui.recover_interactive(e.installer, None, host=e.host)
+    elif mode == 'ce2284':
+        # Keep the old Python package alive across entry replacement, just
+        # as Kodi does for an update started by the installed launcher.
+        prefix = 'addons/script.module.bobbi.platform/lib/bobbi_platform/'
+        raw = subprocess.check_output(['git', 'archive', '--format=zip', CE2284_COMMIT, '--', prefix], cwd=ROOT)
+        frozen = tmp_path / 'launcher2284'
+        frozen.mkdir()
+        with zipfile.ZipFile(BytesIO(raw)) as archive:
+            for name in _ENTRY_BOOTSTRAP_FILES:
+                if prefix + name not in archive.namelist():
+                    continue
+                (frozen / name).write_bytes(archive.read(prefix + name))
+        monkeypatch.syspath_prepend(str(tmp_path))
+        from launcher2284 import ce_install_ui as old, ce_glass_units as old_units
+        launcher = old.Installer(e.addons, e.work, e.host, e.installer.trust)
+        old._install_selected(launcher, e.host, e.candidate, 'auto')
+        assert old_units.UNIT == e.drop_86.read_bytes() == e.old
+        assert gs.refresh_owned(current=lambda: True) is True  # New service's first Cinema visit.
+    else:
+        ui._install_selected(e.installer, e.host, e.candidate, mode)
+    assert e.drop_86.read_bytes() == gs.UNIT
+    digest, kind = units.recognize(e.drop_86.read_bytes(), None)
+    snapshot = e.storage / ce_installer._GLASS_OPTIN_DIR_REL / digest / 'ce_glass_boot.py'
+    assert kind == 'opt_in' and boot.sha(snapshot) == units.GUARD_HASH
+    assert snapshot.read_bytes() == (e.addons / ce_installer._GLASS_BOOT_REL).read_bytes()
+    receipt = json.loads(e.receipt.read_bytes())
+    assert receipt['stage'] == 'confirmed' and receipt['daemon_reloaded'] is True
+    assert e.reload_calls == [('systemctl', 'daemon-reload')]
+
+
+@pytest.mark.parametrize('reload_ok', [True, False])
+def test_direct_rollback_after_guard_migration_keeps_older_appearance_usable(glass_upgrade, reload_ok):
+    e = glass_upgrade
+    e.installer.apply(e.candidate)
+    gs.HostOptics(True).enable()
+    assert e.drop_86.read_bytes() == gs.UNIT
+    e.host.systemctl_runner = lambda cmd: reload_ok
+    e.installer.rollback()
+    state = e.installer._read()
+    assert state['phase'] == 'restored' and state['sequence'] == 2026102284
+    assert state['high_watermark'] == 2026102290 and boot.opted_in(e.kodi / 'userdata')
+    assert not e.drop_86.exists() and (e.storage / gs.SNAPSHOT).exists() != reload_ok
+    if not reload_ok:
+        assert state['glass_opt_in']['outcome'] == 'reload_pending'
+        e.host.systemctl_runner = lambda cmd: True
+        assert e.installer.recover() and not (e.storage / gs.SNAPSHOT).exists()
+    assert not e.installer.recover()
+    assert (e.user / 'watching').read_text() == 'user-history'
 
 
 # ---------------------------------------------------------------------------
