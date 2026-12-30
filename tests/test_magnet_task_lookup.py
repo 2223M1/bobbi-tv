@@ -1,6 +1,7 @@
 """Picker-owned reads against the real account, preparation and admission boundaries."""
 from copy import deepcopy
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -202,3 +203,35 @@ def test_secondary_directories_are_visited_once_and_still_veto_playback(scene, c
     else:
         with pytest.raises(ValueError):
             resolve()
+
+
+@pytest.mark.parametrize('case', ['ready', 'changed_task', 'changed_file', 'cancelled'])
+def test_directory_and_task_recheck_overlap_but_neither_alone_authorizes_delivery(scene, cold, case):
+    probed, reading, listing, closed, stop = [Event() for _ in range(5)]
+    def tasks():
+        assert probed.is_set()
+        reading.set()
+        assert listing.wait(2)
+        return [dict(cold.ready, parent_id='changed')] if case == 'changed_task' else cold.jobs
+    def files(parent):
+        if probed.is_set():
+            listing.set()
+            assert reading.wait(2)
+            if case == 'changed_file':
+                cold.files[0]['file_id'] = 'other'
+            if case == 'cancelled':
+                stop.set()
+        return deepcopy(cold.folders[parent])
+    cold.provider.identified_files = files
+    cold.provider.magnet_peer = lambda: SimpleNamespace(magnet_tasks=tasks, session=SimpleNamespace(close=closed.set))
+    cold.qualifier.inspect_video = lambda *_: probed.set() or True
+    media = scene.intent['media']
+    def resolve():
+        return resolve_file(cold.provider, DEST, cold.ready, media, scene.service.catalog.lookup(media),
+                            cold.qualifier, stop.is_set)
+    if case == 'ready':
+        assert resolve()['filename'] == cold.files[0]['name']
+    else:
+        with pytest.raises(ValueError):
+            resolve()
+    assert closed.is_set()

@@ -1003,7 +1003,7 @@ def _prefetch_magnet(session, rows, context):
     if prepared is None or getattr(session, '_magnet_prefetched', False):
         return
     for source in rows:
-        if (getattr(source, 'type', '') != 'Torrent' or not getattr(source, 'publicBtOrigin', '')
+        if (getattr(source, 'type', '') != 'Torrent'
                 or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
             continue
         try:
@@ -1015,8 +1015,8 @@ def _prefetch_magnet(session, rows, context):
             fields = getattr(source, 'stremioMetadata', None) or {}
             if not isinstance(fields, dict) or any(fields.get(k) is not None for k in ('file_idx', 'fileIdx')):
                 continue
-            _, _, _, origin = offline_115_source(source)
-            if not origin:
+            _, magnet, _, origin = offline_115_source(source)
+            if not origin and not magnet:
                 continue
             media = source_media(dict(context, anime=uses_anime_groups(context, source),
                                       title=context['query'], source_title=source.title))
@@ -1025,7 +1025,17 @@ def _prefetch_magnet(session, rows, context):
                     return
                 session._magnet_prefetched = True
             # Never send a locator, task hash, size or write intent at this stage.
-            return prepared.call('magnet_prefetch', dict(media=media), timeout=.1).get('queued') is True
+            try:
+                result = prepared.call('magnet_prefetch', dict(media=media), timeout=.1)
+            except OSError as error:
+                from bobbi_core.prepared_retry import transient_read_failure
+                if (not transient_read_failure(error) or session.picker_prepared is not prepared
+                        or session.cancelled or session.confirmed):
+                    return
+                # The page is already visible. Only retry this read on its
+                # original account. The Host coalesces a lost acknowledgement.
+                result = prepared.call('magnet_prefetch', dict(media=media), timeout=.2)
+            return result.get('queued') is True or result.get('active') is True
         except (ImportError, AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
             if getattr(session, '_magnet_prefetched', False):
                 return  # An optional read cannot fail a source batch.

@@ -106,6 +106,36 @@ def _probe_member(provider, destination, root, source, media, catalog, expected,
     raise ValueError('MAGNET_MEMBER_UNAVAILABLE')
 
 
+def _recheck(provider, destination, observation, root, cancelled, foreground):
+    """Start both independent live checks after the probe. Join before issuing an address."""
+    def directory():
+        fresh = task_root(provider, destination, observation)
+        if fresh['path'] != root['path'] or fresh['directory'] != root['directory']:
+            raise ValueError('MAGNET_ROOT_CHANGED')
+        return [f for _, files in _directories(provider, fresh, cancelled) for f in files]
+
+    def task(client):
+        rows = matching_tasks(client, destination, observation['info_hash'], foreground=foreground)
+        if (len(rows) != 1 or cancelled() or rows[0]['status'] != 2
+                or any(rows[0][key] != observation[key] for key in ('file_id', 'parent_id'))):
+            raise ValueError('MAGNET_TASK_CHANGED')
+
+    peer = getattr(provider, 'magnet_peer', None)
+    if not peer:
+        task(provider)
+        return directory()
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    # Each scoped client owns a requests session, with the original lease
+    # and shared auth renewal. No SQLite or owner calls on the helper thread.
+    reader = peer()
+    with closing(reader.session), ThreadPoolExecutor(max_workers=1, thread_name_prefix='bobbi-task-check') as pool:
+        pending = pool.submit(task, reader)
+        verified = directory()
+        pending.result()
+        return verified
+
+
 def resolve_file(provider, destination, observation, media, catalog, qualifier, cancelled, *, capture=None, expected=None):
     source = observation['info_hash']
     root = task_root(provider, destination, observation)
@@ -118,22 +148,15 @@ def resolve_file(provider, destination, observation, media, catalog, qualifier, 
     item, visited, observed = _probe_member(provider, destination, root, source, media, catalog, expected, cancelled)
     if not qualifier.inspect_video(provider, item, cancelled):
         raise ValueError('MAGNET_MEDIA_UNAVAILABLE')
-    rows = matching_tasks(provider, destination, source, foreground=expected is None)
-    if (len(rows) != 1 or cancelled() or rows[0]['status'] != 2
-            or any(rows[0][key] != observation[key] for key in ('file_id', 'parent_id'))):
-        raise ValueError('MAGNET_TASK_CHANGED')
-    fresh = task_root(provider, destination, rows[0])
-    if fresh['path'] != root['path'] or fresh['directory'] != root['directory']:
-        raise ValueError('MAGNET_ROOT_CHANGED')
     # A partial listing is never a selection. After the probe all branches
     # must be present, unambiguous, and agree with every observed member.
-    verified = [f for _, files in _directories(provider, fresh, cancelled) for f in files]
+    verified = _recheck(provider, destination, observation, root, cancelled, expected is None)
     members = {_identity(f) for f in verified}
     if expected and members != expected['members']:
         raise ValueError('MAGNET_SUCCESSOR_CHANGED')
     if observed != {f for f in members if f[1].rsplit('/', 1)[0] in visited}:
         raise ValueError('MAGNET_DIRECTORY_CHANGED')
-    selected, metadata = _choose(verified, destination, fresh, source, media, catalog)
+    selected, metadata = _choose(verified, destination, root, source, media, catalog)
     if _identity(selected) != _identity(item) or cancelled():
         raise ValueError('MAGNET_FILE_CHANGED')
     if capture is not None:

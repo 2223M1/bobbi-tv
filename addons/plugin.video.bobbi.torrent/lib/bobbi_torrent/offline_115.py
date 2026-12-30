@@ -116,7 +116,10 @@ def magnet_media(owner, choice, clock=monotonic):
             except (ValueError, TypeError, RuntimeError, KeyError, AttributeError):
                 break
             status = True
-            owner.wait(min(.25, deadline - clock()))
+            # Once the transfer is finished, only the local inspection
+            # receipt is pending. Do not accelerate network download polls.
+            interval = .1 if task.get('state') == 'checking' else .25
+            owner.wait(min(interval, deadline - clock()))
     owner.active()
     # Preserve the local fallback, but never try a second preparation with
     # a different BT file or after a write whose reply was lost.

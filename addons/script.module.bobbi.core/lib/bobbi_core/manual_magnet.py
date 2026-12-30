@@ -79,6 +79,9 @@ class ManualMagnet:
             raise ValueError('MAGNET_PREFETCH_INVALID')
         _check_media(body['media'])
         now = self.clock()
+        existing = self._preview or (self._snapshot and self._snapshot[0])
+        if existing and now < existing.expires and _coordinates(existing.media) == _coordinates(body['media']):
+            return dict(state='accepted', queued=False, active=True)
         if now >= self._preview_after and not self.worker.followup and not (
                 self.intent and now < self.expires and self.reply['state'] == 'pending'):
             self._preview = _Prefetch(dict(body['media']), now + 30)

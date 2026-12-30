@@ -125,10 +125,11 @@ class Lease:
 
 class ScopedProvider:
     """Verify real CD2 UID and local epoch before each provider operation."""
-    def __init__(self, provider, lease, legacy, magnet_tasks=None):
+    def __init__(self, provider, lease, legacy, magnet_tasks=None, magnet_peer=None):
         self.provider, self.lease, self.legacy = provider, lease, legacy
         self.session = provider.session
         self._magnet_tasks = magnet_tasks
+        self.magnet_peer = magnet_peer if magnet_tasks else None
 
     def magnet_tasks(self):
         if self._magnet_tasks is None:
@@ -535,7 +536,7 @@ class Session:
             base = c['cd2_endpoint'] + '/clouddrive.CloudDriveFileSrv/'
             raw = (AuthenticatedCD2(token, base, credentials, authentication=authentication)
                    if authentication is not None else CD2(token, base))
-            return ScopedProvider(raw, self.lease, c['account'], self.magnet_tasks)
+            return ScopedProvider(raw, self.lease, c['account'], self.magnet_tasks, provider_client)
         self.provider, resolve_provider = provider_client(), provider_client()
         if downloads_enabled(c):
             self.lease.download_provider = provider_client
