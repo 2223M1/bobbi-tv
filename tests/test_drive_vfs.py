@@ -373,8 +373,92 @@ def test_explicit_drive_resume_rechecks_the_claimed_writer_and_observation(entry
         assert entry.played[0]['_file_resume_position'] == 124.25 and not rejected
 
 
+def claimed_115(entry, monkeypatch):
+    from bobbi_platform.pan_stream import body
+    entry.expected = dict(provider='115', account_id='115:' + 'f' * 64, epoch=1, authenticated=True)
+    entry.file = dict(file(101, 'Movie.mkv'), parent='42', size=8, sha1='a' * 40)
+    entry.body = body('115', entry.file, entry.ticket)
+    ref = from_selected(entry.expected, entry.file, entry.file['parent'])
+    writer = dict(generation=2, session_id='c' * 32)
+    entry.claim_extra = dict(file_ref=ref, history=writer)
+    saved = dict(writer, file_ref=ref, sequence=0, position=73.25, duration=600, completion_reason='STOP')
+    monkeypatch.setattr(entry.module, '_history_record', lambda *_: saved)
+    return saved
+
+
+@pytest.mark.parametrize('case', ['continue', 'restart', 'cancel', 'takeover', 'account', 'profile',
+                                  'writer', 'replacement', 'completed', 'no_history', 'first', 'unreadable', 'explicit'])
+def test_115_file_confirm_resumes_only_the_observed_selection(entry, monkeypatch, case):
+    from bobbi_platform.standard_session import StandardSession
+    saved = claimed_115(entry, monkeypatch)
+    if case == 'replacement':
+        saved['file_ref'] = from_selected(entry.expected, dict(entry.file, sha1='b' * 40), entry.file['parent'])
+    elif case == 'completed':
+        saved.update(completion_reason='NATURAL_EOF')
+    elif case == 'no_history':
+        entry.claim_extra['history'] = None
+    elif case == 'first':
+        entry.claim_extra['history']['generation'] = 1
+        monkeypatch.setattr(entry.module, '_history_record', lambda *_: pytest.fail('First play reread history'))
+    elif case == 'unreadable':
+        def unavailable(*_):
+            raise OSError('History unavailable')
+        monkeypatch.setattr(entry.module, '_history_record', unavailable)
+    owner = StandardSession(SimpleNamespace(require_current=lambda *a, **kw: None, is_current=lambda _: True))
+    original, prompts, rejected = entry.module.call, [], []
+    def rpc(action, fields, **kw):
+        if action == 'pan_directory':
+            return dict(ticket=entry.ticket)
+        if action == 'standard_playback':
+            return owner.dispatch(fields)
+        return original(action, fields, **kw)
+    def select(title, options):
+        prompts.append(options)
+        assert not any(name == 'pan_open_stream' for name, _ in entry.calls)
+        if case == 'takeover':
+            owner.select('d' * 32, entry.expected)
+        elif case == 'account':
+            owner.accounts.is_current = lambda _: False
+        elif case == 'profile':
+            def revoked():
+                raise ValueError('PROFILE_CHANGED')
+            entry.binding.require_current = revoked
+        elif case == 'writer':
+            saved.update(generation=3)
+        return {'cancel': -1, 'restart': 1}.get(case, 0)
+    monkeypatch.setattr(entry.module, 'call', rpc)
+    monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '19'])
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(select=select))
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
+    monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
+        setResolvedUrl=lambda handle, ok, item: rejected.append((handle, ok))))
+    route = dict(action='pan_vfs_play', entry='e' * 32)
+    if case == 'explicit':
+        route.update(resume='true')
+    try:
+        entry.module.play(route)
+        restart = case in ('replacement', 'completed', 'no_history', 'first', 'unreadable')
+        assert prompts == ([] if restart or case == 'explicit' else [['从 1:13 继续播放', '从头播放']])
+        started = restart or case in ('continue', 'restart', 'explicit')
+        assert sum(name == 'pan_open_stream' for name, _ in entry.calls) == int(started)
+        assert len(entry.played) == int(started)
+        assert rejected == ([] if started else [(19, False)])
+        if started:
+            resume = case in ('continue', 'explicit')
+            assert entry.played[0]['_file_resume_position'] == (73.25 if resume else 0)
+            assert entry.played[0].get('_bobbi_start_over', False) is not resume
+        if case == 'takeover':
+            assert owner.current_request('d' * 32)
+    finally:
+        owner.close()
+
+
+@pytest.mark.parametrize('choice,offset', [(None, None), (0, '73.25'), (1, '0')])
 @pytest.mark.parametrize('lost_ack', [False, True])
-def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch, lost_ack):
+def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch, lost_ack, choice, offset):
+    if choice is not None:
+        claimed_115(entry, monkeypatch)
+        monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(select=lambda *_: choice))
     path = Path(entry.module.__file__).with_name('stock_player.py')
     spec = importlib.util.spec_from_file_location('drive_stock_player', path)
     player = importlib.util.module_from_spec(spec)
@@ -397,7 +481,7 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '19'])
     results = []
     def resolve(handle, ok, item):
-        results.append((handle, ok, item.path))
+        results.append((handle, ok, item.path, item.properties.get('StartOffset')))
         if lost_ack:
             raise RuntimeError('lost')
     monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
@@ -405,6 +489,6 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
         play=lambda *_: pytest.fail('duplicate global play')), raising=False)
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=resolve))
     opened = entry.module.play(dict(action='pan_vfs_play', entry='e' * 32))
-    assert results == [(19, True, 'http://127.0.0.1:12345/stream/' + 'b' * 32 + '/video.mkv')]
+    assert results == [(19, True, 'http://127.0.0.1:12345/stream/' + 'b' * 32 + '/video.mkv', offset)]
     assert opened is not lost_ack
     assert not entry.errors and 'pan_close_stream' not in [kind for kind, _ in entry.calls]

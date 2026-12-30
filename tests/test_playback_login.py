@@ -56,6 +56,7 @@ def test_history_login_uses_one_attempt_and_only_its_original_file(entry, monkey
     accounts = service.accounts
     if provider == '115':
         legacy.install(credential(), legacy.snapshot())
+        p.file.update(parent='0', sha1='a' * 40)
     else:
         accounts.install(saved(uid='123'), accounts.snapshot(provider))
     ref = from_selected(accounts.snapshot(provider), p.file, '0')
@@ -118,6 +119,10 @@ def test_history_login_uses_one_attempt_and_only_its_original_file(entry, monkey
                 p.claim_extra['file_ref'] = from_selected(p.expected, p.file, '0')
             p.body = pan_stream.body(provider, p.file, p.ticket)
             return dict(ticket=p.ticket)
+        if action == 'pan_claim_play' and provider == '115':
+            # Host.dispatch reserves a new writer while retaining the previous observation.
+            p.claim_extra['history'] = dict(generation=2, session_id='b' * 32)
+            record.update(p.claim_extra['history'], duration=100, completion_reason='STOP', sequence=0)
         return original(action, body, **kwargs)
 
     monkeypatch.setattr(p.module, 'call', call)

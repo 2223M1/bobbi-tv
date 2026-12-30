@@ -4,6 +4,7 @@ No credentials, device playback or live 115 availability are claimed here.
 """
 from copy import deepcopy
 import json
+import sys
 from threading import Event, Thread
 from types import SimpleNamespace
 
@@ -20,8 +21,9 @@ from bobbi_platform.pan_service import PanService
 from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.libraries import Registry
 from test_accounts import credential
+from test_ce2096_pan_playback import entry
 from test_ce2096_pan_stream import Upstream, read
-from test_ce2097_file_history import database, history, playback
+from test_ce2097_file_history import database, history, module, playback
 from test_media_library_index import command
 
 RAW = dict(fid='101', cid='42', n='Movie.mkv', s='8', sha='A' * 40,
@@ -197,6 +199,53 @@ def test_decrypted_download_must_be_exact_original(drive, change):
         item.pop('url')
     with pytest.raises(PanError):
         pan_115.Client(credential(), drive.wire).resolve_original(SELECTED)
+
+
+@pytest.mark.parametrize('route', ['indexed', 'history'])
+@pytest.mark.parametrize('late', ['stop', 'eof', 'restart'])
+def test_115_continue_uses_previous_session_final_report_at_claim(
+        tmp_path, drive, database, entry, monkeypatch, route, late):
+    from bobbi_platform.host import Host
+    storage, _ = database
+    files = history.FileHistory(storage.PickleDatabase(profile_root=tmp_path))
+    ref = from_selected(drive.expected, SELECTED, '42')
+    prior = files.begin(ref)
+    assert files.save(playback(prior, reason='PROGRESS', position=73.25))
+    host = Host(tmp_path, file_history=files)
+    host.accounts, host.pans, host.playing = drive.legacy, drive.pans, False
+    cards = module('lib.utils.views.personal_catalog', 'addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py')
+    monkeypatch.setitem(sys.modules, 'lib.utils.views.personal_catalog', cards)
+    monkeypatch.setitem(sys.modules, 'lib.db.file_history', history)
+    monkeypatch.setitem(sys.modules, 'lib.db.pickle_db', storage)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
+        select=lambda *_: int(late == 'restart'), ok=lambda *args: entry.errors.append(args)))
+    original = entry.module.call
+    def dispatch(action, fields, **options):
+        if action == 'standard_playback':
+            return original(action, fields, **options)
+        if action == 'pan_claim_play':
+            # The previous writer's stop is durable after the prompt, before the new writer.
+            assert files.save(playback(prior, sequence=2, position=100 if late == 'eof' else 9.5,
+                                       reason='NATURAL_EOF' if late == 'eof' else 'STOP'))
+        return host.dispatch(action, fields)
+    monkeypatch.setattr(entry.module, 'call', dispatch)
+    if route == 'history':
+        entry.module.resume(dict(history_id=ref['id'], start_over=str(late == 'restart').lower()))
+    else:
+        owner = host._catalog()
+        try:
+            source = owner.dispatch('catalog_add', dict(expected=drive.expected, parent='42', name='Films'))
+            task = owner.start_scan(drive.expected, source['source_id'])['task_id']
+            owner.worker.join(3)
+            assert owner.index.jobs(drive.expected, task=task)['items'][0]['state'] == 'completed'
+            entry.module.indexed(dict(object_id=ref['id'], **cards.scope_params(drive.expected)))
+        finally:
+            owner.close()
+    assert not entry.errors and len(entry.played) == 1
+    data, = entry.played
+    assert data['_file_history']['file_ref'] == ref
+    assert data['_file_resume_position'] == (9.5 if late == 'stop' else 0)
+    assert data.get('_bobbi_start_over', False) is (late != 'stop')
 
 
 def test_real_registry_scan_review_history_ticket_and_range_share_one_identity(tmp_path, drive, database):

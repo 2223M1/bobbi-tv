@@ -64,15 +64,37 @@ def _server_offset(saved, history, stamp):
     return saved['position'] if 0 < saved['position'] < (saved['duration'] or 864001) else 0
 
 
-def _drive_offset(history, binding):
+def _drive_offset(history, binding, *, optional=False):
     """Resume only the original observation under the freshly claimed history writer."""
+    if optional and (not history or history['generation'] == 1):
+        # FileHistory.begin starts at one only when there was no previous row.
+        return 0
     if history:
-        saved = _history_record(history['file_ref']['id'], binding)
-        if (saved and saved.get('sequence') == 0 and saved.get('completion_reason') != 'NATURAL_EOF'
-                and all(saved.get(key) == history[key] for key in ('file_ref', 'generation', 'session_id'))
-                and 0 < saved['position'] < (saved['duration'] or 864001)):
-            return saved['position']
+        try:
+            saved = _history_record(history['file_ref']['id'], binding)
+        except (ValueError, OSError, RuntimeError):
+            binding.require_current()
+            if not optional:
+                raise
+            return 0
+        if saved and (saved.get('sequence') != 0 or saved.get('generation') != history['generation']
+                      or saved.get('session_id') != history['session_id']):
+            raise PanError('CATALOG_SELECTION_CANCELLED')
+        if saved and saved.get('file_ref') == history['file_ref']:
+            if saved.get('completion_reason') == 'NATURAL_EOF':
+                return 0
+            if 0 < saved['position'] < (saved['duration'] or 864001):
+                return saved['position']
+    if optional:
+        return 0
     raise PanError('PAN_FILE_CHANGED')
+
+
+def _choose_position(seconds):
+    import xbmcgui
+    return xbmcgui.Dialog().select(_msg(None, '打开原文件', 'Open Original File'), [
+        _msg(None, '从 %d:%02d 继续播放', 'Resume from %d:%02d') % divmod(int(seconds), 60),
+        _msg(None, '从头播放', 'Play from Start')])
 
 
 def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
@@ -141,19 +163,33 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
                     or set(history) != {'generation', 'session_id'}):
                 raise PanError('PAN_REPLY_INVALID')
             data['_file_history'] = dict(history, file_ref=file_ref)
-        if vfs and params.get('resume') == 'true':
-            data['_file_resume_position'] = _drive_offset(data.get('_file_history'), binding)
-        if reservation is not None:
-            data['_file_resume_position'] = reservation['position']
-            if reservation['position'] == 0:
-                data['_bobbi_start_over'] = True  # Override any Kodi bookmark for this path.
+        position = reservation['position'] if reservation is not None else None
+        history = data.get('_file_history')
+        personal_115 = expected['provider'] == '115'
+        # During verification the previous session may commit a seek or EOF.
+        # Its early position expresses intent only, never the final offset.
+        if (vfs and params.get('resume') == 'true') or (personal_115 and position):
+            position = _drive_offset(history, binding)
+            if vfs and not position:  # A stale, explicit Resume command cannot become Play from Start.
+                raise PanError('PAN_FILE_CHANGED')
+        if reservation is None:
+            _select(ticket, expected, call)
+        if personal_115 and position is None:
+            position = _drive_offset(history, binding, optional=True)
+            if position:
+                choice = _choose_position(position)
+                binding.require_current()
+                if choice not in (0, 1) or monitor.abortRequested() or not _owner_current(ticket, call):
+                    return
+                position = _drive_offset(history, binding) if choice == 0 else 0
         if file_ref is not None:
             from bobbi_core.server_ref import resumable
             if not resumable(file_ref):
-                data['_file_resume_position'] = 0
-                data['_bobbi_start_over'] = True
-        if reservation is None:
-            _select(ticket, expected, call)
+                position = 0
+        if position is not None:
+            data['_file_resume_position'] = position
+            if position == 0:
+                data['_bobbi_start_over'] = True  # Override any Kodi bookmark for this path.
         progress.create('正在打开原文件', _cancel_hint())
         def current():
             binding.require_current()
@@ -167,7 +203,6 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             raise PanError('PAN_REPLY_INVALID')
         data['url'] = reply['url']
         progress.close()
-        history = data.get('_file_history')
         stamp = reply.get('resume_stamp')
         if history and expected['provider'] in SERVER_PROVIDERS and stamp is not None:
             if type(stamp) is not str or not re.fullmatch('[0-9a-f]{64}', stamp):
@@ -498,7 +533,7 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
         from bobbi_core.server_ref import resumable
         if (resumable(expected) and previous and previous['position'] > 0
                 and previous['completion_reason'] != 'NATURAL_EOF'):
-            choice = xbmcgui.Dialog().select('打开原文件', ['继续上次位置', '从头播放'])
+            choice = _choose_position(previous['position'])
             if choice not in (0, 1):
                 return
             if choice == 0:
