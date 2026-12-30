@@ -703,7 +703,7 @@
       "lib/bobbi_platform/catalog_routes.py": "0e8188ad16f50bb30f8c664458dc47aa03cedfa2130a697cfd58000100e82500",
       "lib/bobbi_platform/catalog_service.py": "c14346891a450b81d9f0ef6da6a359e73bf8dd56d651a334bb8ce05d79657802",
       "lib/bobbi_platform/catalog_transfer.py": "5de03957a454cd5ef70719d2dda97ba8c6bcbcc8d680b9fb85e8f5cee627b01e",
-      "lib/bobbi_platform/catalog_ui.py": "242b2b435aabe2822b38ef30ef4efa0217d65f548bb777c041b8f55c39fae1e2",
+      "lib/bobbi_platform/catalog_ui.py": "64b377da2524b49fd85ebdfdb6385d0e92bf23202bdbc284b75051cab14cf927",
       "lib/bobbi_platform/catalog_updates.py": "8ceb2763d1de55c81b3f1becb16abb61b5922a348664c69ece5a76de1d170b87",
       "lib/bobbi_platform/cd2_mounts.py": "c494043113cf50c48023954379f7144f64addeea3ad33d6591fe22ce147c453b",
       "lib/bobbi_platform/ce_entry.py": "82909a15f87ff58f7b98e5f2cbf4687a454eefa83eb5a5315d2703dd75c32cbf",
