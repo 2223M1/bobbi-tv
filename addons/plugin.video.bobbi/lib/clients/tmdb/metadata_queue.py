@@ -1,9 +1,55 @@
 """Profile-bound storage for the two optional TMDb enrichment queues."""
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 
+from bobbi_core.rail_properties import RailProperties
 from bobbi_platform.instance_lock import InstanceLock
+
+
+def _scope(binding, home):
+    return sha256(os.fsencode(binding.root_name('plugin.video.bobbi')) + bytes([home])).hexdigest()
+
+
+def refresh_scope(window, binding=None):
+    """Bind RunPlugin to its profile without exposing a path or requiring a resident."""
+    if binding is None:
+        from lib.db.cached import request_profile
+        binding = request_profile()
+    # Successful sibling jobs rotate the public snapshot, so compare only
+    # whether the Home owner is still present, never the snapshot revision.
+    return _scope(binding, bool(window.getProperty(RailProperties.PUBLIC_VISIT)))
+
+
+def refresh_cancelled(binding, params):
+    """Register once on the invoker thread, before starting any pool workers."""
+    import xbmc
+    import xbmcgui
+    scope = (params or {}).get('scope')
+    # Kodi only signals monitors registered at abort time. A wake already
+    # posted by the previous profile or a closed Home can arrive later.
+    try:
+        monitor = xbmc.Monitor()
+        if monitor.abortRequested() is True:
+            return lambda: True
+        window = xbmcgui.Window(10000)
+        home = bool(window.getProperty(RailProperties.PUBLIC_VISIT))
+    except RuntimeError:
+        return lambda: True
+    revoked = scope is not None and scope != _scope(binding, home)
+
+    def cancelled():
+        nonlocal revoked
+        if not revoked:
+            try:
+                if (monitor.abortRequested() is True or not binding.is_current()
+                        or (home and not window.getProperty(RailProperties.PUBLIC_VISIT))):
+                    revoked = True
+            except RuntimeError:
+                revoked = True  # Kodi may already have released the window.
+        return revoked
+    return cancelled
 
 
 class MetadataQueue:

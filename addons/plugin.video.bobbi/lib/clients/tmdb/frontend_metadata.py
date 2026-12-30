@@ -273,9 +273,10 @@ def _queue(queue, add=(), take=False, urgent=()):
         return {'selected': selected, 'pending': pending}
 
 
-def _wake():
+def _wake(binding):
     import xbmc
     import xbmcgui
+    from lib.clients.tmdb.metadata_queue import refresh_scope
     window = xbmcgui.Window(10000)
     try:
         if float(window.getProperty(WAKE) or 0) > time.monotonic():
@@ -283,7 +284,8 @@ def _wake():
     except ValueError:
         pass
     window.setProperty(WAKE, str(time.monotonic() + 45))
-    xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_refresh_metadata)')
+    scope = refresh_scope(window, binding)
+    xbmc.executebuiltin(f'RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_refresh_metadata&scope={scope})')
 
 
 def flush():
@@ -296,7 +298,7 @@ def flush():
             result = _queue(queue, list(_pending), urgent=[k for k, urgent in _pending.items() if urgent])
             if result is not None and queue.binding.is_current():
                 _pending.clear()
-                _wake()
+                _wake(queue.binding)
     except (ImportError, OSError, RuntimeError, ValueError):
         pass
     finally:
@@ -330,7 +332,8 @@ def hydrate(_params=None):
     """Retire stale snapshots for the next visit. Kodi owns the visible cards."""
     import xbmc
     import xbmcgui
-    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    from bobbi_core.metadata_transport import request_budget
+    from lib.clients.tmdb.metadata_queue import MetadataQueue, refresh_cancelled
     from lib.db.cached import cache, cache_profile
     from lib.utils.tmdb_init import ensure_tmdb_init
     from lib.utils.kodi.logging import kodilog
@@ -339,13 +342,16 @@ def hydrate(_params=None):
     updated = False
     try:
         queue = MetadataQueue('frontend-metadata')
+        cancelled = refresh_cancelled(queue.binding, _params)
+        if cancelled():
+            return False
         with queue.lock('worker') as acquired, cache_profile(queue.binding):
             if not acquired:
                 return False
             ensure_tmdb_init()
             deadline = time.monotonic() + 24
             for _ in range(20):
-                if (time.monotonic() + 6 > deadline or not queue.binding.is_current()
+                if (time.monotonic() + 6 > deadline or cancelled()
                         or xbmc.Player().isPlayingVideo()):
                     break
                 row = _queue(queue, take=True)
@@ -356,25 +362,28 @@ def hydrate(_params=None):
                 if previous.get('refresh_after', 0) > time.time():
                     continue
                 try:
-                    data = _fetch(key)
+                    with request_budget(deadline, cancelled=cancelled, quiet=True):
+                        data = _fetch(key)
                     delay = 86400
                     if data != previous.get('data'):
                         updated = True
                 except Exception as error:
+                    if cancelled():
+                        return False
                     data, delay = previous.get('data'), 300
                     kodilog('Bobbi metadata deferred {} {}'.format(key, type(error).__name__), xbmc.LOGWARNING)
-                if not queue.binding.is_current():
+                if cancelled():
                     return False
                 cache.set(PREFIX + key, dict(data=data, refresh_after=time.time() + delay), timedelta(days=7))
             completed = True
     finally:
-        if acquired and queue.binding.is_current():
+        if acquired and not cancelled():
             window = xbmcgui.Window(10000)
             window.setProperty(WAKE, str(time.monotonic() + (0 if completed else 300)))
             remaining = _queue(queue) if completed else None
-            if remaining and remaining['pending'] and not xbmc.Player().isPlayingVideo():
-                _wake()
-            if updated:
+            if remaining and remaining['pending'] and not cancelled() and not xbmc.Player().isPlayingVideo():
+                _wake(queue.binding)
+            if updated and not cancelled():
                 from lib.public_page import invalidate
                 invalidate(window)
     return updated

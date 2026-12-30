@@ -101,9 +101,10 @@ def _playing():
     return bool(xbmc.Player().isPlayingVideo())
 
 
-def _wake():
+def _wake(binding):
     import xbmc
     import xbmcgui
+    from lib.clients.tmdb.metadata_queue import refresh_scope
     if _playing():
         return False
     window = xbmcgui.Window(10000)
@@ -113,7 +114,8 @@ def _wake():
     except ValueError:
         pass
     window.setProperty(WAKE_PROPERTY, str(time.monotonic() + WORK_SECONDS + 12))
-    xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=am6b_refresh_season_cards)')
+    scope = refresh_scope(window, binding)
+    xbmc.executebuiltin(f'RunPlugin(plugin://plugin.video.bobbi/?action=am6b_refresh_season_cards&scope={scope})')
     return True
 
 
@@ -133,7 +135,7 @@ def enqueue_directory(items):
             return False
         result = _queue(queue, list(dict.fromkeys(identifiers))[:MAX_BATCH])
         if result is not None and queue.binding.is_current():
-            _wake()
+            _wake(queue.binding)
             return True
     except Exception:
         pass  # Metadata enrichment is never a prerequisite for usable cards.
@@ -210,12 +212,15 @@ def hydrate(_params=None):
     import xbmcgui
     acquired = completed = False
     try:
-        from lib.clients.tmdb.metadata_queue import MetadataQueue
+        from lib.clients.tmdb.metadata_queue import MetadataQueue, refresh_cancelled
         queue = MetadataQueue('season-cards')
+        cancelled = refresh_cancelled(queue.binding, _params)
+        if cancelled():
+            return False
         with queue.lock('worker') as acquired:
             if not acquired:
                 return False
-            result = _hydrate_owned(queue)
+            result = _hydrate_owned(queue, cancelled)
             completed = True
             return result
     except Exception as error:
@@ -226,23 +231,24 @@ def hydrate(_params=None):
     finally:
         # Release the worker lock BEFORE dispatching a successor. Otherwise a
         # fast new Kodi invocation could exit on the old lock and lose its wake.
-        if acquired and queue.binding.is_current():
+        if acquired and not cancelled():
             window = xbmcgui.Window(10000)
             if completed:
                 window.clearProperty(WAKE_PROPERTY)
                 remaining = _queue(queue)
-                if remaining and remaining['pending'] and not _playing():
-                    _wake()
+                if remaining and remaining['pending'] and not cancelled() and not _playing():
+                    _wake(queue.binding)
             else:
                 # A missing dependency/database cannot trigger a respawn loop.
                 # Keep pending IDs and let a later directory retry after cooling.
                 window.setProperty(WAKE_PROPERTY, str(time.monotonic() + 300))
 
 
-def _hydrate_owned(queue):
+def _hydrate_owned(queue, cancelled):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Lock
     import xbmc
+    from bobbi_core.metadata_transport import request_budget
     from lib.db.cached import cache, cache_profile
     from lib.utils.tmdb_init import ensure_tmdb_init
     from lib.utils.kodi.logging import kodilog
@@ -254,14 +260,15 @@ def _hydrate_owned(queue):
     _prepare_fetch()
 
     def worker():
-        with cache_profile(queue.binding):
+        # ContextVars from the invoker do not propagate to executor threads.
+        with cache_profile(queue.binding), request_budget(deadline, cancelled=cancelled, quiet=True):
             consume()
 
     def consume():
         nonlocal count, updated
-        while time.monotonic() + 6 < deadline and queue.binding.is_current() and not _playing():
+        while time.monotonic() + 6 < deadline and not cancelled() and not _playing():
             with guard:
-                if count >= MAX_BATCH:
+                if count >= MAX_BATCH or cancelled():
                     return
                 row = _queue(queue, take=True)
                 if not row or not row['selected']:
@@ -278,7 +285,7 @@ def _hydrate_owned(queue):
             except InterruptedError:
                 return
             except Exception as error:
-                if _playing():
+                if cancelled() or _playing():
                     return
                 view = previous.get('view')
                 delay = 5 * 60
@@ -292,7 +299,7 @@ def _hydrate_owned(queue):
                     frame = frame.tb_next
                 kodilog('AM6B season-card metadata unavailable: {} id={} stage={}'.format(
                     type(error).__name__, identifier, ' > '.join(frames[-4:])), xbmc.LOGWARNING)
-            if not queue.binding.is_current():
+            if cancelled():
                 return
             cache.set('am6b_season_card_v1:' + str(identifier), dict(schema=1, tmdb_id=identifier,
                 view=view, observed_at=observed, refresh_after=time.time() + delay), timedelta(days=7))
@@ -306,7 +313,7 @@ def _hydrate_owned(queue):
             future.result()
     # Cache enrichment is consumed on the next directory visit. Even a result
     # for the same page can interrupt scrolling or race a pending page change.
-    if updated and queue.binding.is_current():
+    if updated and not cancelled():
         from lib.public_page import invalidate
         invalidate()
     return updated

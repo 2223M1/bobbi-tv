@@ -1,7 +1,7 @@
 """Run the actual foreground route against a temporary profile and Kodi callbacks."""
 from contextlib import closing, nullcontext
 from datetime import date
-from threading import Event
+from threading import Barrier, Event, current_thread
 from types import SimpleNamespace
 
 import pytest
@@ -191,6 +191,142 @@ def home(tmp_path, monkeypatch):
         monkeypatch.setattr(catalog, 'cache', cache)
         monkeypatch.setattr(cached, 'cache', cache)
         yield state
+
+
+@pytest.fixture(params=['metadata', 'seasons', 'anime', 'anime_search'])
+def queued_refresh(request, home, monkeypatch):
+    """Capture the real RunPlugin URL and replay it as a fresh invocation."""
+    import sys
+    from lib import router
+    monkeypatch.setattr(catalog, '_plugin_base_url', lambda: 'plugin://plugin.video.bobbi/')
+    monkeypatch.setattr(cached.cache, 'get', lambda _: None)
+    home.writes = []
+    monkeypatch.setattr(cached.cache, 'set', lambda key, *_: home.writes.append(key))
+    home.lane = request.param
+    if home.lane == 'metadata':
+        monkeypatch.setattr(frontend_metadata, '_pending', {})
+        monkeypatch.setattr(frontend_metadata, '_pending_queue', None)
+        for i in range(1, 4):
+            frontend_metadata._request(f'tv:{i}', True)
+        frontend_metadata.flush()
+    elif home.lane == 'seasons':
+        url = 'plugin://plugin.video.bobbi/?action=am6b_open_streaming_item&mode=tv&id='
+        assert season_cards.enqueue_directory([(url + str(i), None, True) for i in range(1, 4)])
+    elif home.lane == 'anime':
+        assert catalog._schedule_missing_catalog_locales('Anime_Current_Quarter', 'tv', 1, {'zh-CN': {}})
+    else:
+        assert catalog._schedule_missing_search_locales('fixture', 'tv', 1, {'zh-CN': {}})
+    command, = home.calls
+    home.calls.clear()
+    assert str(home.root) not in command
+    monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '-1', '?' + command.partition('?')[2][:-1]])
+    return router.addon_router
+
+
+@pytest.mark.parametrize('event', ['abort', 'closed', 'profile', 'complete'])
+def test_metadata_runplugin_rechecks_owner_inside_each_transport(home, queued_refresh, event, monkeypatch):
+    from bobbi_core import metadata_transport
+    from lib.api.tmdbv3api.tmdb import TMDb
+    import json
+    stopped, monitors, calls, observations = Event(), [], [], []
+    def monitor():
+        monitors.append(current_thread())
+        return SimpleNamespace(abortRequested=stopped.is_set)
+    monkeypatch.setattr(xbmc, 'Monitor', monitor)
+    monkeypatch.setattr(TMDb, '_config', {'api_key': 'offline', 'cache': False})
+    def during_read():
+        if event == 'abort':
+            stopped.set()
+        elif event == 'closed':
+            home.props[Rail.PUBLIC_VISIT] = ''
+        elif event == 'profile':
+            home.root = home.root.parent / 'B'
+        else:
+            home.props[Rail.PUBLIC_VISIT] = 'sibling-snapshot'
+    workers = 1 if home.lane == 'metadata' else 2
+    barrier = Barrier(workers, action=during_read, timeout=3)
+    def fetch(url, _, *, cancelled, **kwargs):
+        calls.append(current_thread())
+        if len(calls) <= workers:
+            barrier.wait()
+        observations.append(cancelled())
+        if event == 'abort':
+            raise metadata_transport.MetadataError('CANCELLED')
+        # A completed read can arrive after the profile or service has gone.
+        data = {'results': []}
+        if home.lane in ('metadata', 'seasons'):
+            data = dict(id=int(url.partition('?')[0].rsplit('/', 1)[1]), number_of_seasons=2,
+                        seasons=[dict(season_number=2, air_date='2020-01-01')])
+        return dict(status=200, body=json.dumps(data).encode(), headers={}, route='fixture')
+    monkeypatch.setattr(metadata_transport, 'fetch', fetch)
+    queued_refresh()
+    assert monitors == [current_thread()]
+    assert not any(t.is_alive() for t in calls if t is not current_thread())
+    assert not home.calls and metadata_transport.request_remaining(1) == 1
+    if event == 'complete':
+        expected = 3 if home.lane in ('metadata', 'seasons') else 2
+        assert observations == [False] * expected and len(home.writes) == expected
+    else:
+        assert observations == [True] * workers and not home.writes
+        assert home.props[Rail.PUBLIC_VISIT] == ('' if event == 'closed' else 'first')
+
+
+@pytest.mark.parametrize('event', ['closed', 'new_profile', 'unloaded'])
+def test_dispatched_before_shutdown_but_entered_after_abort(home, queued_refresh, event, monkeypatch):
+    from bobbi_core import metadata_transport
+    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    # A newly registered Kodi monitor cannot observe the earlier abort.
+    monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False))
+    monkeypatch.setattr(MetadataQueue, 'lock', lambda *_: pytest.fail('late worker opened a queue'))
+    monkeypatch.setattr(metadata_transport, 'fetch', lambda *_a, **_kw: pytest.fail('late request'))
+    if event == 'closed':
+        home.props[Rail.PUBLIC_VISIT] = ''
+    elif event == 'unloaded':
+        def released(_):
+            raise RuntimeError('window unavailable')
+        monkeypatch.setattr(xbmcgui, 'Window', released)
+    else:
+        home.root = home.root.parent / 'B'
+    before = home.props.copy()
+    with cached.cache_profile(None):
+        queued_refresh()
+    assert not home.calls and not home.writes and home.props == before
+
+
+@pytest.mark.parametrize('module,name', [(frontend_metadata, 'frontend-metadata'), (season_cards, 'season-cards')])
+def test_abort_after_last_result_cannot_dispatch_a_successor(home, monkeypatch, module, name):
+    from lib.clients.tmdb.metadata_queue import MetadataQueue
+    stopped = Event()
+    monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=stopped.is_set))
+    queue = MetadataQueue(name)
+    selected = 'tv:1' if module is frontend_metadata else 1
+    assert module._queue(queue, [selected])
+    take = module._queue
+    def on_release(queue, **kwargs):
+        if not kwargs.get('take'):
+            stopped.set()
+            return dict(pending=[selected])
+        return take(queue, **kwargs)
+    monkeypatch.setattr(module, '_queue', on_release)
+    monkeypatch.setattr(module, '_fetch', lambda *_: {'id': 1})
+    module.hydrate()
+    assert stopped.is_set() and not home.calls
+
+
+def test_cold_streaming_shelf_propagates_abort_to_transport_and_ends_once(home, monkeypatch):
+    from bobbi_core import metadata_transport
+    from lib.api.tmdbv3api.tmdb import TMDb
+    stopped, reads, ended = Event(), [], []
+    monkeypatch.setattr(xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=stopped.is_set))
+    monkeypatch.setattr(TMDb, '_config', {'api_key': 'offline'})
+    monkeypatch.setattr(xbmcplugin, 'endOfDirectory', lambda _, **kw: ended.append(kw['succeeded']))
+    def fetch(*args, cancelled, **kwargs):
+        stopped.set()
+        reads.append(cancelled())
+        raise metadata_transport.MetadataError('CANCELLED')
+    monkeypatch.setattr(metadata_transport, 'fetch', fetch)
+    assert catalog.handle_am6b_streaming_catalog(dict(section='tv', rail='popular_tv'))
+    assert reads == [True] and ended == [False] and not home.calls
 
 
 @pytest.mark.parametrize('legacy', [True, False])

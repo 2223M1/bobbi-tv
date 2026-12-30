@@ -185,11 +185,12 @@ def _clear_lease(window, key):
 def _schedule_plugin_call(action, lease_key, **params):
     """Start one non-blocking hydration invocation per catalog/search page."""
     try:
+        from lib.clients.tmdb.metadata_queue import refresh_scope
         window = _window()
         if _lease_active(window, lease_key):
             return False
         _set_lease(window, lease_key, AM6B_HYDRATION_LEASE_SECONDS)
-        xbmc.executebuiltin("RunPlugin({})".format(_build_url(action, **params)))
+        xbmc.executebuiltin("RunPlugin({})".format(_build_url(action, scope=refresh_scope(window), **params)))
         return True
     except Exception:
         with contextlib.suppress(Exception):
@@ -208,8 +209,9 @@ def _playback_active():
 def _queue_deferred_plugin_call(action, lease, **params):
     """Persist at most two user-visible hydration jobs until playback ends."""
     try:
+        from lib.clients.tmdb.metadata_queue import refresh_scope
         window = _window()
-        plugin_url = _build_url(action, **params)
+        plugin_url = _build_url(action, scope=refresh_scope(window), **params)
         empty_slot = None
         for index in range(AM6B_DEFERRED_HYDRATION_SLOTS):
             key = "{}{}".format(AM6B_HYDRATION_PENDING_PREFIX, index)
@@ -332,14 +334,14 @@ def _schedule_missing_search_locales(query, submode, page, localized):
     )
 
 
-def _load_anime_search_page(query, submode, page, language, refresh=False):
+def _load_anime_search_page(query, submode, page, language, refresh=False, *, cancelled=lambda: False):
     cache_key = _am6b_anime_search_cache_key(query, submode, page, language)
     if not refresh:
         cached = cache.get(cache_key)
         if cached is not None:
             return cached
     data = _fetch_anime_search(query, submode, page, language)
-    if data is not None:
+    if data is not None and not cancelled():
         cache.set(cache_key, data, AM6B_ANIME_SEARCH_CACHE_TTL)
     return data
 
@@ -353,8 +355,15 @@ def _allowed_languages(raw):
     ][:AM6B_MAX_BACKGROUND_REQUESTS]
 
 
-def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page=False):
+def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page=False, params=None):
     """Run at most two metadata calls and hold a cooldown after failures."""
+    from bobbi_core.metadata_transport import request_budget
+    from lib.clients.tmdb.metadata_queue import refresh_cancelled
+    from lib.db.cached import request_profile
+    binding = request_profile()
+    cancelled = refresh_cancelled(binding, params)
+    if cancelled():
+        return False
     requests_to_run = list(requests_to_run)[:AM6B_MAX_BACKGROUND_REQUESTS]
     window = None
     successes = 0
@@ -374,13 +383,11 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page
             return False
 
         from concurrent.futures import ThreadPoolExecutor
-        from lib.db.cached import request_profile
-        binding = request_profile()
 
         def run(fetcher):
-            with cache_profile(binding):
-                if binding.is_current():
-                    return fetcher()
+            with cache_profile(binding), request_budget(float('inf'), cancelled=cancelled, quiet=True):
+                if not cancelled():
+                    return fetcher(cancelled)
 
         with ThreadPoolExecutor(max_workers=min(AM6B_MAX_BACKGROUND_REQUESTS, len(requests_to_run))) as executor:
             futures = [executor.submit(run, fetcher) for fetcher in requests_to_run]
@@ -391,10 +398,12 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page
                     else:
                         failures += 1
                 except Exception:
+                    if cancelled():
+                        return False
                     failures += 1
                     kodilog("AM6B bounded metadata hydration request failed")
 
-        if not binding.is_current():
+        if cancelled():
             preserve_lease = True
             return False
         if failures:
@@ -406,7 +415,7 @@ def _hydrate_requests(lease, requests_to_run, deferred_call=None, *, public_page
             invalidate(window)
         return successes > 0
     finally:
-        if window is not None and not preserve_lease and not failures and successes == 0:
+        if window is not None and not preserve_lease and not failures and successes == 0 and not cancelled():
             _clear_lease(window, lease)
 
 
@@ -426,9 +435,9 @@ def hydrate_am6b_anime_catalog(params):
 
     requests_to_run = []
     for language in languages:
-        def fetch(current_language=language):
+        def fetch(cancelled, current_language=language):
             data = _fetch_catalog(category, submode, page, current_language)
-            if data is not None:
+            if data is not None and not cancelled():
                 cache.set(
                     _am6b_anime_catalog_cache_key(category, submode, page, current_language),
                     data,
@@ -440,6 +449,7 @@ def hydrate_am6b_anime_catalog(params):
     _hydrate_requests(
         lease,
         requests_to_run,
+        params=params,
         public_page=page == 1,
         deferred_call=lambda: _queue_deferred_plugin_call(
             "am6b_refresh_anime_catalog",
@@ -463,18 +473,20 @@ def hydrate_am6b_anime_search(params):
     lease = _lease_key("search", query, submode, page)
     _ensure_tmdb_key()
     requests_to_run = [
-        (lambda current_language=language: _load_anime_search_page(
+        (lambda cancelled, current_language=language: _load_anime_search_page(
             query,
             submode,
             page,
             current_language,
             refresh=True,
+            cancelled=cancelled,
         ))
         for language in languages
     ]
     _hydrate_requests(
         lease,
         requests_to_run,
+        params=params,
         deferred_call=lambda: _queue_deferred_plugin_call(
             "am6b_refresh_anime_search",
             lease,
@@ -871,7 +883,9 @@ def handle_am6b_streaming_catalog(params, next_page=False):
             return True
         from lib.public_page import capture
         preview = capture(sys.argv)
-        data = _safe_fetch(section + " catalog", lambda: _load_streaming_page("catalog", section, page))
+        from bobbi_core.metadata_transport import request_budget
+        with request_budget(float('inf'), cancelled=listing.cancelled, quiet=True):
+            data = _safe_fetch(section + " catalog", lambda: _load_streaming_page("catalog", section, page))
         _render_directory(data, lambda row: _generic_item(row, forced_section=section, cards=preview.add if preview else None), label,
                           "movies" if mode == "movies" else "tvshows", next_action="am6b_streaming_catalog",
                           page=page, next_params={"section": section}, rail=rail, listing=listing, preview=preview)
