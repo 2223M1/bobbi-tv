@@ -2,8 +2,8 @@
   "schema": 1,
   "protocol": "bobilg-16x4-v2",
   "renderer": "script.module.bobbi.platform/resources/renderer/ce-armhf/libbobbi_liquid_glass.so",
-  "renderer_sha256": "e0cd868509073935a9947bb067ad74d6c66f668d386ed44f42c126363283a63b",
-  "renderer_bytes": 91916,
+  "renderer_sha256": "f7a4367e9b6dfc2db8c0b8386aea0363ce4319d0a6249a78fbddfdf6b35d68d7",
+  "renderer_bytes": 92008,
   "required_addons": [
     "skin.bobbi.cinema",
     "plugin.video.bobbi",

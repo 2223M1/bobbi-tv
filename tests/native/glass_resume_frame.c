@@ -247,9 +247,26 @@ static int draw_frame(EGLDisplay display, EGLSurface surface, const char *phase)
     fflush(stdout);
     return drawn;
 }
+static GLuint background_program(const char *fragment) {
+    return link_program_2attr(
+        "#version 100\nattribute vec2 m_attrpos; void main() {"
+        "gl_Position = vec4(m_attrpos.x/159.5-1.0, 1.0-m_attrpos.y/119.5, 0.0, 1.0);}",
+        fragment, "m_attrpos", "a_uv");
+}
+
+static void draw_background(GLuint program, GLint location, float r, float g, float b, float a) {
+    static const float bg_quad[][2] = {{0, 0}, {320, 0}, {0, 240}, {320, 240}};
+    static const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
+    glUseProgram(program);
+    glUniform4f(location, r, g, b, a);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, bg_quad);
+    glEnableVertexAttribArray(0);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
+    glUseProgram(0);
+}
+
 static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char *phase,
                              float r, float g, float b, float a, unsigned char out_center[4]) {
-    static const float bg_quad[][2] = {{0, 0}, {320, 0}, {0, 240}, {320, 240}};
     static const float quad[][2] = {{60, 40}, {260, 40}, {60, 200}, {260, 200}};
     static const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -258,12 +275,7 @@ static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char 
      * changes color or opacity. */
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, test_base);
-    glUseProgram(test_bg_program);
-    glUniform4f(test_bg_unicol_loc, r, g, b, a);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, bg_quad);
-    glEnableVertexAttribArray(0);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, indices);
-    glUseProgram(0);
+    draw_background(test_bg_program, test_bg_unicol_loc, r, g, b, a);
     /* Barrier capture + glass draw in CGUITextureGLES::Begin/End order. */
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, test_barrier);
@@ -405,6 +417,69 @@ static void test_marker_trace(FILE *trace) {
     stop_swap_trace();
 }
 
+static PFN_glGetUniformLocation original_uniform;
+static unsigned unicol_queries;
+
+static GLint count_unicol(GLuint program, const GLchar *name) {
+    if (!strcmp(name, "m_unicol")) ++unicol_queries;
+    return original_uniform(program, name);
+}
+
+static void test_shared_uniform(EGLDisplay display, EGLSurface surface) {
+    /* Reuse Kodi's original location after switching to a shared context.
+     * Only an actual change may cause another blur. No caller re-query. */
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+    unsigned char pixel[3][4];
+    for (int i = 0; i < 3; ++i) {
+        uint64_t runs = g_stats.blurRuns, hits = g_stats.blurCacheHits;
+        test_now += 16666667;
+        assert(draw_tinted_frame(display, surface, "shared-fade", .9f, .1f, .1f,
+                                 i ? 4.f/9 : 1.f/9, pixel[i]));
+        assert(g_stats.blurRuns == runs + (i != 2));
+        assert(g_stats.blurCacheHits == hits + (i == 2));
+    }
+    assert(pixel[1][0] > pixel[0][0] + 30 && !memcmp(pixel[1], pixel[2], 4));
+    assert(unicol_queries == 1);
+    glDisable(GL_BLEND);
+}
+
+static void test_unrelated_uniform(EGLDisplay display, EGLConfig config, EGLSurface surface,
+                                   EGLContext context) {
+    /* A temporary detach preserves the program binding and known location. */
+    glUseProgram(test_bg_program);
+    assert(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+    assert(eglMakeCurrent(display, surface, surface, context));
+    glUniform4f(test_bg_unicol_loc, .2f, .2f, .2f, .5f);
+    assert(tls_unicol[3] == .5f && unicol_queries == 1);
+    glUseProgram(0);
+    EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, g_gpu.isGles3 ? 3 : 2, EGL_NONE};
+    EGLContext other = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+    assert(other != EGL_NO_CONTEXT && eglMakeCurrent(display, surface, surface, other));
+    /* Repeat the two links in Mesa's fresh namespace to collide with the old
+     * program and location, but this vec4 has a completely different name. */
+    const char *fragment = "#version 100\nprecision mediump float; uniform vec4 unrelated;"
+                           "void main(){gl_FragColor=unrelated;}";
+    assert(background_program(fragment));
+    GLuint program = background_program(fragment);
+    GLint location = glGetUniformLocation(program, "unrelated");
+    assert(program == test_bg_program && location == test_bg_unicol_loc);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(program);
+    glUniform4f(-1, .2f, .2f, .2f, .2f);
+    assert(unicol_queries == 1);
+    for (int i = 0; i < 2; ++i) {
+        clear_backdrop(0);
+        draw_background(program, location, .1f, .2f, .3f, .4f);
+        assert(tls_scene[0].untracked && tls_unicol[3] == 1.f);
+        assert(unicol_queries == 2 && glGetError() == GL_NO_ERROR);
+    }
+    real_glGetUniformLocation = original_uniform;
+    assert(eglMakeCurrent(display, surface, surface, context));
+    assert(eglDestroyContext(display, other));
+}
+
 static void test_backdrop_identity(EGLDisplay display, EGLConfig config, EGLSurface surface,
                                    EGLContext context) {
     BobbiTag barrier = {.kind = TAG_BARRIER, .slot = 7};
@@ -415,6 +490,8 @@ static void test_backdrop_identity(EGLDisplay display, EGLConfig config, EGLSurf
     register_tag(test_diffuse, &glass);
     glViewport(0, 0, 320, 240);
     glDisable(GL_BLEND);
+    test_shared_uniform(display, surface);
+    test_unrelated_uniform(display, config, surface, context);
     FILE *trace = start_swap_trace("markers");
     clear_backdrop(0);
     Frame red = present_frame(display, surface, "clear-red", COMPLETE);
@@ -836,8 +913,6 @@ static void test_lens_state(EGLDisplay display, EGLSurface surface, GLuint progr
     assert(eglSwapBuffers(display, surface));
 }
 
-static PFN_glGetUniformLocation original_uniform;
-
 static GLint no_frost_texel(GLuint program, const GLchar *name) {
     return strcmp(name, "u_frostTexel") == 0 ? -1 : original_uniform(program, name);
 }
@@ -1118,15 +1193,14 @@ int main(int argc, char **argv) {
         "#version 100\nprecision mediump float; void main(){gl_FragColor=vec4(.12,.14,.16,1.0);}",
         "a_pos", "a_uv");
     assert(test_program);
-    test_bg_program = link_program_2attr(
-        "#version 100\nattribute vec2 m_attrpos; void main() {"
-        "gl_Position = vec4(m_attrpos.x/159.5-1.0, 1.0-m_attrpos.y/119.5, 0.0, 1.0);}",
-        "#version 100\nprecision mediump float; uniform vec4 m_unicol; void main(){gl_FragColor=m_unicol;}",
-        "m_attrpos", "a_uv");
+    test_bg_program = background_program(
+        "#version 100\nprecision mediump float; uniform vec4 m_unicol; void main(){gl_FragColor=m_unicol;}");
     assert(test_bg_program);
     assert(glGetAttribLocation(test_bg_program, "m_attrpos") == 0);
     test_bg_unicol_loc = glGetUniformLocation(test_bg_program, "m_unicol");
     assert(test_bg_unicol_loc >= 0);
+    original_uniform = real_glGetUniformLocation;
+    real_glGetUniformLocation = count_unicol;
     test_base = make_rgba_tex(16, 4);
     test_barrier = make_rgba_tex(16, 4);
     test_diffuse = make_rgba_tex(16, 4);
@@ -1333,6 +1407,7 @@ int main(int argc, char **argv) {
     }
     /* Keep the caller's program and textures, switch EGL context and reuse
      * the very same surface. Only the GPU caches should be reset. */
+    assert(unicol_queries == 0);
     EGLContext next = eglCreateContext(display, config, context, version);
     assert(next != EGL_NO_CONTEXT && next != context);
     glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);

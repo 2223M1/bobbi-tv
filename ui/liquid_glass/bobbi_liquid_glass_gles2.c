@@ -508,6 +508,7 @@ typedef struct {
 #define MAX_PROGS 64
 static ProgInfo g_progs[MAX_PROGS];
 static int g_progCount = 0;
+static EGLContext g_progCtx;
 
 static ProgInfo* get_prog_info(GLuint prog, int create)
 {
@@ -609,6 +610,7 @@ static __thread float tls_model[16] = {
 };
 static __thread int tls_hasMatrix = 0;
 static __thread float tls_unicol[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static __thread int tls_untrackedColor;
 static __thread float tls_depth = 0.0f;
 
 #define NUM_ROI_PRESETS 5
@@ -1398,10 +1400,13 @@ static int ensure_gpu_programs_locked(void)
         g_gpu.blitSupported = 0;
         g_gpu.blitVerifiedFbo = -1;
         g_gpu.programsReady = 0;
-        g_progCount = 0;
+        /* A hooked switch already discarded the old locations before any
+         * caller draws. Keep the ones learned in the new context. */
+        if (!ctxChanged || curCtx != g_progCtx)
+            g_progCount = 0;
         g_uboCount = 0;
     }
-    g_gpu.ctx = curCtx;
+    g_gpu.ctx = g_progCtx = curCtx;
 
     if (g_gpu.programsReady)
         return 1;
@@ -2416,20 +2421,22 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar* const* string, c
     real_glShaderSource(shader, count, string, length);
 }
 
+static void track_program(GLuint program)
+{
+    tls_curProg = program;
+    tls_glassDiffuseThisDraw = 0;
+    tls_untrackedColor = 0;
+    if (program != 0) {
+        tls_unicol[0] = tls_unicol[1] = tls_unicol[2] = tls_unicol[3] = 1.0f;
+        get_prog_info(program, 1);
+    }
+}
+
 void glUseProgram(GLuint program)
 {
     ensure_symbols();
-    if (g_hookActive && !tls_inInternalPass) {
-        tls_curProg = program;
-        tls_glassDiffuseThisDraw = 0;
-        if (program != 0) {
-            tls_unicol[0] = 1.0f;
-            tls_unicol[1] = 1.0f;
-            tls_unicol[2] = 1.0f;
-            tls_unicol[3] = 1.0f;
-            get_prog_info(program, 1);
-        }
-    }
+    if (g_hookActive && !tls_inInternalPass)
+        track_program(program);
     real_glUseProgram(program);
 }
 
@@ -2464,9 +2471,16 @@ GLint glGetUniformLocation(GLuint program, const GLchar* name)
 void glUniform4f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3)
 {
     ensure_symbols();
-    if (g_hookActive && !tls_inInternalPass && tls_curProg != 0) {
-        ProgInfo* p = get_prog_info(tls_curProg, 0);
-        if (p && location == p->locUniCol) {
+    if (g_hookActive && !tls_inInternalPass && tls_curProg != 0 && location >= 0) {
+        ProgInfo* p = get_prog_info(tls_curProg, 1);
+        /* Kodi can keep a shared program and its location across a reset.
+         * Resolve once, including a negative result. Never guess by index. */
+        if (p && p->locUniCol == -2)
+            p->locUniCol = real_glGetUniformLocation(tls_curProg, "m_unicol");
+        if (!p || p->locUniCol < 0) {
+            tls_untrackedColor = 1;
+        } else if (location == p->locUniCol) {
+            tls_untrackedColor = 0;
             tls_unicol[0] = v0;
             tls_unicol[1] = v1;
             tls_unicol[2] = v2;
@@ -2805,7 +2819,7 @@ static int fold_scene_rect(SceneRect area, uint64_t geometry, uint64_t textures,
 
 static void fold_scene_draw_hashes(GLenum mode, GLsizei count, GLenum idxType, const void* indices)
 {
-    if (count <= 0 || (tls_blendOn && tls_unicol[3] < 0.002f))
+    if (count <= 0 || (tls_blendOn && tls_unicol[3] < 0.002f && !tls_untrackedColor))
         return;
     SceneRect raw;
     if (!indices || !extract_quad_bounds(count, idxType, indices,
@@ -2859,7 +2873,8 @@ static void fold_scene_draw_hashes(GLenum mode, GLsizei count, GLenum idxType, c
     fnv1a_f32(&geom, raw.y1);
     int opaque = !tls_blendOn && mode == GL_TRIANGLES && count == 6 &&
                  !tls_model[1] && !tls_model[4];
-    fold_scene_rect(area, geom, tex, opaque ? OPAQUE_DRAW : BLENDED_DRAW, tls_depthOn);
+    fold_scene_rect(area, geom, tex, opaque ? OPAQUE_DRAW : BLENDED_DRAW,
+                    tls_depthOn || tls_untrackedColor);
 }
 
 void glClearColor(GLfloat r, GLfloat g, GLfloat b, GLfloat a)
@@ -3036,6 +3051,14 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
             /* GL state belongs to the context. Resync only on a real switch,
              * never on routine swaps, draws or repeated binds of the same one. */
             GLint mask[4], target;
+            /* Unrelated contexts may reuse the very same program name. */
+            if (g_progCtx != ctx) {
+                g_progCount = 0;
+                g_progCtx = ctx;
+            }
+            glGetIntegerv(GL_CURRENT_PROGRAM, &target);
+            track_program((GLuint)target);
+            tls_untrackedColor = target != 0;
             glGetIntegerv(GL_COLOR_WRITEMASK, mask);
             tls_partialMask = !mask[0] || !mask[1] || !mask[2] || !mask[3];
             tls_clearKnown = 0;

@@ -278,10 +278,14 @@ def test_guard_hash_and_glass_assets_manifest_are_exact():
     assert update_glass_assets.main(['--check']) == 0
 
 
-def test_ce2276_is_recognized_for_upgrade_but_is_not_the_packaged_renderer(monkeypatch):
-    previous = 'd62d8e32fe0b8f36621a4eb7f8552085ed2575765059b7b036e5aa901666bb1b'
+@pytest.mark.parametrize('previous,digest', [
+    pytest.param('d62d8e32fe0b8f36621a4eb7f8552085ed2575765059b7b036e5aa901666bb1b',
+                 '465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc', id='ce2276'),
+    pytest.param('5b8292d8891d9c63261c81853437091512466a7b0c91c4f6d8f8acf48676a39a',
+                 'e0cd868509073935a9947bb067ad74d6c66f668d386ed44f42c126363283a63b', id='ce2284'),
+])
+def test_previous_renderer_is_recognized_only_for_upgrade(monkeypatch, previous, digest):
     assert units.recognize(gs.OLD_UNITS[previous], None) == (previous, 'opt_in')
-    digest = '465e2ccb13dbfb0082e90f15e3ec1e01366c57784716bd3c878590b29a8c5fbc'
     monkeypatch.setattr(glass_host, 'mapped_renderer_digest', lambda *a, **kw: digest)
     assert glass_host.is_renderer_mapped(None, None, None)
     assert not gs.HostOptics(True).running_packaged_renderer()
