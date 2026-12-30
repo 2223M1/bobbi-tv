@@ -280,11 +280,14 @@ class Accounts:
             raise PanError('PAN_ACCOUNT_CHANGED')
         return source
 
+    def check_retirement(self, expected):
+        """Stopping a stream needs its owner, never a new grant to read bytes."""
+        with closing(self.registry.open(read_only=True)) as store:
+            self._credentials(self._session_source(store, expected))
+
     def session_revoked(self, expected):
-        """A notification can retire an old stream, never authorize a read."""
         try:
-            with closing(self.registry.open(read_only=True)) as store:
-                self._credentials(self._session_source(store, expected))
+            self.check_retirement(expected)
         except (RegistryBusy, OSError, sqlite3.Error):
             return False  # Unknown. The next Range check still needs a fresh grant.
         except (LibraryError, PanError):

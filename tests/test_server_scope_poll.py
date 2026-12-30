@@ -330,6 +330,7 @@ def test_stream_checks_share_a_handle_but_release_each_grant_and_honor_revocatio
         store.db.execute('DELETE FROM sources')
         assert not accounts.session_revoked(selected)  # A pending logout is not committed.
         assert not accounts.is_session_current(selected)  # Nor does an old snapshot authorize new bytes.
+        assert opened[0].execute('PRAGMA query_only').fetchone() == (1,)
         store.db.commit()
         assert accounts.session_revoked(selected) and not accounts.is_session_current(selected)
     finally:
@@ -337,6 +338,22 @@ def test_stream_checks_share_a_handle_but_release_each_grant_and_honor_revocatio
         store.close()
     with pytest.raises(sqlite3.ProgrammingError):
         opened[0].execute('SELECT 1')
+
+
+@pytest.mark.parametrize('migration', ['PRAGMA user_version=2', 'DROP TABLE pan_directories'])
+def test_live_stream_does_not_keep_authority_across_a_schema_change(accounts, migration):
+    store = Registry(accounts.path)
+    try:
+        store.save(server_source())
+        selected = accounts.snapshot('emby')
+        assert accounts.is_session_current(selected)
+        with store.db:
+            store.db.execute(migration)
+        assert not accounts.is_session_current(selected)
+        assert not accounts.registry._reader.db.in_transaction
+    finally:
+        store.close()
+        accounts.registry.close()
 
 
 @pytest.mark.parametrize('journal', ['delete','wal'])

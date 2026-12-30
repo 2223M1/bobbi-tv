@@ -60,6 +60,19 @@ def test_server_switch_is_per_provider_not_per_credential(tmp_path, provider, ot
         pans.close()
 
 
+def test_cancel_before_open_during_another_writer_does_not_revive_the_selection(tmp_path):
+    import sqlite3
+    accounts = Accounts(tmp_path)
+    user = register(accounts, 'jellyfin', 'a')
+    with closing(PanService(tmp_path, AccountManager(tmp_path / 'legacy.json'), servers=accounts)) as pans:
+        with closing(sqlite3.connect(accounts.path)) as writer:
+            writer.execute('BEGIN IMMEDIATE')
+            assert pans.close_stream(user, '1'*32) == dict(cancelled=True)
+            writer.rollback()
+        assert '1'*32 in pans.cancelled_streams
+        assert not pans.streams
+
+
 def test_remove_and_recreate_during_switch_cannot_adopt_replacement(tmp_path):
     accounts = Accounts(tmp_path)
     first = register(accounts, 'jellyfin', 'a')

@@ -140,6 +140,7 @@ class Registry:
                                           uri=True, timeout=eff_timeout, **options)
                 if authorize:
                     self._authorize()
+                    return
             else:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 if not self.path.exists():
@@ -174,8 +175,22 @@ class Registry:
         # reservation before every check, then expose only a read-only handle.
         try:
             self.db.execute('PRAGMA query_only=OFF')
-            self.db.execute('BEGIN IMMEDIATE')
-            self.db.execute('PRAGMA query_only=ON')
+            try:
+                self.db.execute('BEGIN IMMEDIATE')
+            finally:
+                self.db.execute('PRAGMA query_only=ON')
+            # A new writer can migrate the same inode. Check the format on
+            # each grant and only inspect columns again after a schema edit.
+            if self.db.execute('PRAGMA user_version').fetchone() != (1,):
+                raise LibraryError('UNKNOWN_STORAGE_VERSION')
+            revision = self.db.execute('PRAGMA schema_version').fetchone()[0]
+            if revision != getattr(self, '_checked_schema', None):
+                if self._schema()[1]:
+                    raise LibraryError('STORAGE_UNAVAILABLE')
+                self._checked_schema = revision
+        except LibraryError:
+            self.db.rollback()
+            raise
         except sqlite3.Error as error:
             self.db.rollback()
             raise self._storage_error(error) from None

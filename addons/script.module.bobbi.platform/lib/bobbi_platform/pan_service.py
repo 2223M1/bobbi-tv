@@ -923,7 +923,7 @@ class PanService:
         _attempt_id(request)
         with self.lock:
             if expected['provider'] in SERVERS:
-                self.servers.require_session_current(expected)
+                self.servers.check_retirement(expected)
             else:
                 self.accounts.require_current(expected)
             if self.streams is not None:
