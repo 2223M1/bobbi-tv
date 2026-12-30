@@ -22,7 +22,7 @@ def product(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
     monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.core/lib'))
     state = FakeKodiHost(playing=False, paused=False, item=None, url='', position=0., total=100.,
-                            opened=[], subtitles=[], props={}, saved=[], reports=[])
+                            opened=[], subtitles=[], props={}, saved=[], reports=[], switch_checks=[])
     class Player:
         def isPlaying(self): return state.playing
         def isPlayingVideo(self): return state.playing
@@ -41,7 +41,7 @@ def product(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'HistoryWriter', lambda report, profile_root=None: SimpleNamespace(
-        save=lambda data: state.saved.append(data), close=lambda: None))
+        save=lambda data: state.saved.append(data), close=lambda: None, trim_after_switch=state.switch_checks.append))
     account = {'account_id': '', 'authenticated': False, 'epoch': 0}
     def require(value, authenticated=False):
         if value != account: raise ValueError('STALE_ACCOUNT')
@@ -145,12 +145,12 @@ def test_picker_stops_only_the_attached_video_once_before_resolving(product, mon
     actor.seek_gates = []
     assert state.saved[-1]['terminal_reason'] == 'SUPERSEDED'
     assert not state.saved[-1]['completed']
-    if expected:
-        actor.player.onPlayBackStopped()
-        state.playing = False
-        actor.tick()
-        assert actor.session.current_request(select['request_id'])
-        assert commands == expected
+    actor.player.onPlayBackStopped()
+    state.playing = False
+    actor.tick()
+    assert actor.session.current_request(select['request_id'])
+    assert commands == expected
+    assert len(state.switch_checks) == int(case == 'replace')
 
 
 def test_actual_item_binds_subtitle_then_observed_eof_opens_exact_next(product, monkeypatch):

@@ -1,7 +1,10 @@
 """Return unused heap pages after large playback bursts on CoreELEC."""
 from pathlib import Path
+from threading import Lock
 
 from .environment import coreelec
+
+_checking = Lock()
 
 
 def _anonymous_kib():
@@ -24,7 +27,7 @@ def _release_pages():
 
 
 class IdleHeap:
-    """Checked by the existing Home worker, never by the player or GUI thread."""
+    """Check from a background worker, never on the player or GUI thread."""
     # On AM6B+ two short starts took a 70–110 MiB working set past 150 MiB.
     # Waiting for a third can miss the next idle window between plays.
     HIGH_KIB = 144 * 1024
@@ -36,7 +39,8 @@ class IdleHeap:
         self.threshold = self.HIGH_KIB if coreelec() else None
 
     def check(self, idle):
-        if self.threshold is None:
+        # A switch can briefly expose Home. Neither worker waits for the other.
+        if self.threshold is None or not _checking.acquire(blocking=False):
             return
         try:
             current = _anonymous_kib()
@@ -52,3 +56,12 @@ class IdleHeap:
             self.threshold = max(self.HIGH_KIB, _anonymous_kib() + self.GROWTH_KIB)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
             self.threshold = None  # Optional on hosts without procfs or this allocator.
+        finally:
+            _checking.release()
+
+
+class SwitchHeap(IdleHeap):
+    # CE2279: 575–589 MiB RSS throughout a 24 s gap, ~165 MiB outside
+    # anonymous memory during 4K playback. Reserve this earlier check for
+    # large bursts, well above the ~140 MiB anonymous post-stop baseline.
+    HIGH_KIB = 256 * 1024

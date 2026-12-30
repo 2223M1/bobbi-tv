@@ -28,6 +28,7 @@ class HistoryWriter:
         self.started = False
         self.ready = Event()
         self.home_history_changed = None
+        self._switch_idle = None
 
     def save(self, data):
         """True means admitted, not durable. Only saturation coalesces reports."""
@@ -75,16 +76,41 @@ class HistoryWriter:
         except Exception:
             self.diagnostic_failures += 1
 
+    def trim_after_switch(self, idle):
+        # Never wait behind history, start a writer or consume a history slot.
+        if not self.admission.acquire(blocking=False):
+            return
+        try:
+            if self.started and not self.done.is_set():
+                self._switch_idle = idle
+                self.ready.set()
+        finally:
+            self.admission.release()
+
     def run(self):
         self._database = None
+        heap = None
         while True:
             self.ready.wait()
             with self.admission:
-                if self.queue.empty():
+                empty = self.queue.empty()
+                if empty:
                     if self.done.is_set():
                         return
                     self.ready.clear()
-                    continue
+                    idle, self._switch_idle = self._switch_idle, None
+            if empty:
+                if idle is not None:
+                    try:
+                        if heap is None:
+                            from bobbi_platform.ce_memory import SwitchHeap
+                            heap = SwitchHeap()
+                        heap.check(idle)
+                    except Exception:
+                        self.diagnose('SWITCH_HEAP_UNAVAILABLE')
+                    finally:
+                        del idle  # Do not hold the old selection while waiting.
+                continue
             # Only one consumer. Producers can still coalesce with the indexed
             # job between queue removal and the first write.
             self._drain(self.queue.get_nowait())
@@ -145,6 +171,7 @@ class HistoryWriter:
             # A wakeup is not a data job. If Kodi ends an idle worker during a
             # profile switch, there must be no phantom work holding its lease.
             self.done.set()
+            self._switch_idle = None
             self.ready.set()
         if self.started:
             self.worker.join()
@@ -746,9 +773,24 @@ class StandardPlayback:
                     and request_id(self.player) == self.bound and self.host.check_profile()):
                 # Kodi 21 queues this RPC. Player.stop() blocks the
                 # selection call while Kodi drains the decoder and audio sink.
-                rpc('Player.Stop', {'playerid': 1})
+                if rpc('Player.Stop', {'playerid': 1}) == 'OK':
+                    self.session.current['replacing_video'] = (self.bound, self.bound_epoch, self.av_generation)
         except (AttributeError, RuntimeError, ValueError, OSError):
             self.host.report('REPLACED_VIDEO_STOP_UNCONFIRMED')  # Never resend a late stop.
+
+    def _switch_idle(self, row):
+        generation = row.pop('switch_stopped')
+        if row['state'] != 'selected':
+            return
+
+        def idle():
+            # The last history write may have outlived the entire gap. Recheck
+            # after reading procfs and before touching the process allocator.
+            return (not self.closed and not self.host.stopping.is_set() and self.host.check_profile()
+                    and not self.player.isPlaying() and self.av_generation == generation
+                    and self.session.current is row and not row['cancel'].is_set() and row['state'] == 'selected')
+
+        self.history.trim_after_switch(idle)
 
     def _publish_next_summary(self):
         try:
@@ -979,6 +1021,10 @@ class StandardPlayback:
                 request, kind = queued
                 epoch = 0
             row = self.session.current
+            if (kind == 'STOPPED' and row and 'replacing_video' in row
+                    and row['replacing_video'] == (request, epoch, self.av_generation)):
+                del row['replacing_video']
+                row['switch_stopped'] = self.av_generation
             if kind == 'STOPPED' and row and not request:
                 # Before the first matched sample there is no bound request.
                 # A possible user stop can suppress a prompt, never start one.
@@ -1066,6 +1112,8 @@ class StandardPlayback:
                 row['start_failure'] = streams.failed_start(row['account'], selection, row['data']['url'])
         self.session.tick(playing=playing)
         row = self.session.current
+        if not playing and row and 'switch_stopped' in row:
+            self._switch_idle(row)
         if row and row.get('picker') and row['state'] in ('ended', 'retired'):
             from lib.utils.player.next_source_picker import offer
             try:
