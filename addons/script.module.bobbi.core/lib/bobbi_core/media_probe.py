@@ -140,8 +140,11 @@ class _HeaderRanges:
     Keep at most one small window per provider request. No reuse between
     files, accounts or probes. All network reads go through RangeBudget.
     """
-    def __init__(self, budget):
+    def __init__(self, budget, *, lower=0, upper=None, prefetch_limit=None):
         self.budget = budget
+        self.lower = lower
+        self.upper = budget.size if upper is None else upper
+        self.prefetch_limit = prefetch_limit
         self.windows = []
 
     def __getattr__(self, key):
@@ -151,8 +154,11 @@ class _HeaderRanges:
         self.guard()
         if not 0 <= start <= end < self.size:
             raise ProbeError('RANGE_OUTSIDE_FILE')
+        if start < self.lower or end >= self.upper:
+            yield from self.budget.chunks(start, end)
+            return
         while start <= end:
-            limit = self.size
+            limit = self.upper
             for offset, data in self.windows:
                 if offset <= start < offset + len(data):
                     part = data[start - offset:end + 1 - offset]
@@ -162,7 +168,10 @@ class _HeaderRanges:
                 if offset > start:
                     limit = min(limit, offset)
             else:
-                length = min(limit - start, 65536, max(16384, end + 1 - start))
+                window = 16384
+                if self.prefetch_limit is not None:
+                    window = min(window, self.prefetch_limit - self.count)
+                length = min(limit - start, 65536, max(window, end + 1 - start))
                 data = b''.join(self.budget.chunks(start, start + length - 1))
                 if len(data) != length:
                     raise ProbeError('TRUNCATED_RANGE')

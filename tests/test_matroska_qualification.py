@@ -141,6 +141,91 @@ class Sparse:
         return media.RangeBudget(self.size,self.read,cancelled)
 
 
+def ass_entry(number=7, size=190082, codec=b'S_TEXT/ASS', kind=17, extra=b''):
+    # Deliberately put the type and codec after the private data.
+    return elem(0xae, integer(0xd7, number) + elem(0x63a2, bytes(size))
+                + integer(0x83, kind) + elem(0x86, codec) + extra)
+
+
+@pytest.mark.parametrize('binary', [None, 'configured'])
+def test_large_ass_private_headers_leave_only_bounded_qualification_reads(monkeypatch, binary):
+    # Synthetic eight-track layout with the observed Tracks, ASS private and
+    # attachment sizes. No real scripts, audio, pictures or attachment data.
+    monkeypatch.setattr(media, '_probe', lambda *a, **kw: pytest.fail('unexpected demux'))
+    tracks = (track() + audio_track(codec=b'A_FLAC') + audio_track(3, b'A_AAC')
+              + audio_track(4, b'A_AAC') + ass_entry(5, 1926) + ass_entry(6, 1309)
+              + ass_entry() + ass_entry(8, 217856))
+    tracks += elem(0xec, bytes(412073 - len(tracks) - 3))
+    assert len(tracks) == 412073
+    metadata = (elem(mkv.SEEKHEAD, elem(0xec, bytes(97))) + elem(0xec, bytes(3992))
+                + info() + elem(mkv.TRACKS, tracks) + elem(0xec, bytes(1262)))
+    source = Sparse(metadata=metadata, attachments=25362841, cluster_bytes=4744329824,
+                    tail=elem(0xec, bytes(101)))
+    calls = []
+
+    def read(start, end):
+        calls.append((start, end))
+        for offset, data in source.pieces:
+            if offset <= start < offset + len(data):
+                if binary:
+                    assert end < offset + len(data)
+                yield data[start-offset:end-offset+1].ljust(end-start+1, b'\0')
+                return
+        pytest.fail('Downloaded attachment or cluster')
+
+    result = media.qualification_probe(binary, source.size, read)
+    assert result['method'] == 'matroska_container_header' and result['duration'] == 1500
+    assert result['attachments_bytes'] == 25362841 and result['chapters_checked']
+    assert result['streams'][0]['codec_name'] == 'h264'
+    assert all(s['codec_type'] in ('video', 'audio') for s in result['streams'])
+    assert result['requests'] == len(calls) < 24
+    assert result['read_bytes'] == sum(end-start+1 for start, end in calls) < 128 * 1024
+
+
+@pytest.mark.parametrize('entry', [
+    ass_entry(kind=2), ass_entry(codec=b'S_TEXT/UTF8'), ass_entry(codec=b''),
+    ass_entry(extra=elem(0x63a2)), ass_entry(extra=integer(0x83, 17)),
+    ass_entry(extra=elem(0x6d80, elem(0x6240, elem(0x5035)))),
+    ass_entry(extra=elem(0x23314f)), ass_entry(extra=elem(0xec, bytes(65536))),
+    ass_entry(extra=head(0x536e, 100)), ass_entry(number=1),
+    elem(0xae, integer(0xd7, 7) + elem(0x63a2, bytes(90000))),
+    elem(0xae, integer(0xd7, 7) + integer(0x83, 17) + elem(0x86, b'S_TEXT/ASS')
+         + head(0x63a2, 100000) + bytes(90000)),
+], ids=lambda entry: 'bytes-' + str(len(entry)))
+def test_sparse_tracks_still_reject_ambiguous_or_oversized_fields(entry):
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + entry))
+    with pytest.raises(mkv.UnsupportedLayout) as raised:
+        mkv.inspect_headers(source.budget(), 1)
+    assert raised.value.stage == 'tracks'
+
+
+def test_sparse_tracks_provider_failure_is_terminal(monkeypatch):
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + ass_entry()))
+    monkeypatch.setattr(media, '_probe', lambda *a, **kw: pytest.fail('retried provider fault'))
+
+    def read(start, end):
+        if 190000 < start < source.font[0]:
+            raise media.ProbeError('EXACT_RANGE_UNAVAILABLE')
+        yield from source.read(start, end)
+
+    with pytest.raises(media.ProbeError, match='EXACT_RANGE_UNAVAILABLE'):
+        media.qualification_probe('configured', source.size, read)
+
+
+def test_sparse_tracks_prefetch_respects_original_soft_scan_limit(monkeypatch):
+    scripts = b''.join(ass_entry(number) for number in range(2, 10))
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + scripts))
+
+    def fallback(*args, **kwargs):
+        budget = kwargs['budget']
+        assert 0 < budget.count == sum(end-start+1 for start, end in source.calls) <= 128 * 1024
+        assert budget.requests == len(source.calls) <= 24
+        return {'fallback': True}
+
+    monkeypatch.setattr(media, '_probe', fallback)
+    assert media.qualification_probe('configured', source.size, source.read) == {'fallback': True}
+
+
 @pytest.mark.parametrize('unknown',[False,True])
 def test_complete_prefix_actual_chapters_skips_large_attachment_and_emits_only_real_facts(unknown):
     source=Sparse(unknown=unknown)

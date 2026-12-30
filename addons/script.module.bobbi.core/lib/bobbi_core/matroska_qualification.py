@@ -18,6 +18,8 @@ EBML, SEGMENT, CLUSTER = 0x1a45dfa3, 0x18538067, 0x1f43b675
 INFO, TRACKS, ATTACHMENTS, CHAPTERS = 0x1549a966, 0x1654ae6b, 0x1941a469, 0x1043a770
 SEEKHEAD, CUES, TAGS = 0x114d9b74, 0x1c53bb6b, 0x1254c367
 SKIP = {0xec, 0xbf}  # Void / CRC, not timing or track declarations.
+SCAN_BYTES = 128 * 1024
+TRACK_BYTES = 64 * 1024
 CODECS = {'V_MPEG4/ISO/AVC':'h264', 'V_MPEGH/ISO/HEVC':'hevc', 'V_AV1':'av1',
           'V_VP9':'vp9', 'V_VP8':'vp8', 'V_MPEG2':'mpeg2video', 'V_FFV1':'ffv1'}
 AUDIO_CODECS = {b'A_AAC': 'aac', b'A_AC3': 'ac3', b'A_EAC3': 'eac3', b'A_DTS': 'dts',
@@ -84,7 +86,7 @@ class Headers:
         self.budget.guard()  # Real cancellation/deadline is terminal, not soft fallback.
         if (self.budget.requests-self.initial_requests>=24
                 or self.budget.clock()-self.initial_time>=8
-                or self.budget.count-self.initial_bytes+size>128*1024):
+                or self.budget.count-self.initial_bytes+size>SCAN_BYTES):
             unsupported('PREFIX_SCAN_LIMIT')
         if size <= 0 or start < 0 or start+size > self.budget.size:
             unsupported()
@@ -131,15 +133,18 @@ class Headers:
         self.metadata_bytes+=size
         return self.read(payload,size) if size else b''
 
+    def count_element(self):
+        self.budget.guard()
+        self.elements += 1
+        if self.elements > self.element_limit:
+            unsupported()
+
     def children(self, data, depth=0):
         if depth > 8:
             unsupported()
         offset=0
         while offset<len(data):
-            self.budget.guard()
-            self.elements+=1
-            if self.elements>self.element_limit:
-                unsupported()
+            self.count_element()
             ident,width,_=vint(data,offset,4,True)
             self.last_element=ident
             size,size_width,unknown=vint(data,offset+width,8)
@@ -220,10 +225,38 @@ class Headers:
             return stream, fields
         return None
 
+    def sparse_tracks(self, start, end):
+        # Large ASS scripts can dominate Tracks. Walk only the two outer
+        # levels by offset. Keep the usual 64 KiB limit on everything except
+        # the opaque private bytes of a confirmed ASS subtitle.
+        initial = self.metadata_bytes
+
+        def items(at, bound, entry=False):
+            while at < bound:
+                self.count_element()
+                key, payload, upper = self.header(at, bound)
+                nested = not entry and key == 0xae
+                omitted = entry and key == 0x63a2 and upper - payload > TRACK_BYTES
+                self.metadata_bytes += (payload if nested or omitted else upper) - at
+                if self.metadata_bytes - initial > TRACK_BYTES or self.metadata_bytes > 192 * 1024:
+                    unsupported()
+                if nested:
+                    yield key, items(payload, upper, True)
+                elif omitted:
+                    yield key, None
+                else:
+                    yield key, self.read(payload, upper - payload) if upper > payload else b''
+                at = upper
+
+        return self.track_entries(items(start, end))
+
     def tracks(self,data):
+        return self.track_entries((ident, self.children(entry, 1)) for ident, entry in self.children(data))
+
+    def track_entries(self, entries):
         videos, audio, numbers=[],[],set()
         count=0
-        for ident,entry in self.children(data):
+        for ident,fields in entries:
             if ident in SKIP: continue
             if ident!=0xae:
                 unsupported()
@@ -231,7 +264,7 @@ class Headers:
             if count>128:
                 unsupported()
             values={}
-            for key,value in self.children(entry,1):
+            for key,value in fields:
                 if key in SKIP: continue
                 if key not in TRACK_FIELDS and key!=0x6d80 and not (self.native and key==0x41e4):
                     unsupported('TRACK_FIELD_UNSUPPORTED')
@@ -256,6 +289,11 @@ class Headers:
                 self.last_element=0xae
                 unsupported('TRACK_FIELD_REQUIRED')
             number,kind=uint(values[0xd7]),uint(values[0x83])
+            # CodecID and TrackType may follow CodecPrivate. Check them only
+            # after duplicate fields and the rest of this entry were parsed.
+            if values.get(0x63a2, b'') is None and (kind != 17 or values.get(0x86) != b'S_TEXT/ASS'):
+                self.last_element = 0x63a2
+                unsupported('TRACK_FIELD_UNSUPPORTED')
             if not 0<number<2**63 or number in numbers or not 1<=kind<=254:
                 unsupported()
             numbers.add(number)
@@ -458,6 +496,16 @@ class Headers:
         if INFO not in metadata or TRACKS not in metadata or attachments<self.minimum_attachments:
             self.stage='required_headers'
             unsupported()
+        track_start, track_end = metadata[TRACKS]
+        sparse = track_end - track_start > TRACK_BYTES
+        if sparse:
+            # The configured bridge normally reads exact element ranges. Share
+            # adjacent fields here, but never prefetch into an attachment.
+            from bobbi_core.media_probe import _HeaderRanges
+            if not isinstance(self.budget, _HeaderRanges):
+                prior = any(at < track_start for at in covered.get(ATTACHMENTS, ()))
+                self.budget = _HeaderRanges(self.budget, lower=track_start if prior else segment,
+                                            upper=track_end, prefetch_limit=self.initial_bytes + SCAN_BYTES)
         self.stage='seekhead'
         for start,upper in seekheads:
             advertised.extend(self.seeks(self.body(start,upper,8192)))
@@ -473,7 +521,10 @@ class Headers:
         self.stage='info'
         duration=self.info(self.body(*metadata[INFO],8192))
         self.stage='tracks'
-        streams=self.tracks(self.body(*metadata[TRACKS],65536))
+        if sparse:
+            streams = self.sparse_tracks(track_start, track_end)
+        else:
+            streams = self.tracks(self.body(track_start, track_end, TRACK_BYTES))
         if CHAPTERS in metadata:
             self.stage='chapters'
             self.chapters(self.body(*metadata[CHAPTERS],65536))
