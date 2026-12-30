@@ -362,12 +362,37 @@ def test_transport_can_arrive_before_the_pause_owner_wakes(episodes, monkeypatch
     view.osd.process()
     expected = [(e.session.current.request_id, direction)] if case in ('open', 'reopen_tap') else []
     assert calls == expected and not view.actions
-    if case in ('stop', 'new_av'):
+    if case == 'stop':
         assert K.TRANSPORT_SCOPE not in e.props
+    if case == 'new_av':
+        assert e.props[K.TRANSPORT_SCOPE] == e.props[K.TAP_SCOPE] != seed
+        view.notify('Other.Bobbi' + key + seed)
+        assert not calls
+
+
+@pytest.mark.parametrize('repeat', [1, 9, 10, 11, 24])
+def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monkeypatch, repeat):
+    e = episodes
+    e.manual('c', tv_data=dict(season=1, episode=12))
+    e.move(600)
+    view, calls = e.view, []
+    monkeypatch.setattr(e.session, 'change_episode', lambda request, step: calls.append(step))
+    view.active.add('videoosd')
+    seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
+    notify = lambda command: view.osd.notify('bobbi.osd', 'Other.Bobbi' + command)
+    notify('Refresh')
+    for _ in range(repeat):
+        notify('Tap.transport_previous.' + seed)
+    notify('Hide')
+    notify('Refresh')
+    notify('Tap.transport_next.' + seed)
+    assert len(view.osd.events) <= 12
+    view.osd.process()
+    assert calls == [1]
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
-@pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'stop', 'disabled', 'duplicate', 'track',
+@pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'closing', 'closing_item', 'stop', 'disabled', 'duplicate', 'track',
                                   'account', 'item_failed', 'lost_reply', 'late_end', 'idle', 'monitor'])
 def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, monkeypatch, direction, case):
     from bobbi_platform import kodi
@@ -397,8 +422,20 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
     def fail(*a):
         raise RuntimeError('before sending')
 
+    def close_osd():
+        # The native top dialog remains 12901 until WindowClose has finished.
+        monkeypatch.setattr(e.view.osd.gui, 'getCurrentWindowDialogId', lambda: 12901)
+        e.view.active.clear()
+
     if case == 'item_failed':
         monkeypatch.setattr(kodi, 'make_item', fail)
+    elif case == 'closing_item':
+        make = kodi.make_item
+        def close_after_build(*args):
+            item = make(*args)
+            close_osd()
+            return item
+        monkeypatch.setattr(kodi, 'make_item', close_after_build)
     elif case == 'lost_reply':
         player = sys.modules['xbmc'].Player
         send = player.play
@@ -421,6 +458,8 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
             e.actor.tick()
         elif case == 'back':
             e.view.notify('Other.BobbiHide')
+        elif case == 'closing':
+            close_osd()
         elif case == 'account':
             e.actor.host.accounts.is_current = lambda _: False
         elif case in ('stop', 'late_end', 'idle', 'monitor'):
@@ -444,9 +483,11 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
         e.actor.tick()
         e.view.osd.process()
     assert call == [direction] and K.PREPARING not in e.props
-    if case in ('back', 'stop', 'account', 'item_failed'):
+    if case in ('back', 'closing', 'closing_item', 'stop', 'account', 'item_failed'):
         assert len(e.state.opened) == before and e.session.current is source
-        if case in ('item_failed', 'back'):
+        if case.startswith('closing'):
+            assert not e.view.notices
+        if case in ('item_failed', 'back', 'closing', 'closing_item'):
             assert source.state == 'playing' and not source.cancel.is_set()
         return
     assert len(e.state.opened) == before + 1

@@ -1041,6 +1041,25 @@ def test_skip_intro_preference_is_checked_before_display_and_again_at_tap(pad):
     assert not pad.actions
 
 
+@pytest.mark.parametrize('event', ['Player.OnAVStart', 'Player.OnStop', 'reopen'])
+def test_onload_and_refresh_can_be_separated_by_an_owner_turn(pad, event):
+    pad.active.add('videoosd')
+    seed = pad.props[K.TRANSPORT_SCOPE] = pad.props[K.NEXT_SCOPE]
+    if event == 'reopen':
+        pad.notify('Other.BobbiRefresh')
+        pad.props.pop(K.TAP_SCOPE)
+        pad.osd.notify('bobbi.osd', 'Other.BobbiHide')
+    else:
+        pad.notify(event, 'xbmc')
+    pad.notify('Other.BobbiRefresh')
+    ticket = pad.props[K.TRANSPORT_SCOPE]
+    assert ticket == pad.props[K.TAP_SCOPE] != seed
+    pad.notify('Other.BobbiTap.transport_next.' + seed)
+    assert not pad.actions
+    pad.notify('Other.BobbiTap.transport_next.' + ticket)
+    assert [action for action, _ in pad.actions] == ['Player.Seek']
+
+
 def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
     # Kodi can deliver both announcements in one owner wait. The unconsumed
     # token belongs to the new popup. An older active visit must still retire.

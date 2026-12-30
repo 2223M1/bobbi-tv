@@ -1058,7 +1058,10 @@ class StandardPlayback:
                     or self.closed or not session.accounts.is_current(child.account)):
                 return False
             if require_current:
-                require_current()
+                try:
+                    require_current()
+                except (AttributeError, OSError, RuntimeError, ValueError):
+                    return False  # Back during ListItem construction is a cancellation.
             elif self.player.isPlaying() or not direction and not session.next_policy(False):
                 return False
             # Kodi can pump callbacks during ListItem construction. Reconcile

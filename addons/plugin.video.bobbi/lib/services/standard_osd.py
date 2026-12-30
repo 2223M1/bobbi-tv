@@ -166,9 +166,17 @@ class StockOSD:
               and (self.info.video or self.video and (self.scope or self.tracks))):
             if len(self.events) < 12 and 'signal' not in self.events:
                 self.events.append('signal')
-        elif (sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi')
-              and len(self.events) < 12):
-            self.events.append(method.removeprefix('Other.Bobbi'))
+        elif sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi'):
+            event = method.removeprefix('Other.Bobbi')
+            if event in ('Hide', 'Refresh'):
+                # Back and a new visit supersede transport taps, even in a full burst.
+                self.events = deque(item for item in self.events if not (
+                    isinstance(item, str) and (item.startswith('Tap.') or item == 'Refresh')))
+                if len(self.events) == 12:
+                    self.events.pop()
+            if len(self.events) == 12:
+                return
+            self.events.append(event)
         else:
             return
         self.owner.host.wake_owner()
@@ -338,6 +346,11 @@ class StockOSD:
             self._clear(Keys.TAP_SCOPE)
             opening = 'Refresh' in self.events and self._visible('videoosd')
             if not opening:
+                # onload may already have claimed the row even when Kodi pumps
+                # Refresh on a different turn. Re-read, never replay its keys.
+                if (method is _AV_START and self.window.getProperty(Keys.TRANSPORT_SCOPE) == self.next_scope
+                        and self._visible('videoosd')):
+                    self.events.append('Refresh')
                 self._clear(Keys.TRANSPORT_SCOPE)
             panel = self.window.getProperty(Keys.STREAM_PANEL)
             opening_tracks = (panel == self.next_panel and
@@ -395,12 +408,7 @@ class StockOSD:
             # A burst may include open, tap, back and another open in one
             # owner turn. Only the surviving visit may consume its seed.
             if not self._leaving_osd() and self._visible('videoosd'):
-                token = self.next_scope
-                try:
-                    self._open(token)
-                finally:
-                    if not self.scope and self.window.getProperty(Keys.TRANSPORT_SCOPE) == token:
-                        self._clear(Keys.TRANSPORT_SCOPE)
+                self._open()
         elif action == 'Confirm' and self._visible(1126):
             self._confirm(args)
         elif action == 'Tracks' and name in WINDOWS and token in (self.next_panel, 'opening'):
@@ -507,21 +515,33 @@ class StockOSD:
                 and self.gui.getCurrentWindowDialogId() == 12901):
             self.owner.decide_next(self.video.request, _DECISIONS[name])
 
-    def _open(self, token):
+    def _open(self):
+        claimed = self.window.getProperty(Keys.TRANSPORT_SCOPE)
+        if self.scope and self.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
+            return  # The same onload was already bound by AVStart.
+        token = self.next_scope
         self.episode_actions.clear()
         self.next_scope = uuid4().hex
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
         self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
         self.video, self.scope = None, ''
-        video = Video.observe(self.owner, self.rpc, self.generation)
+        try:
+            video = Video.observe(self.owner, self.rpc, self.generation)
+        except Exception:
+            if self._ours() and self.window.getProperty(Keys.TRANSPORT_SCOPE) == claimed:
+                self._clear(Keys.TRANSPORT_SCOPE)
+            raise
         # observe() just matched this exact file and generation. The next
         # volatile read (_signal) and the button both recheck them.
         data = self.owner.session.current.data if video.request else {}
-        if not self._ours() or not self._visible('videoosd'):
+        if (not self._ours() or not self._visible('videoosd')
+                or self.window.getProperty(Keys.TRANSPORT_SCOPE) != claimed):
             return
         self.video, self.scope = video, token
         self.decision_scope, self.next_seek = '', None
         self.window.setProperty(Keys.TAP_SCOPE, token)
+        if claimed != token:
+            self.window.setProperty(Keys.TRANSPORT_SCOPE, token)
         if self._episode(data):
             english = is_english()
             self.window.setProperty(Keys.PREVIOUS_EPISODE, 'Play previous episode' if english else '播放上一集')
@@ -563,8 +583,14 @@ class StockOSD:
             if self._ours():
                 self._clear(Keys.PREPARING, Keys.EPISODE_STATUS)
 
+    def _transport_active(self):
+        # Kodi's topmost dialog includes its closing animation. IsActive
+        # excludes it, but alone would include an OSD under another dialog.
+        return (self.gui.getCurrentWindowDialogId() == 12901
+                and self.kodi.getCondVisibility('Window.IsActive(videoosd)'))
+
     def _change_episode(self, direction):
-        if self.changing or self.worker or self.gui.getCurrentWindowDialogId() != 12901:
+        if self.changing or self.worker or not self._transport_active():
             return
         action = self.episode_actions.get(direction, 'retry')
         if action != 'retry':
@@ -594,7 +620,7 @@ class StockOSD:
 
         def require():
             data = self._require(video, token)
-            if (owner.last_seek[0] != seek or self.gui.getCurrentWindowDialogId() != 12901
+            if (owner.last_seek[0] != seek or not self._transport_active()
                     or not self._episode(data) or self._leaving_osd()):
                 raise ValueError('EPISODE_VISIT_CHANGED')
 
