@@ -55,12 +55,14 @@ class LocalTorrent:
 @pytest.fixture
 def scene(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi'))
-    from lib.services.standard_playback import StandardPlayback
+    from lib.services.standard_playback import HistoryWriter, StandardPlayback
     accounts, scope = logged_in(tmp_path)
     host = Host(tmp_path / 'host', plugin_root=tmp_path)
     host.accounts = accounts
     player = object.__new__(StandardPlayback)
     player.host, player.session, player.closed = host, StandardSession(accounts), False
+    player.history = HistoryWriter(host.report, profile_root=tmp_path)
+    player.av_generation = 0
     player.events = Queue(maxsize=64)
     player.next_display = SimpleNamespace(publish=lambda _: None)
     player.clear_subtitle_state = lambda: None
@@ -110,6 +112,7 @@ def scene(tmp_path, monkeypatch):
                 player=player, client=client, media=media, intent=intent, clock=clock)
         finally:
             player.session.close()
+            player.history.close()
             if hasattr(service, 'resolve_lane'):
                 service.resolve_lane.close()
 
