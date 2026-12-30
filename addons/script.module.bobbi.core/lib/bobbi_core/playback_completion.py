@@ -87,6 +87,7 @@ class PlaybackClock:
     _moving_since: float | None = None
     _moving_from: float = 0.
     _last_motion: float = 0.
+    _advanced_at: float | None = None
     checkpoint: FileProgressCheckpoint | None = None
     _seek: _TailSeek | None = None
 
@@ -138,6 +139,11 @@ class PlaybackClock:
         return ((revision is None or self.revision is None or self.revision == revision)
                 and observed_end(self.position, self.duration, self._end_at, now))
 
+    def finishing(self, now, revision):
+        """An early Ended needs stronger evidence than an already idle player."""
+        return (self.av_started and self.at_end(now, revision)
+                and observed_end(self.position, self.duration, self._advanced_at, now))
+
     @staticmethod
     def valid(position, duration):
         return (type(position) in (int, float) and type(duration) in (int, float)
@@ -146,6 +152,8 @@ class PlaybackClock:
     def sample(self, now, position, duration, *, paused, revision, first):
         """Return validity, the observer trigger and whether a checkpoint is due."""
         observed = self.valid(position, duration)
+        if revision != self.revision or paused:
+            self._advanced_at = None
         self.revision = revision
         if self._seek:
             if paused or revision != self._seek.revision or observed and duration != self.duration:
@@ -173,6 +181,9 @@ class PlaybackClock:
         self.paused = paused
         checkpoint = False
         if observed:
+            if (not paused and not self.paused and self.has_progress and now > self._progress_at
+                    and .05 < position - self.position <= (now - self._progress_at) * 2 + .1):
+                self._advanced_at = now
             self.position, self.duration, self._progress_at = float(position), float(duration), now
             if self.checkpoint:
                 checkpoint = self.checkpoint.due(now, position, duration, paused=paused) and not first

@@ -252,6 +252,21 @@ class _Recovery:
         self.blocked = True
 
 
+@dataclass(slots=True)
+class _EarlyTerminal:
+    kind: str
+    revision: tuple | None
+    at: float
+    position: float
+
+    def current(self, now, revision, clock):
+        # A stop veto lasts for the request. An early end expires on motion,
+        # a new stream, or loss of the end evidence that correlated it.
+        return self.kind != 'ENDED' or (
+            revision == self.revision and 0 <= now - self.at <= 3 and self.position == clock.position
+            and (clock.skipped_tail(now, revision) or clock.finishing(now, revision)))
+
+
 @dataclass(slots=True, eq=False, repr=False, kw_only=True)
 class PlaybackRequest:
     """Private to the resident, one instance per generation. Only data crosses the media boundary."""
@@ -264,7 +279,7 @@ class PlaybackRequest:
     state: Literal['selected', 'submitted', 'playing', 'ended', 'continued', 'retired'] = 'selected'
     data: dict = field(default_factory=dict)
     clock: PlaybackClock | None = None
-    pending_stop: tuple[str, tuple | None] | None = None
+    pending_stop: _EarlyTerminal | None = None
     inactive: bool = False
     history_error: bool = False
     facts_av: int | None = None
@@ -753,14 +768,13 @@ class StandardSession:
         skipped = bool(kind == 'ENDED' and row.clock and row.clock.skipped_tail(now, revision)
                        and episode_ref(row.data))
         if playing:
-            # Only a matched terminal seek can correlate an early Ended with
-            # the upcoming idle state. STOP and ERROR always veto this request.
-            if row.state == 'playing' and (kind in ('STOPPED', 'ERROR') or skipped and not row.pending_stop):
-                row.pending_stop = kind, revision
+            if row.state == 'playing' and (kind in ('STOPPED', 'ERROR')
+                    or not row.pending_stop and (skipped or row.clock.finishing(now, revision))):
+                row.pending_stop = _EarlyTerminal(kind, revision, now, row.clock.position)
             return False
         pending, row.pending_stop = row.pending_stop, None
-        if pending and kind == 'ENDED' and pending[0] != 'ENDED':
-            kind, skipped = pending[0], False
+        if pending and kind == 'ENDED' and pending.kind != 'ENDED':
+            kind, skipped = pending.kind, False
         if row.state == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
@@ -868,11 +882,11 @@ class StandardSession:
             # An idle poll hides the notice. A late EOF still needs its evidence.
             row.inactive = not playing
         if row and row.pending_stop:
-            kind, captured = row.pending_stop
-            if kind == 'ENDED' and (revision != captured or not row.clock.skipped_tail(self.clock(), revision)):
+            pending = row.pending_stop
+            if not pending.current(self.clock(), revision, row.clock):
                 row.pending_stop = None
             elif not playing:
-                self.terminal(row.request_id, kind, revision=captured)
+                self.terminal(row.request_id, pending.kind, revision=pending.revision)
         if row and not row.cancel.is_set() and not self.closed:
             probe = getattr(self.accounts, 'probe_current', self.accounts.is_current)
             current = probe(row.account)

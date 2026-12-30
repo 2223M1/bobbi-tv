@@ -158,6 +158,29 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
         assert len([event for event in events if event['event'] == 'TERMINAL']) == 1
 
 
+@pytest.mark.parametrize('after', ['idle', 'advance', 'late', 'error', 'stop', 'stream_changed'])
+def test_early_natural_end_requires_prior_motion_then_immediate_matching_idle(episodes, after):
+    e = episodes
+    for position in (998, 998.5, 999):
+        e.clock[0] += .5
+        e.move(position)
+    e.actor.player.onPlayBackEnded()
+    e.actor.tick()
+    assert not e.state.saved[-1]['completed']
+    if after == 'advance':
+        e.clock[0] += .25
+        e.move(999.25)
+    elif after == 'late':
+        e.clock[0] += 10
+    elif after == 'stream_changed':
+        e.actor.player.onAVChange()
+    elif after in ('error', 'stop'):
+        getattr(e.actor.player, 'onPlayBackStopped' if after == 'stop' else 'onPlayBackError')()
+    e.state.playing = False
+    e.actor.tick()
+    assert e.state.saved[-1]['completed'] == (after == 'idle')
+
+
 def test_failed_seek_does_not_suppress_subsequent_progress(episodes):
     e = episodes
     e.move(600)
