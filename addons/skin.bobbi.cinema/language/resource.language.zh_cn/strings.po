@@ -2635,3 +2635,7 @@ msgstr "选择天气提供方和地点后，即可查看预报。"
 msgctxt "#31940"
 msgid "Set up weather"
 msgstr "配置天气服务"
+
+msgctxt "#31941"
+msgid "End of video · 100%"
+msgstr "片尾 · 100%"

@@ -161,15 +161,21 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
 @pytest.mark.parametrize('case', ['matched', 'missed_frame', 'slow', 'rpc', 'late_open', 'stale_control',
                                   'lost_sample', 'paused', 'stop', 'error', 'changed', 'disable', 'expired',
                                   'rewind', 'after_stop', 'quota', 'zero', 'returns', 'stale_landing',
-                                  'read_error', 'idle_gap', 'early_remote', 'late_seek', 'late_pause', 'late_av'])
+                                  'read_error', 'idle_gap', 'early_remote', 'focus_only',
+                                  'late_seek', 'late_pause', 'late_av'])
 def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monkeypatch, case):
     e = episodes
     e.state.total = 1480.94
     e.move(3.538)
     row = e.session.current
     condition = e.view.osd.kodi.getCondVisibility
-    monkeypatch.setattr(e.view.osd.kodi, 'getCondVisibility', lambda key:
-        case not in ('rpc', 'early_remote') if key == 'Control.HasFocus(87) + !System.IdleTime(1)' else condition(key))
+    def visible(key):
+        if key == 'Control.HasFocus(87) + !System.IdleTime(1)':
+            return case not in ('rpc', 'early_remote')
+        if key == 'Control.IsVisible(6687)':
+            return case != 'focus_only'
+        return condition(key)
+    monkeypatch.setattr(e.view.osd.kodi, 'getCondVisibility', visible)
     if case != 'late_open':
         e.view.open()
     if case == 'stale_control':
@@ -240,7 +246,7 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
         e.clock[0] += .1
     assert not any(s['completed'] for s in e.state.saved)
     assert len(e.state.opened) == 1 + (case in ('matched', 'slow', 'missed_frame'))
-    if case in ('rpc', 'stale_control', 'late_open', 'early_remote'):
+    if case in ('rpc', 'stale_control', 'late_open', 'early_remote', 'focus_only'):
         assert row.recovery.episode and row.recovery.episode[1].detail == 'confirm_tail'
     if case in ('matched', 'slow', 'missed_frame'):
         assert e.state.saved[-1]['current_time'] == 3.538

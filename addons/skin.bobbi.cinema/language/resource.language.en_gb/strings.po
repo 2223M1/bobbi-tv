@@ -2634,3 +2634,7 @@ msgstr ""
 msgctxt "#31940"
 msgid "Set up weather"
 msgstr ""
+
+msgctxt "#31941"
+msgid "End of video · 100%"
+msgstr ""

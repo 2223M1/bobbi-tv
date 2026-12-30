@@ -26,7 +26,17 @@ def control(root, cid):
 def test_seek_sliders_bind_native_progress_and_capability(name):
     slider = control(document(name), 87)
     assert slider.get('type') == 'slider'
-    assert slider.findtext('info') == 'Player.Progress'
+    if name == 'MusicOSD.xml':
+        assert slider.findtext('info') == 'Player.Progress'
+    else:
+        # Seek owns the native progress binding. A second binding overwrites
+        # the dragging value before the user lets go.
+        assert slider.find('info') is None
+        marker = control(document(name), 6687)
+        assert 'String.IsEqual(Control.GetLabel(87),100%)' in marker.findtext('visible')
+        assert 'Integer.IsLess(Player.Progress,100)' in marker.findtext('visible')
+        assert marker.findtext('label') == '$LOCALIZE[31941]'
+        assert marker.findtext('animation') == 'Hidden'
     assert slider.findtext('action') == 'seek'
     assert slider.findtext('enable') == 'Player.SeekEnabled'
     assert not any(slider.findall(tag) for tag in ('onleft', 'onright', 'onclick'))

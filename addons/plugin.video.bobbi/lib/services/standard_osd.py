@@ -523,7 +523,8 @@ class StockOSD:
         # input. Reopening an OSD later cannot adopt a programmatic seek.
         if (previous and session.current.clock.skipped_tail(session.clock(), revision)
                 and not self._leaving_osd() and self._transport_active() and self._episode(data)
-                and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')):
+                and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')
+                and self.kodi.getCondVisibility('Control.IsVisible(6687)')):
             session.current.clock.accept_slider(session.clock(), revision)
         token = uuid4().hex
         self.window.setProperty(Keys.DECISION_SCOPE, token)
