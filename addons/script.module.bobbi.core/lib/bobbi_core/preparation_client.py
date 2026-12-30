@@ -43,7 +43,7 @@ def call(method, body, socket_path=SOCKET_PATH, timeout=0.3, expected_account=_C
     if method not in {'prepare', 'prepare_selected', 'advance', 'status', 'ping', 'resolve', 'font_preflight',
                       'subtitle_preflight',
                       'catalog_prepare', 'catalog_status', 'catalog_resolve', 'share_open',
-                      'manual_magnet', 'magnet_status', 'magnet_retry'}:
+                      'manual_magnet', 'magnet_status', 'magnet_retry', 'magnet_prefetch'}:
         raise ValueError('Unsupported preparation command')
     if type(timeout) not in (int, float) or not 0 < timeout <= 0.3:
         raise ValueError('Bounded preparation IPC timeout required')

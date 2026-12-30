@@ -1,0 +1,62 @@
+"""Use the real search worker, TorrentStream and public-source admission."""
+from pathlib import Path
+from threading import Event, get_ident
+from types import SimpleNamespace
+
+import pytest
+
+from test_ce2089_shared_search import shared
+from test_ce2095_picker_startup import build, join
+
+
+@pytest.mark.parametrize('case', ['stream', 'final', 'private', 'guest', 'headless', 'file_index', 'expired'])
+def test_prefetch_is_after_publication_once_for_the_captured_public_picker(shared, monkeypatch, case):
+    from bobbi_core.public_torrent import source_origin
+    from bobbi_platform import prepared_sessions
+    from lib.domain.torrent import TorrentStream
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'addons/plugin.video.bobbi.torrent/lib'))
+    link = 'magnet:?xt=urn:btih:' + 'b' * 40
+    source = TorrentStream(title='Fixture S01E01', type='Torrent', indexer='Jackett',
+        infoHash='b' * 40, url=link, publicBtOrigin=source_origin('acgrip', link))
+    if case == 'private':
+        source.publicBtOrigin = ''
+    if case == 'file_index':
+        source.stremioMetadata = dict(fileIdx=1)
+    started, finish, calls = Event(), Event(), []
+    def request(method, body, timeout):
+        calls.append((method, body, timeout, get_ident()))
+        started.set()
+        assert finish.wait(2)
+        if case == 'expired':
+            raise TimeoutError()
+        return dict(state='accepted')
+    captured = SimpleNamespace(account=dict(authenticated=case != 'guest'), call=request)
+    monkeypatch.setattr(prepared_sessions, 'capture', lambda **_: captured)
+    def submit(manager, *args, **kwargs):
+        def produce(publish):
+            if case == 'stream':
+                assert publish([source])
+            return [source]
+        manager.submit_task('Public', 'public', produce, _progressive=True)
+    monkeypatch.setattr(shared.search, '_submit_search_tasks_managed', submit)
+    session, pump = build(shared)
+    if case != 'headless':
+        pump.window_current = lambda: True
+    pump.start()
+    try:
+        if case in ('stream', 'final', 'expired'):
+            assert started.wait(2)
+            assert session.snapshot()['entries']  # Still waiting on IPC. The first card is visible.
+        finish.set()
+        join(pump)
+        if case in ('stream', 'final', 'expired'):
+            (method, body, timeout, thread), = calls
+            assert method == 'magnet_prefetch' and timeout <= .1 and thread != get_ident()
+            assert body == dict(media=dict(tmdb_id=123, kind='tv', season=1, episode=1, title='Fixture',
+                                           release_title='Fixture S01E01', anime=False))
+        else:
+            assert not calls
+        assert session.snapshot()['entries']
+    finally:
+        finish.set()
+        pump.cancel()

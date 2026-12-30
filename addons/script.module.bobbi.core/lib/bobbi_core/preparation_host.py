@@ -125,9 +125,24 @@ class Lease:
 
 class ScopedProvider:
     """Verify real CD2 UID and local epoch before each provider operation."""
-    def __init__(self, provider, lease, legacy):
+    def __init__(self, provider, lease, legacy, magnet_tasks=None):
         self.provider, self.lease, self.legacy = provider, lease, legacy
         self.session = provider.session
+        self._magnet_tasks = magnet_tasks
+
+    def magnet_tasks(self):
+        if self._magnet_tasks is None:
+            return None
+        self.account_scope()
+        try:
+            return self._magnet_tasks(dict(self.lease.scope))
+        except (OSError, ValueError, RuntimeError) as error:
+            if error.args == ('PAN_115_OFFLINE_UNAUTHORIZED',):
+                from .manual_magnet import MagnetLoginRequired
+                raise MagnetLoginRequired() from None
+            return None  # The native API is optional. CD2 remains available.
+        finally:
+            self.lease.check()
 
     def account_scope(self):
         self.lease.check()
@@ -440,7 +455,7 @@ class PreparationHost:
 class Session:
     """Preparation policies with explicit installation-owned capabilities."""
     def __init__(self, root, config, lease, playing, report, *, lock_factory, owner_call,
-                 pairing_loader=None, subtitle_exporter=None):
+                 pairing_loader=None, subtitle_exporter=None, magnet_tasks=None):
         if not callable(lock_factory):
             raise ValueError('PREPARATION_LOCK_REQUIRED')
         if not callable(owner_call):
@@ -453,6 +468,7 @@ class Session:
             raise ValueError('PREPARATION_FONT_DECODER')
         self.lock_factory, self.pairing_loader = lock_factory, pairing_loader
         self.owner_call = owner_call
+        self.magnet_tasks = magnet_tasks
         self.subtitle_exporter = subtitle_exporter
         self.resources = ExitStack()
         self.config, self.lease, self.playing_probe, self.report = config, lease, playing, report
@@ -519,7 +535,7 @@ class Session:
             base = c['cd2_endpoint'] + '/clouddrive.CloudDriveFileSrv/'
             raw = (AuthenticatedCD2(token, base, credentials, authentication=authentication)
                    if authentication is not None else CD2(token, base))
-            return ScopedProvider(raw, self.lease, c['account'])
+            return ScopedProvider(raw, self.lease, c['account'], self.magnet_tasks)
         self.provider, resolve_provider = provider_client(), provider_client()
         if downloads_enabled(c):
             self.lease.download_provider = provider_client
@@ -663,9 +679,11 @@ class Session:
             self._idle_backoff = 1.0
             self.next_work = 0
             self.next_publish = 0
-        if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'magnet_retry',
+        if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'magnet_retry', 'magnet_prefetch',
                       'resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
+        if method == 'magnet_prefetch':
+            return self.magnet.prefetch(body)
         if method in ('manual_magnet', 'magnet_status', 'magnet_retry'):
             return self.magnet.request(body, status=method != 'manual_magnet', retry=method == 'magnet_retry')
         if method in ('prepare_selected', 'prepare', 'advance'):

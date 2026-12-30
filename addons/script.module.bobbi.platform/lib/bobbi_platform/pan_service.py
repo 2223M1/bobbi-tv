@@ -943,6 +943,14 @@ class PanService:
             self.cancelled_relocations[request] = (self.clock(), expected)
             return dict(cancelled=True)
 
+    def magnet_tasks(self, account):
+        """Preparation only. No IPC route, tickets, or guest account lookup."""
+        from .pan_115_accounts import projected
+        expected = projected(account)
+        with self.scan_operation(expected, kind='resolve', max_requests=1, seconds=2.5) as operation:
+            with self._using_client(expected, operation) as client:
+                return client.magnet_tasks()
+
     def _offline_tasks(self, expected, page, operation_id):
         expected = scope(expected, '115', authenticated=True)
         with self.scan_operation(expected, operation_id, kind='directory',

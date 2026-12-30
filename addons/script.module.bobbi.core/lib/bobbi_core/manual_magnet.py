@@ -1,4 +1,5 @@
 """One picker-owned cloud lookup. Only the transfer can outlive the picker."""
+from collections import namedtuple
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -15,6 +16,15 @@ from .source_intent import _check_media
 # 15-second RPC deadlines. File verification uses the whole manual window.
 QUEUE_SECONDS = 15
 LOOKUP_SECONDS = 30
+_Prefetch = namedtuple('_Prefetch', 'media expires')
+
+
+class MagnetLoginRequired(RuntimeError):
+    """Only an explicit 115 task-list HTTP 401 permits a foreground login."""
+
+
+def _coordinates(media):
+    return tuple(media[k] for k in ('kind', 'tmdb_id', 'season', 'episode', 'anime'))
 
 
 def checked(body):
@@ -60,6 +70,64 @@ class ManualMagnet:
         self.submittable = False
         self._lock, self._grant = Lock(), None
         self._pack = self._next = None
+        self._preview = self._snapshot = None
+        self._preview_after = 0
+
+    def prefetch(self, body):
+        """No transfer, playback grant, URL, file inspection or result across IPC."""
+        if not isinstance(body, dict) or set(body) != {'media'}:
+            raise ValueError('MAGNET_PREFETCH_INVALID')
+        _check_media(body['media'])
+        now = self.clock()
+        if now >= self._preview_after and not self.worker.followup and not (
+                self.intent and now < self.expires and self.reply['state'] == 'pending'):
+            self._preview = _Prefetch(dict(body['media']), now + 30)
+            self._preview_after = now + 10
+            self._snapshot = None
+        return dict(state='accepted')
+
+    def _warm(self, action):
+        from concurrent.futures import ThreadPoolExecutor
+        provider = self.worker.provider
+        if (self._preview is not action or self.clock() >= action.expires
+                or self.worker.qualifier.cancelled() or provider.account_scope() != self.queue.account):
+            return {}
+        # The catalog and provider have separate sessions. Join before giving
+        # the IO lane back to discovery, the preparation worker or shutdown.
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix='bobbi-magnet-list') as pool:
+            pending = pool.submit(self._read_tasks)
+            try:
+                getattr(self.catalog, 'prefetch', self.catalog.lookup)(action.media)
+            except (OSError, ValueError, RuntimeError):
+                pass  # The real click must still obtain authoritative identity.
+            try:
+                rows = pending.result()
+            except MagnetLoginRequired:
+                return {}  # No login dialog until an explicit foreground read.
+        if self.worker.qualifier.cancelled() or provider.account_scope() != self.queue.account:
+            return {}
+        return dict(rows=rows)
+
+    def _read_tasks(self):
+        from .magnet_file import native_tasks
+        provider = self.worker.provider
+        rows = native_tasks(provider)
+        if rows is None:
+            rows = provider.offline_tasks(self.queue.destination)
+        # A negative snapshot never authorizes an add. Remove duplicate
+        # hashes even when only one occurrence has finished.
+        matches = {}
+        for row in rows:
+            source = row['info_hash']
+            if not re.fullmatch('[a-f0-9]{40}', source):
+                continue
+            if (source in matches or row['status'] != 2
+                    or any(not isinstance(row.get(k), str) or not 0 < len(row[k]) <= 256
+                           for k in ('file_id', 'parent_id'))):
+                matches[source] = None
+            else:
+                matches[source] = {k: row[k] for k in ('info_hash', 'status', 'file_id', 'parent_id')}
+        return matches
 
     def claim(self, row, data, subtitles):
         """The resident consumes the exact result once, without a provider call."""
@@ -139,6 +207,7 @@ class ManualMagnet:
         return row
 
     def retire(self, source):
+        self._preview = self._snapshot = None
         with self._lock:
             if self._pack and self._pack[0][1] == source:
                 self._pack = self._next = None
@@ -195,12 +264,21 @@ class ManualMagnet:
         return dict(reply, request_id=body['request_id'], source_info_hash=body['source_info_hash'])
 
     def take(self):
-        if self.intent and self.clock() >= self.expires:
+        now = self.clock()
+        if self._preview and now >= self._preview.expires:
+            self._preview = None
+        if self._snapshot and now >= self._snapshot[0].expires:
+            self._snapshot = None
+        if self.intent and now >= self.expires:
             with self._lock:
                 self._grant = None
             self.intent = self.reply = self.observation = None
-        if not self.intent or self.clock() < self.due or self.worker.followup:
+        if self.worker.followup:
             return None
+        if not self.intent or now < self.due:
+            return self._preview
+        self._preview = None
+        snapshot, self._snapshot = self._snapshot, None
         transfer = self._transfer()
         if transfer and transfer['state'] not in ('ready', 'mapping'):
             # Pending and uncertain transfers already have a read-only poller.
@@ -216,6 +294,13 @@ class ManualMagnet:
             root = json.loads(transfer['payload'])['provider_observation']
             self.observation = dict(status=2, info_hash=transfer['source_hash'],
                                     file_id=root['file_id'], parent_id=root['parent_id'])
+        if not self.observation and not transfer and snapshot:
+            preview, rows = snapshot
+            if _coordinates(preview.media) == _coordinates(self.intent['media']):
+                self.observation = rows.get(self.intent['source_info_hash'])
+                if self.observation:
+                    self.submittable = False
+                    self.reply = dict(state='pending', task=dict(state='checking'))
         if not self.observation and self.reply.get('task') is None:
             self.lookup_end = self.clock() + LOOKUP_SECONDS
             self.reply = dict(state='pending', task=dict(state='lookup'))
@@ -224,7 +309,15 @@ class ManualMagnet:
         return self.intent, may_submit, self.observation
 
     def perform(self, action):
-        from .magnet_file import resolve_file
+        if isinstance(action, _Prefetch):
+            return self._warm(action)
+        try:
+            return self._perform(action)
+        except MagnetLoginRequired:
+            return dict(state='login_required')
+
+    def _perform(self, action):
+        from .magnet_file import resolve_file, matching_tasks
         body, may_submit, observation = action
         source = body['source_info_hash']
         provider, destination = self.worker.provider, self.queue.destination
@@ -243,7 +336,7 @@ class ManualMagnet:
             if cancelled() or not self.current(body) or provider.account_scope() != self.queue.account:
                 return dict(state='unavailable')
             return dict(state='ready', capture=capture, **result)
-        rows = [r for r in provider.offline_tasks(destination) if r['info_hash'] == source]
+        rows = matching_tasks(provider, destination, source)
         if not rows and may_submit and self.clock() < self.lookup_end:
             capacity = provider.space('/115open')
             if not cancelled() and self.current(body):
@@ -260,6 +353,12 @@ class ManualMagnet:
         return dict(state='inspect', observation=row)
 
     def complete(self, action, result):
+        if isinstance(action, _Prefetch):
+            if action is self._preview:
+                self._preview = None
+                if result.get('rows') and self.clock() < action.expires:
+                    self._snapshot = action, result['rows']
+            return
         body, may_submit, _ = action
         if body is not self.intent or self.clock() >= self.expires:
             return

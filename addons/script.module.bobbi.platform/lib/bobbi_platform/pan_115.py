@@ -166,6 +166,34 @@ class Client:
     def offline_tasks(self, page):
         return self._offline_page(page)[0]
 
+    def magnet_tasks(self):
+        """Host-only lookup. A partial page cannot establish a unique BTIH."""
+        data = _reply(self.session.request(OFFLINE_115, query={'ac': 'task_lists', 'page': 1, 'page_size': 1000}))
+        rows = data.get('tasks')
+        if (not _offline_ok(data) or type(rows) is not list or len(rows) > 1000
+                or _integer(data.get('page')) != 1 or _integer(data.get('page_size')) != 1000
+                or len(rows) != _integer(data.get('count'))):
+            raise PanError('PAN_REPLY_INVALID')
+        result = []
+        for row in rows:
+            if type(row) is not dict:
+                raise PanError('PAN_REPLY_INVALID')
+            digest = row.get('info_hash')
+            if not isinstance(digest, str) or not re.fullmatch('[a-fA-F0-9]{40}', digest):
+                continue  # HTTP transfers have no torrent identity.
+            # Keep even malformed/unfinished matches for duplicate detection.
+            # Do not expose names, pick codes, URLs or deletion capabilities.
+            item = dict(info_hash=digest.lower(), status=None)
+            result.append(item)
+            if type(row.get('status')) is int and row['status'] == 2:
+                try:
+                    root, parent = decimal(row.get('file_id')), decimal(row.get('wp_path_id'))
+                except PanError:
+                    continue
+                if root != parent and '0' not in (root, parent):
+                    item.update(status=2, file_id=root, parent_id=parent)
+        return result
+
     def delete_offline_task(self, page, key, revision, delete_files, operation):
         if type(delete_files) is not bool or not key or not revision:
             raise PanError('PAN_SELECTION_INVALID')

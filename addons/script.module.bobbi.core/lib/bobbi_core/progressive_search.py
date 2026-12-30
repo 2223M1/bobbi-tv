@@ -36,6 +36,7 @@ class ProgressiveSearch:
         self.sequence = 0
         self.local_sequence = 0
         self.on_complete = on_complete
+        self.on_published = None
         self.admission, self.lease = admission, None
         self.window_lease = None
         self.current = current
@@ -286,6 +287,8 @@ class ProgressiveSearch:
                     accepted = self.session.publish(self.session.epoch, provider, rows,
                         state='RUNNING', error=completion.summary() if completion else '',
                         **({'completion': completion} if completion is not None else {}))
+                    if accepted and not local and self.on_published:
+                        self.on_published(rows)
                     if accepted and not seed and self.result_cache is not None:
                         origin = emitted_at - (completion.snapshot_age if completion is not None else 0)
                         streamed_origin = min(streamed_origin, origin) if streamed_origin is not None else origin
@@ -325,6 +328,8 @@ class ProgressiveSearch:
                             state=completion.state if completion is not None else 'COMPLETE',
                             error=completion.summary() if completion is not None and not completion.complete else '',
                             **({'completion': completion} if completion is not None else {}))
+                        if accepted and not local and self.on_published:
+                            self.on_published(result)
                         if accepted and cached is None and self.result_cache is not None and not local:
                             # Raw provider rows keep only their upstream receipt;
                             # downstream check failures must be re-evaluated, not

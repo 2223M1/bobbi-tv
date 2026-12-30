@@ -356,7 +356,9 @@ class Session:
             listing = (method == 'GET' and type(query) is dict
                        and set(query) == {'ac', 'page', 'page_size'} and query['ac'] == 'task_lists'
                        and type(query['page']) is int and 1 <= query['page'] <= 10000
-                       and type(query['page_size']) is int and query['page_size'] == 30)
+                       and type(query['page_size']) is int
+                       and (query['page_size'] == 30 or query['page_size'] == 1000 and query['page'] == 1
+                            and self.operation is not None and self.operation.kind == 'resolve'))
             deleting = (method == 'POST' and query is None and type(form) is dict
                         and set(form) == {'ac', 'hash[0]', 'flag'} and form['ac'] == 'task_del'
                         and type(form['hash[0]']) is str and re.fullmatch('[a-fA-F0-9]{40}', form['hash[0]'])

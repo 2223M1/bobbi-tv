@@ -997,6 +997,41 @@ def process_results(
     return replace_rows(debrid_results, debrid_results + torrent_results)
 
 
+def _prefetch_magnet(session, rows, context):
+    """Ask the captured preparation Host once, from a producer, never the UI."""
+    prepared = session.picker_prepared
+    if prepared is None or getattr(session, '_magnet_prefetched', False):
+        return
+    for source in rows:
+        if (getattr(source, 'type', '') != 'Torrent' or not getattr(source, 'publicBtOrigin', '')
+                or getattr(source, 'debridType', '') or getattr(source, 'preparedResourceId', '')):
+            continue
+        try:
+            from bobbi_core.preparation_client import source_media
+            from lib.portable import offline_115_source
+            from lib.utils.general.cinema_source_rank import uses_anime_groups
+            if not prepared.account['authenticated']:
+                return
+            fields = getattr(source, 'stremioMetadata', None) or {}
+            if not isinstance(fields, dict) or any(fields.get(k) is not None for k in ('file_idx', 'fileIdx')):
+                continue
+            _, _, _, origin = offline_115_source(source)
+            if not origin:
+                continue
+            media = source_media(dict(context, anime=uses_anime_groups(context, source),
+                                      title=context['query'], source_title=source.title))
+            with session.lock:
+                if session.cancelled or session.confirmed or getattr(session, '_magnet_prefetched', False):
+                    return
+                session._magnet_prefetched = True
+            # Never send a locator, task hash, size or write intent at this stage.
+            prepared.call('magnet_prefetch', dict(media=media), timeout=.1)
+            return
+        except (ImportError, AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
+            if getattr(session, '_magnet_prefetched', False):
+                return  # An optional read cannot fail a source batch.
+
+
 def _create_source_search(params, query, ids, mode, media_type, tv_data,
         rescrape, scoped_addon_url, variant, title_language_mode, year, jackgram_only,
         playback_context, preferred, catalog_sources=None, budget=30):
@@ -1342,6 +1377,11 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     pump = ProgressiveSearch(session, setup, transform, workers=min(4, _search_worker_count(setting)), budget=budget,
                              admission=admission, current=binding.search_current if binding else current,
                              on_close=close_cache)
+    if prepared_session:
+        def published(rows):
+            if getattr(pump, 'window_current', None) and not pump.scope_cancelled():
+                _prefetch_magnet(session, rows, identity_state.context)
+        pump.on_published = published
     return session, pump
 
 
