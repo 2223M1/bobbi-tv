@@ -10,7 +10,7 @@ from bobbi_core.library_contract import LibraryError, direct_url
 from bobbi_core.server_ref import PROVIDERS, identifier
 from bobbi_core.share_stream import MediaGateway, ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
-from .libraries import ProfileRegistryGate
+from .libraries import ProfileRegistryGate, WORKER_WAIT
 from .pan_accounts import PanError
 from .server_online import protocol
 from .source_media_http import Session, evidence, probe_stream, content_fingerprint
@@ -106,12 +106,14 @@ class SourceStreams:
     def source(self, body):
         if self.closed or not self.current():
             raise LibraryError('SOURCE_STREAM_CHANGED')
-        store = self.registry.open(read_only=True)
+        # A stream worker can overlap a WAL reopen by the playback reporter.
+        # Wait only for SQLite. Never replay a provider call or reuse a grant.
+        store = self.registry.open(read_only=True, timeout=WORKER_WAIT)
         try:
             source, matched = store.source_session_snapshot(body['source_id'], body['generation'])
         finally:
             store.close()
-        if not matched:
+        if not matched or self.closed or not self.current():
             raise LibraryError('SOURCE_STREAM_CHANGED')
         return source
 

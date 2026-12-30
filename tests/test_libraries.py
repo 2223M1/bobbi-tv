@@ -35,6 +35,34 @@ def test_registry_create_edit_reopen_remove_only_local_settings(tmp_path):
     store.close()
 
 
+def test_stream_worker_can_wait_for_wal_but_rechecks_the_live_source(tmp_path, monkeypatch):
+    from contextlib import closing
+    from bobbi_platform.libraries import WORKER_WAIT
+    from bobbi_platform.source_streams import SourceStreams
+
+    source = vfs_source('Cinema', str(tmp_path))
+    with closing(Registry(tmp_path / 'libraries.sqlite3')) as db:
+        db.save(source)
+        _, generation = db.source_snapshot(source.id)
+    args = dict(source_id=source.id, generation=generation)
+    current = [True]
+    with closing(SourceStreams(tmp_path, lambda: current[0])) as streams:
+        opened = streams.registry.open
+        def reader(**kwargs):
+            store = opened(**kwargs)
+            assert store.read_only and 0 < store.db.execute('PRAGMA busy_timeout').fetchone()[0] == int(WORKER_WAIT * 1000)
+            return store
+        monkeypatch.setattr(streams.registry, 'open', reader)
+        assert streams.source(args).name == source.name
+        with closing(Registry(tmp_path / 'libraries.sqlite3')) as db:
+            db.save(replace(source, name='Other'))
+        with pytest.raises(LibraryError, match='SOURCE_STREAM_CHANGED'):
+            streams.source(args)
+        current[0] = False
+        with pytest.raises(LibraryError, match='SOURCE_STREAM_CHANGED'):
+            streams.source(args)
+
+
 def test_legacy_migration_is_once_and_removed_source_does_not_resurrect(tmp_path):
     path = tmp_path / 'libraries.sqlite3'
     store = Registry(path)
