@@ -99,12 +99,12 @@ GOOD = b'{"success":true,"data":{"items":[],"pagination":{"total":0}}}'
 
 @pytest.mark.parametrize('status,body,extra,key,reason,issue,text,calls', [
     (403, SENTINEL.encode(), 0, True, 'HTTP_403', 'access', '拒绝访问', 2),
-    (429, SENTINEL.encode(), 0, True, 'HTTP_429', 'rate', '服务限流', 2),
-    (503, SENTINEL.encode(), 0, True, 'HTTP_503', 'service', '服务暂不可用', 2),
+    (429, SENTINEL.encode(), 0, True, 'HTTP_429', 'rate', '服务限流', 1),
+    (503, SENTINEL.encode(), 0, True, 'HTTP_503', 'service', '服务暂不可用', 1),
     (200, b'invalid ' + SENTINEL.encode(), 0, True, 'RESPONSE_SCHEMA', 'response', '响应格式无法读取', 2),
     (200, b'{"success":true,"data":{"items":{}}}', 0, True, 'RESPONSE_SCHEMA', 'response', '响应格式无法读取', 2),
     (200, GOOD, 0, False, 'AUTH_KEY_MISSING', 'auth', '检查共享目录授权', 0),
-    (200, GOOD, 9, True, 'NETWORK_SHORT_READ', 'network', '传输未完成', 2),
+    (200, GOOD, 9, True, 'NETWORK_SHORT_READ', 'network', '传输未完成', 1),
 ])
 def test_same_counters_do_not_erase_specific_safe_failure(tmp_path, monkeypatch,
         status, body, extra, key, reason, issue, text, calls):
@@ -118,7 +118,8 @@ def test_same_counters_do_not_erase_specific_safe_failure(tmp_path, monkeypatch,
     public = provider_diagnostics(providers)
     print(f'HTTP {status}, wire GET {calls}, outcomes {COUNTS}, cause {reason}')
     assert text in note and public[0]['completion']['sharelib_issue'] == issue
-    assert events == [dict(stage='main', state='UNAVAILABLE', reason=reason)] * 2
+    second = 'CATALOGUE_RETRY_LATER' if calls == 1 else reason
+    assert events == [dict(stage='main', state='UNAVAILABLE', reason=cause) for cause in (reason, second)]
     for marker in (SENTINEL, 'fixture-access', 'fixture-refresh', 'https://', 'hidden', 'Test Movie'):
         assert marker not in json.dumps([public, events, note], ensure_ascii=False)
 

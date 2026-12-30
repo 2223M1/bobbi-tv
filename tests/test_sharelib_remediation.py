@@ -150,8 +150,8 @@ def test_actual_client_twelve_second_refresh_phases_complete(tmp_path, monkeypat
     attempts = []
     class Transport(api.Client):
         def __init__(self):
-            self.base = ENDPOINT
-            self.cancelled, self.requests, self.openers = lambda: False, 0, ['first', 'second']
+            super().__init__(state=tmp_path, endpoint=ENDPOINT, opener='first')
+            self.openers = ['first', 'second']
         def _session(self, *args, **kwargs):
             return None, None
         def _receive(self, opener, request, deadline, max_bytes, destination=None):

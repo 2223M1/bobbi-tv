@@ -273,7 +273,7 @@ def refresh(state=None, deadline=None, cancelled=None, client=None, *, endpoint=
     client = client or sharelib_api.Client(state=root, endpoint=endpoint, cancelled=cancelled)
     # Separate from the auth lease, so session refresh does not recurse a lock.
     with sharelib_api.state_lock(root / 'refresh-owner', deadline, cancelled), cat._cache(
-            root, deadline, cancelled, maintenance=True) as cache:
+            root, deadline, cancelled) as cache:
         path = root / 'incoming-snapshot.json'
         job = _read(cache, 'snapshot-job')
         if job:

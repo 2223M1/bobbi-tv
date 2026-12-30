@@ -313,8 +313,7 @@ class Cache:
          'season INTEGER, episode INTEGER, payload TEXT, conflict INTEGER DEFAULT 0)'),
     )
 
-    def __init__(self, state=STATE, deadline=None, cancelled=None, readonly=False, diagnostic=None, *,
-                 maintenance=False):
+    def __init__(self, state=STATE, deadline=None, cancelled=None, readonly=False, diagnostic=None):
         self.root = sharelib_api.state_path(state)
         if not readonly:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -332,10 +331,9 @@ class Cache:
             self.db.row_factory = sqlite3.Row
             self.db.execute('PRAGMA busy_timeout=0')
             self.db.set_progress_handler(self.interrupt, 1000)
-            if maintenance:
-                # Even a freshness check can map the whole catalogue on CoreELEC.
-                # Leave foreground indexed searches on the host's normal settings.
-                self._retry_sqlite('sqlite_open', lambda: self.db.execute('PRAGMA mmap_size=0'))
+            # A single indexed hit faulted the entire 41.6 MiB catalogue into
+            # the 32-bit Kodi process on CE 21.3. Set this before any schema read.
+            self._retry_sqlite('sqlite_open', lambda: self.db.execute('PRAGMA mmap_size=0'))
             if not readonly:
                 self._retry_sqlite('sqlite_open', self._initialize)
             _guard(self.deadline, self.cancelled)
@@ -512,8 +510,8 @@ class Cache:
 
 
 @contextmanager
-def _cache(state, deadline=None, cancelled=None, readonly=False, diagnostic=None, *, maintenance=False):
-    cache = Cache(state, deadline, cancelled, readonly, diagnostic, maintenance=maintenance)
+def _cache(state, deadline=None, cancelled=None, readonly=False, diagnostic=None):
+    cache = Cache(state, deadline, cancelled, readonly, diagnostic)
     try:
         yield cache
     finally:
@@ -783,7 +781,7 @@ def _search_issue(code):
         return 'access'
     if code == 'HTTP_429':
         return 'rate'
-    if code == 'AUTH_RETRY_LATER':
+    if code in ('AUTH_RETRY_LATER', 'CATALOGUE_RETRY_LATER'):
         return 'retry'
     if code in ('RESPONSE_SCHEMA', 'ENCODING'):
         return 'response'
@@ -845,7 +843,10 @@ def search(spec, deadline, cancelled, state=STATE, client=None, diagnostic=None,
             except (sharelib_api.ShareLibError, ValueError, OSError, sqlite3.Error, TypeError) as error:
                 code = getattr(error, 'code', type(error).__name__)
                 counts['timed_out' if code in ('DEADLINE', 'CANCELLED') else 'failed'] += 1
-                issues.add(_search_issue(code))
+                # A suppressed alias is an unavailable result, not a second
+                # cause. Preserve the original outage or rate-limit message.
+                if code != 'CATALOGUE_RETRY_LATER' or not issues:
+                    issues.add(_search_issue(code))
                 report(dict(stage='main', state='UNAVAILABLE', reason=code))
                 return None
             if any(event.get('state') == 'STALE_CACHE' for event in events):

@@ -36,6 +36,8 @@ MAX_JSON = 8 * 1024 * 1024
 MAX_SNAPSHOT_JSON = 64 * 1024 * 1024
 MAX_STATE_JSON = 64 * 1024
 AUTH_RETRY_SECONDS = 30
+OUTAGE_SECONDS = 15
+RATE_SECONDS = 60
 # 0.80 cfdialer.DefaultCloudflareIPs, reduced to two bounded alternatives.
 # These are transport destinations, never replacements for TLS hostname checks.
 EDGES = ('162.159.153.1', '172.64.150.1')
@@ -57,9 +59,16 @@ def direct_destinations(addresses, port):
 
 
 class ShareLibError(RuntimeError):
-    def __init__(self, code):
+    def __init__(self, code, retry_after=0):
         self.code = code
+        self.retry_after = retry_after
         super().__init__(code)
+
+
+def _retryable(code):
+    return (code.startswith('NETWORK_') or code == 'DEADLINE'
+            or code in {'HTTP_502', 'HTTP_503', 'HTTP_504', 'HTTP_520', 'HTTP_521',
+                        'HTTP_522', 'HTTP_523', 'HTTP_524', 'HTTP_525', 'HTTP_526'})
 
 
 def state_path(state=None):
@@ -406,6 +415,8 @@ class Client:
             raise ShareLibError('CATALOGUE_DISABLED')
         self.base = normalize(endpoint)
         self.root = state_path(state)
+        # The root belongs to this Kodi profile and normalized endpoint.
+        self.cooldown = self.root / 'catalogue-cooldown.json'
         self.cancelled = cancelled
         config = load_json(self.root / 'config.json')
         if proxy is None:
@@ -489,11 +500,7 @@ class Client:
                 return self._receive(opener, request, attempt_deadline, max_bytes)
             except ShareLibError as error:
                 guard(deadline, self.cancelled)
-                retryable = (error.code.startswith('NETWORK_') or error.code == 'DEADLINE'
-                             or error.code in {'HTTP_502', 'HTTP_503', 'HTTP_504',
-                                               'HTTP_520', 'HTTP_521', 'HTTP_522', 'HTTP_523',
-                                               'HTTP_524', 'HTTP_525', 'HTTP_526'})
-                if not retryable or index + 1 == len(self.openers):
+                if error.retry_after or not _retryable(error.code) or index + 1 == len(self.openers):
                     raise
 
     def _receive(self, opener, request, deadline, max_bytes, destination=None, *, raw_document=False):
@@ -540,8 +547,10 @@ class Client:
                     return bytes(raw)
                 data = json.loads(raw)
         except HTTPError as error:
+            delay = (error.headers or {}).get('Retry-After', '').strip()
             error.close()
-            raise ShareLibError('HTTP_' + str(error.code)) from None
+            seconds = min(3600, int(delay)) if re.fullmatch(r'[0-9]{1,9}', delay) else 0
+            raise ShareLibError('HTTP_' + str(error.code), seconds) from None
         except URLError as error:
             raise ShareLibError('NETWORK_' + type(error.reason).__name__) from None
         except (OSError, http.client.HTTPException) as error:
@@ -612,6 +621,41 @@ class Client:
                               separators=(',', ':')).encode()
             return self._authenticate('register', body, key, deadline)
 
+    def _admit(self, deadline):
+        """One recovery request across plugin invocations. Never lock during GET."""
+        if not self.cooldown.exists():
+            return None
+        with state_lock(self.root, deadline, self.cancelled):
+            now = time.time()
+            note = load_json(self.cooldown)
+            until = note.get('until')
+            if type(until) in (int, float) and now < until <= now + 3600:
+                raise ShareLibError('CATALOGUE_RETRY_LATER')
+            ticket = {'until': now + min(60, deadline - time.monotonic()), 'probe': True}
+            atomic_json(self.cooldown, ticket)
+            return ticket
+
+    def _get_with_refresh(self, path, params, deadline, max_bytes, destination):
+        # Only a rejected access token warrants one refresh. A concurrent
+        # rotation is reused under the session lock, outside the GET.
+        rejected = None
+        for attempt in range(2):
+            key, session = self._session(deadline, rejected_token=rejected)
+            try:
+                return self._request('GET', path, params, b'', session, key, deadline, max_bytes, destination)
+            except ShareLibError as error:
+                if error.code != 'HTTP_401':
+                    if not self.cancelled() and (error.code in ('HTTP_429', 'HTTP_500') or _retryable(error.code)):
+                        delay = RATE_SECONDS if error.code == 'HTTP_429' else OUTAGE_SECONDS
+                        atomic_json(self.cooldown, {'until': time.time() + max(delay, error.retry_after)})
+                    raise
+                if attempt:
+                    with state_lock(self.root, deadline, self.cancelled):
+                        atomic_json(self.root / 'auth-attempt.json', dict(
+                            action='refresh', at=time.time(), status='failed'))
+                    raise
+                rejected = session['accessToken']
+
     def get(self, path, params=None, deadline=None, *, max_bytes=MAX_JSON, destination=None):
         if not isinstance(path, str) or not PATH.fullmatch(path):
             raise ShareLibError('CATALOGUE_PATH_ONLY')
@@ -628,24 +672,9 @@ class Client:
         guard(deadline, self.cancelled)
         if len(canonical_query(params).encode()) > 8192:
             raise ShareLibError('QUERY_LIMIT')  # Before creating any installation identity.
-        key, session = self._session(deadline)
+        ticket = self._admit(deadline)
         try:
-            if destination is not None:
-                return self._request('GET', path, params, b'', session, key, deadline, max_bytes, destination)
-            return self._request('GET', path, params, b'', session, key, deadline, max_bytes)
-        except ShareLibError as error:
-            if error.code != 'HTTP_401':
-                raise
-        # At most one refresh + retry. A concurrent process that already rotated
-        # this token is reused under the same lock; 403/429 never register again.
-        key, session = self._session(deadline, rejected_token=session['accessToken'])
-        try:
-            if destination is not None:
-                return self._request('GET', path, params, b'', session, key, deadline, max_bytes, destination)
-            return self._request('GET', path, params, b'', session, key, deadline, max_bytes)
-        except ShareLibError as error:
-            if error.code == 'HTTP_401':
-                with state_lock(self.root, deadline, self.cancelled):
-                    atomic_json(self.root / 'auth-attempt.json', dict(
-                        action='refresh', at=time.time(), status='failed'))
-            raise
+            return self._get_with_refresh(path, params, deadline, max_bytes, destination)
+        finally:
+            if ticket is not None and load_json(self.cooldown) == ticket:
+                self.cooldown.unlink(missing_ok=True)

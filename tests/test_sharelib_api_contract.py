@@ -272,6 +272,75 @@ def test_edge_fallback_is_two_attempts_with_fresh_nonce(client):
     assert first.calls[0][0].full_url.startswith(ENDPOINT)
 
 
+@pytest.mark.parametrize('code,delay', [(429, 60), (503, 15), (500, 15)])
+def test_catalogue_outage_has_one_recovery_across_invocations(client, monkeypatch, code, delay):
+    first, opener = client
+    save(first)
+    other = api.Client(state=first.root, endpoint=ENDPOINT, opener=opener)
+    clock = [time.time()]
+    monkeypatch.setattr(api.time, 'time', lambda: clock[0])
+    def concurrent_attempt(request):
+        with pytest.raises(api.ShareLibError, match='CATALOGUE_RETRY_LATER'):
+            first.get('/videos/987')
+        return Response({'ok': 1})
+    opener.steps = [http_error(code), concurrent_attempt, Response([])]
+    with pytest.raises(api.ShareLibError, match='HTTP_' + str(code)):
+        first.get('/videos/123')
+    assert api.load_json(first.cooldown) == {'until': clock[0] + delay}
+    clock[0] += delay - .1
+    with pytest.raises(api.ShareLibError, match='CATALOGUE_RETRY_LATER'):
+        other.get('/videos/search')
+    assert other.requests == 0
+    clock[0] += .2
+    assert other.get('/videos/456') == {'ok': 1}
+    assert first.get('/videos/987') == []
+    assert not first.cooldown.exists() and len(opener.calls) == 3
+
+
+def test_rejected_recovery_keeps_a_new_cooldown_and_cancelled_recovery_does_not(client, monkeypatch):
+    value, opener = client
+    save(value)
+    clock = [time.time()]
+    monkeypatch.setattr(api.time, 'time', lambda: clock[0])
+    opener.steps = [http_error(503), http_error(503), api.ShareLibError('CANCELLED'), Response([])]
+    for _ in range(2):
+        with pytest.raises(api.ShareLibError, match='HTTP_503'):
+            value.get('/videos/1', deadline=time.monotonic()+15)
+        with pytest.raises(api.ShareLibError, match='CATALOGUE_RETRY_LATER'):
+            value.get('/videos/2')
+        clock[0] += 16
+    with pytest.raises(api.ShareLibError, match='CANCELLED'):
+        value.get('/videos/3')
+    assert value.get('/videos/4') == [] and not value.cooldown.exists()
+
+
+def test_retry_after_holds_the_other_edge_without_hiding_a_different_source(client):
+    first, opener = client
+    save(first)
+    reply = http_error(503)
+    reply.headers['Retry-After'] = '105'
+    opener.steps = [reply]
+    second = Opener(Response([]))
+    first.openers.append(second)
+    with pytest.raises(api.ShareLibError, match='HTTP_503'):
+        first.get('/videos/search')
+    assert 103 <= api.load_json(first.cooldown)['until'] - time.time() <= 105
+    assert not second.calls
+    other = api.Client(state=first.root/'other', endpoint='https://second.invalid', opener=second)
+    save(other)
+    assert other.get('/videos/search') == []
+
+
+@pytest.mark.parametrize('code', [403, 404, 410])
+def test_withdrawal_does_not_block_a_different_title(client, code):
+    value, opener = client
+    save(value)
+    opener.steps = [http_error(code), Response([])]
+    with pytest.raises(api.ShareLibError, match='HTTP_' + str(code)):
+        value.get('/videos/123')
+    assert value.get('/videos/987') == [] and not value.cooldown.exists()
+
+
 def test_explicit_edge_transport_has_two_verified_hostname_edges(tmp_path):
     value = api.Client(state=tmp_path, endpoint=ENDPOINT, edge_ip=api.EDGES[0])
     transports = [next(handler for handler in opener.handlers if isinstance(handler, api.EdgeHTTPSHandler))

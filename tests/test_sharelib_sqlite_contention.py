@@ -31,7 +31,7 @@ def seed(root, **options):
     return cache
 
 
-def test_idle_refresh_disables_mapping_before_schema_reads_only_on_its_connection(tmp_path, monkeypatch):
+def test_every_sharelib_connection_disables_mapping_before_first_read(tmp_path, monkeypatch):
     from bobbi_core import sharelib_refresh
 
     cache = seed(tmp_path)
@@ -64,8 +64,12 @@ def test_idle_refresh_disables_mapping_before_schema_reads_only_on_its_connectio
     assert sizes == [0]
     for readonly in (False, True):
         with cat._cache(tmp_path, readonly=readonly) as foreground:
-            assert foreground.db.execute('PRAGMA mmap_size').fetchone()[0] > 0
+            assert foreground.db.execute('PRAGMA mmap_size').fetchone()[0] == 0
             assert len(foreground.local(cat._spec(SPEC))) == 2
+    assert sizes == [0, 0]  # maintenance and foreground writer; read-only never initializes
+    with mapped(tmp_path / 'other.sqlite3') as other:
+        assert other.execute('PRAGMA mmap_size').fetchone()[0] > 0
+    other.close()
 
 
 def table_count(root, table):
