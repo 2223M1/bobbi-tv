@@ -723,12 +723,15 @@ class StockOSD:
             self.video.require(self.owner, self.generation)
             self.kodi.executebuiltin((_DELAY if action == 'delay' else _SETTINGS)[tracks.kind])
         else:
-            def manual_choice():
+            def manual_choice(target):
                 require()
                 row = self.owner.session.current
                 if row and self.video.request == row.request_id:
                     # A verified manual pick can precede the first AV sample.
                     row.tracks.manual_choice(tracks.kind)
+                    if row.tracks.opening:
+                        from lib.services.playback_history import watch_choice
+                        watch_choice(row, tracks, target)
                 # Retire the view before the setter. A lost reply must not
                 # let queued OK presses dispatch the same command again.
                 self.tracks = None

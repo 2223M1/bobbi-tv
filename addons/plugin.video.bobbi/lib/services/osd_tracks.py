@@ -5,7 +5,9 @@ from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
-from lib.services.native_streams import PROPERTIES, external_marker, mounted_ass_scripts, snapshot
+from lib.services.native_streams import (
+    PROPERTIES, external_marker, mounted_ass_scripts, selected_stream, snapshot, subtitle_label, track_command,
+)
 
 PAGE = 6
 # Each button keeps the full spoken caption. Its visual columns and checkmark
@@ -44,8 +46,6 @@ _LANG = {
 }
 _PRIVATE = re.compile(r'://|\\|(?:^|[\s:(])/[^ /]|/[^ /]+/|%2f|%5c|[a-f0-9]{32,}', re.I)
 _CACHE_FILE = re.compile(r'([a-f0-9]{32})(?:\.zh)?\.(ass|ssa|srt|vtt)', re.I)
-_CACHE_LABEL = re.compile(r'([a-f0-9]{32})(?:\.zh)?', re.I)
-_SUBTITLE_EXTENSION = re.compile(r'\.(ass|ssa|srt|vtt|sub|idx|sup|ttml)$', re.I)
 
 
 def _text(value):
@@ -71,23 +71,6 @@ def _attachment_formats(session, request):
                 stem, codec = match[1].lower(), match[2].upper()
                 formats[stem] = codec if formats.get(stem, codec) == codec else ''
     return formats
-
-
-def _subtitle_label(name, codec, marker, formats):
-    title = name.strip() if isinstance(name, str) else ''
-    external = False
-    for suffix in (marker, '(External)'):
-        if suffix and title.casefold().endswith(suffix.casefold()):
-            title = title[:-len(suffix)].strip()
-            external = True
-            break
-    extension = _SUBTITLE_EXTENSION.search(title)
-    if extension:
-        return '', codec or extension[1].upper(), True
-    cached = _CACHE_LABEL.fullmatch(title)
-    if cached:
-        return '', codec or (formats or {}).get(cached[1].lower(), ''), True
-    return _text(title), codec, external
 
 
 # Kodi may add a layout to the supplied title, e.g. "Commentary - FLAC 5.1(side)".
@@ -143,7 +126,8 @@ def _row(row, current, en, *, audio=False, marker='', formats=None, script=None)
         name, codec = '', 'ASS'
         details = (('外挂字幕', 'External')[en], codec)
     else:
-        name, codec, external = _subtitle_label(row.get('name'), codec, marker, formats)
+        title, codec, external = subtitle_label(row.get('name'), codec, marker, formats)
+        name = _text(title)
         flag = ((row.get('isforced') is True and name.casefold() in ('forced', '强制', '強制'))
                 or (row.get('isimpaired') is True and name.casefold() in ('sdh', 'hearing impaired')))
         details = (('外挂字幕', 'External')[en] if external else '', '' if flag else name, codec)
@@ -210,8 +194,7 @@ class Tracks:
         return False
 
     def selected_stream(self):
-        current = self.seen['current']
-        return next((row for row in self.seen['rows'] if type(current) is int and row['index'] == current), {})
+        return selected_stream(self.seen) or {}
 
     def publish(self, require_current):
         start = self.page * PAGE
@@ -268,18 +251,13 @@ class Tracks:
             self.page = (self.page + delta) % pages
             self.publish(require_current)
 
-    def choose(self, action, require_current):
+    def choose(self, action, manual_choice):
         # Compare the exact file, full ordered table, selected row and Off
         # state. A phone pick made while this popover was open wins.
         if action == 'toggle' and self.kind == 'subtitle' and self.rows:
-            method = 'Player.SetSubtitle'
-            params = {'subtitle': 'off' if self.seen['visible'] else 'on'}
+            target = 'off' if self.seen['visible'] else 'on'
         elif len(action) == 1 and action in '012345' and int(action) < len(self.visible):
-            index = self.visible[int(action)].index
-            if self.kind == 'audio':
-                method, params = 'Player.SetAudioStream', {'stream': index}
-            else:
-                method, params = 'Player.SetSubtitle', {'subtitle': index, 'enable': True}
+            target = self.visible[int(action)].index
         else:
             raise ValueError('OSD_BAD_TRACK')
         current = snapshot(self.rpc, self.kind, 'standard')
@@ -287,7 +265,7 @@ class Tracks:
             return False
         if action != 'toggle' and self.scripts != mounted_ass_scripts(self.session, current['rows'], self.marker):
             return False
-        require_current()
-        if self.rpc(method, dict(params, playerid=current['player'])) != 'OK':
+        manual_choice(target)
+        if self.rpc(*track_command(self.kind, current['player'], target)) != 'OK':
             raise RuntimeError('OSD_TRACK_UNCONFIRMED')
         return True

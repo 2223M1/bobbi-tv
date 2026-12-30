@@ -228,10 +228,13 @@ class _Tracks:
     context: dict = field(default_factory=dict)
     candidate: dict | None = None
     controller: _TrackController | None = None
+    opening: dict = field(default_factory=dict)
+    pending: dict = field(default_factory=dict)
     manual_audio: bool = False
     manual_subtitle: bool = False
 
     def manual_choice(self, kind):
+        self.pending.pop(kind, None)
         if kind == 'audio':
             self.manual_audio = True
         elif kind == 'subtitle':
@@ -280,6 +283,7 @@ class PlaybackRequest:
         self.data = deepcopy(data)
         # Only the resident's onAVStarted + checked player read can add facts.
         self.data.pop('_file_start_observation', None)
+        self.data.pop('_file_track_choices', None)
         self.data.pop('_file_history_sequence', None)
         if self.source.mode == 'offline_115' and data.get('prepared_resource_id'):
             # The picker owns just the manual transfer. A prepared video may

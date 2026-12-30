@@ -311,10 +311,13 @@ class PickleDatabase:
             raise OSError('History unavailable')
         return copy.deepcopy(self._database.get(key))
 
-    def get_keys_checked(self, keys):
+    def get_keys_checked(self, keys, *, subkey=None):
         """One disk snapshot for mixed title/file history and home previews."""
         if not self._reload():
             raise OSError('History unavailable')
+        if subkey is not None:
+            # Rechecking a single file must not clone every observation.
+            return {key: copy.deepcopy(self._database.get(key, {}).get(subkey)) for key in keys}
         return {key: copy.deepcopy(self._database.get(key)) for key in keys}
 
     def commit(self):

@@ -3,7 +3,8 @@ import re
 from threading import Event
 from bobbi_platform.standard_session import matches_path
 from lib.services.native_streams import (
-    TRACK_FIELDS, LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, snapshot,
+    TRACK_FIELDS, LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, selected_stream,
+    snapshot, startup_default, track_command,
 )
 from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 
@@ -34,12 +35,6 @@ def _choice(kind, rows, language):
                (row.get('isoriginal') is True if language == 'original'
                 else subtitle_language_matches(row.get('language'), language))]
     return options[0] if len(options) == 1 else None
-
-
-def _selected_stream(table):
-    index = table['current']
-    if type(index) is int:
-        return next((row for row in table['rows'] if row['index'] == index), None)
 
 
 def _chinese_rows(rows, data, marker, scripts):
@@ -157,8 +152,14 @@ class PlaybackSubtitleController:
         self.stop.set()
 
     def observe(self, owner, row):
+        if row.tracks.pending:
+            from lib.services.playback_history import confirm_choices
+            confirm_choices(owner, row)
         if self.audio_checked and self.stop.is_set():
             return
+        choices = row.data.get('_file_track_choices') if self.revision is None else None
+        if choices and row.facts_av is not None:
+            return  # Do not race a remembered choice with the general defaults.
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
             self.resuming = any(resume_position(row.data))
@@ -184,7 +185,7 @@ class PlaybackSubtitleController:
             self.due = min(self.due, self.started + _EMBEDDED_GRACE)
         self.revision = owner.stream_revision
         try:
-            self._check(owner, row, age)
+            self._check(owner, row, age, choices)
         except _OBSERVATION_ERRORS as error:
             reason = type(error).__name__
             if reason not in self.failures:
@@ -198,7 +199,7 @@ class PlaybackSubtitleController:
             return
         self.audio_language = language
         audio = read('audio')
-        selected = _selected_stream(audio)
+        selected = selected_stream(audio)
         if selected is None:
             return  # Kodi's current index can trail the decoder's table by one second.
         self.audio_checked = True
@@ -206,7 +207,7 @@ class PlaybackSubtitleController:
         default = selected.get('isdefault') is True and selected.get('isimpaired') is not True
         if (default and chosen and chosen['index'] != audio['current']
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
-            rpc('Player.SetAudioStream', dict(playerid=audio['player'], stream=chosen['index']))
+            rpc(*track_command('audio', audio['player'], chosen['index']))
 
     def _startup_selection(self, row, table, supplied, *, opening=False, normalize=False):
         """A switch after the first real index wins, including a phone selecting a default."""
@@ -218,7 +219,7 @@ class PlaybackSubtitleController:
         if not rows and self.baseline is None:
             self.empty_visible = visible
             return True
-        selected = _selected_stream(table)
+        selected = selected_stream(table)
         # Kodi may first show its foreign default on fullscreen entry, after
         # discovery has already started. Only a default observed hidden at
         # zero qualifies. Off and actual stream changes always win.
@@ -247,17 +248,14 @@ class PlaybackSubtitleController:
             return True
         if not visible and not self.resuming and index in supplied:
             return True  # Kodi selected this request's automatic attachment but left it hidden.
-        # Kodi may automatically show a non-default forced stream. Without a
-        # declared default only the first ordinary row is a plausible fallback.
-        if (selected.get('isforced') is not True and selected.get('isdefault') is not True
-                and (selected is not rows[0] or any(r.get('isdefault') is True for r in rows))):
+        if not startup_default(selected, rows):
             if _reordered_caption(row, table, supplied):
                 return True
             self.finish()
             return False
         return True
 
-    def _check(self, owner, row, age):
+    def _check(self, owner, row, age, choices):
         from bobbi_platform.kodi import rpc
         from bobbi_platform.standard_subtitle_ui import request_id
 
@@ -298,6 +296,13 @@ class PlaybackSubtitleController:
             self.audio_checked = True
             self.finish()
             return
+        if choices:
+            from lib.services.playback_history import restore_choices
+            if 'audio' in choices:
+                self.audio_checked = True
+            if 'subtitle' in choices:
+                self.finish()
+            restore_choices(owner, row, read, rpc, current)
         if not self.audio_checked:
             try:
                 self._choose_audio(read, rpc, lambda: not row.tracks.manual_audio and current()
@@ -352,7 +357,7 @@ class PlaybackSubtitleController:
             # An unverified pair cannot justify switching in either direction.
             if current_index == choice['index'] or (
                     chinese and data.get('prepared_resource_id') and not scripts
-                    and ass_script_hint(_selected_stream(before) or {}, marker) == 'sc'
+                    and ass_script_hint(selected_stream(before) or {}, marker) == 'sc'
                     and ass_script_hint(choice, marker) == 'tc'):
                 self.finish()
                 return
@@ -397,7 +402,7 @@ class PlaybackSubtitleController:
         # Never replay an uncertain setter. A user action after this point wins.
         self.finish()
         if choice:
-            rpc('Player.SetSubtitle', dict(playerid=before['player'], subtitle=choice['index'], enable=True))
+            rpc(*track_command('subtitle', before['player'], choice['index']))
             owner.host.report('SUBTITLE_EMBEDDED_ENABLED')
         else:
             owner.player.setSubtitles(candidate['file'])

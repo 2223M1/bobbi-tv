@@ -754,6 +754,11 @@ class StandardPlayback:
             self._bind_prepared()
             if data.get('_pan_file') is True and data.get('_file_history'):
                 row.facts_av = self.av_generation + 1
+                read = getattr(getattr(self.host, 'file_history', None), 'track_choices', None)
+                if read and row.account.get('provider') == '115' and self.host.check_profile():
+                    choices = read(row.data)
+                    if choices:
+                        row.data['_file_track_choices'] = choices
             result['subtitles_path'] = data.get('subtitles_path', [])
             if row.source.ticket and data.get('_torrent'):
                 self._attach_seek_gate(row, result)

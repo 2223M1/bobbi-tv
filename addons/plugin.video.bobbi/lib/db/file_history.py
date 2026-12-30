@@ -2,11 +2,10 @@
 
 The adapter has no threads and performs no network IO. The standard history
 writer calls save. Host reserves the generation before playback.
-The strict v1 row stays readable by retained programs. Start observations live
-in this same store as dependent records, not a cache or another authority;
-legacy writes invalidate their exact row binding without a schema migration.
+The strict v1 row stays readable by retained programs. Start observations and
+confirmed track choices share its lifecycle. Legacy writes invalidate their
+exact row binding without a schema migration.
 """
-import copy
 import math
 import re
 import time
@@ -88,23 +87,52 @@ class FileHistory:
         self.database, self.clock, self.report = database, clock, report or (lambda code: None)
 
     @staticmethod
-    def _build_facts_entry(value, observed):
-        return dict(
-            binding={
-                field: copy.deepcopy(value[field])
-                for field in ('file_ref', 'generation', 'session_id', 'sequence')
-            },
-            observation=copy.deepcopy(observed),
-        )
+    def _binding(value):
+        return {key: value[key] for key in ('file_ref', 'generation', 'session_id', 'sequence')}
+
+    @classmethod
+    def _bound(cls, entry, saved):
+        if type(entry) is not dict or set(entry) not in (
+                {'binding', 'observation'}, {'binding', 'observation', 'choices'}):
+            return False
+        binding = entry['binding']
+        return (type(binding) is dict and binding == cls._binding(saved)
+                and all(type(binding[key]) is int for key in ('generation', 'sequence'))
+                and validate(binding['file_ref']) == saved['file_ref'])
 
     @staticmethod
-    def _prune_orphan_facts(latest, rows):
-        """Collect :playback_start orphans left by older v1-only writers."""
-        facts = latest.get(FACTS_KEY)
-        if type(facts) is dict:
-            for identifier in tuple(facts):
-                if identifier not in rows:
-                    del facts[identifier]
+    def _choices(value, ref):
+        if (ref['provider'] == '115' and ref['fingerprint'] and type(value) is dict
+                and type(value.get('epoch')) is int and 0 <= value['epoch'] < 2**63
+                and {'epoch'} < set(value) <= {'epoch', 'audio', 'subtitle'}
+                and all(type(v) is str and (re.fullmatch('[0-9a-f]{64}', v)
+                        or (k == 'subtitle' and v == 'off')) for k, v in value.items() if k != 'epoch')):
+            return dict(value)
+        return {}
+
+    def track_choices(self, data):
+        """Only the reserved writer of this exact 115 original may restore picks."""
+        from bobbi_core.playback_start_facts import identity
+        try:
+            context = data['_file_history']
+            if type(context['generation']) is not int or context['generation'] < 2:
+                return {}
+            ref = validate(context['file_ref'])
+            if ref['provider'] != '115' or not ref['fingerprint']:
+                return {}
+            identity(data, ref)
+            snapshot = self.database.get_keys_checked((KEY, FACTS_KEY), subkey=ref['id'])
+            saved, entry = record(snapshot[KEY]), snapshot[FACTS_KEY]
+            # A clock sample can precede onAVStarted and commit STARTED.
+            if (saved['sequence'] <= data.get('_file_history_sequence', 0)
+                    and self._binding(saved) == dict(context, sequence=saved['sequence'])
+                    and self._bound(entry, saved)):
+                choices = self._choices(entry.get('choices'), ref)
+                if choices.get('epoch') == data['_account']['epoch']:
+                    return choices
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            pass  # Optional preferences cannot block playback.
+        return {}
 
     @classmethod
     def clear(cls, database):
@@ -115,8 +143,11 @@ class FileHistory:
 
     def begin(self, ref):
         ref = validate(ref)
+        prior = None
         def reserve(previous):
+            nonlocal prior
             previous = record(previous) if previous is not None else None
+            prior = previous
             # Reserving a writer is not an observation of the selected content.
             # Keep the saved evidence with its progress until this session reports;
             # a failed open must not attach old progress to a replacement file.
@@ -128,9 +159,22 @@ class FileHistory:
                 generation=previous['generation'] + 1 if previous else 1,
                 session_id=uuid4().hex, sequence=0,
                 **({'resume_stamp': previous['resume_stamp']} if previous and 'resume_stamp' in previous else {}))
+        def retain_choices(latest, rows):
+            # PickleDatabase already prunes every registered companion. Carry
+            # only bound picks through a reservation, never relabel AV facts.
+            facts = latest.get(FACTS_KEY)
+            entry = facts.get(ref['id']) if type(facts) is dict else None
+            if prior and type(entry) is dict and 'choices' in entry:
+                try:
+                    choices = self._choices(entry['choices'], prior['file_ref'])
+                    if choices and self._bound(entry, prior):
+                        facts[ref['id']] = dict(binding=self._binding(rows[ref['id']]),
+                                                observation=None, choices=choices)
+                except (ValueError, TypeError, KeyError):
+                    pass
         try:
             value = self.database.begin_file_session(
-                KEY, ref['id'], reserve, LIMIT, after_mutate=self._prune_orphan_facts
+                KEY, ref['id'], reserve, LIMIT, after_mutate=retain_choices
             )
             return dict(file_ref=ref, generation=value['generation'], session_id=value['session_id'])
         except (OSError, ValueError, TypeError, RuntimeError):
@@ -185,12 +229,8 @@ class FileHistory:
                     try:
                         from bobbi_core.playback_start_facts import observation
                         entry = observations[ref['id']]
-                        binding = {key: saved[key] for key in ('file_ref', 'generation', 'session_id', 'sequence')}
-                        if (type(entry) is dict and set(entry) == {'binding', 'observation'}
-                                and type(entry['binding']) is dict and set(entry['binding']) == set(binding)
-                                and all(type(entry['binding'][key]) is int for key in ('generation', 'sequence'))
-                                and validate(entry['binding']['file_ref']) == saved['file_ref']
-                                and entry['binding'] == binding and saved['sequence'] > 0):
+                        if (self._bound(entry, saved) and saved['sequence'] > 0
+                                and entry['observation'] is not None):
                             checked = observation(entry['observation'], saved['file_ref'], archived=True)
                             if all(checked[key] == saved[key] for key in ('generation', 'session_id')):
                                 observed = checked
@@ -270,10 +310,17 @@ class FileHistory:
                 raise ValueError('FILE_HISTORY_SEQUENCE_INVALID')
             # One admitted operation owns progress and its dependent facts.
             # A True commit may still mean a stale report was ignored.
-            companion = (
-                FACTS_KEY,
-                self._build_facts_entry(value, observed) if observed is not None else None,
-            )
+            entry = dict(binding=self._binding(value), observation=observed)
+            choices = self._choices(data.get('_file_track_choices'), ref)
+            if choices:
+                from bobbi_core.playback_start_facts import identity
+                try:
+                    identity(data, ref)
+                    if choices['epoch'] == data['_account']['epoch']:
+                        entry['choices'] = choices
+                except (ValueError, TypeError, KeyError):
+                    self.report('FILE_HISTORY_FACTS_REJECTED')
+            companion = (FACTS_KEY, entry if observed is not None or 'choices' in entry else None)
             if detailed:
                 disposition = self.database.file_report_result(KEY, ref['id'], value, companion=companion)
                 if disposition == 'failed':

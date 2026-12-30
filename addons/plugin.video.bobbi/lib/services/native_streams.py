@@ -6,6 +6,46 @@ from typing import NamedTuple
 
 PROPERTIES = {'audio': ('audiostreams', 'currentaudiostream'), 'subtitle': ('subtitles', 'currentsubtitle')}
 TRACK_FIELDS = ('index', 'language', 'name', 'codec', 'channels', 'isforced', 'isdefault', 'isoriginal', 'isimpaired')
+_CACHE_LABEL = re.compile(r'([a-f0-9]{32})(?:\.zh)?', re.I)
+_SUBTITLE_EXTENSION = re.compile(r'\.(ass|ssa|srt|vtt|sub|idx|sup|ttml)$', re.I)
+
+
+def selected_stream(table):
+    index = table['current']
+    if type(index) is int:
+        return next((row for row in table['rows'] if row['index'] == index), None)
+
+
+def startup_default(selected, rows):
+    """Preserve a phone pick. Without declared defaults only the first row qualifies."""
+    return selected and (selected.get('isforced') is True or selected.get('isdefault') is True
+                        or (selected is rows[0] and not any(r.get('isdefault') is True for r in rows)))
+
+
+def track_command(kind, player, target):
+    if kind == 'audio':
+        return 'Player.SetAudioStream', dict(playerid=player, stream=target)
+    params = dict(playerid=player, subtitle=target)
+    if type(target) is int:
+        params['enable'] = True
+    return 'Player.SetSubtitle', params
+
+
+def subtitle_label(name, codec, marker, formats=None):
+    title = name.strip() if isinstance(name, str) else ''
+    external = False
+    for suffix in (marker, '(External)'):
+        if suffix and title.casefold().endswith(suffix.casefold()):
+            title = title[:-len(suffix)].strip()
+            external = True
+            break
+    extension = _SUBTITLE_EXTENSION.search(title)
+    if extension:
+        return '', codec or extension[1].upper(), True
+    cached = _CACHE_LABEL.fullmatch(title)
+    if cached:
+        return '', codec or (formats or {}).get(cached[1].lower(), ''), True
+    return title, codec, external
 
 
 def external_marker():
@@ -159,13 +199,17 @@ def snapshot(rpc, kind, mode, *, observed=None, path_matches=None, catalog_ids=N
     if (_file_key(rpc, player, catalog_ids=catalog_ids) != before or type(rows) is not list or len(rows) > 256
             or (kind == 'subtitle' and type(visible) is not bool)):
         raise ValueError('VIDEO_STREAMS_CHANGED')
+    active = props.get(selected) or {}
+    current = active.get('index')
     tracks, indices = [], set()
     for row in rows:
         i = row.get('index') if type(row) is dict else None
         if type(i) is not int or not 0 <= i <= 255 or i in indices:
             raise ValueError('INVALID_STREAM_INDEX')
+        if i == current and any(k in active and k in row and
+                (type(active[k]) is not type(row[k]) or active[k] != row[k]) for k in TRACK_FIELDS):
+            raise ValueError('VIDEO_STREAMS_CHANGED')
         indices.add(i)
         tracks.append([row.get(key) for key in TRACK_FIELDS])
-    current = (props.get(selected) or {}).get('index')
     raw = json.dumps([mode, player, before, kind, tracks, current, visible], separators=(',', ':')).encode()
     return dict(player=player, rows=rows, current=current, visible=visible, proof=sha256(raw).hexdigest())
