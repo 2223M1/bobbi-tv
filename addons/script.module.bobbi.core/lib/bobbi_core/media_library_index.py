@@ -242,7 +242,7 @@ class MediaIndex:
                 'CREATE TABLE IF NOT EXISTS scan_nodes('
                 'source TEXT NOT NULL,scan_generation TEXT NOT NULL,priority INTEGER NOT NULL,'
                 'seq INTEGER PRIMARY KEY AUTOINCREMENT,node_key TEXT NOT NULL,depth INTEGER NOT NULL,'
-                'leaf INTEGER NOT NULL,next_page INTEGER NOT NULL,cursor TEXT)',
+                'leaf INTEGER NOT NULL,next_page INTEGER NOT NULL,cursor TEXT,listed_in TEXT)',
                 'CREATE INDEX IF NOT EXISTS scan_nodes_order ON scan_nodes(source,scan_generation,priority,seq)',
                 'CREATE TABLE IF NOT EXISTS scan_page_entries('
                 'source TEXT NOT NULL,scan_generation TEXT NOT NULL,dir_key TEXT NOT NULL,'
@@ -252,6 +252,10 @@ class MediaIndex:
                 'cursor TEXT NOT NULL,PRIMARY KEY(source,scan_generation,dir_key,cursor))',
             ):
                 self.frontier_db.execute(sql)
+            # Older writers name their columns, so this optional traversal
+            # fact survives a downgrade without changing the file format.
+            if 'listed_in' not in {r[1] for r in self.frontier_db.execute('PRAGMA table_info(scan_nodes)')}:
+                self.frontier_db.execute('ALTER TABLE scan_nodes ADD COLUMN listed_in TEXT')
             self.frontier_db.execute('PRAGMA user_version=3')
             # Invalidate any frontier superseded while running under a downgraded reader/writer
             # or interrupted between main commit and frontier commit (half-write recovery).
@@ -1092,22 +1096,24 @@ class MediaIndex:
 
     def indexed_server_items(self, expected, sources, server_id, item_ids):
         """An event cannot grant permission to enumerate another server item."""
-        found = self.server_members(expected, sources, server_id, item_ids)
+        if not sources:
+            return ()
+        found = self.server_members(expected, server_id, item_ids, sources=sources)
         return tuple(item for item in item_ids if item in found)
 
-    def server_members(self, expected, sources, server_id, item_ids):
-        """All known file identities for a single bounded server page."""
-        if not sources or not item_ids:
+    def server_members(self, expected, server_id, item_ids, *, sources=None):
+        """File identities for a bounded page. Only conflict detection spans active folders."""
+        if not item_ids or (sources is not None and not sources):
             return {}
         provider, account = expected['provider'], expected['account_id']
         keys = {catalog_query.opaque(provider, account, server_id, 'item:' + item): item for item in item_ids}
         with self.lock:
-            rows = self.db.execute('SELECT p.group_key,p.id FROM catalog_rows p INDEXED BY catalog_rows_group '
+            folders = ' AND m.source IN (' + ','.join('?' for _ in sources) + ')' if sources else ''
+            rows = self.db.execute('SELECT DISTINCT p.group_key,p.id FROM catalog_rows p INDEXED BY catalog_rows_group '
                 'JOIN memberships m ON m.file=p.id JOIN catalog_sources s ON s.source=m.source '
                 'WHERE p.provider=? AND p.account=? AND p.namespace=? AND m.available=1 AND s.active=1 '
-                'AND p.group_key IN (' + ','.join('?' for _ in keys) + ') '
-                'AND m.source IN (' + ','.join('?' for _ in sources) + ')',
-                (provider, account, server_id, *keys, *sources))
+                'AND p.group_key IN (' + ','.join('?' for _ in keys) + ')' + folders,
+                (provider, account, server_id, *keys, *(sources or ())))
             found = {}
             for key, file in rows:
                 found.setdefault(keys[key], set()).add(file)
@@ -1356,8 +1362,9 @@ class MediaIndex:
                         )
                     for leaf_key, leaf_depth in frontier_step.get('new_leaves', ()):
                         self.frontier_db.execute(
-                            'INSERT INTO scan_nodes(source,scan_generation,priority,node_key,depth,leaf,next_page,cursor) VALUES(?,?,0,?,?,1,1,NULL)',
-                            (src, sgen, leaf_key, leaf_depth),
+                            'INSERT INTO scan_nodes(source,scan_generation,priority,node_key,depth,leaf,next_page,cursor,listed_in) '
+                            'VALUES(?,?,0,?,?,1,1,NULL,?)',
+                            (src, sgen, leaf_key, leaf_depth, frontier_step['dir_key']),
                         )
                     for dir_key, dir_depth in frontier_step.get('new_dirs', ()):
                         self.frontier_db.execute(
@@ -1377,8 +1384,10 @@ class MediaIndex:
                                 (src, sgen, cont['node_key'], cont['cursor']),
                             )
                         self.frontier_db.execute(
-                            'INSERT INTO scan_nodes(source,scan_generation,priority,node_key,depth,leaf,next_page,cursor) VALUES(?,?,?,?,?,?,?,?)',
-                            (src, sgen, cont['priority'], cont['node_key'], cont['depth'], cont['leaf'], cont['next_page'], cont['cursor']),
+                            'INSERT INTO scan_nodes(source,scan_generation,priority,node_key,depth,leaf,next_page,cursor,listed_in) '
+                            'VALUES(?,?,?,?,?,?,?,?,?)',
+                            (src, sgen, cont['priority'], cont['node_key'], cont['depth'], cont['leaf'],
+                             cont['next_page'], cont['cursor'], cont.get('listed_in')),
                         )
                     if not continuations:
                         finished_keys = (

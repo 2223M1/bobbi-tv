@@ -119,7 +119,7 @@ class ServerUpdates:
                             return
                         owner.task, owner.max_queue = task, 1
                     repairing = expected['provider'] in PROVIDERS and owner.index.needs_server_scan(expected, source)
-                    owner._scan(task, NativePort(owner.pans, owner.index, source), parent, expected, repairing=repairing)
+                    owner._scan(task, NativePort(owner.pans, owner.index), parent, expected, repairing=repairing)
                 return
             with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
                 rows = {r['id']: r for r in store.directories() if r['provider'] in PROVIDERS}

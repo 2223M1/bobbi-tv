@@ -55,9 +55,9 @@ class NativePort:
     """Source-specific account CAS and native pagination proof, no traversal."""
     mounted = False
 
-    def __init__(self, pans, index=None, source=None):
+    def __init__(self, pans, index=None):
         self.pans = pans
-        self.index, self.source = index, source
+        self.index = index
 
     def _page_files(self, expected, files):
         # Directory proof always counts item IDs. A listing with a different
@@ -81,7 +81,7 @@ class NativePort:
         if not candidates:
             return {}
         server = next(iter(candidates.values()))['reference']['namespace']
-        known = self.index.server_members(expected, [self.source], server, candidates)
+        known = self.index.server_members(expected, server, candidates)
         return {'item:' + key: row for key, row in candidates.items()
                 if key not in known or known[key] == {row['reference']['id']}}
 

@@ -437,7 +437,10 @@ class PanService:
                             current = export(subject=saved.get('subject'), session_key=saved.get('session_key'))
                             if current != saved:
                                 publish(current, saved)
-            self.accounts.require_current(expected)
+            # A scan's final check already includes a fresh server-account grant.
+            if not (provider in SERVERS and isinstance(operation, Operation)
+                    and operation.expected == expected and operation.current == self._require_operation_current):
+                self.accounts.require_current(expected)
             if operation is not None:
                 operation.check()
         finally:

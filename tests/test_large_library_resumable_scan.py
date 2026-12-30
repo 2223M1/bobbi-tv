@@ -181,7 +181,8 @@ def _add_versions(scene, count):
             scene.wire.media.append(dict(Id=str(i), Protocol='File', Path=f'/movies/{i}.mkv', Size=8))
 
 
-def test_rich_server_listing_skips_details_without_hiding_another_version(scene):
+@pytest.mark.parametrize('overlap', [False, True])
+def test_rich_server_listing_skips_details_without_hiding_another_version(scene, overlap):
     source = _films_root(scene)
     plex = scene.provider == 'plex'
     listing = '/library/sections/1/all' if plex else '/Users/user1/Items'
@@ -207,11 +208,16 @@ def test_rich_server_listing_skips_details_without_hiding_another_version(scene)
         return value
 
     _add_versions(scene, 1)
-    job, obs = _run_once(scene.service, scene.expected, source)
+    original = scene.directory['id'] if overlap else source
+    job, obs = _run_once(scene.service, scene.expected, original)
     assert (job['state'], obs['present_count']) == ('completed', 2)
     scene.wire.request = respond
     job, obs = _run_once(scene.service, scene.expected, source)
     assert obs['present_count'] == 2 and reads == [detail]
+    if overlap:
+        scene.service.dispatch('catalog_remove', dict(expected=scene.expected, source_id=original))
+        card, = scene.service.dispatch('catalog_wall', {})['items']
+        assert card['variant_count'] == 2
     scene.wire.media.pop()
     job, obs = _run_once(scene.service, scene.expected, source)
     assert obs['present_count'] == 1 and reads == [detail, detail]
@@ -219,6 +225,37 @@ def test_rich_server_listing_skips_details_without_hiding_another_version(scene)
     job, obs = _run_once(scene.service, scene.expected, source)
     assert (job['state'], job['counts']['pages'], obs['present_count']) == ('completed', 2, 1)
     assert not reads and not scene.pans.play_tickets
+
+
+@pytest.mark.parametrize('scene', ['jellyfin', 'emby'], indirect=True)
+def test_nested_detail_keeps_listing_folder_across_version_page_and_restart(scene, monkeypatch):
+    with closing(Registry(scene.root / 'libraries.sqlite3')) as registry:
+        source = registry.save_directory('Library', scene.expected, 'folder:library1')['id']
+    _add_versions(scene, 20)
+    request = scene.wire.request
+    parent = 'child'
+
+    def respond(path, **kwargs):
+        if path == '/Users/user1/Items' and kwargs['query']['ParentId'] == 'library1':
+            return dict(Items=[dict(Id='child', Name='Child', IsFolder=True)], TotalRecordCount=1)
+        if path == '/Items/item1/Ancestors':
+            return [dict(Id='other', IsFolder=True, ServerId='server1')]
+        row = request(path, **kwargs)
+        if path.endswith('/Items/item1'):
+            row['ParentId'] = parent
+        return row
+
+    scene.wire.request = respond
+    with monkeypatch.context() as gate:
+        gate.setattr(cs_mod, 'MAX_PAGES', 3)
+        job, obs = _run_once(scene.service, scene.expected, source)
+        assert job['result_summary'] == 'PAN_BUDGET_EXHAUSTED' and obs['present_count'] == 20
+    scene.service.close()
+    parent = 'other'
+    with closing(CatalogService(scene.root, scene.pans)) as reopened:
+        job, obs = _run_once(reopened, scene.expected, source)
+        assert job['result_summary'] == 'PAN_PAGE_EXPIRED' and obs['present_count'] == 20
+        assert not reopened.index.completed_server_scans(scene.expected, [source])
 
 
 def test_listed_item_with_no_files_keeps_previous_versions(scene):
