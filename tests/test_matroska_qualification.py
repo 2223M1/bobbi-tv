@@ -297,6 +297,21 @@ def test_many_small_voids_use_soft_scan_cap_then_same_remaining_budget(monkeypat
     assert seen==[24]
 
 
+@pytest.mark.parametrize('delay', [9, 20])
+def test_native_probe_uses_its_remaining_time_without_hiding_a_timeout(delay):
+    clock = [0]
+    source = Sparse()
+    def read(start, end):
+        clock[0] = delay
+        yield from source.read(start, end)
+    budget = media.RangeBudget(source.size, read, lambda: False, clock=lambda: clock[0])
+    if delay == 20:
+        with pytest.raises(media.ProbeError, match='TIME_BUDGET'):
+            mkv.inspect_headers(budget, 0, native=True)
+    else:
+        assert mkv.inspect_headers(budget, 0, native=True)['duration'] == 1500
+
+
 def test_soft_time_cap_reserves_same_total_budget_without_sleep(monkeypatch):
     clock=[0.0]
     source=Sparse(metadata=info()+elem(mkv.TRACKS,track())+elem(0xec)*20,attachments=1,cluster_bytes=17*1024*1024)

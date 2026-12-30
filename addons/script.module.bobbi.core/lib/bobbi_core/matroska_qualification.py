@@ -84,8 +84,10 @@ class Headers:
 
     def read(self, start, size):
         self.budget.guard()  # Real cancellation/deadline is terminal, not soft fallback.
+        # Reserve demux time only when there is an external demuxer. A slow
+        # native range must not be reported as an unsupported file layout.
         if (self.budget.requests-self.initial_requests>=24
-                or self.budget.clock()-self.initial_time>=8
+                or (not self.native and self.budget.clock()-self.initial_time>=8)
                 or self.budget.count-self.initial_bytes+size>SCAN_BYTES):
             unsupported('PREFIX_SCAN_LIMIT')
         if size <= 0 or start < 0 or start+size > self.budget.size:
