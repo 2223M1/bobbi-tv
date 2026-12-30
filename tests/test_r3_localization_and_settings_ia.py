@@ -405,7 +405,7 @@ CONSOLIDATED_ACCOUNT_ACTIONS = frozenset({
 })
 
 
-def test_settings_ia_preserves_all_233_ids_and_adds_an_independent_subtitledb_switch():
+def test_settings_ia_preserves_all_233_ids_and_adds_distinct_retry_and_subtitle_switches():
     en_po = _parse_po_strict(BOBBI / "resources/language/English/strings.po")
     zh_po = _parse_po_strict(BOBBI / "resources/language/resource.language.zh_cn/strings.po")
     settings_root = ET.parse(BOBBI / "resources/settings.xml").getroot()
@@ -425,10 +425,17 @@ def test_settings_ia_preserves_all_233_ids_and_adds_an_independent_subtitledb_sw
 
     settings = settings_root.findall(".//setting")
     setting_ids = [s.get("id") for s in settings]
-    assert len(setting_ids) == len(set(setting_ids)) == 234
+    assert len(setting_ids) == len(set(setting_ids)) == 235
     extra = settings_root.find(".//setting[@id='subtitledb_enabled']")
     assert extra.get('type') == 'boolean' and extra.findtext('default') == 'true'
     assert all('The Subtitle DB' in zh_po[int(extra.get(field))][1] for field in ('label', 'help'))
+
+    retry = settings_root.find(".//setting[@id='source_retry_once']")
+    assert retry.get('type') == 'boolean' and retry.findtext('default') == 'false'
+    for field in ('label', 'help'):
+        key = int(retry.get(field))
+        assert retry.get(field) != extra.get(field)
+        assert key in en_po and key in zh_po and '一次' in zh_po[key][1]
 
     hidden = {s.get("id") for s in settings if s.findtext("visible") == "false"}
     assert "update_action" in hidden
@@ -472,7 +479,7 @@ def test_settings_ia_preserves_all_233_ids_and_adds_an_independent_subtitledb_sw
     )
     if pack_json.is_file():
         expected_meta = json.loads(pack_json.read_text(encoding="utf-8"))["settings"]
-        assert {row["id"] for row in expected_meta} | {"subtitledb_enabled"} == set(setting_ids)
+        assert {row["id"] for row in expected_meta} | {"subtitledb_enabled", "source_retry_once"} == set(setting_ids)
         expected_hidden = {row["id"] for row in expected_meta if row["explicitly_hidden"]}
         assert hidden == expected_hidden | {"update_action"} | CONSOLIDATED_ACCOUNT_ACTIONS
 
