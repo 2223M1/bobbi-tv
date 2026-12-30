@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "7ed2212d6e8fa999851b8a946c32a2d3752d198c5100c45bc1afd694287a5f60",
+      "addon.xml": "b35d37a906b773f8f87422f355944552ecb531184f8991b8211a7ac08c2583c9",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "c8d9e4381925c394c51ded1654835cd21ab948db36918b97579ca87874d2e582",
+      "CHANGELOG.md": "0f1836971126b8873dfe9ae1456cc6617a829b49698c1502970cd6cc88e0e8ac",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -248,7 +248,7 @@
       "lib/services/simkl_sync.py": "af0202f0a73a9c0c1682c27a417cd8f4119cf889425cd49cbbfbc8da10de8704",
       "lib/services/standard_osd.py": "3f5e5316d03e80d40d2ae8cdb8f049e44435da80914591215bf76bc3447af6ce",
       "lib/services/standard_playback.py": "0a5ddbbd1f64dd87febd7bbafd5e6896a0da0fe52f04aa74f595bf5e0eaf9d33",
-      "lib/services/startup_tracks.py": "a62af5525b37c51207ec66ea6a3eb7ceedd62fe701a10302db2a43099adfb3aa",
+      "lib/services/startup_tracks.py": "7d6e1bf775632c031f2064ff3758beb8762a48f8074b8d57afdc6ef8780ca4eb",
       "lib/services/subtitle_fallback.py": "28db455c8a2bf4d3cff0e2e7d3a048447e4de931d43fff824e71b5cfc12dbb74",
       "lib/services/subtitle_server.py": "411d6fb141eddb4a4cececc1e1580f69aee33e15ffad4bd6ce6ad13676429a41",
       "lib/services/torrent_seek.py": "159af073d2a037cf9f73ed86bda155c725945b548a4b6a93d8f610a444784efe",
@@ -466,7 +466,7 @@
       "resources/tmdb-logo.svg": "9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648"
     },
     "script.bobbi.start": {
-      "addon.xml": "6a8081cd18dd4df1ac718bf0f014bf337ea4d9f4e598fd3f630a48321cc6a04f",
+      "addon.xml": "680822d8a47383c151f2d0305377a7f1a27a9e1ef76e1387b93f24dba1de69af",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
