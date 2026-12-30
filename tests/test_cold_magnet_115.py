@@ -143,9 +143,10 @@ def test_cloud_grant_consumed_only_by_real_stock_registration(scene, picker, col
         history = []
         scene.player.session.history = history.append
         row = scene.player.session.current
-        row.update(progress_observed=1, position=25, duration=2000)
+        assert scene.player.session.observe(row['request_id'], row['data']['url'], 25, 2000)
         scene.player.session._save(row, 'STOP')
-        assert 'url' not in history[0] and history[0]['transient_url'] and history[0]['current_time'] == 25
+        assert [item['terminal_reason'] for item in history] == ['STARTED', 'STOP']
+        assert all('url' not in item and item['transient_url'] and item['current_time'] == 25 for item in history)
         assert row['data']['url'].startswith('http://127.0.0.1:')
     else:
         assert not picker.opened
