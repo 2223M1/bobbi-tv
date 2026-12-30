@@ -132,6 +132,7 @@ def pad(product, monkeypatch):
     def open_osd():
         view.active.add('videoosd')
         view.props.pop(K.TAP_SCOPE, None)
+        view.props[K.TRANSPORT_SCOPE] = view.props[K.NEXT_SCOPE]
         notify('Other.BobbiRefresh')
         return view.props[K.TAP_SCOPE]
     view.open = open_osd
@@ -666,10 +667,13 @@ def test_skin_hot_path_and_native_modal_controls_are_exclusive():
     root = ET.parse(SKIN / 'VideoOSD.xml')
     onloads = [item.text for item in root.findall('onload')]
     assert not any('SetProperty(Bobbi.OSD.TapScope' in s for s in onloads)
-    assert 'NotifyAll(bobbi.osd,BobbiRefresh)' in onloads
+    reserve = 'SetProperty(Bobbi.OSD.TransportScope,$INFO[Window(Home).Property(Bobbi.OSD.NextScope)],Home)'
+    assert onloads.index(reserve) < onloads.index('NotifyAll(bobbi.osd,BobbiRefresh)')
+    assert root.findall('onload')[onloads.index(reserve)].get('condition') == '$EXP[StockOSD]'
     assert not any('RunScript' in s for s in onloads)
     assert [node.text for node in root.findall('onunload')] == [
-        'ClearProperty(Bobbi.OSD.TapScope,Home)', 'NotifyAll(bobbi.osd,BobbiHide)']
+        'ClearProperty(Bobbi.OSD.TapScope,Home)', 'ClearProperty(Bobbi.OSD.TransportScope,Home)',
+        'NotifyAll(bobbi.osd,BobbiHide)']
     for name in ('custom_OptionsDialog', 'custom_PlaySpeed', 'VideoOSD'):
         panel = ET.parse(SKIN / (name + '.xml'))
         assert all('$EXP[StockOSD]' not in item.get('condition', '') for item in panel.iter('onclick'))
@@ -1411,8 +1415,11 @@ def test_a_second_key_waiting_in_the_same_input_batch_retires_the_first_check(pa
 
 
 def test_failed_binding_leaves_only_the_stock_fallback_enabled(pad, monkeypatch):
+    pad.active.add('videoosd')
     pad.props.pop(K.TAP_SCOPE, None)
+    pad.props[K.TRANSPORT_SCOPE] = pad.props[K.NEXT_SCOPE]
     monkeypatch.setattr(pad.actor.player, 'getPlayingFile', lambda: 'https://another.invalid/video')
     pad.notify('Other.BobbiRefresh')
     assert not pad.props.get(K.TAP_SCOPE)
+    assert not pad.props.get(K.TRANSPORT_SCOPE)
     assert not pad.osd.scope

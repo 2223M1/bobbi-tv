@@ -3,8 +3,10 @@
   <defaultcontrol always="true">600</defaultcontrol>
   <onload>Control.SetFocus(600,2)</onload>
   <onload>ClearProperty(Bobbi.OSD.TapScope,Home)</onload>
+  <onload condition="$EXP[StockOSD]">SetProperty(Bobbi.OSD.TransportScope,$INFO[Window(Home).Property(Bobbi.OSD.NextScope)],Home)</onload>
   <onload condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.Resident),true)">NotifyAll(bobbi.osd,BobbiRefresh)</onload>
   <onunload>ClearProperty(Bobbi.OSD.TapScope,Home)</onunload>
+  <onunload>ClearProperty(Bobbi.OSD.TransportScope,Home)</onunload>
   <onunload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiHide)</onunload>
   <include>PanelOpen</include>
   <depth>DepthOSD</depth>
@@ -180,8 +182,8 @@
             <item>
               <label>$LOCALIZE[31735]</label><icon>bobbi/glass/icons/prev.png</icon>
               <property name="hint">$LOCALIZE[31736]</property>
-              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.transport_previous.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_previous)</onclick>
+              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TransportScope))">NotifyAll(bobbi.osd,BobbiTap.transport_previous.$INFO[Window(Home).Property(Bobbi.OSD.TransportScope)])</onclick>
+              <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TransportScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_previous)</onclick>
             </item>
             <item>
               <label>$LOCALIZE[31737]</label><icon>bobbi/glass/icons/rewind.png</icon>
@@ -204,8 +206,8 @@
             <item>
               <label>$LOCALIZE[31739]</label><icon>bobbi/glass/icons/next.png</icon>
               <property name="hint">$LOCALIZE[31740]</property>
-              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.transport_next.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
-              <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_next)</onclick>
+              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TransportScope))">NotifyAll(bobbi.osd,BobbiTap.transport_next.$INFO[Window(Home).Property(Bobbi.OSD.TransportScope)])</onclick>
+              <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TransportScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_next)</onclick>
             </item>
             <item>
               <label>$LOCALIZE[31741]</label><icon>bobbi/glass/icons/stop.png</icon>

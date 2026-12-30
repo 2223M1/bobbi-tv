@@ -110,7 +110,7 @@ class StockOSD:
         self.closed = False
 
     def start(self):
-        self._clear(*_PUBLISHED, *_TRACK, *SIGNAL_FIELDS, Keys.TAP_SCOPE, Keys.PREPARING)
+        self._clear(*_PUBLISHED, *_TRACK, *SIGNAL_FIELDS, Keys.TAP_SCOPE, Keys.TRANSPORT_SCOPE, Keys.PREPARING)
         self._seed()
         self.window.setProperty(Keys.MODE, 'standard')
         self.window.setProperty(Keys.STOCK, self.lease)
@@ -142,7 +142,7 @@ class StockOSD:
         self.monitor.bind_input(None)
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
-                        Keys.STREAM_PANEL, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK, *SIGNAL_FIELDS)
+                        Keys.TRANSPORT_SCOPE, Keys.STREAM_PANEL, Keys.MODE, Keys.PREPARING, *_PUBLISHED, *_TRACK, *SIGNAL_FIELDS)
         if self.info.worker:
             self.info.worker.join()
         if self.worker:
@@ -179,6 +179,9 @@ class StockOSD:
 
     def _pending(self):
         return bool(self.events or self.finished or self.info.finished)
+
+    def _leaving_osd(self):
+        return 'Hide' in self.events or 'Refresh' in self.events
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
@@ -334,6 +337,8 @@ class StockOSD:
             # which the still-open window has already taken for a fresh read.
             self._clear(Keys.TAP_SCOPE)
             opening = 'Refresh' in self.events and self._visible('videoosd')
+            if not opening:
+                self._clear(Keys.TRANSPORT_SCOPE)
             panel = self.window.getProperty(Keys.STREAM_PANEL)
             opening_tracks = (panel == self.next_panel and
                               any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
@@ -387,8 +392,15 @@ class StockOSD:
         action, _, args = method.partition('.')
         name, _, token = args.partition('.')
         if action == 'Refresh':
-            if self._visible('videoosd'):
-                self._open(self.next_scope)
+            # A burst may include open, tap, back and another open in one
+            # owner turn. Only the surviving visit may consume its seed.
+            if not self._leaving_osd() and self._visible('videoosd'):
+                token = self.next_scope
+                try:
+                    self._open(token)
+                finally:
+                    if not self.scope and self.window.getProperty(Keys.TRANSPORT_SCOPE) == token:
+                        self._clear(Keys.TRANSPORT_SCOPE)
         elif action == 'Confirm' and self._visible(1126):
             self._confirm(args)
         elif action == 'Tracks' and name in WINDOWS and token in (self.next_panel, 'opening'):
@@ -400,7 +412,7 @@ class StockOSD:
         elif action == 'Tap' and self.video and token:
             if name in _DECISIONS:
                 self._decide(name, token)
-            elif token == self.scope:
+            elif token == self.scope and not self._leaving_osd():
                 self._tap(name, token)
 
     def _cast(self, scope):
@@ -583,7 +595,7 @@ class StockOSD:
         def require():
             data = self._require(video, token)
             if (owner.last_seek[0] != seek or self.gui.getCurrentWindowDialogId() != 12901
-                    or not self._episode(data) or 'Hide' in self.events or 'Refresh' in self.events):
+                    or not self._episode(data) or self._leaving_osd()):
                 raise ValueError('EPISODE_VISIT_CHANGED')
 
         if (not video or not self._ours()
@@ -655,7 +667,7 @@ class StockOSD:
             if (not self._ours() or owner.closed or owner.host.stopping.is_set() or not owner.host.check_profile()
                     or owner.session.current is not row or generation != (self.generation, owner.av_generation)
                     or row.pending_stop or row.recovery.blocked != blocked or not owner.events.empty()
-                    or 'Hide' in self.events or 'Refresh' in self.events):
+                    or self._leaving_osd()):
                 raise ValueError('EPISODE_VISIT_CHANGED')
             if video:
                 if (self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != self.scope

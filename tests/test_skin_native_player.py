@@ -109,15 +109,16 @@ def test_fixed_transport_slots_honor_live_capabilities_and_never_double_dispatch
     assert not enabled(items[5].find('onclick').get('condition'), values)
 
 
-@pytest.mark.parametrize('bound', [False, True])
-def test_previous_and_next_delegate_to_the_scoped_owner_or_fall_back_to_stock(bound):
+@pytest.mark.parametrize('state', ['no_owner', 'opening', 'bound'])
+def test_previous_and_next_delegate_to_the_scoped_owner_or_fall_back_to_stock(state):
     items = control(document('VideoOSD.xml'), 600).findall('content/item')
-    values = {'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))': not bound}
+    values = {'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))': state != 'bound',
+              'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TransportScope))': state == 'no_owner'}
     for index, name in [(0, 'chapter_previous'), (4, 'chapter_next')]:
         actions = [n.text for n in items[index].findall('onclick') if enabled(n.get('condition'), values)]
         action = name.replace('chapter_', 'transport_')
-        assert actions == ([f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
-                           if bound else [f'RunScript(plugin.video.bobbi,bobbi_osd={name})'])
+        assert actions == ([f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TransportScope)])']
+                           if state != 'no_owner' else [f'RunScript(plugin.video.bobbi,bobbi_osd={name})'])
 
 
 @pytest.mark.parametrize('name,condition', [

@@ -330,6 +330,43 @@ def test_skip_requires_the_same_live_clock_until_the_matching_end(episodes, inva
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('case', ['open', 'back', 'reopen', 'reopen_tap', 'stop', 'new_av', 'profile', 'old_visit'])
+def test_transport_can_arrive_before_the_pause_owner_wakes(episodes, monkeypatch, direction, case):
+    e = episodes
+    e.manual('c', tv_data=dict(season=1, episode=12))
+    e.state.paused = True
+    e.move(600)
+    view, calls = e.view, []
+    monkeypatch.setattr(e.session, 'change_episode', lambda request, step: calls.append((request, step)))
+    previous = view.open()
+    notify = lambda name: view.osd.notify('bobbi.osd', 'Other.Bobbi' + name)
+    e.props.pop(K.TAP_SCOPE)
+    seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
+    key = 'Tap.transport_previous.' if direction < 0 else 'Tap.transport_next.'
+    notify('Refresh')
+    notify(key + (previous if case == 'old_visit' else seed))
+    if case in ('back', 'reopen', 'reopen_tap'):
+        e.props.pop(K.TRANSPORT_SCOPE)
+        notify('Hide')
+        if case == 'back':
+            view.active.clear()
+        else:
+            e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
+            notify('Refresh')
+            if case == 'reopen_tap':
+                notify(key + seed)
+    if case in ('stop', 'new_av'):
+        view.osd.notify('xbmc', 'Player.OnStop' if case == 'stop' else 'Player.OnAVStart')
+    if case == 'profile':
+        view.profile = False
+    view.osd.process()
+    expected = [(e.session.current.request_id, direction)] if case in ('open', 'reopen_tap') else []
+    assert calls == expected and not view.actions
+    if case in ('stop', 'new_av'):
+        assert K.TRANSPORT_SCOPE not in e.props
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
 @pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'stop', 'disabled', 'duplicate', 'track',
                                   'account', 'item_failed', 'lost_reply', 'late_end', 'idle', 'monitor'])
 def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, monkeypatch, direction, case):

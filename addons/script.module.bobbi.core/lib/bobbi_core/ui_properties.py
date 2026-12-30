@@ -102,6 +102,7 @@ class OsdProperties:
     STREAM_PANEL_READ = "Bobbi.OSD.StreamPanelRead"
     FAILED_STREAM_PANEL = "Bobbi.OSD.FailedStreamPanel"
     TAP_SCOPE = "Bobbi.OSD.TapScope"
+    TRANSPORT_SCOPE = "Bobbi.OSD.TransportScope"
     DECISION_SCOPE = "Bobbi.OSD.DecisionScope"
     NEXT_SCOPE = "Bobbi.OSD.NextScope"
     STOCK = "Bobbi.OSD.Stock"
@@ -279,6 +280,7 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.STREAM_PANEL_READ, "osd", transient=True, description="OSD stream panel read completion flag"),
     HomePropertyKey(OsdProperties.FAILED_STREAM_PANEL, "osd", transient=True, description="OSD stream panel failure flag"),
     HomePropertyKey(OsdProperties.TAP_SCOPE, "osd", transient=True, description="OSD tap scope token"),
+    HomePropertyKey(OsdProperties.TRANSPORT_SCOPE, "osd", transient=True, description="Visit claimed by the opening transport row"),
     HomePropertyKey(OsdProperties.DECISION_SCOPE, "osd", transient=True, description="OSD episode choice for this visit and seek"),
     HomePropertyKey(OsdProperties.NEXT_SCOPE, "osd", transient=True, description="One-use token for the next OSD visit"),
     HomePropertyKey(OsdProperties.STOCK, "osd", transient=True, description="Stock playback owner lease"),
