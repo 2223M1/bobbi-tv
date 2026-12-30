@@ -10,7 +10,7 @@ CANCELLED = 'CANCELLED'
 
 
 def add(dialog, store, previous=None, *, address='', selected='', quick=False, current=lambda: None,
-        discovered=None):
+        discovered=None, reconnect=False):
     import xbmcgui
     from .pan_ui import _failure
     if previous is None:
@@ -40,6 +40,13 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
             from .plex_link_ui import link
             return link(dialog, store, previous, current, address, discovered, quick=quick)
         previous = previous or legacy
+    if reconnect:
+        # Protect the interaction before Accounts.register takes its own
+        # write snapshot. The short-code flow already pins both at start.
+        original_binding = store.server_binding(provider)[1]
+        original, original_revision = store.source_snapshot(previous.id)
+        if original != previous:
+            return False
     name = previous.name if previous else label
     if not quick:
         name = dialog.input(_t(32079, '服务器显示名称', 'Server Display Name'), defaultt=name)
@@ -104,13 +111,27 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
                             _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch,
                             *action_labels('保存', 'Save')):
             return False
+    if reconnect and (store.server_binding(provider)[1] != original_binding
+                      or store.source_snapshot(previous.id) != (previous, original_revision)):
+        return False
     try:
         # Bounded request, no background registration continuing after a
         # purported cancellation. The Host verifies IDs before its CAS save.
         current()
-        call('pan_server_register', body, timeout=28)
+        receipt = call('pan_server_register', body, timeout=28)
         current()
+        if reconnect:
+            from .server_accounts import Accounts
+            saved, (_, _, revision) = store.server_binding(provider)
+            if (saved and saved.id == previous.id and saved.password != previous.password
+                    and receipt == Accounts._scope(saved, revision)):
+                return True
+            dialog.ok(label, _t(None, '未确认登录结果，请检查服务器账号。',
+                                'Sign-in was not confirmed. Check the server account.'))
+            return False
     except (OSError, ValueError, RuntimeError) as error:
+        if reconnect:
+            current()  # A lost visit cannot display an error on another video.
         note = _t(None, '要连接另一个服务器或用户，请选择“添加服务器”。', 'Choose "Add Media Server" to add another server or user.')
         dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
         return False

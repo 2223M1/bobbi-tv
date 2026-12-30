@@ -623,13 +623,48 @@ class StockOSD:
     def _episode_destination(self, row, action, require):
         from lib.utils.player.next_source_picker import episode_destination
 
-        def navigate(command):
+        if action == 'login':
+            # The explicit choice still needs the old grant. A successful
+            # renewal retires it, so only the visit may outlive the exchange.
+            require()
+            require = self._login_visit(row)
+
+        def navigate(destination):
+            command, confirmed = destination
+            if confirmed and not confirmed():
+                return
             if self._visible('videoosd'):
                 self.kodi.executebuiltin('Dialog.Close(videoosd)')
             self.kodi.executebuiltin(command)
 
-        self._modal('episode', lambda dialog: episode_destination(self.owner, row, action, dialog),
+        self._modal('episode', lambda dialog: episode_destination(self.owner, row, action, dialog, require),
                     navigate, require)
+
+    def _login_visit(self, row):
+        from bobbi_platform.standard_subtitle_ui import request_id
+        from lib.utils.player.next_source_picker import current_view
+        owner = self.owner
+        generation = self.generation, owner.av_generation
+        blocked = row.recovery.blocked  # A prior stop-after choice only blocks autoplay.
+        video = self.video if row.state == 'playing' else None
+        view = None if video else current_view(allow_home=True)
+
+        def check(*, covered=False):
+            if (not self._ours() or owner.closed or owner.host.stopping.is_set() or not owner.host.check_profile()
+                    or owner.session.current is not row or generation != (self.generation, owner.av_generation)
+                    or row.pending_stop or row.recovery.blocked != blocked or not owner.events.empty()
+                    or 'Hide' in self.events or 'Refresh' in self.events):
+                raise ValueError('EPISODE_VISIT_CHANGED')
+            if video:
+                if (self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != self.scope
+                        or not owner.player.isPlayingVideo() or owner.player.getPlayingFile() != video.path
+                        or request_id(owner.player) != row.request_id
+                        or not covered and self.gui.getCurrentWindowDialogId() != 12901):
+                    raise ValueError('EPISODE_VISIT_CHANGED')
+            elif not view or owner.player.isPlaying() or not covered and current_view(allow_home=True) != view:
+                raise ValueError('EPISODE_VISIT_CHANGED')
+
+        return check
 
     def _offer_episode(self, row):
         """After EOF, reuse the existing dialog worker. The result is single-use."""

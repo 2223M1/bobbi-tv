@@ -103,7 +103,13 @@ def episode_action(result, direction, data, english):
         if result.detail == 'PAN_SERVER_FORBIDDEN':
             return 'servers', ('无播放权限', 'Access denied')[english], ('检查账号', 'Check account')[english]
         if data.get('_owned_source'):
-            return 'login', ('服务器登录已过期', 'Server sign-in expired')[english], ('重新登录', 'Sign in')[english]
+            from bobbi_platform.pan_accounts import SERVER_PROVIDERS
+            provider = data['_owned_source'].get('provider')
+            name = dict(SERVER_PROVIDERS).get(provider)
+            if name:
+                reason = name + (' 登录已过期', ' sign-in expired')[english]
+                label = ('短码登录', 'Link TV code') if provider == 'plex' else ('重新登录', 'Sign in again')
+                return 'login', reason, label[english]
         return 'cloud', ('云盘连接已失效', 'Cloud access expired')[english], ('检查连接', 'Check connection')[english]
     elif result.outcome == 'needs_selection' and result.detail in ('multi_version', 'other_version', 'ambiguous'):
         return 'retry', ('需要选择版本', 'Multiple versions')[english], ('选版本', 'Choose version')[english]
@@ -118,11 +124,12 @@ def episode_action(result, direction, data, english):
     return 'browse', reason[english], ('查看分集', 'Episodes')[english]
 
 
-def episode_destination(owner, row, action, dialog):
-    """Resolve a recovery destination on the OSD worker. Never submit a file."""
+def episode_destination(owner, row, action, dialog, visit):
+    """Return a directory command and an optional last check for a new sign-in."""
     data = row.data
+    confirmed = None
     if action in ('cloud', 'servers'):
-        return 'RunScript(script.bobbi.setup,accounts,' + action + ')'
+        return 'RunScript(script.bobbi.setup,accounts,' + action + ')', None
     if data.get('_owned_source'):
         from contextlib import closing
         from bobbi_core.server_ref import identifier
@@ -133,26 +140,50 @@ def episode_destination(owner, row, action, dialog):
         from bobbi_platform.paths import ProfileBinding
         meta, spec = data['_owned_source'], data['_owned_next']
         binding = ProfileBinding()
+        if binding.root() != owner.host.root or str(binding.root()) != spec.get('profile_root'):
+            return None
+        season = identifier(spec['season_id'])
+        provider = meta['provider']
 
         def current():
             binding.require_current()
             if owner.closed or not owner.host.check_profile() or owner.session.current is not row:
                 raise ValueError('EPISODE_VISIT_CHANGED')
+            if action == 'login':
+                visit(covered=provider == 'plex')  # Short-code polling covers the original window.
 
         current()
-        with closing(ProfileRegistryGate.for_binding(binding).open(read_only=True, timeout=.1)) as store:
+        gate = ProfileRegistryGate.for_binding(binding)
+        with closing(gate.open(read_only=True, timeout=.1)) as store:
             source, valid = store.source_session_snapshot(meta['source_id'], meta['source_generation'])
-            if not valid or not owner.session.current_request(row.request_id):
+            if (not valid or not owner.session.current_request(row.request_id)
+                    or row.account['source_id'] != source.id or row.account['generation'] != meta['source_generation']
+                    or any(source.metadata[k] != meta[k] or meta[k] != row.account[k]
+                           for k in ('provider', 'server_id', 'user_id'))):
                 raise ValueError('EPISODE_LOGIN_CHANGED')
             if action == 'login':
                 from bobbi_platform.server_ui import add
                 if not add(profile_dialog(dialog, binding), store, previous=source,
-                           address=source.location, quick=True, current=current):
+                           address=source.location, quick=True, current=current, reconnect=True):
                     return None
-            source, revision = store.source_snapshot(source.id)
+            saved, revision = store.source_snapshot(source.id)
+            if not saved.password or saved.metadata != source.metadata or saved.location != source.location:
+                return None
             current()
             url = link(action='emby_page', source=source.id, revision=revision, profile=profile_tag(binding.root()),
-                       parent='folder:' + identifier(spec['season_id']))
+                       parent='folder:' + season)
+            if action == 'login':
+                if revision == meta['source_generation'] or saved.password == source.password:
+                    return None
+
+                def confirmed():
+                    # Only the saved directory revision may return to this
+                    # season. No file grant or playback request is renewed.
+                    with closing(gate.open(read_only=True, timeout=0)) as reader:
+                        if reader.source_snapshot(meta['source_id'])[1] != revision:
+                            return False
+                    visit()
+                    return True
     else:
         from urllib.parse import urlencode
         tmdb, season, _ = _position(data)
@@ -165,7 +196,7 @@ def episode_destination(owner, row, action, dialog):
             if any(t.get('key') == key for t in index.get('titles', ())):
                 params = dict(action='bobbi_library', view='ready', key=key)
         url = 'plugin://plugin.video.bobbi/?' + urlencode(params)
-    return 'ActivateWindow(Videos,"' + url + '",return)'
+    return 'ActivateWindow(Videos,"' + url + '",return)', confirmed
 
 
 def current_view(*, allow_home=False):

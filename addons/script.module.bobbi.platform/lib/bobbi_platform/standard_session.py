@@ -846,11 +846,13 @@ class StandardSession:
         return False
 
     def terminal(self, request, kind, playing=False, *, revision=None):
+        row = self.current
+        # The owner has already matched the callback's request and generation.
+        # A stop can still dismiss a pending dialog after a credential renewal.
+        if kind == 'STOPPED' and row and row.request_id == request and row.generation == self.generation:
+            row.recovery.block()
         if not self.current_request(request):
             return False
-        row = self.current
-        if kind == 'STOPPED':
-            row.recovery.block()
         now = self.clock()
         skipped = bool(kind == 'ENDED' and row.clock and row.clock.skipped_tail(now, revision)
                        and episode_ref(row.data))
