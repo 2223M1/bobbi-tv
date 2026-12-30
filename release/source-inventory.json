@@ -3,7 +3,7 @@
   "components": {
     "plugin.video.bobbi": {
       "addon.xml": "e893f913331f1a6f016b468ba9f3609f9c9dd014be598cda970219c1201be2e0",
-      "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
+      "bobbi.py": "f0aadd2ccb46243a84ffbad05a57f406f2eef7415fff710cda1bc14156dfb060",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
       "CHANGELOG.md": "e31e6a6b40d2cd047957a94ad2cfc49b94cf2abedc9bee13ac182f1e7c3edadd",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -138,7 +138,7 @@
       "lib/clients/subtitle/submanager.py": "3a7b57c221dbd78f0e5707f5f506cafd36a2523ee936a7ce842f6b004d12a50f",
       "lib/clients/subtitle/utils.py": "be042c100b7a6198ec48a973cfd56a5f9b45cbae23461a46ee3782c27104fc92",
       "lib/clients/tmdb/anime.py": "bf1ede654d140d6a0ad713529269e52cb6a6d3551db5dbbc6ef366895da60be5",
-      "lib/clients/tmdb/anime_fast_catalog.py": "b43804ddff428dbd61761ea85f97ba17c0f02b1acb9e04e4c17bd05bd2f440f4",
+      "lib/clients/tmdb/anime_fast_catalog.py": "89a671f6eca727e831d2ec2e36848a1e55eb2bc5740368bb4d466b8bf5de34d5",
       "lib/clients/tmdb/anime_metadata.py": "6b409623c63a200de0a9f3d69a8dcaf0c7899b3262b48013105d5368c7a301dc",
       "lib/clients/tmdb/base.py": "6978b6f74eb0c3914152c02d4bc82f99fe15b62c3faaeb0b8eba3b368a6cd057",
       "lib/clients/tmdb/catalog_candidates.py": "49185a28c0e8521a5a6d60560b354bed6b0711c11681593fbebc024986068384",
@@ -224,8 +224,8 @@
       "lib/player.py": "f42b5114959c700bf81803bcb86de02ce4182c56e6713ae74aaebf326978b680",
       "lib/portable.py": "efdfc6270b3753852d3a82077a31ec0aba5aed2cccc3b1f9ffb98c10a0d5ed3d",
       "lib/portable_runtime.py": "b51d7c324794919f5fdf99b0c53001c91cd1b4003772b11814f8e671ca94fe96",
-      "lib/public_page.py": "fb0422f9a935ad664f076b6651447388723b42ff48a6630e0dba57260aaebf16",
-      "lib/router.py": "b06353bd55b79471cc6ef1de50c375134eb7374d950d48417f8bde9783c5b81d",
+      "lib/public_page.py": "0fa763d9df2df44214325346e3c2dd51be0644c6a380e6679a407ab6f581b949",
+      "lib/router.py": "344c1d05e4737ea6e5ef51d309113fad9ef3869a9fc2f94aebeccf0b24e275a8",
       "lib/search.py": "a2fede785d88c46a25ba21eb946d730bcaebd5f13ab04f4e593c9ac56cea58b8",
       "lib/search_planner.py": "249ff04c05b04f4468dbd0fb69357fab70ac37fd991d21c66dc56f8705582fe8",
       "lib/services/background_service.py": "48ba2b393f3993e84439e80a1f76f636a0c00043a0198ebeb52f2263758cd409",
