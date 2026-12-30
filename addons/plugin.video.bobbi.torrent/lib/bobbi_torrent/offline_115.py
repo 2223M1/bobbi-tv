@@ -72,7 +72,7 @@ def magnet_media(owner, choice, clock=monotonic):
     task = {}
     with owner.show_progress(cloud=True):
         while clock() < deadline:
-            owner.progress('offline', task)
+            owner.progress('offline', task or {'state': 'lookup'})
             try:
                 reply = session.magnet(intent, status=status)
                 failed_reads = 0

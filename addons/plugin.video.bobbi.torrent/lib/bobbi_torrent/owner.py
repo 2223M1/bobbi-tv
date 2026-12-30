@@ -110,7 +110,7 @@ class Owner:
         self._show_dialog = True
         try:
             if cloud:
-                self.progress('offline', {})
+                self.progress('offline', {'state': 'lookup'})
             else:
                 self._paint('download', 0)
             yield
@@ -292,6 +292,8 @@ def _buffer_status(update):
 
 def _offline_status(task):
     state = task.get('state')
+    if state == 'lookup':
+        return 0, _tr(None, '正在查找 115 已有文件', 'Checking for an existing file on 115')
     if state in ('mapping', 'checking', 'ready'):
         return 100, _tr(None, '115 下载完成，正在核验文件', '115 download complete, checking the file')
     label = _tr(None, '等待 115 离线下载', 'Waiting for 115 offline download')

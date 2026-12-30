@@ -421,6 +421,8 @@ def test_progress_uses_measurements_instead_of_elapsed_seconds():
     assert pct == 12 and '12.5%' in text and '2.00 MiB/s' in text
     pct, text = _offline_status({})
     assert pct == 0 and '%' not in text and '/s' not in text
+    pct, lookup = _offline_status(dict(state='lookup'))
+    assert pct == 0 and lookup != text and '115' in lookup and '%' not in lookup
     assert _offline_status(dict(state='mapping'))[0] == 100
 
 
