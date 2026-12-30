@@ -694,7 +694,15 @@ class StandardPlayback:
             self._subtitles()
             body = deepcopy(body)
             row = self.session.current
-            if row and row.get('torrent_selection'):
+            if (row and row.get('torrent_selection') and row.get('offline_115')
+                    and '_torrent' not in body['data']):
+                # A magnet resolved entirely by 115 has no local BT file ID.
+                # Only this Host's single-use cloud grant may replace it.
+                claim = getattr(self.host.preparation, 'claim_magnet', None)
+                if (not claim or body['request_id'] != row['request_id']
+                        or not claim(row, body['data'])):
+                    return {'accepted': False}
+            elif row and row.get('torrent_selection'):
                 from bobbi_core.playback_request import torrent_file_identity
                 from bobbi_core.torrent_subtitles import checked_context
                 data = body['data']
@@ -719,7 +727,7 @@ class StandardPlayback:
                 if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
                     row['facts_av'] = self.av_generation + 1
                 result['subtitles_path'] = body['data'].get('subtitles_path', [])
-                if row and row.get('torrent_selection'):
+                if row and row.get('torrent_selection') and body['data'].get('_torrent'):
                     self._attach_seek_gate(row, result)
             return result
         if operation == 'preparation_current' and body.get('method') in ('prepare', 'advance'):

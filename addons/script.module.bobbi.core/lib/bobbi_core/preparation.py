@@ -69,6 +69,10 @@ def lookup_existing(payload):
             (payload.get('purpose') in ('current', 'next') and bool(TV_EPISODE.fullmatch(payload.get('media_id', '')))))
 
 
+def transfer_key(account, destination, source_hash):
+    return hashlib.sha256(encode(['115', account, destination, source_hash]).encode()).hexdigest()
+
+
 def _valid_percent(value):
     return type(value) in (int, float) and 0 <= value <= 100
 
@@ -244,11 +248,15 @@ class PreparationQueue:
                              request['media_id'], file['id'], file['path'])).fetchone():
             raise ValueError('Ambiguous file or episode in the completed task')
 
+    def _unbound_magnet(self, row):
+        return (json.loads(row['payload']).get('_manual_magnet') is True
+                and not self.db.execute('SELECT 1 FROM preparation_targets WHERE task=?', (row['id'],)).fetchone())
+
     def _release_retired_key(self, row, request, selection):
         # Keep the old task ID inert and its files playable. The new click
         # must acquire its own cloud observation and qualify each file.
         digest, click = selection['metadata_sha256'], selection['request_id']
-        if (row['reserved_bytes'] != request['bytes_required']
+        if (row['reserved_bytes'] != request['bytes_required'] and not self._unbound_magnet(row)
                 or not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest)
                 or not isinstance(click, str) or not re.fullmatch('[0-9a-f]{32}', click)
                 or self.db.execute('''SELECT 1 FROM preparation_targets WHERE task=?
@@ -283,8 +291,7 @@ class PreparationQueue:
             # a ready/verified flag through the IPC request schema.
             _check_selection(request, selection)
             payload['_selection'] = selection
-        key = hashlib.sha256(encode([request[k] for k in
-            ('provider', 'account', 'destination', 'source_info_hash')]).encode()).hexdigest()
+        key = transfer_key(request['account'], request['destination'], request['source_info_hash'])
         with self.ledger.transaction():
             row = self.db.execute('SELECT * FROM tasks WHERE dedup_key=?', (key,)).fetchone()
             if existing_task is not None:
@@ -296,7 +303,12 @@ class PreparationQueue:
                 row = None
             if row is not None:
                 if row['reserved_bytes'] != request['bytes_required']:
-                    raise ValueError('Same torrent changed size; reconcile metadata first')
+                    # A feed size is a capacity estimate, never source proof.
+                    # Only the first independently proved BT table may replace it.
+                    if selection is None or not self._unbound_magnet(row):
+                        raise ValueError('Same torrent changed size; reconcile metadata first')
+                    self.db.execute('UPDATE tasks SET reserved_bytes=? WHERE id=?',
+                                    (request['bytes_required'], row['id']))
                 if row['state'] == 'suppressed' or json.loads(row['payload']).get('_removed_from_cloud'):
                     raise ValueError('Cleaned resource requires an explicit user re-prepare')
                 task, existing = row['id'], True
@@ -418,25 +430,61 @@ class PreparationQueue:
                 self.db.execute("INSERT OR REPLACE INTO settings VALUES('prepared_generation',?)",
                                 (str(self.generation() + 1),))
 
-    def begin_submission(self, task, total, free):
+    def begin_submission(self, task, total, free, *, magnet=None):
         # Persist the uncertainty boundary BEFORE calling AddOfflineFiles.
         with self.ledger.transaction():
-            row = self.status(task)
-            if row['state'] not in ('queued', 'space_blocked'):
-                raise ValueError('Cannot resubmit a possibly submitted task')
+            if magnet is not None:
+                # Only an explicitly selected public magnet can start without
+                # a file table. This is a transfer, never a prepared binding.
+                source, size = magnet
+                scope_path(self.destination)
+                key = transfer_key(self.account, self.destination, source)
+                if (not self.account
+                        or not re.fullmatch('[0-9a-f]{40}', source) or type(size) is not int or not 0 < size < 2**63
+                        or self.db.execute('SELECT 1 FROM tasks WHERE dedup_key=?', (key,)).fetchone()
+                        or self.db.execute("SELECT COUNT(*) FROM tasks WHERE provider!='legacy' AND state NOT IN ('ready','failed','suppressed')").fetchone()[0] >= 256):
+                    return False
+                provider, account = '115', self.account
+            else:
+                row = self.status(task)
+                if row['state'] not in ('queued', 'space_blocked'):
+                    raise ValueError('Cannot resubmit a possibly submitted task')
+                provider, account, size = row['provider'], row['account'], row['reserved_bytes']
             active = self.db.execute("SELECT provider,account,destination,source_hash,state,payload FROM tasks WHERE state IN ('reserved','submitting','submitted','uncertain','downloading','mapping','checking')").fetchall()
             if sum(not finished_task(item) for item in active) >= 2:
                 return False
             if type(total) is not int or type(free) is not int or not 0 <= free <= total or total <= 0:
                 raise ValueError('Fresh provider capacity required')
             reserved = self.db.execute("SELECT COALESCE(SUM(reserved_bytes),0) FROM tasks WHERE provider=? AND account=? AND state IN ('submitting','submitted','uncertain','downloading','mapping','checking')",
-                                       (row['provider'], row['account'])).fetchone()[0]
-            if free < required_free_bytes(total, reserved, row['reserved_bytes']):
-                self.db.execute("UPDATE tasks SET state='space_blocked',updated=? WHERE id=?", (self.now(), task))
+                                       (provider, account)).fetchone()[0]
+            if free < required_free_bytes(total, reserved, size):
+                if magnet is None:
+                    self.db.execute("UPDATE tasks SET state='space_blocked',updated=? WHERE id=?", (self.now(), task))
                 return False
-            self.db.execute("UPDATE tasks SET state='submitting',updated=?,attempts=attempts+1 WHERE id=?", (self.now(), task))
+            if magnet is not None:
+                payload = encode(dict(_manual_magnet=True, _manual_until=self.now() + MANUAL_WINDOW))
+                self.db.execute('''INSERT INTO tasks(id,source_hash,payload,state,reserved_bytes,updated,
+                    provider,account,destination,dedup_key,priority,attempts) VALUES(?,?,?,'submitting',?,?,'115',?,?,?,?,1)''',
+                    (task, source, payload, size, self.now(), self.account, self.destination, key, BACKGROUND_TRANSFER))
+            else:
+                self.db.execute("UPDATE tasks SET state='submitting',updated=?,attempts=attempts+1 WHERE id=?", (self.now(), task))
             self.ledger._audit('preparation_submit_intent', None, {'task': task})
         return True
+
+    def withdraw_unsent_magnet(self, task):
+        # The IO worker refused the grant before entering add_offline.
+        # Never release an ambiguous or already submitted transfer.
+        with self.ledger.transaction():
+            row = self.status(task)
+            if row['state'] != 'submitting' or not row['payload'].get('_manual_magnet'):
+                raise ValueError('Not an unsent manual transfer')
+            if not self.db.execute('SELECT 1 FROM preparation_targets WHERE task=?', (task,)).fetchone():
+                self.db.execute('DELETE FROM tasks WHERE id=?', (task,))
+            else:
+                row['payload'].pop('_manual_magnet')
+                self.db.execute("UPDATE tasks SET state='queued',payload=?,updated=? WHERE id=?",
+                                (encode(row['payload']), self.now(), task))
+            self.ledger._audit('preparation_not_sent', None, {'task': task})
 
     def submitted(self, task, accepted):
         with self.ledger.transaction():
@@ -490,6 +538,10 @@ class PreparationQueue:
                     payload['_download'] = _download_sample(row, now, progress_percent, total_bytes)
             if state == 'mapping' and (existing or payload.get('purpose') == 'manual' or in_manual_window(payload, now)):
                 delay = 0  # An existing transfer or foreground selection can qualify immediately.
+            if (state == 'mapping' and payload.get('_manual_magnet')
+                    and not self.db.execute('SELECT 1 FROM preparation_targets WHERE task=?', (task,)).fetchone()):
+                # Transfer complete. There is no prepared video to publish.
+                state = 'ready'
             self.db.execute('UPDATE tasks SET state=?,payload=?,next_poll=?,updated=? WHERE id=?',
                             (state, encode(payload), now + delay, now, task))
             self.ledger._audit('preparation_observed', None, {'task': task, 'state': state})

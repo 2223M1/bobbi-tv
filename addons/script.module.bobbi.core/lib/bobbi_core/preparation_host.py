@@ -99,6 +99,7 @@ class Lease:
         self.revoked = Event()
         self.playback_subtitles = None
         self.download_provider = None
+        self.magnet = None
 
     def valid(self):
         if not self.revoked.is_set():
@@ -253,6 +254,11 @@ class PreparationHost:
             return None
         proof = lease.playback_subtitles.claim_video(key, video_key)
         return proof if proof and lease.valid() and not self.stop.is_set() else None
+
+    def claim_magnet(self, row, data):
+        lease = self._playback_lease(row['account'])
+        return bool(lease and lease.valid() and lease.magnet and lease.magnet.claim(row, data)
+                    and lease.valid() and not self.stop.is_set())
 
     def playback_subtitle(self, scope, key, deadline, cancelled):
         """Resident subtitle worker only. No URL or path comes from the caller."""
@@ -564,6 +570,8 @@ class Session:
             font_allowed, exporter=self.subtitle_exporter, commit=self.lease.commit))
         self.resources.callback(self.font_preflight.close)
         self.worker = PreparationWorker(self.queue, self.provider, qualifier)
+        from .manual_magnet import ManualMagnet
+        self.lease.magnet = self.magnet = ManualMagnet(self.queue, self.worker, self.catalog, self._magnet_current)
         profile_qualifier = (CloudQualifier(binary, c['cd2_endpoint'], c['download_capability'],
                                             lambda: cancelled() or self.playing) if binary else None)
         self.profile_work = MediaProfileRefresh(self.queue, self.provider, profile_qualifier,
@@ -607,10 +615,16 @@ class Session:
         self.resources.callback(lambda: self.executor.shutdown(wait=True))
         self.generation = self.subtitle_revision = -1
 
+    def _magnet_current(self, body):
+        return self._owner_read(dict(operation='preparation_current', method='magnet_status',
+            account=self.lease.scope, intent=body)) is True
+
     def dispatch(self, method, body):
         self.lease.check()
         if method is _RETIRE_OFFLINE:
             self.queue.retire_offline(self.config['account'], self.config['destination'], *body)
+            if getattr(self, 'magnet', None):
+                self.magnet.retire(body[0])
             self.next_publish = 0
             return {}
         if method == 'jobs':
@@ -636,8 +650,10 @@ class Session:
             self._idle_backoff = 1.0
             self.next_work = 0
             self.next_publish = 0
-        if method in ('prepare_selected', 'resolve', 'catalog_resolve') and not self.readiness.ready:
+        if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
+        if method in ('manual_magnet', 'magnet_status'):
+            return self.magnet.request(body, status=method == 'magnet_status')
         if method in ('prepare_selected', 'prepare', 'advance'):
             if method == 'prepare_selected' and (not isinstance(body, dict) or body.get('purpose') != 'manual'):
                 raise ValueError('PREPARATION_MANUAL_REQUIRED')
@@ -739,6 +755,8 @@ class Session:
             self.packs.complete(value, result, self.playing)
         elif kind == 'worker':
             self.worker.complete(value, result)
+        elif kind == 'magnet':
+            self.magnet.complete(value, result)
         elif kind == 'discovery':
             self.discovery.complete(value, result)
         elif kind == 'subtitle':
@@ -775,6 +793,8 @@ class Session:
             # Preserve submission uncertainty. Never retry a mutation because
             # a local publication or process was interrupted.
             self.worker.complete(value, {'ok': False, 'error': type(error).__name__})
+        elif kind == 'magnet':
+            self.magnet.complete(value, dict(state='unavailable'))
         elif kind == 'discovery':
             self.discovery.failed(value)
         elif kind == 'direct':
@@ -965,6 +985,12 @@ class Session:
         if self.readiness.begin():
             self._submit('account', None, self.provider.account_scope)
             return
+        magnet = getattr(self, 'magnet', None)
+        if self.readiness.ready and magnet:
+            action = magnet.take()
+            if action:
+                self._submit('magnet', action, magnet.perform, action)
+                return
         now = time.monotonic()
         if self.readiness.ready and now >= self.next_publish:
             self._publish()

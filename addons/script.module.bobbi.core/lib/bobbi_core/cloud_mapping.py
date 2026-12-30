@@ -4,11 +4,29 @@ from pathlib import PurePosixPath
 from bobbi_core.preparation import scope_path
 
 
-def map_torrent_file(provider, destination, observation, torrent_file):
+def task_root(provider, destination, observation):
     scope_path(destination)
     if (observation.get('status') != 2 or not observation.get('file_id')
             or not observation.get('parent_id')):
         raise ValueError('Completed task with stable cloud identities required')
+    parent = destination.rsplit('/', 1)[0]
+    destinations = [item for item in provider.identified_files(parent)
+                    if item['path'] == destination and item['file_id'] == observation['parent_id']]
+    if len(destinations) != 1 or not destinations[0]['directory'] or destinations[0].get('forbidden'):
+        raise ValueError('Cloud task parent identity does not match destination')
+    rows = provider.identified_files(destination)
+    root = [item for item in rows if item['file_id'] == observation['file_id']]
+    if len(root) != 1 or root[0].get('forbidden'):
+        raise ValueError('Cloud task root missing, ambiguous or forbidden')
+    root = root[0]
+    if (root['path'] != destination + '/' + root['name'] or '/' in root['name']
+            or sum(item['path'] == root['path'] for item in rows) != 1):
+        raise ValueError('Cloud root escaped destination')
+    scope_path(root['path'])
+    return root
+
+
+def map_torrent_file(provider, destination, observation, torrent_file):
     if (set(torrent_file) != {'id', 'path', 'length'} or type(torrent_file['id']) is not int
             or torrent_file['id'] < 0 or type(torrent_file['length']) is not int or torrent_file['length'] <= 0):
         raise ValueError('Verified TorrServer file tuple required')
@@ -16,17 +34,7 @@ def map_torrent_file(provider, destination, observation, torrent_file):
     if (not isinstance(relative, str) or not relative or '\\' in relative or '\x00' in relative
             or PurePosixPath(relative).is_absolute() or any(p in ('', '.', '..') for p in relative.split('/'))):
         raise ValueError('Canonical torrent path required')
-    parent = destination.rsplit('/', 1)[0]
-    destinations = [item for item in provider.identified_files(parent)
-                    if item['path'] == destination and item['file_id'] == observation['parent_id']]
-    if len(destinations) != 1 or not destinations[0]['directory'] or destinations[0].get('forbidden'):
-        raise ValueError('Cloud task parent identity does not match destination')
-    root = [item for item in provider.identified_files(destination) if item['file_id'] == observation['file_id']]
-    if len(root) != 1 or root[0].get('forbidden'):
-        raise ValueError('Cloud task root missing, ambiguous or forbidden')
-    root = root[0]
-    if root['path'] != destination + '/' + root['name']:
-        raise ValueError('Cloud root escaped destination')
+    root = task_root(provider, destination, observation)
     parts = relative.split('/')
     if not root['directory']:
         if parts != [root['name']]:

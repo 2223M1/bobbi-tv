@@ -324,7 +324,14 @@ def _offline_choice(window, source):
                     if station != origin or canonical and canonical != selected_source(link):
                         return None, 'download_identity'
                     canonical = selected_source(link)
-        choice = OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical)
+        # Only an established public feed reports the entire transfer size.
+        # A Stremio videoSize can describe one episode in a much larger pack.
+        size = getattr(source, 'size', 0) if magnet and origin else 0
+        if type(size) is str and size.isascii() and size.isdecimal() and len(size) <= 19:
+            size = int(size)
+        if type(size) is not int or not 0 < size < 2**63:
+            size = 0
+        choice = OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical, size)
         return choice, 'download' if url else 'magnet'
     except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError) as error:
         if error.args == ('OFFLINE_ORIGIN_UNKNOWN',):
@@ -426,6 +433,9 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
             if choice.selection_identity.startswith('transport:'):
                 selection_args['offline_target'] = dict(selection_identity=choice.selection_identity,
                                                         info_hash=choice.info_hash)
+            elif choice.release_bytes:
+                selection_args['offline_target'] = dict(selection_identity=choice.selection_identity,
+                    info_hash=choice.info_hash, release_bytes=choice.release_bytes)
         elif (getattr(source, 'type', '') == 'Torrent' and not getattr(source, 'debridType', '')
                 and account.get('authenticated')):
             try:

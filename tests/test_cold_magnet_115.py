@@ -1,0 +1,533 @@
+"""Public magnet selection through the stock owner and the real preparation ledger."""
+from copy import deepcopy
+import sys
+from threading import Event, Lock
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
+import pytest
+
+from bobbi_core.cloud_qualifier import CloudQualifier
+from bobbi_core.manual_magnet import ManualMagnet
+from bobbi_core.magnet_file import resolve_file
+from bobbi_core.preparation_host import PreparationHost
+from bobbi_core.preparation_worker import PreparationWorker
+from bobbi_core.public_torrent import source_origin
+from bobbi_platform.runtime import _ownership_request
+from episode_request_fixture import produced_request
+from test_bobbi_torrent_adapter import BackendError, Clock, producer
+from test_ce2077_search_completion import garden
+from test_ce2089_anime_query_cache import garden_row
+from test_portable_picker import picker, source
+from test_provider_streaming import LIB, chain
+from test_same_pack_preparation import edition, rig
+from test_selected_115_preparation import ACCOUNT, DEST, FILES, HASH, RID, scene
+from bobbi_torrent import entry
+
+
+MAGNET = 'magnet:?xt=urn:btih:' + HASH
+TOTAL = sum(row['length'] for row in FILES)
+
+
+@pytest.fixture
+def cold(scene):
+    service = scene.service
+    queue = service.queue
+    queue.account, queue.destination = ACCOUNT, DEST
+    directory = DEST + '/Series'
+    files = [dict(name=f['path'].split('/')[-1], bytes=f['length'], path=DEST + '/' + f['path'],
+                  directory=False, file_id=str(f['id'])) for f in FILES]
+    folders = {'/115open': [dict(file_id='dest', path=DEST, directory=True)],
+               DEST: [dict(file_id='root', path=directory, name='Series', directory=True)],
+               directory: files}
+    complete = dict(file_id='root', parent_id='dest', status=2, info_hash=HASH)
+    state = SimpleNamespace(folders=folders, files=files, jobs=[complete], sent=[], ready=complete,
+                            capacity=dict(total=1000000, free=900000), clock=Clock())
+
+    def add(magnet, destination):
+        state.sent.append((magnet, destination))
+        state.jobs.append(complete)
+        return dict(status='ACCEPTED_NOT_VERIFIED')
+
+    provider = SimpleNamespace(account_scope=lambda: ACCOUNT, session=None, identified_files=lambda p: deepcopy(folders[p]),
+        space=lambda _: state.capacity, offline_tasks=lambda _: deepcopy(state.jobs), add_offline=add)
+    qualifier = CloudQualifier(None, 'http://127.0.0.1:19798', 'GetDownloadUrlPath',
+        inspect=lambda *a: dict(duration=1900, read_bytes=200, probe_sha256='f' * 64,
+                               streams=[dict(codec_type='video', codec_name='hevc')]))
+    qualifier.download_url = lambda _, item: 'http://127.0.0.1:19798/fixture/' + item['file_id']
+    state.qualifier, state.provider = qualifier, provider
+    service.worker = PreparationWorker(queue, provider, qualifier)
+    service.owner_call = scene.player.dispatch
+    service.magnet = ManualMagnet(queue, service.worker, service.catalog, service._magnet_current, state.clock)
+    service.lease.magnet = service.magnet
+    service.lease.playback_subtitles = SimpleNamespace()
+    host = scene.player.host
+    bridge = PreparationHost.__new__(PreparationHost)
+    bridge.stop, bridge.lock, bridge.state, bridge.lease = Event(), Lock(), 'RUNNING', service.lease
+    host.preparation.claim_magnet = bridge.claim_magnet
+    scene.player.subtitle_worker = None
+    service.torrent_session = None
+    return state
+
+
+@pytest.mark.parametrize('case', ['handoff', 'unknown_size', 'wrong_path', 'wrong_episode', 'wrong_hash',
+                                  'other_file', 'expired', 'removed', 'revoked', 'no_grant'])
+def test_cloud_grant_consumed_only_by_real_stock_registration(scene, picker, cold, monkeypatch, case):
+    """Real selector, stock player, preparation actor, Handoff and register guard."""
+    window = picker.window([])
+    window._picker_account, window.prepared_session = scene.scope, scene.client
+    window.item_information = dict(mode='tv', ids=dict(tmdb_id=1), tv_data=dict(season=1, episode=2), title='Series')
+    selected = card(0 if case == 'unknown_size' else TOTAL)
+    payload = produced_request(RID, HASH, 1, 2, selected.title)
+    payload.pop('action')
+    url = 'plugin://plugin.video.bobbi.torrent/play_magnet?' + urlencode(payload)
+    service = scene.service
+    def ensure(chosen, *, offline_115):
+        assert chosen is selected and offline_115
+        return dict(scene.media, tv_data=window.item_information['tv_data'], url=url, magnet=MAGNET)
+    window._ensure_playback_info = ensure
+    monkeypatch.setattr(entry, 'playback_config', lambda **_: pytest.fail('unexpected BT startup'))
+    picker.module.uuid4 = lambda: SimpleNamespace(hex=RID)
+    def tick(delay):
+        cold.clock.now += delay
+        action = service.magnet.take()
+        if action:
+            service._complete('magnet', action, service.magnet.perform(action))
+    xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
+    xbmc.Monitor = lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=tick)
+    xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.log = 1, 2, lambda *_: None
+    gui.DialogProgress = lambda: SimpleNamespace(create=lambda *_: None, update=lambda *_: None,
+        iscanceled=lambda: False, close=lambda: None)
+    gui.Dialog = lambda: SimpleNamespace(ok=lambda *args: None, notification=lambda *args, **kwargs: None)
+    registered, modal = [], []
+    def call(action, body, **kwargs):
+        if action == 'account_status':
+            return scene.scope
+        assert action == 'standard_playback'
+        if body['operation'] == 'register':
+            data = body['data']
+            assert '_torrent' not in data and 'magnet' not in data
+            if case == 'wrong_path':
+                data['url'] += '?other'
+            elif case == 'wrong_episode':
+                data['tv_data'] = dict(season=1, episode=1)
+            elif case == 'wrong_hash':
+                data['info_hash'] = 'f' * 40
+            elif case == 'other_file':
+                data['filename'] = cold.files[0]['name']
+            elif case == 'expired':
+                cold.clock.now += 11
+            elif case == 'removed':
+                service.magnet.retire(HASH)
+            elif case == 'revoked':
+                service.lease.revoked.set()
+            elif case == 'no_grant':
+                service.lease.magnet = None
+            result = scene.player.dispatch(body)
+            registered.append((body, result))
+            return result
+        return scene.player.dispatch(body)
+    picker.module.call = call
+    def select():
+        modal.append(True)
+        if len(modal) == 1:
+            picker.module.queue_selected(window, selected, offline_115=True)
+    success = case in ('handoff', 'unknown_size')
+    assert picker.module.manual_modal(window, select) is success
+    (body, reply), = registered
+    assert reply['accepted'] is success
+    if success:
+        assert len(picker.opened) == 1 and picker.opened[0][-1][0] == 'http://127.0.0.1:19798/fixture/2'
+        assert scene.player.dispatch(body) == dict(accepted=False)
+        assert scene.player.session.current['state'] == 'submitted'
+        history = []
+        scene.player.session.history = history.append
+        row = scene.player.session.current
+        row.update(progress_observed=1, position=25, duration=2000)
+        scene.player.session._save(row, 'STOP')
+        assert 'url' not in history[0] and history[0]['transient_url'] and history[0]['current_time'] == 25
+        assert row['data']['url'].startswith('http://127.0.0.1:')
+    else:
+        assert not picker.opened
+
+
+def choose(scene, picker, card):
+    window = picker.window([])
+    window._picker_account, window.prepared_session = scene.scope, scene.client
+    picker.module.uuid4 = lambda: SimpleNamespace(hex=RID)
+
+    def call(action, message, **_):
+        if action == 'account_status':
+            return scene.scope
+        assert action == 'standard_playback' and _ownership_request(action, message)
+        return scene.player.dispatch(message)
+
+    picker.module.call = call
+    picker.module.queue_selected(window, card, offline_115=True)
+    return call, window._standard_options['offline_choice']
+
+
+def card(size=TOTAL):
+    return source(type='Torrent', url=MAGNET, infoHash=HASH, title='Series [Group]', indexer='Jackett',
+                  publicBtOrigin=source_origin('acgrip', MAGNET), size=size)
+
+
+@pytest.mark.parametrize('case', ['existing', 'new', 'unknown_size', 'lost', 'lost_ipc', 'down', 'cancel', 'switched'])
+def test_cold_picker_does_not_wait_for_torrserver(scene, picker, cold, monkeypatch, case):
+    c, service = cold, scene.service
+    if case in ('new', 'lost', 'cancel'):
+        c.jobs.clear()
+    call, choice = choose(scene, picker, card(0 if case == 'unknown_size' else str(TOTAL)))
+    payload = produced_request(RID, HASH, 1, 2, 'Series [Group]')
+    payload.pop('action')
+    data = dict(scene.media, tv_data=dict(season=1, episode=2), _offline_choice=choice,
+                url='plugin://plugin.video.bobbi.torrent/play_magnet?' + urlencode(payload))
+    calls, local = [], []
+    original = scene.client.call
+
+    def prepare(method, intent):
+        calls.append(method)
+        if case == 'down':
+            raise TimeoutError()
+        reply = original(method, intent)
+        if case == 'lost_ipc' and method == 'manual_magnet':
+            raise TimeoutError()
+        return reply
+
+    scene.client.call = prepare
+    if case == 'lost':
+        send = c.provider.add_offline
+        def lost(*args):
+            send(*args)
+            raise TimeoutError()
+        c.provider.add_offline = lost
+
+    def tick(delay):
+        c.clock.now += delay
+        scene.clock[0] += 1
+        if case == 'switched':
+            scene.select(request='f' * 32)
+            return
+        action = service.magnet.take()
+        if action:
+            service._complete('magnet', action, service.magnet.perform(action))
+        action = service.worker.next_action()
+        if action:
+            service.worker.complete(action, service.worker.perform(action))
+
+    xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
+    xbmc.Monitor = lambda: SimpleNamespace(abortRequested=lambda: False, waitForAbort=tick)
+    gui.DialogProgress = lambda: SimpleNamespace(create=lambda *_: None, update=lambda *_: None,
+        iscanceled=lambda: case == 'cancel' and bool(c.sent), close=lambda: None)
+    def fallback(**_):
+        local.append(True)
+        raise BackendError('LOCAL_FALLBACK', 'metadata_timeout')
+    monkeypatch.setattr(entry, 'playback_config', fallback)
+    def resolve():
+        return entry.resolve_for_stock(data, call, lambda: False, scene.client, offline_115=True)
+    if case in ('cancel', 'switched', 'down'):
+        with pytest.raises(BackendError) as error:
+            resolve()
+        assert error.value.category == dict(cancel='cancelled', switched='superseded', down='metadata_timeout')[case]
+        assert bool(local) == (case == 'down')
+        if case == 'down':
+            assert calls == ['manual_magnet', 'magnet_status', 'magnet_status'] and c.clock() < 1
+    else:
+        result = resolve()
+        assert result == dict(url='http://127.0.0.1:19798/fixture/2', filename=c.files[1]['name'],
+                              size=c.files[1]['bytes'], transient_url=True)
+        assert not local and c.clock() < 20
+    assert c.sent == ([(MAGNET, DEST)] if case in ('new', 'lost', 'cancel') else [])
+    assert calls.count('manual_magnet') == 1 and set(calls) <= {'manual_magnet', 'magnet_status'}
+    assert not service.queue.db.execute('SELECT 1 FROM prepared_bindings').fetchall()
+    assert not service.queue.db.execute('SELECT 1 FROM preparation_targets').fetchall()
+
+
+@pytest.mark.parametrize('change', ['no_opt_in', 'other_hash', 'other_epoch', 'other_generation', 'other_size',
+                                    'no_origin', 'changed_episode', 'extra_key', 'status_first'])
+def test_no_retarget_or_write_grant_from_an_ordinary_reservation(scene, picker, cold, change):
+    if change == 'no_opt_in':
+        scene.select(consent=None)
+    elif change == 'no_origin':
+        scene.select()
+    else:
+        choose(scene, picker, card())
+        scene.player.dispatch(dict(operation='torrent_reserve', request_id=RID, selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=scene.player.session.current['generation'], release_bytes=TOTAL)
+    if change == 'other_hash':
+        intent['source_info_hash'] = 'a' * 40
+    elif change == 'other_epoch':
+        scene.accounts.logout(scene.scope)
+    elif change == 'other_generation':
+        intent['generation'] += 1
+    elif change == 'other_size':
+        intent['release_bytes'] += 1
+    elif change == 'extra_key':
+        intent['url'] = MAGNET
+    elif change == 'changed_episode':
+        assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+        intent = dict(intent, media=dict(intent['media'], episode=2))
+    with pytest.raises((ValueError, RuntimeError)):
+        scene.client.magnet(intent, status=change == 'status_first')
+    assert not cold.sent and not scene.service.queue.due()
+
+
+@pytest.mark.parametrize('size', ['9007199254740993', 32768, '12.5', 1.5, True, -1, 2**63, '1 GiB'])
+def test_picker_only_accepts_the_complete_public_feed_integer_size(scene, chain, garden, picker, size):
+    feed = 'http://127.0.0.1:9117/api/v2.0/indexers/acgrip/results/torznab/api'
+    client = chain.jackett.Jackett('http://127.0.0.1', '', '9117', None)
+    item = dict(guid=MAGNET, link=MAGNET, size=size, title='Series S01',
+                jackettindexer={'@id': 'acgrip', '#text': 'ACG.RIP'})
+    actual, = client.parse_response(SimpleNamespace(_am6b_items=[item], _bobbi_query_url=feed))
+    window = picker.window([])
+    window._picker_account, window.prepared_session = scene.scope, scene.client
+    expected = int(size) if size in ('9007199254740993', 32768) else 0
+    assert picker.module._offline_candidate(window, actual).release_bytes == expected
+    if expected:
+        assert picker.module._offline_candidate(window, garden_row(garden, size=expected)).release_bytes == expected
+    other = source(type='Torrent', url=MAGNET, infoHash=HASH, size=TOTAL, stremioMetadata=dict(videoSize=TOTAL))
+    assert picker.module._offline_candidate(window, other).release_bytes == 0
+
+
+@pytest.mark.parametrize('case', ['another_cut', 'wrong_episode', 'wrong_title', 'duplicate_path', 'wrong_parent',
+                                  'wrong_root', 'forbidden', 'swapped', 'added', 'removed', 'not_video', 'cancelled'])
+def test_no_partial_or_ambiguous_cloud_identity(scene, cold, case):
+    media = scene.intent['media']
+    files = cold.files
+    if case == 'another_cut':
+        other = 'Series S01E01 [Another].mkv'
+        files.append(dict(files[0], name=other, path=DEST + '/Series/' + other, file_id='other'))
+    if case == 'wrong_episode':
+        files.pop(0)
+    if case == 'wrong_title':
+        files[0].update(name='Other S01E01.mkv', path=DEST + '/Series/Other S01E01.mkv')
+    if case == 'duplicate_path':
+        files.append(dict(files[0], file_id='copy'))
+    if case in ('wrong_parent', 'wrong_root'):
+        cold.ready['parent_id' if case == 'wrong_parent' else 'file_id'] = 'other'
+    if case == 'forbidden':
+        files[1]['forbidden'] = True
+    inspect = cold.qualifier.inspect
+
+    def probe(*args):
+        if case == 'swapped':
+            files[0]['file_id'] = 'replacement'
+        if case == 'removed':
+            cold.jobs.clear()
+        if case == 'added':
+            other = 'Series S01E01 [Another].mkv'
+            files.append(dict(files[0], name=other, path=DEST + '/Series/' + other, file_id='other'))
+        result = inspect(*args)
+        if case == 'not_video':
+            result['streams'] = []
+        return result
+    cold.qualifier.inspect = probe
+    with pytest.raises(ValueError):
+        resolve_file(cold.provider, DEST, cold.ready, media, scene.service.catalog.lookup(media),
+                     cold.qualifier, lambda: case == 'cancelled')
+
+
+@pytest.mark.parametrize('existing,group', [(True, 'kamigami'), (False, 'dbd')])
+def test_session_tick_verifies_real_pack_layout_and_corrects_the_estimate(rig, existing, group):
+    manual, table, videos, rig.catalog = edition(group, 2)
+    rig.metadata[table['hash']] = table
+    s = rig.service
+    s.owner_call = lambda _: True
+    s.magnet.worker, s.magnet.clock = s.worker, lambda: rig.now
+    size = sum(f['length'] for f in table['file_stats'])
+    intent = dict(request_id=manual['request_id'], generation=1, source_info_hash=table['hash'],
+                  release_bytes=size - 1, media=manual['media'])
+    if existing:
+        rig.cloud.add(table)
+    else:
+        def add(*args):
+            rig.cloud.adds.append(args)
+            rig.cloud.add(table)
+            return dict(status='ACCEPTED_NOT_VERIFIED')
+        rig.cloud.add_offline = add
+        rig.cloud.space = lambda _: dict(total=10 * size, free=5 * size)
+    assert s.dispatch('manual_magnet', intent)['state'] == 'pending'
+    rig.until(lambda: s.dispatch('magnet_status', intent)['state'] != 'pending')
+    response = s.dispatch('magnet_status', intent)
+    assert response['state'] == 'ready', rig.reports
+    assert response['filename'] == videos[1]['path'].split('/')[-1]
+    assert not rig.lookups and rig.count() == 0 and len(rig.cloud.adds) == int(not existing)
+    if not existing:
+        (request, selection), = s._validate(manual)
+        receipt = rig.queue.request(request, selection)
+        assert receipt['existing'] and rig.queue.status(receipt['task_id'])['reserved_bytes'] == size
+        with pytest.raises(ValueError, match='changed size'):
+            rig.queue.request(dict(request, bytes_required=size + 1), selection)
+        assert len(rig.cloud.adds) == 1
+
+
+@pytest.mark.parametrize('case', ['movie', 'wrong_year', 'wrong_release', 'two_cuts', 'short_film', 'missing_identity'])
+def test_one_movie_at_task_root_requires_real_catalogue_year_and_media(scene, cold, case):
+    media = dict(scene.intent['media'], kind='movie', season=0, episode=0, title='Film', release_title='Film 2026')
+    if case == 'wrong_release':
+        media.update(release_title='Film 2004')
+    catalog = dict(scene.service.catalog.lookup(media), kind='movie', aliases=['Film'])
+    name = 'Film.2025.1080p.mkv' if case == 'wrong_year' else 'Film.2026.1080p.mkv'
+    item = dict(name=name, path=DEST + '/' + name, directory=False, file_id='root', bytes=100000)
+    if case == 'two_cuts':
+        cold.files.clear()
+        cold.files.extend(dict(item, file_id=str(n), name=f'Film.2026.{n}p.mkv',
+            path=DEST + f'/Series/Film.2026.{n}p.mkv') for n in (720, 1080))
+    else:
+        cold.folders[DEST] = [item]
+    if case == 'short_film':
+        cold.qualifier.inspect = lambda *_: dict(duration=75)
+    if case == 'missing_identity':
+        catalog['id'] = 17
+    def resolve():
+        return resolve_file(cold.provider, DEST, cold.ready, media, catalog, cold.qualifier, lambda: False)
+    if case == 'movie':
+        assert resolve() == dict(path='http://127.0.0.1:19798/fixture/root', bytes=item['bytes'], filename=name)
+    else:
+        with pytest.raises(ValueError):
+            resolve()
+
+
+@pytest.mark.parametrize('case', ['no_size', 'no_space', 'uncertain', 'duplicate', 'retire',
+                                  'existing_download', 'after_cancel', 'account_changed', 'restarted', 'delayed'])
+def test_inspection_never_replays_mutations_or_outlives_its_picker(scene, picker, cold, case):
+    size = 0 if case == 'no_size' else TOTAL
+    call, _ = choose(scene, picker, card(size))
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=size)
+    service = scene.service
+    queue = service.queue
+    if case == 'duplicate':
+        cold.jobs.append(dict(cold.ready))
+    elif case == 'existing_download':
+        cold.jobs[0]['status'] = 1
+    else:
+        cold.jobs.clear()
+    if case == 'no_space':
+        cold.capacity['free'] = TOTAL
+    if case == 'account_changed':
+        cold.provider.account_scope = lambda: 'different'
+    if case == 'uncertain':
+        assert queue.begin_submission('7' * 32, 1000000, 900000, magnet=(HASH, TOTAL))
+        queue.submitted('7' * 32, False)
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    action = service.magnet.take()
+    if case == 'uncertain':
+        assert action is None and service.worker.followup is None
+        return
+    if case == 'after_cancel':
+        scene.player.session.retire('CANCELLED')
+    reply = service.magnet.perform(action)
+    if case == 'retire':
+        service.magnet.retire(HASH)
+    if case == 'delayed':
+        cold.clock.now += 31
+    service._complete('magnet', action, reply)
+    if case == 'restarted':
+        assert service.worker.followup
+        worker = PreparationWorker(queue, cold.provider, cold.qualifier)
+        assert not queue.begin_submission('8' * 32, 1000000, 900000, magnet=(HASH, TOTAL))
+        assert worker.next_action().kind == 'poll'
+        return
+    if case == 'existing_download':
+        cold.clock.now += 2
+        cold.jobs.clear()
+        action = service.magnet.take()
+        assert action[1] is False
+        service._complete('magnet', action, service.magnet.perform(action))
+    assert service.magnet.reply['state'] in ('missing', 'unavailable')
+    assert not cold.sent and not service.worker.followup and not queue.due()
+
+
+def test_real_picker_and_adapter_preserve_the_whole_pack_choice(chain, garden, picker, monkeypatch, scene):
+    sys.modules['xbmcgui'].WindowXMLDialog = object
+    monkeypatch.setitem(sys.modules, 'lib.portable', picker.module)
+    chain.stub('lib.clients.catalog_providers', provider_for=lambda _: '', resolve_source=None)
+    chain.stub('lib.clients.stremio.playback', resolve_stremio_playback_url=None)
+    chain.stub('lib.utils.general.utils', Indexer=None, IndexerType=None, truncate_text=None)
+    chain.stub('lib.utils.general.cinema_source_rank', uses_anime_groups=lambda *_: False)
+    chain.stub('lib.utils.player.direct_continuity', attach_source=lambda *_: None)
+    chain.stub('lib.utils.debrid.debrid_utils', _is_torrent_ready_in_debrid=None, get_magnet_from_uri=None)
+    chain.stub('lib.utils.kodi.utils', ADDON=None, kodilog=lambda *_: None, translation=str)
+    chain.stub('lib.utils.player.utils', get_jacktorr_url=producer(monkeypatch))
+    base = chain.load('lib.gui.base_window', LIB/'gui/base_window.py').BaseWindow
+    window = object.__new__(base)
+    window.item_information = dict(mode='movies', request_id=RID, selection_policy='exact',
+                                   title='Film', ids={'tmdb_id': 1})
+    window.playback_client = None
+    actual = garden_row(garden, size=TOTAL, title='Film.2026.1080p', magnet=MAGNET)
+    data = window._ensure_playback_info(actual, offline_115=True)
+    assert data['is_torrent'] and data['info_hash'] == HASH and 'filename' not in data
+    call, choice = choose(scene, picker, actual)
+    assert choice.release_bytes == TOTAL
+    sys.modules['xbmcgui'].DialogProgress = lambda: SimpleNamespace(
+        create=lambda *_: None, update=lambda *_: None, iscanceled=lambda: False, close=lambda: None)
+    data.update(_offline_choice=choice, _account=scene.scope)
+    def check(intent, *, status):
+        assert not status and intent['source_info_hash'] == HASH and intent['release_bytes'] == TOTAL
+        assert intent['media']['release_title'] == actual.title and 'magnet:' not in str(intent)
+        return dict(state='ready', request_id=RID, source_info_hash=HASH, bytes=TOTAL,
+                    path='http://127.0.0.1:19798/fixture', filename=actual.title + '.mkv')
+    scene.client.magnet = check
+    monkeypatch.setattr(entry, 'playback_config', lambda **kw: pytest.fail('unexpected BT startup'))
+    assert entry.resolve_for_stock(data, call, lambda: False, scene.client, offline_115=True)['size'] == TOTAL
+
+
+@pytest.mark.parametrize('case', ['cancelled', 'expired', 'different_picker'])
+def test_cancellation_after_capacity_read_cannot_start_a_transfer(scene, picker, cold, case):
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    service = scene.service
+    cold.jobs.clear()
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    inspect = service.magnet.take()
+    response = service.magnet.perform(inspect)
+    assert response['state'] == 'capacity'
+    if case == 'cancelled':
+        scene.player.session.retire('CANCELLED')
+    service._complete('magnet', inspect, response)
+    action = service.worker.next_action()
+    assert action.kind == 'submit'
+    if case == 'expired':
+        cold.clock.now += 31
+    elif case == 'different_picker':
+        scene.select(request='a' * 32)
+    assert service.worker.complete(action, service.worker.perform(action))
+    assert not cold.sent and not service.queue.db.execute('SELECT 1 FROM tasks').fetchone()
+
+
+def test_busy_lane_and_slow_cd2_reads_have_distinct_budgets(scene, picker, cold):
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    service = scene.service
+    cold.jobs.clear()
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    cold.clock.now += 12
+    operation = service.magnet.take()
+    cold.clock.now += 14
+    assert scene.client.magnet(intent, status=True)['task']['state'] == 'lookup'
+    response = service.magnet.perform(operation)
+    cold.clock.now += 6
+    service._complete('magnet', operation, response)
+    for expected in ('submit', 'poll'):
+        scene.clock[0] += 2
+        action = service.worker.next_action()
+        assert action.kind == expected
+        service.worker.complete(action, service.worker.perform(action))
+    cold.clock.now += 18
+    inspect = service.magnet.take()
+    assert inspect[2]['file_id'] == 'root'
+    calls = []
+    cold.provider.offline_tasks = lambda folder: calls.append(folder) or cold.jobs
+    service._complete('magnet', inspect, service.magnet.perform(inspect))
+    assert calls == [DEST]
+    assert scene.client.magnet(intent, status=True)['state'] == 'ready'

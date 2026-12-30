@@ -112,6 +112,12 @@ class PreparedSession:
         self._account()
         return result
 
+    def magnet(self, intent, *, status):
+        result = self.call('magnet_status' if status else 'manual_magnet', intent)
+        if result.get('state') == 'ready':
+            self._account()
+        return result
+
     def generation(self):
         from bobbi_core.prepared_index import read_generation
         self._profile()

@@ -92,12 +92,15 @@ class PreparationWorker:
         self.queue, self.provider, self.qualifier = queue, provider, qualifier
         self.pending = None
         self.followup = None
+        self.magnet_guard = None
         queue.recover()
 
     def _action(self, kind, row, playing=False):
         value = {key: row[key] for key in ('account', 'destination', 'source_hash', 'reserved_bytes')}
         if kind == 'capacity' and lookup_existing(row['payload']):
             value['lookup_existing'] = True
+        if kind == 'submit' and row['payload'].get('_manual_magnet'):
+            value['manual_magnet'] = True
         if kind == 'qualify':
             value['observation'] = row['payload']['provider_observation']
             from .ledger import encode
@@ -174,6 +177,13 @@ class PreparationWorker:
             if action.kind == 'capacity':
                 return {'ok': True, 'capacity': self.provider.space('/115open')}
             if action.kind == 'submit':
+                if value.get('manual_magnet'):
+                    try:
+                        active = self.magnet_guard and self.magnet_guard(action.task)
+                    except (OSError, ValueError, RuntimeError, KeyError):
+                        active = False
+                    if active is not True:
+                        return {'ok': False, 'not_sent': True}
                 # Identity of the magnet is fixed; no arbitrary request URL is
                 # accepted and a timeout must never replay this mutation.
                 result = self.provider.add_offline('magnet:?xt=urn:btih:' + value['source_hash'], value['destination'])
@@ -246,6 +256,11 @@ class PreparationWorker:
         if target is not None and not self._current_target(row, request, target):
             return False
         if action.kind == 'submit':
+            if action.request.get('manual_magnet'):
+                self.magnet_guard = None
+                if result.get('not_sent') is True:
+                    self.queue.withdraw_unsent_magnet(action.task)
+                    return True
             self.queue.submitted(action.task, result.get('ok') is True)
             if result.get('ok') is not True:
                 self._defer(action.task, 60, 'preparation_submit_uncertain')

@@ -267,9 +267,16 @@ class _Source:
 
 def select_episode(media, metadata, selector, catalog):
     """Recheck a discovery candidate with the same rules as the selected file."""
+    if not isinstance(media, dict) or media.get('kind') != 'tv':
+        raise SourceIntentError('intent_invalid')
+    return select_release_file(media, metadata, selector, catalog)
+
+
+def select_release_file(media, metadata, selector, catalog):
+    """Select one proved movie or episode without granting publication rights."""
     _check_media(media)
     source = metadata.get('hash') if isinstance(metadata, dict) else None
-    if media.get('kind') != 'tv' or not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
+    if not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
         raise SourceIntentError('intent_invalid')
     return _Source(media, metadata, source, selector, catalog).prove(media).file
 

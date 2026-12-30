@@ -417,7 +417,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             if not entry:
                 raise PreparedSourceUnavailable('115 文件暂不可用，请换源或刷新片源')
             project_verified(playback_data, prepared['mount_root'], entry)
-        # Manual 115 playback must first prove the exact file from BT metadata.
+        # The manual picker owns its cloud lookup and any BT fallback.
         if not offline_115 and playback_data.get('selection_policy') == 'exact' and playback_data.get('is_torrent'):
             try:
                 from lib.clients.bobbi_library import load_prepared_index

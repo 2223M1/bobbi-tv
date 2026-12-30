@@ -1,4 +1,6 @@
 """One confirmed 115 request. The same read-only probe can outlive the initial wait."""
+from time import monotonic
+
 from bobbi_core.preparation import MANUAL_WINDOW
 from bobbi_core.preparation_client import source_intent
 from bobbi_core.prepared_retry import ReadyProbe, eligible
@@ -41,6 +43,72 @@ def cached_media(owner):
     if ready:
         return prepared_media(owner, ready)
     owner.active()
+    return None
+
+
+def magnet_media(owner, choice, clock=monotonic):
+    """Ask 115 before starting any local engine. A lost reply permits only reads."""
+    from bobbi_core.manual_magnet import QUEUE_SECONDS, checked
+    from bobbi_core.preparation_client import source_media
+    from bobbi_core.prepared_transport import checked_url
+    data, session = owner.offline_data, owner.prepared_session
+    if (not choice or not callable(getattr(session, 'magnet', None))
+            or data.get('mode') not in ('tv', 'anime', 'episode', 'movie', 'movies')
+            or any(data.get(key) is not None for key in ('fileIdx', 'file_idx', 'expected_file', 'filename'))):
+        return None
+    ticket = owner.active()
+    if not eligible(ticket, data, None):
+        raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+    try:
+        intent = checked(dict(request_id=owner.request_id, generation=ticket['generation'],
+            source_info_hash=data['info_hash'], media=source_media(data),
+            release_bytes=choice.release_bytes if choice.origin else 0))
+    except (KeyError, ValueError, TypeError):
+        return None
+    start = clock()
+    deadline = start + MANUAL_WINDOW
+    status = False
+    failed_reads = 0
+    task = {}
+    with owner.show_progress(cloud=True):
+        while clock() < deadline:
+            owner.progress('offline', task)
+            try:
+                reply = session.magnet(intent, status=status)
+                failed_reads = 0
+                if owner.active() != ticket:
+                    raise BackendError('TORRENT_SUPERSEDED', 'superseded')
+                if (reply.get('request_id') != owner.request_id
+                        or reply.get('source_info_hash') != data['info_hash']):
+                    break
+                if reply.get('state') == 'missing' and not intent['release_bytes']:
+                    return None  # No write grant spent. Try a verified BT file table.
+                if reply.get('state') == 'ready':
+                    if (type(reply['bytes']) is not int or reply['bytes'] <= 0
+                            or not isinstance(reply['filename'], str) or not reply['filename']):
+                        break
+                    owner.check_cancelled()
+                    return dict(url=checked_url(reply['path']), filename=reply['filename'], size=reply['bytes'],
+                                transient_url=True)
+                if reply.get('state') != 'pending':
+                    break
+                task = reply.get('task', {})
+                if not isinstance(task, dict) or (not task and clock() - start >= QUEUE_SECONDS):
+                    break
+            except BackendError:
+                raise
+            except OSError:
+                failed_reads += 1
+                if failed_reads >= 3:
+                    break
+            except (ValueError, TypeError, RuntimeError, KeyError, AttributeError):
+                break
+            status = True
+            owner.wait(min(.25, deadline - clock()))
+    owner.active()
+    # Preserve the local fallback, but never try a second preparation with
+    # a different BT file or after a write whose reply was lost.
+    owner.offline_data = owner.prepared_session = None
     return None
 
 

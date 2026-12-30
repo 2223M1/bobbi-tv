@@ -52,29 +52,15 @@ class CloudQualifier:
                 or any(observation[key] != old[key] for key in ('file_id', 'parent_id'))):
             return None
         item = map_torrent_file(provider, request['destination'], observation, selection['file'])
-        if self.cancelled():
+        inspected = self.inspect_video(provider, item, self.cancelled)
+        if not inspected:
             return None
-        url = self.download_url(provider, item)
-        result = self.inspect(self.binary, item['bytes'], http_range_reader(provider.session, url, item['bytes']), self.cancelled)
-        if self.cancelled() or result['duration'] < 300:
-            return None
-        video = [stream for stream in result['streams'] if stream.get('codec_type') == 'video'
-                 and not stream.get('disposition', {}).get('attached_pic')]
-        if not video or not video[0].get('codec_name'):
-            return None
+        result, codec, method, coverage = inspected
         file = dict(provider='115', account=request['account'], file_id=item['file_id'], cloud_path=item['path'],
                     bytes=item['bytes'], kind='video', media_id=target['media_id'], version_key=target['version_key'])
         qualification = dict(file_id=item['file_id'], bytes=item['bytes'], version_key=target['version_key'],
-                             source_binding=True, duration=result['duration'], video_codec=video[0]['codec_name'],
+                             source_binding=True, duration=result['duration'], video_codec=codec,
                              read_bytes=result['read_bytes'], probe_sha256=result['probe_sha256'])
-        # Existing probe output has no pair. Explicit null/partial/unknown
-        # pairs are rejected, never mistaken for that legacy full-demux path.
-        if 'method' not in result and 'coverage' not in result:
-            method,coverage='ffprobe','bounded_demux'
-        else:
-            method,coverage=result.get('method'),result.get('coverage')
-        if not valid_probe_method(method, coverage):
-            return None
         qualification.update(probe_method=method,probe_coverage=coverage)
         if method == 'ffprobe':
             from bobbi_core.release_media_profile import media_profile
@@ -103,6 +89,25 @@ class CloudQualifier:
             key = self._key(resource_id(file), request['source_hash'], selection['file'])
             self._remember(key, result['static_hdr'])
         return dict(file=file, qualification=qualification, mapping=mapping)
+
+    def inspect_video(self, provider, item, cancelled):
+        if cancelled():
+            return None
+        url = self.download_url(provider, item)
+        result = self.inspect(self.binary, item['bytes'], http_range_reader(provider.session, url, item['bytes']), cancelled)
+        if cancelled() or not result['duration'] >= 300:
+            return None
+        video = [stream for stream in result['streams'] if stream.get('codec_type') == 'video'
+                 and not stream.get('disposition', {}).get('attached_pic')]
+        if not video or not video[0].get('codec_name'):
+            return None
+        # Legacy demux output omits both fields. Reject null or partial pairs.
+        if 'method' not in result and 'coverage' not in result:
+            method, coverage = 'ffprobe', 'bounded_demux'
+        else:
+            method, coverage = result.get('method'), result.get('coverage')
+        if valid_probe_method(method, coverage):
+            return result, video[0]['codec_name'], method, coverage
 
     @staticmethod
     def _key(resource, digest, file):

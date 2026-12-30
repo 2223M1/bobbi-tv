@@ -240,7 +240,7 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
     owner.force_picker = choose_file
     owner.active()
     if offline_115:
-        from .offline_115 import cached_media
+        from .offline_115 import cached_media, magnet_media
         # Only the current picker may opt in, never the plugin URL.
         choice = data.pop('_offline_choice', None)
         if choice is not None and (not isinstance(choice, OfflineChoice)
@@ -257,8 +257,15 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
             # Neither an advertised hash nor an old ready entry proves this URL's contents.
             owner.torrent_policy = TorrentPolicy(choice.origin, choice.download_identity)
         else:
+            from bobbi_core.public_torrent import public_magnet_fields
+            try:
+                public = public_magnet_fields(request['magnet'], from_feed=bool(choice and choice.origin))
+            except (ValueError, TypeError):
+                public = False
+            if not public:
+                raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
             owner.offline_data['info_hash'] = selection.source[3:]
-            hit = cached_media(owner)
+            hit = cached_media(owner) or magnet_media(owner, choice)
             if hit is not None:
                 return hit
     backend = Backend(playback_config(cancelled=cancelled))

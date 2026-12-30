@@ -353,6 +353,9 @@ class StandardSession:
         """Pin one explicit pre-play choice. A retry cannot change its file or media."""
         from bobbi_core.source_intent import checked_body
         intent = body.get('intent')
+        if body.get('method') in ('manual_magnet', 'magnet_status'):
+            from bobbi_core.manual_magnet import authorize
+            return authorize(row, intent, status=body['method'] == 'magnet_status')
         if (row['state'] != 'selected' or body.get('method') != 'prepare_selected'
                 or not isinstance(intent, dict) or intent.get('purpose') != 'manual'
                 or intent.get('request_id') != row['request_id']):
@@ -406,7 +409,7 @@ class StandardSession:
         original = row.get('offline_intent')
         if original:
             media = original['media']
-            if (original['selected'] != data['video_context']['selected'] or media['kind'] != 'tv'
+            if (original.get('selected') != data['video_context']['selected'] or media['kind'] != 'tv'
                     or intent['media_id'] != 'tmdb:tv:{}:s{}:e{}'.format(
                         media['tmdb_id'], media['season'], media['episode'])):
                 return None
@@ -473,8 +476,8 @@ class StandardSession:
                 return {}
             offline = body.get('offline_115') is True
             if 'offline_target' in body:
-                from bobbi_core.public_torrent import valid_target
-                if not offline or not valid_target(body['offline_target']):
+                from bobbi_core.public_torrent import valid_pick_target
+                if not offline or not valid_pick_target(body['offline_target']):
                     raise ValueError('OFFLINE_SOURCE_INVALID')
             if offline:
                 from bobbi_core.account_scope import validate_snapshot
@@ -636,6 +639,9 @@ class StandardSession:
         if row['data'].get('_pan_file'):
             row['data']['_file_history_sequence'] = row['data'].get('_file_history_sequence', 0) + 1
         data = deepcopy(row['data'])
+        if row.get('offline_115') and data.get('transient_url') and '_torrent' not in data:
+            # Reopen the work in the picker. CD2 addresses can contain credentials.
+            data.pop('url', None)
         if 'torrent_origin' in row:
             data['url'] = row['torrent_origin']  # The seek port dies with this playback.
         data.pop('_share_selection', None)

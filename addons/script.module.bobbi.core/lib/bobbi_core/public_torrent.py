@@ -40,6 +40,14 @@ def valid_binding(body):
             and valid_target(dict(selection_identity=body['selection_identity'], info_hash=body['info_hash'])))
 
 
+def valid_pick_target(target):
+    return valid_target(target) or (
+        isinstance(target, dict) and set(target) == {'selection_identity', 'info_hash', 'release_bytes'}
+        and isinstance(target['info_hash'], str) and re.fullmatch('[0-9a-f]{40}', target['info_hash']) is not None
+        and target['selection_identity'] == 'bt:' + target['info_hash']
+        and type(target['release_bytes']) is int and 0 < target['release_bytes'] < 2**63)
+
+
 def source_origin(station, link):
     """A cached marker belongs to one link, even after another station joins the card."""
     from .source_candidates import digest

@@ -18,6 +18,7 @@ class OfflineChoice:
     info_hash: str
     origin: str
     download_identity: str
+    release_bytes: int = 0
 
 
 def selected_source(locator, expected_hash=''):

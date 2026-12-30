@@ -718,7 +718,7 @@ class Host:
             # The preparation implementation owns its own deadline/queue. This
             # bridge never fabricates a completed file, subtitle or font proof.
             scope = self.accounts.require_current(body['account'])
-            if body['method'] in ('prepare', 'advance', 'prepare_selected'):
+            if body['method'] in ('prepare', 'advance', 'prepare_selected', 'manual_magnet', 'magnet_status'):
                 # Automatic requests need an observed playback clock. Explicit
                 # pre-play requests need the actor's own selected BT reservation.
                 check = dict(operation='preparation_current', method=body['method'], account=scope, intent=body['body'])

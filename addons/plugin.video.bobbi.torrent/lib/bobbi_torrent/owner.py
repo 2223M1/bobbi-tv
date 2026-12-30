@@ -105,11 +105,14 @@ class Owner:
         self.active()
 
     @contextmanager
-    def show_progress(self):
+    def show_progress(self, *, cloud=False):
         """Only inline stock resolution owns a modal, never a second player."""
         self._show_dialog = True
         try:
-            self._paint('download', 0)
+            if cloud:
+                self.progress('offline', {})
+            else:
+                self._paint('download', 0)
             yield
         finally:
             self._show_dialog = False

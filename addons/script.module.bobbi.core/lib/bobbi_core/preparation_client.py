@@ -41,7 +41,8 @@ def call(method, body, socket_path=SOCKET_PATH, timeout=0.3, expected_account=_C
     if socket_path is not None:
         raise ValueError('Account-scoped preparation requires host transport; legacy Unix transport is retired')
     if method not in {'prepare', 'prepare_selected', 'advance', 'status', 'ping', 'resolve', 'font_preflight',
-                      'catalog_prepare', 'catalog_status', 'catalog_resolve', 'share_open'}:
+                      'catalog_prepare', 'catalog_status', 'catalog_resolve', 'share_open',
+                      'manual_magnet', 'magnet_status'}:
         raise ValueError('Unsupported preparation command')
     if type(timeout) not in (int, float) or not 0 < timeout <= 0.3:
         raise ValueError('Bounded preparation IPC timeout required')
@@ -186,19 +187,22 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
     return None
 
 
+def source_media(data):
+    is_tv = data.get('mode') in {'tv', 'anime', 'episode'}
+    television = data.get('tv_data') or {}
+    return dict(tmdb_id=int(data['ids']['tmdb_id']), kind='tv' if is_tv else 'movie',
+                season=int(television['season']) if is_tv else 0,
+                episode=int(television['episode']) if is_tv else 0,
+                anime=bool(data.get('anime')), title=data['title'], release_title=data['source_title'])
+
+
 def source_intent(data, target):
     if (data.get('selection_policy') != 'exact' or not data.get('is_torrent')
             or not isinstance(target, dict) or target.get('request_id') != data.get('request_id')
             or target.get('session') != data.get('request_id')):
         return None
     try:
-        is_tv = data.get('mode') in {'tv', 'anime', 'episode'}
-        television = data.get('tv_data') or {}
-        value = dict(request_id=data['request_id'], purpose='current',
-                     media=dict(tmdb_id=int(data['ids']['tmdb_id']), kind='tv' if is_tv else 'movie',
-                                season=int(television['season']) if is_tv else 0,
-                                episode=int(television['episode']) if is_tv else 0,
-                                anime=bool(data.get('anime')), title=data['title'], release_title=data['source_title']),
+        value = dict(request_id=data['request_id'], purpose='current', media=source_media(data),
                      selected={key: target[key] for key in ('source_info_hash', 'torrent_file_id', 'torrent_path', 'torrent_file_bytes')})
         from bobbi_core.source_intent import checked_body
         checked_body(value)
