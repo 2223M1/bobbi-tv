@@ -192,7 +192,8 @@ def _run(host, player, xbmc, report, monitor):
         sound_visit = None
         try:
             from bobbi_platform.sound_theme import visit as observe_sounds
-            sound_visit = observe_sounds(host.root, sound_current, entered=active and previous_active is False)
+            sound_visit = observe_sounds(host.root, sound_current, entered=active and previous_active is False,
+                                         initial=previous_active is None)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
             report('SOUND_VISIT_UNAVAILABLE')
         previous_active = active

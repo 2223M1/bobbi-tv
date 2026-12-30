@@ -48,6 +48,19 @@ def _changed(status, settings):
             or (status == 'released' and not _enabled(settings)))
 
 
+def pin_upgrade_choice(host, state):
+    """Called under installation.lock before temporarily leaving Cinema."""
+    from .updates import _json
+    try:
+        theme = SoundTheme(host)
+        raw = theme.file.read()
+        if (theme._status(raw) == 'active' and host.skin() == host.xbmc.getSkinDir() == CINEMA
+                and theme.selected()):
+            state['sound_choice'] = dict(tx=state['tx'], id=_json(raw)['id'])
+    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+        pass  # The optional theme cannot prevent a program upgrade.
+
+
 def upgrade_offer(binding, state=None):
     """Pin a completed Cinema upgrade before the attended skin change."""
     from .ce_installer import installed_sequence, read_installation
@@ -97,10 +110,10 @@ class SoundTheme:
         if not self.valid():
             raise ValueError('SOUND_VISIT_CHANGED')
 
-    def _record(self, status, *, before=None, target=None, accepted=None, readback=None):
+    def _record(self, status, *, before=None, target=None, accepted=None, readback=None, choice=None):
         import json
         from uuid import uuid4
-        return json.dumps(dict(schema=1, profile=self.owner, id=uuid4().hex, status=status,
+        return json.dumps(dict(schema=1, profile=self.owner, id=choice or uuid4().hex, status=status,
                                before=before, target=target, accepted=accepted, readback=readback),
                           sort_keys=True, separators=(',', ':')).encode()
 
@@ -127,7 +140,7 @@ class SoundTheme:
     def _settings(self):
         return _theme(), _read(MODE), _read(GAIN)
 
-    def _switch(self, raw, skin, target, status, *, snapshot=None, removing=False):
+    def _switch(self, raw, skin, target, status, *, snapshot=None, removing=False, choice=None):
         before = KODI if target == BOBBI else BOBBI
         if target == KODI and self._status(raw) != 'active':
             raise ValueError('SOUND_RECEIPT_INVALID')
@@ -161,7 +174,7 @@ class SoundTheme:
             confirmed = accepted is True and readback == target
             if self.valid():
                 result = self._record(status if confirmed else 'uncertain', before=before, target=target,
-                                      accepted=accepted, readback=readback)
+                                      accepted=accepted, readback=readback, choice=choice if confirmed else None)
                 self.file.replace(pending, result, self.valid)
         if not confirmed or not self.valid():
             raise ValueError('SOUND_CHANGE_UNCONFIRMED')
@@ -221,28 +234,37 @@ class SoundTheme:
             else:
                 self._switch(raw, CINEMA, target, 'active' if target == BOBBI else 'off', snapshot=settings)
 
-    def reconcile(self, skin, *, entered=False):
+    def reconcile(self, skin, *, entered=False, initial=False):
         """One settled visit. Only a prior opt-in can follow a return to Cinema."""
         from .ce_installer import installed_sequence, read_installation
-        from .updates import _Lock
+        from .updates import _Lock, _json
         raw = self.file.read()
         status = self._status(raw)
         if status not in ('active', 'released'):
             return
         with _Lock(self.work / 'installation.lock'):
-            if not installed_sequence(read_installation(self.work)) or raw != self.file.read():
+            state = read_installation(self.work)
+            if not installed_sequence(state) or raw != self.file.read():
                 return
             self._check(skin)
+            # The service can start on Estuary during installation, release
+            # sounds, then restart on Cinema before seeing the return. Only
+            # that handoff keeps the original choice ID across the release.
+            choice = None
+            if initial and state['phase'] == 'complete' and state.get('previous_skin') == CINEMA:
+                identity = _json(raw)['id']
+                if state.get('sound_choice') == dict(tx=state['tx'], id=identity):
+                    choice = identity
             if status == 'active':
                 if _theme() != BOBBI:
                     self.file.replace(raw, self._record('off'), self.valid)
                 elif skin != CINEMA:
-                    self._switch(raw, skin, KODI, 'released')
+                    self._switch(raw, skin, KODI, 'released', choice=choice if skin == 'skin.estuary' else None)
             elif status == 'released':
                 settings = self._settings()
                 if not _enabled(settings):
                     self.file.replace(raw, self._record('off'), self.valid)
-                elif skin == CINEMA and entered:
+                elif skin == CINEMA and (entered or choice):
                     self._switch(raw, skin, BOBBI, 'active', snapshot=settings)
 
     def remove(self):
@@ -310,7 +332,7 @@ def prompt_theme(dialog, host, binding, text, *, entry=None):
                                   'Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi.'))
 
 
-def visit(root, current, *, entered):
+def visit(root, current, *, entered, initial=False):
     """Observe a native skin change without blocking playback or opening dialogs."""
     if not (root / RECEIPT).is_file() or not current():
         return None
@@ -350,7 +372,7 @@ def visit(root, current, *, entered):
         if theme.file.read() != raw:
             return False  # A foreground decision superseded this visit.
         try:
-            theme.reconcile(skin, entered=entered)
+            theme.reconcile(skin, entered=entered, initial=initial)
         except (Busy, _VisitBusy):
             # A temporary upgrade handoff, playback or a newly opened modal
             # can defer the decision without granting a new visit.

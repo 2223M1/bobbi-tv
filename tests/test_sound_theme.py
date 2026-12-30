@@ -12,6 +12,7 @@ from bobbi_platform import ce_install_ui, ce_kodi_host, kodi, sound_theme, ui_so
 from bobbi_platform.paths import ProfileBinding
 from bobbi_platform.sound_theme import BOBBI, CINEMA, GAIN, KODI, MODE, THEME, SoundTheme
 from bobbi_platform.updates import _Lock
+from test_ce_general_installer import environment, package, signing
 from test_first_cinema import first, setup_ui
 
 
@@ -74,7 +75,8 @@ def sounds(first, monkeypatch):
     p.receipt = lambda: json.loads(p.receipt_path.read_bytes())
     p.enter = p.module.main
     p.show = lambda: ui_sounds.show_theme(p.dialog)
-    p.watch = lambda entered=False: sound_theme.visit(p.root, lambda: True, entered=entered)
+    p.watch = lambda entered=False, initial=False: sound_theme.visit(
+        p.root, lambda: True, entered=entered, initial=initial)
     return p
 
 
@@ -385,6 +387,83 @@ def test_manual_from_settings_is_reversible_and_cancel_is_inert(sounds, monkeypa
     assert p.asks[-1][2:] == ('保留波比', '恢复 Kodi')
     assert p.settings == {THEME: KODI, MODE: 2, GAIN: 43}
     assert p.receipt()['status'] == 'off' and p.watch(True) is None
+
+
+@pytest.mark.parametrize('manual', [False, True])
+def test_signed_upgrade_pins_only_the_theme_still_owned_at_handoff(sounds, environment, signing, monkeypatch, manual):
+    p, e = sounds, environment
+    p.enter()
+    e.installer.apply(package(e.root / 'old.zip', signing, 1))
+    monkeypatch.setattr(sound_theme, 'installation_root', lambda: e.work)
+    e.host.skin = lambda: p.skin
+    e.host.xbmc = p.host.xbmc
+    e.host.monitor = p.host.monitor
+    e.host.prepare_install_skin = lambda: setattr(p, 'skin', STOCK)
+    if manual:
+        p.settings[THEME] = 'resource.uisounds.custom'
+    e.installer.apply(package(e.root / 'new.zip', signing, 2, '2.0.0'))
+    state = e.installer._read()
+    assert state['previous_skin'] == CINEMA and p.skin == STOCK
+    if manual:
+        assert 'sound_choice' not in state
+    else:
+        assert state['sound_choice'] == dict(tx=state['tx'], id=p.receipt()['id'])
+    for skin in (STOCK, CINEMA):
+        p.skin = skin
+        tick = p.watch(initial=True)
+        p.clock += 13
+        assert not tick or not tick()
+    assert p.writes == ([BOBBI] if manual else [BOBBI, KODI, BOBBI])
+    assert p.settings[THEME] == ('resource.uisounds.custom' if manual else BOBBI)
+
+
+@pytest.mark.parametrize('case', ['restart', 'later_exit', 'new_installation', 'manual', 'manual_bobbi', 'muted',
+                                  'disabled', 'custom_skin', 'other_profile', 'no_pin'])
+def test_upgrade_release_survives_only_its_own_restart(sounds, case):
+    p = sounds
+    p.enter()
+    original = p.receipt()
+    state = dict(p.state, previous_skin=CINEMA, previous_tx=p.state['tx'], tx='b' * 32,
+                 sequence=8, high_watermark=8)
+    if case != 'no_pin':
+        with _Lock(p.work / 'installation.lock'):
+            sound_theme.pin_upgrade_choice(p.host, state)
+            assert state['sound_choice'] == dict(tx=state['tx'], id=original['id'])
+    p.journal.write_text(json.dumps(state))
+    p.skin = 'skin.user.other' if case == 'custom_skin' else STOCK
+    release = p.watch(initial=case != 'later_exit')
+    p.clock += 13
+    assert not release() and p.writes == [BOBBI, KODI]
+    assert p.receipt()['status'] == 'released'
+    p.skin = CINEMA
+    restart = p.watch(initial=True)
+    assert restart() and p.writes == [BOBBI, KODI]
+    if case == 'new_installation':
+        p.journal.write_text(json.dumps(dict(state, tx='c' * 32)))
+    elif case == 'manual':
+        p.settings[THEME] = 'resource.uisounds.custom'
+    elif case == 'manual_bobbi':
+        p.settings[THEME] = BOBBI
+    elif case == 'disabled':
+        p.settings[MODE] = 0
+    elif case == 'muted':
+        p.settings[GAIN] = 0
+    elif case == 'other_profile':
+        p.switched = True
+    before = dict(p.settings)
+    p.clock += 13
+    assert not restart()
+    if case == 'restart':
+        assert p.writes == [BOBBI, KODI, BOBBI] and p.receipt()['status'] == 'active'
+        assert p.receipt()['id'] != original['id']
+        again = p.watch(initial=True)
+        p.clock += 13
+        assert not again() and p.writes == [BOBBI, KODI, BOBBI]
+    else:
+        assert p.writes == [BOBBI, KODI] and p.settings == before
+        if case in ('manual', 'manual_bobbi', 'muted', 'disabled'):
+            assert p.receipt()['status'] == 'off'
+    assert len(p.asks) == 1 and not p.dialogs
 
 
 def test_native_keep_prompt_revert_restart_and_later_confirmed_return(sounds):

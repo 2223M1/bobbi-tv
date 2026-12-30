@@ -768,6 +768,9 @@ class Installer:
                     prepare_skin = getattr(self.host, 'prepare_install_skin', None)
                     if prepare_skin:
                         notify('handoff', 80)
+                        if not restoring and installed_sequence(previous) and state['previous_skin'] == 'skin.bobbi.cinema':
+                            from .sound_theme import pin_upgrade_choice
+                            pin_upgrade_choice(self.host, state)
                         prepare_skin()
                     self._check_idle()
                     self._write(state)  # From this point only journal recovery owns tx.
