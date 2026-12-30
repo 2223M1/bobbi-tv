@@ -91,7 +91,84 @@ def target_episode(current, cancelled, *, evidence=None):
     return data
 
 
-def current_view():
+def episode_action(result, direction, data, english):
+    """The hint and the actual OK action come from the same decision."""
+    if result.detail == 'confirm_tail':
+        return 'retry', ('跳过片尾？', 'Skip the ending?')[english], ('播放下一集', 'Play next episode')[english]
+    if result.outcome == 'confirmed_end':
+        reason = ('已经是第一集', 'First episode') if direction < 0 else ('已经是最后一集', 'Last episode')
+    elif result.detail == 'special_hidden':
+        reason = ('已隐藏特别篇', 'Specials are hidden')
+    elif result.outcome == 'auth':
+        if result.detail == 'PAN_SERVER_FORBIDDEN':
+            return 'servers', ('无播放权限', 'Access denied')[english], ('检查账号', 'Check account')[english]
+        if data.get('_owned_source'):
+            return 'login', ('服务器登录已过期', 'Server sign-in expired')[english], ('重新登录', 'Sign in')[english]
+        return 'cloud', ('云盘连接已失效', 'Cloud access expired')[english], ('检查连接', 'Check connection')[english]
+    elif result.outcome == 'needs_selection' and result.detail in ('multi_version', 'other_version', 'ambiguous'):
+        return 'retry', ('需要选择版本', 'Multiple versions')[english], ('选版本', 'Choose version')[english]
+    elif result.outcome == 'needs_selection' or result.detail in ('identity', 'identity_changed', 'order_unknown'):
+        reason = ('未能确认同版', 'No matching version')
+    else:
+        if result.outcome == 'offline':
+            reason = ('连接超时', 'Connection timed out') if result.detail == 'timeout' else ('片源离线', 'Source offline')
+        else:
+            reason = ('暂时无法播放', 'Temporarily unavailable')
+        return 'retry', reason[english], ('重试', 'Retry')[english]
+    return 'browse', reason[english], ('查看分集', 'Episodes')[english]
+
+
+def episode_destination(owner, row, action, dialog):
+    """Resolve a recovery destination on the OSD worker. Never submit a file."""
+    data = row.data
+    if action in ('cloud', 'servers'):
+        return 'RunScript(script.bobbi.setup,accounts,' + action + ')'
+    if data.get('_owned_source'):
+        from contextlib import closing
+        from bobbi_core.server_ref import identifier
+        from bobbi_platform.account_dialog import profile_dialog
+        from bobbi_platform.emby_directory_fence import profile_tag
+        from bobbi_platform.emby_dynamic import link
+        from bobbi_platform.libraries import ProfileRegistryGate
+        from bobbi_platform.paths import ProfileBinding
+        meta, spec = data['_owned_source'], data['_owned_next']
+        binding = ProfileBinding()
+
+        def current():
+            binding.require_current()
+            if owner.closed or not owner.host.check_profile() or owner.session.current is not row:
+                raise ValueError('EPISODE_VISIT_CHANGED')
+
+        current()
+        with closing(ProfileRegistryGate.for_binding(binding).open(read_only=True, timeout=.1)) as store:
+            source, valid = store.source_session_snapshot(meta['source_id'], meta['source_generation'])
+            if not valid or not owner.session.current_request(row.request_id):
+                raise ValueError('EPISODE_LOGIN_CHANGED')
+            if action == 'login':
+                from bobbi_platform.server_ui import add
+                if not add(profile_dialog(dialog, binding), store, previous=source,
+                           address=source.location, quick=True, current=current):
+                    return None
+            source, revision = store.source_snapshot(source.id)
+            current()
+            url = link(action='emby_page', source=source.id, revision=revision, profile=profile_tag(binding.root()),
+                       parent='folder:' + identifier(spec['season_id']))
+    else:
+        from urllib.parse import urlencode
+        tmdb, season, _ = _position(data)
+        params = dict(action='show_episodes_details', ids=json.dumps({'tmdb_id': str(tmdb)}),
+                      tv_name=(_media(data) or {}).get('query', ''), season=season, media_type='tv', mode='tv')
+        if data.get('prepared_resource_id') and owner.prepared_request == row.request_id:
+            from lib.clients.bobbi_library import load_ready_index
+            index = load_ready_index(session=owner.prepared_session)
+            key = f'tmdb:tv:{tmdb}'
+            if any(t.get('key') == key for t in index.get('titles', ())):
+                params = dict(action='bobbi_library', view='ready', key=key)
+        url = 'plugin://plugin.video.bobbi/?' + urlencode(params)
+    return 'ActivateWindow(Videos,"' + url + '",return)'
+
+
+def current_view(*, allow_home=False):
     """Return a presentation identity only while the original directory is visible."""
     import xbmc
     import xbmcgui
@@ -100,11 +177,11 @@ def current_view():
     try:
         window = xbmcgui.getCurrentWindowId()
         if (type(window) is not int or not 10000 <= window < 12000
-                or xbmc.getCondVisibility('System.HasActiveModalDialog')):
+                or xbmc.getCondVisibility('System.HasVisibleModalDialog')):
             return None
         path = xbmc.getInfoLabel('Container.FolderPath')
         card = xbmc.getInfoLabel('ListItem.Property(Bobbi.CardKey)') or xbmc.getInfoLabel('ListItem.FileNameAndPath')
-        if card and isinstance(card, str) and isinstance(path, str):
+        if (card or allow_home and window == 10000) and isinstance(card, str) and isinstance(path, str):
             return opaque((window, path, card))
     except (AttributeError, TypeError, RuntimeError, ValueError):
         pass

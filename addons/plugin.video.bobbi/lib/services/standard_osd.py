@@ -104,6 +104,7 @@ class StockOSD:
         self.track_due = self.track_revision = 0
         self.chapter = None
         self.changing = None
+        self.episode_actions = {}
         self.scope = ''
         self.decision_scope, self.next_seek = '', None
         self.closed = False
@@ -201,6 +202,9 @@ class StockOSD:
         if not self.events and not self.finished:
             if self.changing:
                 self._finish_episode()
+            row = self.owner.session.current
+            if row and row.recovery.episode and not self.worker:
+                self._offer_episode(row)
             if self.tracks:
                 if self.track_revision is not None and self.track_revision != self.owner.stream_revision:
                     self._refresh_tracks()
@@ -492,6 +496,7 @@ class StockOSD:
             self.owner.decide_next(self.video.request, _DECISIONS[name])
 
     def _open(self, token):
+        self.episode_actions.clear()
         self.next_scope = uuid4().hex
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
         self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
@@ -546,6 +551,11 @@ class StockOSD:
 
     def _change_episode(self, direction):
         if self.changing or self.worker or self.gui.getCurrentWindowDialogId() != 12901:
+            return
+        action = self.episode_actions.get(direction, 'retry')
+        if action != 'retry':
+            video, token = self.video, self.scope
+            self._episode_destination(self.owner.session.current, action, lambda: self._require(video, token))
             return
         if not self.owner.session.change_episode(self.video.request, direction):
             self._reject('unavailable')
@@ -603,16 +613,63 @@ class StockOSD:
             self._episode_failure(direction, result)
 
     def _episode_failure(self, direction, result):
+        from lib.utils.player.next_source_picker import episode_action
         en = is_english()
-        if result.outcome == 'confirmed_end':
-            text = ('已经是第一集', 'First episode') if direction < 0 else ('已经是最后一集', 'Last episode')
-        elif result.outcome == 'auth':
-            text = ('请重新登录片源', 'Sign in to this source')
-        elif result.outcome == 'needs_selection':
-            text = ('请在分集中选择版本', 'Choose a version in Episodes')
-        else:
-            text = ('暂时无法播放 · 按确定重试', 'Unavailable · Press OK to retry')
-        self.window.setProperty(Keys.PREVIOUS_EPISODE if direction < 0 else Keys.NEXT_EPISODE, text[en])
+        action, reason, label = episode_action(result, direction, self.owner.session.current.data, en)
+        self.episode_actions[direction] = action
+        hint = reason + (' · OK  ' if en else ' · 确定') + label
+        self.window.setProperty(Keys.PREVIOUS_EPISODE if direction < 0 else Keys.NEXT_EPISODE, hint)
+
+    def _episode_destination(self, row, action, require):
+        from lib.utils.player.next_source_picker import episode_destination
+
+        def navigate(command):
+            if self._visible('videoosd'):
+                self.kodi.executebuiltin('Dialog.Close(videoosd)')
+            self.kodi.executebuiltin(command)
+
+        self._modal('episode', lambda dialog: episode_destination(self.owner, row, action, dialog),
+                    navigate, require)
+
+    def _offer_episode(self, row):
+        """After EOF, reuse the existing dialog worker. The result is single-use."""
+        from lib.utils.player.next_source_picker import current_view, episode_action
+        owner, session = self.owner, self.owner.session
+        if session.clock() - row.next_episode.ended_at < .25 or not self._ours() or owner.player.isPlaying():
+            return
+        view = current_view(allow_home=True)
+        if not view:
+            return
+        direction, result = row.recovery.episode
+        row.recovery.episode = None
+        picker, row.recovery.picker = row.recovery.picker, None
+        if picker and picker.get('view') != view:
+            session.answer_episode(row, direction, False)
+            return
+        en = is_english()
+        action, title, label = episode_action(result, direction, row.data, en)
+        options = [(action, label)]
+        if action != 'browse':
+            options.append(('browse', 'Episodes' if en else '查看分集'))
+        options.append(('cancel', 'Back' if en else '返回'))
+
+        def require():
+            if (not self._ours() or owner.closed or not owner.host.check_profile()
+                    or session.current is not row or row.state != 'ended' or owner.player.isPlaying()
+                    or not session.current_request(row.request_id) or current_view(allow_home=True) != view):
+                raise ValueError('EPISODE_OFFER_RETIRED')
+
+        def choose(dialog):
+            index = dialog.select(title, [text for _, text in options], 10000)
+            return options[index][0] if type(index) is int and 0 <= index < len(options) else 'cancel'
+
+        def answer(code):
+            if code in ('retry', 'cancel'):
+                session.answer_episode(row, direction, code == 'retry')
+            else:
+                self._episode_destination(row, code, require)
+
+        self._modal('episode', choose, answer, require)
 
     def _tap(self, action, token):
         video = self.video

@@ -170,10 +170,6 @@ class _Continuation:
         self.retry_at = now + (5, 15, 30)[min(self.attempts - 1, 2)]
 
     @property
-    def failed(self):
-        return bool(self.resolution and self.resolution.outcome == 'error')
-
-    @property
     def ready(self):
         return bool(self.candidate and (self.final == 'checked' or not self.needs_lookup(True)))
 
@@ -269,9 +265,11 @@ class _Recovery:
     blocked: bool = False
     expired: bool = False
     failure: str | None = None
+    episode: tuple[int, NextResolution] | None = None
 
     def block(self):
         self.picker = None
+        self.episode = None
         self.blocked = True
 
 
@@ -469,6 +467,27 @@ class StandardSession:
                 and not episode.candidate and self.clock() - episode.ended_at >= .25):
             return {} if episode.order is None else {'following': deepcopy(episode.order)}
 
+    def _offer_episode(self, row, result, direction=1):
+        """An idle viewer gets one action, without reusing a playback grant."""
+        if result.outcome in ('cancelled', 'confirmed_end') or not episode_ref(row.data):
+            self.retire('CONTINUITY_UNAVAILABLE')
+            return
+        self._discard_candidate(row.next_episode)
+        row.next_episode.final = 'offered'
+        row.recovery.episode = direction, result
+
+    def answer_episode(self, row, direction, retry):
+        if (row is not self.current or row.state != 'ended' or row.next_episode.final != 'offered'
+                or self.change or not self.current_request(row.request_id)):
+            return False
+        if not retry or row.next_episode.expired(self.clock()) or not self._verified_for_next(row):
+            self.retire('CONTINUITY_UNAVAILABLE')
+            return False
+        row.next_episode.ended_at = self.clock()
+        self.change = self._lookup(row, True, direction)
+        self.change.detached = True
+        return True
+
     def _discard_candidate(self, episode):
         candidate, episode.candidate = episode.candidate, None
         if candidate and self.discard:
@@ -478,6 +497,7 @@ class StandardSession:
         row = self.current
         if row:
             self.cancel_change()
+            row.recovery.episode = None
             if reason != 'UNCONFIRMED_START':
                 row.recovery.picker = None
             row.cancel.set()
@@ -847,16 +867,20 @@ class StandardSession:
         # end position is required; a percent threshold alone is not EOF.
         natural = kind == 'ENDED' and row.clock.at_end(now, revision)
         reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' or skipped else 'ERROR')
+        ask = (kind == 'ENDED' and not natural and not skipped and row.clock.confirm_tail(now, revision)
+               and episode_ref(row.data) and self._allows_next(row) and self._verified_for_next(row))
         handoff = natural or skipped
         self.trace_event(row, 'EARLY_END' if kind == 'ENDED' and not handoff else reason)
-        row.state = 'ended' if handoff else 'retired'
-        if handoff:
+        row.state = 'ended' if handoff or ask else 'retired'
+        if handoff or ask:
             row.next_episode.ended_at = now
+            if ask:
+                self._offer_episode(row, NextResolution('error', detail='confirm_tail'))
         else:
             self._discard_candidate(row.next_episode)
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)
-        if not handoff:
+        if not handoff and not ask:
             row.cancel.set()
             self.cancel_change()
         return natural
@@ -977,6 +1001,9 @@ class StandardSession:
                 or result.candidate.get('_account') != row.account or not self._verified_for_next(row)):
             self.cancel_change()
             return NextResolution('error', detail='identity_changed')
+        if result.outcome not in ('candidate', 'cancelled') and job.data['_continuation_direction'] == 1:
+            row.next_episode.resolution = result
+            row.next_episode.notice_at = None
         self.change = None
         return result
 
@@ -1000,11 +1027,12 @@ class StandardSession:
             return
         result = self.take_change()
         if result:
-            row.state = 'continued'
+            direction = job.data['_continuation_direction']
             if result.candidate:
-                self.open_next(result.candidate, direction=job.data['_continuation_direction'])
+                row.state = 'continued'
+                self.open_next(result.candidate, direction=direction)
             else:
-                self.retire('CONTINUITY_UNAVAILABLE')
+                self._offer_episode(row, result, direction)
 
     def _finish_lookup(self, row):
         worker = self.worker
@@ -1015,7 +1043,8 @@ class StandardSession:
         worker.done = True
         if worker is self.change:
             return
-        if (row and worker.owner is row.next_episode and worker.deadline is None and not worker.cancelled()
+        if (row and worker.owner is row.next_episode and worker.owner.final != 'offered'
+                and worker.deadline is None and not worker.cancelled()
                 and self.current_request(row.request_id) and row is self.current):
             if worker.owner.candidate is not worker.result:
                 self._discard_candidate(worker.owner)
@@ -1064,6 +1093,8 @@ class StandardSession:
         if ended and episode.expired(self.clock()):
             self.retire('NEXT_DEADLINE')
             return
+        if episode.final == 'offered':
+            return
         if row.data.get('_mounted_path'):
             return  # Opening a specific path does not select any other file.
         if episode.order == [] or episode.unverified:
@@ -1083,7 +1114,11 @@ class StandardSession:
                 episode.prompt = episode.candidate = None
                 return
             self._start_lookup(self._lookup(row, final))
-        if not ended or playing or self.clock() - episode.ended_at < .25 or not episode.ready:
+        if not ended or playing or self.clock() - episode.ended_at < .25:
+            return
+        if not episode.ready:
+            if episode.final == 'checked' and episode.resolution and self._allows_next(row):
+                self._offer_episode(row, episode.resolution)
             return
         if not self._allows_next(row) or not self._verified_for_next(row):
             self.retire('CONTINUITY_DISABLED')

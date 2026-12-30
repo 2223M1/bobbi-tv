@@ -240,11 +240,11 @@ def label(summary, *, english=False):
         'unavailable': ('', ''),
         'preparing': ('正在准备下一集', 'Preparing next episode'),
         'ready': ('同版下一集已就绪', 'Next episode ready'),
-        'needs_selection': ('下一集需手动选源', 'Choose a source for the next episode'),
-        'complete': ('已到当前播放序列末尾', 'End of this series'),
-        'error': ('下一集准备失败 · 可手动选源', 'Could not prepare the next episode'),
-        'offline': ('下一集来源暂不可达 · 可手动选源', 'Next source offline · Choose a source'),
-        'auth_required': ('下一集来源需重新授权 · 可手动选源', 'Next source needs a new login'),
+        'needs_selection': ('下一集需要选择版本', 'Choose a version'),
+        'complete': ('已到最后一集', 'Last episode'),
+        'error': ('下一集暂时无法播放', 'Next episode unavailable'),
+        'offline': ('下一集片源离线', 'Next source offline'),
+        'auth_required': ('下一集需要重新登录', 'Sign in to continue'),
     }
     text = labels[value['state']][english]
     if summary.get('card') and value['reason_code'] == 'FINAL_CHECK_REQUIRED':

@@ -142,6 +142,12 @@ class PlaybackClock:
         jump = self._seek
         return bool(jump and jump.exact and jump.revision == revision and 0 <= now - jump.at <= 3)
 
+    def confirm_tail(self, now, revision):
+        """A recent tail gesture can justify an offer, never playback by itself."""
+        jump = self._seek
+        return bool(self.av_started and jump and jump.revision == revision
+                    and observed_end(jump.target, self.duration, jump.at, now))
+
     def at_end(self, now, revision):
         return ((revision is None or self.revision is None or self.revision == revision)
                 and observed_end(self.position, self.duration, self._end_at, now))

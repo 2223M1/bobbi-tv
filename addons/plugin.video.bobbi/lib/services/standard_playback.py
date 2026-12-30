@@ -363,7 +363,7 @@ def next_data(current, cancelled, *, session=None, host=None):
         data = episode_data(current, target.pop('season'), target.pop('episode'))
         data.update(target, transient_url=True, source_title=current['source_title'],
                     direct_playback_handoff=True, resolved_backend='cloud_magnet_115',
-                    _next_recheck=not current.get('_continuation_final'))
+                    _next_recheck=not is_final)
         return data
     if isinstance(current.get('_owned_next'), dict):
         if same_pack:
@@ -438,7 +438,7 @@ def next_data(current, cancelled, *, session=None, host=None):
                 if applies(current) else next_cloud_data(current, index))
     if not data or cancelled():
         return None
-    if (not current.get('_continuation_final') and data.get('_next_transport') == '115'
+    if (not is_final and data.get('_next_transport') == '115'
             and data.get('_next_recheck') and data.get('video_context')):
         # The preview already has a bound file. Even with prefetch enabled,
         # leave the fresh address, playback lease and captions to EOF.
@@ -447,13 +447,13 @@ def next_data(current, cancelled, *, session=None, host=None):
     request = data['request_id'] if data.get('_next_cloud_verified') else uuid4().hex
     data.update(request_id=request, selection_policy='exact',
                 _account=deepcopy(current['_account']), direct_playback_handoff=True)
-    if data.get('_catalog_next') and not current.get('_continuation_final'):
+    if data.get('_catalog_next') and not is_final:
         return data  # Metadata only. A long pause must not age a playable URL or register a stream.
     if data.get('_next_transport') == 'bt':
         from lib.utils.player.bt_continuity import resolve_standard
         # Keep a proved tuple provisional while the current episode plays.
         # Open the BT transport only after EOF's final cloud-first recheck.
-        return resolve_standard(data, cancelled) if current.get('_continuation_final') else data
+        return resolve_standard(data, cancelled) if is_final else data
     if data.get('_next_cloud_verified'):
         caption = data.pop('_verified_caption', None)
         if caption and not cancelled():
