@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+from queue import Queue
 import time
 from types import SimpleNamespace
 
@@ -60,6 +61,7 @@ def scene(tmp_path, monkeypatch):
     host.accounts = accounts
     player = object.__new__(StandardPlayback)
     player.host, player.session, player.closed = host, StandardSession(accounts), False
+    player.events = Queue(maxsize=64)
     player.next_display = SimpleNamespace(publish=lambda _: None)
     player.clear_subtitle_state = lambda: None
     host._owner_request = player.dispatch
