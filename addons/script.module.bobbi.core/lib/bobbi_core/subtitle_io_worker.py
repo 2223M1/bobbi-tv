@@ -55,10 +55,16 @@ PUBLIC_SUBTITLES = {
         r'(?:movie/tt[0-9]{5,12}|series/tt[0-9]{5,12}:[0-9]{1,3}:[1-9][0-9]{0,4})\.json'),
     'opensubtitles_file': re.compile(
         r'https://subs5\.strem\.io/en/download/subencoding-stremio-utf8/src-api/file/[1-9][0-9]{0,17}'),
+    'subtitledb_index': re.compile(
+        r'https://api\.thesubtitledb\.org/v1/by-tmdb/'
+        r'(?:movie/[1-9][0-9]{0,8}|tv/[1-9][0-9]{0,8}/season/[0-9]{1,3}/episode/[1-9][0-9]{0,4})'
+        r'\?lang=zh,ze,zt'),
+    'subtitledb_file': re.compile(r'https://api\.thesubtitledb\.org/get/[A-Za-z0-9_-]{22}'),
 }
 _TMDB_ID = re.compile(r'https://api\.themoviedb\.org/3/(?:movie|tv)/[1-9][0-9]{0,8}/external_ids'
                       r'\?api_key=[a-f0-9]{32}')
-_STRICT_GET = dict(PUBLIC_SUBTITLES, tmdb_external_ids=_TMDB_ID)
+_STRICT_GET = dict(PUBLIC_SUBTITLES, tmdb_external_ids=_TMDB_ID,
+                   subtitledb_body=re.compile(r'https://files\.thesubtitledb\.org/get/[A-Za-z0-9_-]{26}'))
 
 
 def command_guard(command):
@@ -136,9 +142,12 @@ def opensubtitles_connect(parts, addresses):
         try:
             family, socktype, proto, _, endpoint = address
             sock = socket.socket(family, socktype, proto)
-            sock.settimeout(3)
+            # A stalled first file edge shouldn't consume the time needed
+            # to download the body from the second validated address.
+            alternate = index == 0 and len(candidates) > 1 and parts.hostname.endswith('.thesubtitledb.org')
+            sock.settimeout(2 if alternate else 3)
             sock.connect(endpoint)
-            sock.settimeout(5)
+            sock.settimeout(2 if alternate else 5)
             connection.sock = context.wrap_socket(sock, server_hostname=parts.hostname)
             sock = None  # The TLS connection now owns it.
             connection.sock.settimeout(5)
@@ -199,6 +208,21 @@ def opensubtitles_retry_after(value):
     return max(1, min(86400, int(math.ceil(seconds))))
 
 
+def _gunzip(raw, limit):
+    """Accept exactly one complete gzip member, under both wire and decoded caps."""
+    import zlib
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        text = decoder.decompress(raw, limit + 1)
+    except zlib.error as error:
+        raise ValueError('SUBTITLE_IO_ENCODING') from error
+    if len(text) > limit or decoder.unconsumed_tail:
+        raise ValueError('SUBTITLE_IO_SIZE')
+    if not decoder.eof or decoder.unused_data:
+        raise ValueError('SUBTITLE_IO_ENCODING')
+    return text
+
+
 def fetch_opensubtitles(command):
     """Only API search/quota-bearing download and a credential-free text body.
 
@@ -216,7 +240,7 @@ def fetch_opensubtitles(command):
         raise ValueError('SUBTITLE_IO_SIZE')
     method = command.get('method', 'GET')
     body = command.get('json_body')
-    if command.get('auth') or method not in ('GET', 'POST'):
+    if command.get('auth') or method not in ('GET', 'POST') or mode == 'subtitledb_body':
         raise ValueError('SUBTITLE_IO_ORIGIN')
     headers = command.get('headers') or {}
     if mode in _STRICT_GET and headers:
@@ -232,6 +256,10 @@ def fetch_opensubtitles(command):
     if len({key.lower() for key in headers}) != len(headers):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     headers = dict(headers, **{'Accept-Encoding': 'identity'})
+    subtitledb = mode in ('subtitledb_index', 'subtitledb_file')
+    if subtitledb:
+        headers['Accept-Encoding'] = 'gzip'
+        headers['User-Agent'] = 'Bobbi/1.0'
     if mode != 'opensubtitles_api' and (method != 'GET' or body is not None):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     raw_body = None
@@ -263,6 +291,11 @@ def fetch_opensubtitles(command):
             connection.request(method, target, body=raw_body, headers=headers)
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308):
+                if mode == 'subtitledb_file' and response.status == 302:
+                    # Exactly one hop, with fresh validation of the fixed file origin.
+                    mode, url = 'subtitledb_body', response.getheader('Location')
+                    opensubtitles_url(url, mode)
+                    continue
                 if mode in _STRICT_GET:
                     raise ValueError('SUBTITLE_IO_ORIGIN')
                 next_url = urljoin(url, response.getheader('Location') or '')
@@ -281,7 +314,8 @@ def fetch_opensubtitles(command):
             if response.status != 200:
                 code = response.status if response.status in (400, 401, 403, 404, 406, 408, 410, 500, 502, 503, 504) else 'OTHER'
                 raise ValueError('OPENSUBTITLES_HTTP_' + str(code))
-            if (response.getheader('Content-Encoding') or 'identity').lower() != 'identity':
+            coding = (response.getheader('Content-Encoding') or 'identity').lower()
+            if coding != 'identity' and not (subtitledb and coding == 'gzip'):
                 raise ValueError('SUBTITLE_IO_ENCODING')
             declared = response.getheader('Content-Length')
             if declared is not None and (not declared.isdigit() or not 0 <= int(declared) <= limit):
@@ -291,6 +325,8 @@ def fetch_opensubtitles(command):
                 raise ValueError('SUBTITLE_IO_SIZE')
             if declared is not None and len(raw) != int(declared):
                 raise ValueError('SUBTITLE_IO_LENGTH')
+            if coding == 'gzip':
+                raw = _gunzip(raw, limit)
             command_guard(command)
             return raw
         finally:

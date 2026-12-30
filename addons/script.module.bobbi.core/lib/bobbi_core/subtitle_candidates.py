@@ -49,6 +49,7 @@ _STOP_REASONS = frozenset({
     'ASSRT_RESPONSE_INVALID', 'MATCHED_SUBTITLE_UNAVAILABLE', 'NO_MATCHED_CHINESE_TEXT',
     'ASSRT_API_20900', 'ASSRT_API_30002',
     'OPENSUBTITLES_UNAVAILABLE', 'OPENSUBTITLES_RATE_LIMIT', 'TMDB_RATE_LIMIT', 'TMDB_ID_UNAVAILABLE',
+    'SUBTITLEDB_UNAVAILABLE', 'SUBTITLEDB_RATE_LIMIT',
 # Preserve any bounded HTTP error status, including nonstandard provider/CDN
 # responses. This records evidence only; it does not widen candidate retries.
 } | {'ASSRT_HTTP_' + str(code) for code in range(400, 600)})
@@ -472,7 +473,7 @@ class AssrtCandidates:
 
     def retry_limits(self, source, seconds=None):
         """Share only a provider's next allowed time across this profile's subtitle jobs."""
-        if source not in ('assrt', 'opensubtitles', 'tmdb'):
+        if source not in ('assrt', 'opensubtitles', 'tmdb', 'subtitledb'):
             raise ValueError('Unknown subtitle source')
         name = source + '-retry.json'
         now = self.wall()

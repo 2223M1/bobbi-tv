@@ -6890,3 +6890,11 @@ msgstr "原声"
 msgctxt "#92084"
 msgid "Auto (Chinese first)"
 msgstr "自动（优先中文）"
+
+msgctxt "#92085"
+msgid "Use The Subtitle DB as a fallback for Chinese subtitles"
+msgstr "用 The Subtitle DB 补查中文字幕"
+
+msgctxt "#92086"
+msgid "When integrated OpenSubtitles is enabled and finds no usable subtitle, search The Subtitle DB by public TMDb ID, season, episode and language. No filename or file hash is sent."
+msgstr "内置 OpenSubtitles 开启且未找到可用字幕时，用公开的 TMDb 编号、季集和语言向 The Subtitle DB 查询。不发送文件名或文件哈希。"

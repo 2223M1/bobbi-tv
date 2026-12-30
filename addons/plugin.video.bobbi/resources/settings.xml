@@ -309,6 +309,10 @@
                     <default>true</default>
                     <control type="toggle" />
                 </setting>
+                <setting id="subtitledb_enabled" type="boolean" label="92085" help="92086">
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
                 <setting id="auto_subtitle_selection" type="boolean">
                     <default>false</default>
                     <control type="toggle" />

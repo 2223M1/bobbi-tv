@@ -15,6 +15,9 @@ FILE = 'https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file
 INDEX = 'https://opensubtitles-v3.strem.io/subtitles/'
 TMDB = 'https://api.themoviedb.org/3/'
 PROJECT = 'a' * 32
+TSDB = 'https://api.thesubtitledb.org/'
+TSDB_FILE = TSDB + 'get/' + 'A' * 22
+TSDB_BODY = 'https://files.thesubtitledb.org/get/' + 'B' * 26
 RAW = '1\n00:00:01,000 --> 00:00:03,000\n中文对白\nEnglish dialogue\n'.encode()
 CONTEXT = dict(mode='movie', title='Series', year=2024, imdb='tt1234567', duration=None, release='Series.2024')
 ROW = dict(id='345678', lang='zho', season=0, episode=0, url=FILE + '10',
@@ -30,7 +33,7 @@ def online(monkeypatch, tmp_path):
     state = SimpleNamespace(requests=[], logs=[], rows=[ROW], active=True, now=10, bodies={}, end=15,
         external=dict(id=42, imdb_id='tt1234567'), failures={},
         after=lambda mode: None, error='ASSRT_HTTP_509', data=CONTEXT.copy(), root=tmp_path / 'browser',
-        settings={'subtitle_automation': True, 'stremio_opensubtitles_enabled': True})
+        settings={'subtitle_automation': True, 'stremio_opensubtitles_enabled': True, 'subtitledb_enabled': False})
     def addon(name):
         assert name == 'plugin.video.bobbi'  # No personal provider/key in the startup worker.
         return SimpleNamespace(getSettingBool=lambda key: state.settings[key])
@@ -59,6 +62,12 @@ def online(monkeypatch, tmp_path):
             return json.dumps(state.external).encode()
         if mode == 'opensubtitles_index':
             return json.dumps({'subtitles': state.rows}).encode()
+        if mode == 'subtitledb_index':
+            assert worker.opensubtitles_url(url, mode).hostname == 'api.thesubtitledb.org'
+            return json.dumps(state.tsdb).encode()
+        if mode == 'subtitledb_file':
+            assert worker.opensubtitles_url(url, mode).hostname == 'api.thesubtitledb.org'
+            return state.bodies.get(url, RAW)
         assert mode == 'opensubtitles_file'
         return state.bodies.get(url, RAW)
 
@@ -72,6 +81,187 @@ def online(monkeypatch, tmp_path):
         state.provider, clock=state.clock, root=state.root)
     state.kodi = lambda record: fallback.kodi_candidate(record, state.provider, state.root, state.cancelled)
     return state
+
+
+@pytest.fixture
+def third(online):
+    p = online
+    p.settings['subtitledb_enabled'] = True
+    p.data.update(imdb=None, tmdb=42, release='Series.2024/private-filename.mkv', _share={'cookie': 'private-cookie'})
+    p.external['imdb_id'] = None
+    p.third_row = dict(language='zh', format='srt', bytes=len(RAW), ai_transcribed=False, ai=None,
+                       release_name='Series.2024.BluRay', download_url=TSDB_FILE)
+    p.tsdb = dict(title=dict(tmdb_id=42, media_type='movie', year=2024), subtitles=dict(items=[p.third_row]))
+    return p
+
+
+@pytest.mark.parametrize('series', [False, True])
+@pytest.mark.parametrize('missing', ['external', 'project_key', 'quota', 'outage'])
+def test_tmdb_only_fallback_needs_neither_imdb_nor_personal_credentials(third, monkeypatch, series, missing):
+    p = third
+    p.provider.token_file.unlink()
+    path = 'movie/42'
+    if series:
+        p.data.update(mode='series', season=2, episode=3)
+        p.tsdb['title']['media_type'] = 'tv'
+        p.third_row['release_name'] = 'Series.S02E03.WEB'
+        path = 'tv/42/season/2/episode/3'
+    if missing == 'project_key':
+        monkeypatch.setattr(project_metadata, 'tmdb_key', lambda: '')
+    if missing == 'quota':
+        p.provider.retry_limits('opensubtitles', 100)
+    if missing == 'outage':
+        p.failures['tmdb_external_ids'] = 'OPENSUBTITLES_HTTP_503'
+    p.bodies[TSDB_FILE] = RAW.decode().encode('utf-16')
+    item = p.run()
+    assert item['origin'] == 'subtitledb' and item['bilingual']
+    path_on_disk = Path(p.kodi(item)['file'])
+    assert path_on_disk.name.endswith('.zh.srt') and path_on_disk.read_bytes() == RAW
+    assert p.requests[-2:] == [TSDB + 'v1/by-tmdb/' + path + '?lang=zh,ze,zt', TSDB_FILE]
+    assert len(p.requests) == 2 + (missing in ('external', 'outage'))
+    assert all(value not in json.dumps([item, p.logs, p.requests[-2:]])
+               for value in (PROJECT, 'private-filename', 'private-cookie', 'A' * 32))
+    assert TSDB not in json.dumps([item, p.logs])
+
+
+@pytest.mark.parametrize('fault', ['tmdb', 'imdb', 'year', 'kind', 'edition', 'forced', 'language', 'episode',
+                                   'episode_missing', 'ai', 'transcript', 'huge', 'format', 'url', 'body'])
+def test_third_service_requires_exact_identity_and_inspected_chinese_text(third, fault):
+    p = third
+    title = p.tsdb['title']
+    if fault == 'tmdb':
+        title['tmdb_id'] = 99
+    if fault == 'imdb':
+        p.data.update(imdb='tt1234567')
+        p.rows = []
+        title['imdb'] = 'tt7654321'
+    if fault == 'year':
+        title['year'] = 2021
+    if fault == 'kind':
+        title['media_type'] = 'tv'
+    if fault in ('episode', 'episode_missing'):
+        p.data.update(mode='series', season=2, episode=3)
+        title['media_type'] = 'tv'
+        p.third_row['release_name'] = 'Series.S02E04' if fault == 'episode' else 'Series.S02'
+    if fault == 'body':
+        p.bodies[TSDB_FILE] = RAW.replace('中文对白'.encode(), b'English')
+    p.third_row.update({
+        'edition': dict(release_name='Series.2024.IMAX'), 'forced': dict(forced=True),
+        'language': dict(language='en'), 'ai': dict(ai={'translated': True}), 'transcript': dict(ai_transcribed=True),
+        'huge': dict(bytes=2**21 + 1), 'format': dict(format='zip'), 'url': dict(download_url=TSDB_FILE + '?token=x')
+    }.get(fault, {}))
+    with pytest.raises(subs.LookupStopped):
+        p.run()
+    assert not p.root.exists() and (TSDB_FILE in p.requests) == (fault == 'body')
+
+
+@pytest.mark.parametrize('switch', ['subtitle_automation', 'stremio_opensubtitles_enabled', 'subtitledb_enabled'])
+@pytest.mark.parametrize('after', ['before', 'subtitledb_index', 'subtitledb_file'])
+def test_each_switch_stops_the_third_service_before_publication(third, switch, after):
+    p = third
+    def stop(mode):
+        if after == mode:
+            p.settings[switch] = False
+    stop('before')
+    p.after = stop
+    with pytest.raises(subs.LookupStopped):
+        p.run()
+    assert not p.root.exists()
+    assert len([url for url in p.requests if url.startswith(TSDB)]) == (
+        'before', 'subtitledb_index', 'subtitledb_file').index(after)
+
+
+def test_third_service_manual_only_and_independent_cooldown(third):
+    p = third
+    p.settings['subtitle_automation'] = False
+    p.failures['subtitledb_file'] = 'OPENSUBTITLES_RATE_LIMIT_RETRY_100'
+    def manual():
+        return find_chinese(p.provider, p.data, p.end, p.cancelled, root=p.root, clock=p.clock)
+    with pytest.raises(subs.LookupStopped, match='SUBTITLEDB_RATE_LIMIT'):
+        manual()
+    assert p.provider.retry_limits('subtitledb') and not p.provider.retry_limits('opensubtitles')
+    p.requests.clear()
+    p.failures.clear()
+    with pytest.raises(subs.LookupStopped, match='SUBTITLEDB_RATE_LIMIT'):
+        manual()
+    assert not any(url.startswith(TSDB) for url in p.requests)
+    p.external['imdb_id'] = 'tt1234567'
+    assert manual()['origin'] == 'opensubtitles'
+
+
+def test_equal_releases_prefer_small_downloads_but_explicit_release_still_wins(third):
+    p = third
+    small = TSDB + 'get/' + 'B' * 22
+    exact = TSDB + 'get/' + 'C' * 22
+    p.data['release'] = 'Series.2024.WEB'
+    p.tsdb['subtitles']['items'] = [dict(p.third_row, bytes=9000),
+        dict(p.third_row, bytes=1000, download_url=small),
+        dict(p.third_row, bytes=12000, release_name=p.data['release'], download_url=exact)]
+    p.bodies[exact] = b'invalid'
+    assert p.run()['origin'] == 'subtitledb'
+    assert p.requests[-2:] == [exact, small]
+
+
+@pytest.mark.parametrize('fault', ['ok', 'extra', 'truncated', 'oversize', 'plain', 'open'])
+def test_public_gzip_has_both_wire_and_decoded_limits_and_only_on_subtitledb(monkeypatch, fault):
+    import gzip
+    raw = gzip.compress(RAW if fault != 'oversize' else RAW * 32)
+    raw = {'extra': raw + raw, 'truncated': raw[:-1], 'plain': RAW}.get(fault, raw)
+    monkeypatch.setattr(worker.socket, 'getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', ('1.1.1.1', 443))])
+    response = SimpleNamespace(status=200, read=lambda limit: raw,
+        getheader=lambda name: {'Content-Encoding': 'gzip', 'Content-Length': str(len(raw))}.get(name))
+    monkeypatch.setattr(worker, 'opensubtitles_connect', lambda *a: SimpleNamespace(
+        request=lambda *a, **kw: None, close=lambda: None, getresponse=lambda: response))
+    command = dict(mode='subtitledb_file', url=TSDB_FILE, limit=512)
+    if fault == 'open':
+        command.update(mode='opensubtitles_file', url=FILE + '10')
+    if fault == 'ok':
+        assert worker.fetch(command) == RAW
+    else:
+        with pytest.raises(ValueError, match='SUBTITLE_IO_ENCODING|SUBTITLE_IO_SIZE'):
+            worker.fetch(command)
+
+
+@pytest.mark.parametrize('fault', ['ok', 'redirect_again', 'private_dns', 'wrong_host', 'query',
+                                   'relative', 'header', 'body_direct', 'url', 'credentials'])
+def test_third_service_allows_one_pinned_public_file_redirect_only(monkeypatch, fault):
+    calls = []
+    def resolve(host, port, **kwargs):
+        ip = '1.1.1.1'
+        if fault == 'private_dns' and host == 'files.thesubtitledb.org':
+            ip = '127.0.0.1'
+        return [(2, 1, 6, '', (ip, port))]
+    def connect(parts, addresses):
+        def request(method, path, headers, body):
+            assert method == 'GET' and body is None
+            assert headers == {'Accept-Encoding': 'gzip', 'User-Agent': 'Bobbi/1.0'}
+            calls.append(parts.hostname)
+        def response():
+            target = {'wrong_host': TSDB_BODY.replace('.org/', '.org.invalid/'),
+                      'query': TSDB_BODY + '?token=x', 'relative': '/private'}.get(fault, TSDB_BODY)
+            status = 302 if len(calls) == 1 or fault == 'redirect_again' else 200
+            return SimpleNamespace(status=status, getheader=lambda key: target if key == 'Location' else None,
+                                   read=lambda limit: RAW)
+        return SimpleNamespace(request=request, close=lambda: None, getresponse=response)
+    monkeypatch.setattr(worker.socket, 'getaddrinfo', resolve)
+    monkeypatch.setattr(worker, 'opensubtitles_connect', connect)
+    command = dict(mode='subtitledb_file', url=TSDB_FILE, limit=512)
+    if fault == 'body_direct':
+        command.update(mode='subtitledb_body', url=TSDB_BODY)
+    if fault == 'url':
+        command['url'] = TSDB_FILE + '#fragment'
+    if fault == 'header':
+        command['headers'] = {'User-Agent': 'private'}
+    if fault == 'credentials':
+        command['auth'] = ['a', 'b']
+    if fault == 'ok':
+        assert worker.fetch(command) == RAW
+        assert calls == ['api.thesubtitledb.org', 'files.thesubtitledb.org']
+    else:
+        with pytest.raises(ValueError, match='SUBTITLE_IO_ORIGIN'):
+            worker.fetch(command)
+        assert len(calls) == (2 if fault == 'redirect_again' else int(
+            fault not in ('header', 'body_direct', 'url', 'credentials')))
 
 
 @pytest.mark.parametrize('cause', ['outage', 'empty', 'missing_token', 'empty_adapter'])

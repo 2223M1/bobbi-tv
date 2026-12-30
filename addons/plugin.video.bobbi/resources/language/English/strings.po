@@ -6894,3 +6894,11 @@ msgstr ""
 msgctxt "#92084"
 msgid "Auto (Chinese first)"
 msgstr ""
+
+msgctxt "#92085"
+msgid "Use The Subtitle DB as a fallback for Chinese subtitles"
+msgstr ""
+
+msgctxt "#92086"
+msgid "When integrated OpenSubtitles is enabled and finds no usable subtitle, search The Subtitle DB by public TMDb ID, season, episode and language. No filename or file hash is sent."
+msgstr ""

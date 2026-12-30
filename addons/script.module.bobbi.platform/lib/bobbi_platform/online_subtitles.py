@@ -11,6 +11,10 @@ _FALLBACK = frozenset({
     'ASSRT_HTTP_509', 'ASSRT_HTTP_500', 'ASSRT_HTTP_502', 'ASSRT_HTTP_503', 'ASSRT_HTTP_504',
     'ASSRT_API_30002',
 })
+_TMDB_FALLBACK = frozenset({
+    'NO_MATCHED_CHINESE_TEXT', 'MATCHED_SUBTITLE_UNAVAILABLE', 'TMDB_RATE_LIMIT', 'TMDB_ID_UNAVAILABLE',
+    'OPENSUBTITLES_RATE_LIMIT', 'OPENSUBTITLES_UNAVAILABLE',
+})
 
 
 def _settings():
@@ -21,17 +25,18 @@ def _settings():
         return None
 
 
-def _enabled(settings, automatic):
+def _enabled(settings, automatic, provider='opensubtitles'):
     try:
         return (settings.getSettingBool('stremio_opensubtitles_enabled') is True
+                and (provider != 'subtitledb' or settings.getSettingBool('subtitledb_enabled') is True)
                 and (not automatic or settings.getSettingBool('subtitle_automation') is True))
-    except (AttributeError, RuntimeError, OSError, ValueError, TypeError):
+    except (AttributeError, KeyError, RuntimeError, OSError, ValueError, TypeError):
         return False
 
 
 def find_chinese(provider, context, deadline, cancelled, *, root, automatic=False,
                  clock=time.monotonic, imdb_hint=None, public_aliases=()):
-    """Local/ASSRT wins. The separate public endpoint never consumes a personal API quota."""
+    """Keep the public TMDb-only service behind both the online and provider switches."""
     try:
         result = provider.candidates(context, deadline, cancelled, **({'root': root} if root is not None else {}))
         if result or root is None:
@@ -56,23 +61,33 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
 
         current = getattr(provider, 'current', lambda: True)
 
-        def stopped():
-            return cancelled() or current() is not True or not _enabled(settings, automatic)
-
         # The caller already publishes bounded traversal counters. Only
         # constant status names belong there, never IDs or HTTP arguments.
         stats = getattr(provider, 'traversal', None)
         if not isinstance(stats, dict):
             stats = {}
-        stats['opensubtitles_after'] = str(first)
-        try:
-            result = fetch(dict(context, imdb=imdb), deadline, stopped, root=root, clock=clock,
-                           aliases=public_aliases, limits=getattr(provider, 'retry_limits', None))
-            stats['opensubtitles_result'] = 'candidate'
-            return result
-        except LookupStopped as last:
-            stats['opensubtitles_result'] = public_failure_reason(last)
-            # Preserve an outage if the other provider had no matching release.
-            if str(last) == 'NO_MATCHED_CHINESE_TEXT' and str(first) != 'ASSRT_TOKEN_NOT_CONFIGURED':
-                raise first
-            raise
+        failure = first
+        for name in ('opensubtitles', 'subtitledb'):
+            if name == 'subtitledb':
+                number = context.get('tmdb')
+                if (type(number) is not int or not 0 < number < 10**9
+                        or not _enabled(settings, automatic, name)):
+                    break
+
+            def stopped(source=name):
+                return cancelled() or current() is not True or not _enabled(settings, automatic, source)
+
+            stats[name + '_after'] = public_failure_reason(failure)
+            try:
+                result = fetch(dict(context, imdb=imdb), deadline, stopped, root=root, clock=clock,
+                               aliases=public_aliases, limits=getattr(provider, 'retry_limits', None), provider=name)
+                stats[name + '_result'] = 'candidate'
+                return result
+            except LookupStopped as last:
+                stats[name + '_result'] = public_failure_reason(last)
+                if name == 'opensubtitles' and str(last) not in _TMDB_FALLBACK:
+                    raise
+                # A service without a match cannot erase an earlier outage.
+                if str(last) != 'NO_MATCHED_CHINESE_TEXT' or str(failure) == 'ASSRT_TOKEN_NOT_CONFIGURED':
+                    failure = last
+        raise failure
