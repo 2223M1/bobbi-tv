@@ -278,7 +278,8 @@ def test_shutdown_drains_io_and_closes_sqlite_before_releasing_lock(setup, monke
 
 
 @pytest.mark.parametrize('transport', ['mount', 'http'])
-def test_real_host_composition_captures_profile_and_platform_capabilities(setup, tmp_path, monkeypatch, transport):
+@pytest.mark.parametrize('downloads', [True, False])
+def test_real_host_composition_captures_profile_and_platform_capabilities(setup, tmp_path, monkeypatch, transport, downloads):
     class DeferredThread:
         def __init__(self, **kwargs):
             pass
@@ -290,6 +291,8 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
     monkeypatch.setattr(native_engine, 'architecture', lambda: 'aarch64')
     monkeypatch.setattr(paths, 'profile', lambda *args: pytest.fail('worker resolved current profile'))
     config = dict(setup.config, playback_transport=transport)
+    if downloads:
+        config['destination'] = '/115open/云下载'
     monkeypatch.setattr(preparation_host, 'configuration', lambda path: config)
     platform_root = tmp_path / 'platform-a'
     platform_root.mkdir()
@@ -313,6 +316,8 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
         session = prepared.factory(prepared.root, prepared.config, Lease(setup.accounts, setup.scope),
             prepared.playing, prepared.report)
         try:
+            assert (host.downloads is not None) == downloads
+            assert callable(session.lease.download_provider) == downloads
             assert session.ledger.path.is_relative_to(setup.root)
             assert not (tmp_path / 'plugin-b').exists()
         finally:

@@ -15,6 +15,13 @@ from threading import Event, Lock, Thread
 import time
 from urllib.parse import urlsplit
 
+DOWNLOADS = '/115open/云下载'
+
+
+def downloads_enabled(config):
+    """Existing permission follows the configured folder, never an unrelated destination."""
+    return config.get('reconcile_downloads', config.get('destination') == DOWNLOADS) is True
+
 
 def _private(path):
     path = Path(path)
@@ -60,10 +67,11 @@ def configuration(path):
                 'destination', 'download_capability', 'torrserver_endpoint'}
     optional = {'ffprobe', 'cd2_login_file', 'tmdb_proxy', 'torrserver_pairing_file', 'tmdb_api_key_file',
                 'jackett_endpoint', 'jackett_api_key_file', 'font_tool', 'font_native_directory',
-                'playback_transport', 'font_decoder', 'font_cache_directory', 'font_work_directory'}
+                'playback_transport', 'font_decoder', 'font_cache_directory', 'font_work_directory',
+                'reconcile_downloads'}
     if (not isinstance(value, dict) or set(value) - required - optional or required - set(value)
             or type(value['schema']) is not int or value['schema'] != 1
-            or value['enabled'] is not True):
+            or value['enabled'] is not True or type(value.get('reconcile_downloads', True)) is not bool):
         raise ValueError('PREPARATION_CONFIG')
     for pair in ({'jackett_endpoint', 'jackett_api_key_file'}, {'font_tool', 'font_native_directory'}):
         if set(value) & pair not in (set(), pair):
@@ -90,6 +98,7 @@ class Lease:
         self.current = current
         self.revoked = Event()
         self.playback_subtitles = None
+        self.download_provider = None
 
     def valid(self):
         if not self.revoked.is_set():
@@ -220,6 +229,15 @@ class PreparationHost:
 
     def retire_offline(self, scope, source_hash, files):
         return self.request(_RETIRE_OFFLINE, (source_hash, files), scope)
+
+    def download_source(self):
+        """Local, non-IPC capability. The scanner owns its own bounded CD2 session."""
+        with self.lock:
+            lease = self.lease
+            if (self.state == 'RUNNING' and not self.stop.is_set() and lease is not None
+                    and not lease.revoked.is_set() and lease.download_provider is not None
+                    and (self.dependency or {}).get('ready') is True):
+                return dict(lease.scope), lease.download_provider
 
     def _playback_lease(self, scope):
         with self.lock:
@@ -484,6 +502,8 @@ class Session:
                    if authentication is not None else CD2(token, base))
             return ScopedProvider(raw, self.lease, c['account'])
         self.provider, resolve_provider = provider_client(), provider_client()
+        if downloads_enabled(c):
+            self.lease.download_provider = provider_client
         self.resources.callback(self.provider.session.close)
         self.resources.callback(resolve_provider.session.close)
         self.readiness = AccountReadiness(c['account'])

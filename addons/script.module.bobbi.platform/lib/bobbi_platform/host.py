@@ -68,6 +68,7 @@ class Host:
         self.catalog = None  # Opt-in personal directory index; no startup IO.
         self.catalog_open = Lock()
         self.server_inbox, self.index_worker = deque(maxlen=64), None
+        self.downloads = None
         self.playback_accounts = None
         self.pan_unsubscribe = lambda: None
         self.owner = self.preparation = None
@@ -914,6 +915,8 @@ class Host:
                     self.index_worker.start()
             if catalog is not None:
                 catalog.keywords.tick(self.idle)
+            if getattr(self, 'downloads', None) is not None and self.idle and not self.playing:
+                self.downloads.tick(self, now)
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return
@@ -943,7 +946,7 @@ class Host:
         self.preparation_attempted = True
         try:
             from functools import partial
-            from bobbi_core.preparation_host import configuration, PreparationHost, Session
+            from bobbi_core.preparation_host import configuration, downloads_enabled, PreparationHost, Session
             config = configuration(path)
             from .native_engine import architecture
             architecture()
@@ -967,6 +970,9 @@ class Host:
             self.preparation = PreparationHost(self.preparation_root, self.accounts, config,
                 playing=lambda: self.playing, report=self.report, session_factory=session_factory,
                 current=self.check_profile)
+            if downloads_enabled(config):
+                from .catalog_downloads import IdleDownloads
+                self.downloads = IdleDownloads()
         except (ValueError, OSError, RuntimeError):
             self.report('OPTIONAL_PREPARATION_UNAVAILABLE')
 

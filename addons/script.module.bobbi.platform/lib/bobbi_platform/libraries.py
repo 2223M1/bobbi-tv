@@ -736,6 +736,33 @@ class Registry:
             self.directory(source_id)
             self.db.execute('DELETE FROM pan_directories WHERE id=?', (source_id,))
 
+    def download_directory(self, expected, parent=None):
+        """Bind the configured account once. Removing the source opts out across restarts."""
+        if expected['provider'] != '115' or expected['authenticated'] is not True:
+            raise LibraryError('INVALID_SOURCE')
+        key = 'download_directory:' + expected['account_id']
+        def bound():
+            value = self.db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
+            if value is None:
+                return None
+            row = self.directory(value[0])  # Never recreate a removed registration.
+            if (row['provider'] != '115' or row['account_id'] != expected['account_id']
+                    or parent is not None and row['parent'] != parent):
+                raise LibraryError('INVALID_SOURCE')
+            return row
+        if parent is None:
+            return bound()
+        with self._directory_write():
+            row = bound()
+            if row is not None:
+                return row
+            row = next((item for item in self.directories() if item['provider'] == '115'
+                        and item['account_id'] == expected['account_id'] and item['parent'] == parent), None)
+            if row is None:
+                row = self.save_directory('115 · 云下载', expected, parent)
+            self.db.execute('INSERT INTO metadata VALUES(?,?)', (key, row['id']))
+            return row
+
 
 def _pan_directory(row):
     from bobbi_core.file_ref import PROVIDERS

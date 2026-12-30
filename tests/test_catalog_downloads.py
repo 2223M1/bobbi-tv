@@ -1,0 +1,301 @@
+"""Real Host scheduler, account CAS, scan/index, Kodi search and file ticket, offline CD2."""
+from copy import deepcopy
+import json
+import sys
+from threading import Event, Lock
+from types import SimpleNamespace
+from uuid import uuid4
+from urllib.parse import parse_qsl, urlsplit
+
+import pytest
+
+from bobbi_core.file_ref import from_selected
+from bobbi_core.preparation_host import Lease, PreparationHost, ScopedProvider, configuration, downloads_enabled
+from bobbi_platform import catalog_downloads as downloads
+from bobbi_platform.host import Host
+from test_catalog_saved_views import create, database, views
+from test_media_library_index import command
+from test_pan_115_personal import SELECTED, drive
+from test_personal_catalog import catalog, plugin
+
+ROOT = downloads.ROOT
+
+
+def entry(path, key, directory=False):
+    return dict(path=path, name=path.rsplit('/', 1)[-1], file_id=str(key), directory=directory,
+                forbidden=False, bytes=0 if directory else 8, hashes={'sha1': 'a' * 40})
+
+
+@pytest.fixture
+def case(tmp_path, drive):
+    host = Host(tmp_path)
+    host.pans, host.accounts = drive.pans, drive.legacy
+    host.idle_probe, host.playing = lambda: True, False
+    prep = host.preparation = PreparationHost.__new__(PreparationHost)
+    prep.lock, prep.stop = Lock(), Event()
+    prep.state, prep.dependency = 'RUNNING', {'ready': True}
+    prep.lease = Lease(drive.legacy, drive.legacy.snapshot(), host.check_profile)
+    state = SimpleNamespace(host=host, drive=drive, prep=prep, visits=[], closed=[], before=lambda path: None,
+                            identity=dict(account_id=drive.expected['account_id'], legacy_scope='x'),
+                            rows={'/115open': [entry(ROOT, 42, True)], ROOT: [entry(ROOT + '/Movie.mkv', 101)]})
+    def read(path):
+        state.visits.append(path)
+        state.before(path)
+        return deepcopy(state.rows[path])
+    def factory():
+        raw = SimpleNamespace(identified_files=read, provider_identity=lambda: state.identity,
+                              session=SimpleNamespace(close=lambda: state.closed.append(True)))
+        return ScopedProvider(raw, prep.lease, 'x')
+    prep.lease.download_provider = factory
+    host.downloads = downloads.IdleDownloads()
+    yield state
+    if host.index_worker:
+        host.index_worker.join(3)
+    if host.catalog:
+        host.catalog.close()
+
+
+def wait(case):
+    catalog = case.host.catalog
+    catalog.worker.join(4)
+    assert not catalog.worker.is_alive()
+    return catalog.index.jobs(case.drive.expected, task=catalog.task)['items'][0]
+
+
+def tick(case, *, force=True, block=True):
+    host = case.host
+    if force:
+        host.downloads.due = 0
+    host.idle_check = 0
+    previous = host.index_worker
+    host._tick_catalog()
+    if host.index_worker is None or host.index_worker is previous:
+        return
+    host.index_worker.join(3)
+    assert not host.index_worker.is_alive()
+    if block and host.catalog and host.catalog.worker:
+        return wait(case)
+
+
+def test_actual_index_search_and_native_playback_recheck(case, catalog, monkeypatch):
+    job = tick(case)
+    assert job['state'] == 'completed' and job['counts']['discovered'] == 1
+    host, drive = case.host, case.drive
+    assert case.visits == ['/115open', ROOT] and len(case.closed) == 2
+    assert not drive.wire.calls and not host.pans.play_tickets
+    assert not (host.root / 'bobi-prepared.json').exists()
+    assert not (host.root / 'preparation').exists()
+    monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.frontend_metadata',
+                        SimpleNamespace(apply=lambda *a, **kw: None, flush=lambda: None))
+    monkeypatch.setattr(sys.modules['xbmcplugin'], 'setProperty', lambda *a: None, raising=False)
+    def rpc(action, body):
+        return drive.pans.status() if action == 'pan_status' else host.catalog.dispatch(action, body)
+    catalog.catalog.execute(dict(mode='search_scopes', text='Movie', view='works'), 17, rpc)
+    results = [(dict(parse_qsl(urlsplit(url).query)), item.label) for url, item, _ in catalog.rows]
+    assert any(target.get('provider') == '115' and target.get('parent_entity_id') and 'Movie' in label
+               for target, label in results)
+    assert case.visits == ['/115open', ROOT] and not drive.wire.calls
+    assert not any('115open' in url or drive.expected['account_id'] in url for url, _, _ in catalog.rows)
+    saved = from_selected(drive.expected, SELECTED, '42')
+    result = host.catalog.prepare_play(drive.expected, saved['id'], uuid4().hex, 'play')
+    assert drive.wire.calls and host.catalog.claim_play(result['ticket'])['file_ref'] == saved
+
+
+def test_repeated_observations_are_incremental_and_keep_manual_mapping(case, database):
+    tick(case)
+    index, expected = case.host.catalog.index, case.drive.expected
+    storage, _ = database
+    favorites = views.CatalogViews(storage.PickleDatabase())
+    create(favorites, expected=expected, query=dict(text='Movie'))
+    before = favorites.snapshot()
+    file = from_selected(expected, SELECTED, '42')
+    index.apply(expected, uuid4().hex, [command(file, title='User title')])
+    start = index.scope_revision(expected)
+    assert tick(case)['counts']['discovered'] == 0
+    assert index.scope_revision(expected) == start
+    case.rows[ROOT][0]['name'] = 'Renamed.mkv'
+    case.rows[ROOT][0]['path'] = ROOT + '/Renamed.mkv'
+    case.rows[ROOT].append(entry(ROOT + '/New.mkv', 102))
+    tick(case)
+    assert index.scope_revision(expected) > start
+    assert index.item(expected, file['id'])['mapping']['title'] == 'User title'
+    assert index.item(expected, file['id'])['file']['name'] == 'Renamed.mkv'
+    assert index.db.execute('SELECT count(*) FROM objects').fetchone()[0] == 2
+    case.rows[ROOT] = []
+    assert tick(case)['state'] == 'completed'
+    assert {row['availability'] for row in index.query(expected)['items']} == {'observed_absent'}
+    case.rows[ROOT] = [entry(ROOT + '/Movie.mkv', 101)]
+    tick(case)
+    assert index.item(expected, file['id'])['mapping']['title'] == 'User title'
+    assert favorites.snapshot() == before
+
+
+def test_sparse_listing_preserves_stronger_identity_and_user_source_name(case):
+    owner = case.host._catalog()
+    expected = case.drive.expected
+    owner.dispatch('catalog_add', dict(expected=expected, name='My folder', parent='42'))
+    tick(case)
+    [source] = owner.dispatch('catalog_sources', dict(expected=expected))['items']
+    assert source['name'] == 'My folder'
+    case.rows[ROOT][0]['hashes'] = {}
+    assert tick(case)['counts']['discovered'] == 0
+    saved = from_selected(expected, SELECTED, '42')
+    assert owner.index.trusted_file(expected, saved['id']) == saved
+    case.rows[ROOT][0]['bytes'] += 1
+    assert tick(case)['state'] == 'failed'
+    assert owner.index.trusted_file(expected, saved['id']) == saved
+
+
+@pytest.mark.parametrize('stop', ['busy', 'playing', 'unverified', 'revoked', 'stopping', 'delay', 'disabled'])
+def test_no_background_io_until_authorized_and_idle(case, stop):
+    if stop == 'busy':
+        case.host.idle_probe = lambda: False
+    elif stop == 'playing':
+        case.host.playing = True
+    elif stop == 'unverified':
+        case.prep.dependency['ready'] = False
+    elif stop == 'revoked':
+        case.prep.lease.revoked.set()
+    elif stop == 'stopping':
+        case.host.stopping.set()
+    elif stop == 'disabled':
+        case.prep.lease.download_provider = None
+    tick(case, force=stop != 'delay')
+    assert not case.visits and not case.host.catalog and not case.host.index_worker
+
+
+@pytest.mark.parametrize('failure', ['escape', 'duplicate', 'wrong_id', 'forbidden', 'mismatch', 'uid', 'network'])
+def test_untrusted_or_incomplete_list_never_withdraws_records(case, failure):
+    tick(case)
+    expected, index = case.drive.expected, case.host.catalog.index
+    revision = index.scope_revision(expected)
+    rows = [entry(ROOT + '/New.mkv', 103)]
+    if failure == 'escape':
+        rows[0]['path'] = ROOT + '/../New.mkv'
+    elif failure == 'duplicate':
+        rows.append(entry(ROOT + '/New.mkv', 104))
+    elif failure == 'wrong_id':
+        rows[0]['file_id'] = '0'
+    elif failure == 'forbidden':
+        rows[0]['forbidden'] = True
+    def before(path):
+        if path == ROOT:
+            if failure == 'network':
+                raise OSError('fixture-private-name')
+            if failure == 'mismatch':
+                case.identity['legacy_scope'] = 'changed'
+            if failure == 'uid':
+                case.identity['account_id'] = '115:' + 'b' * 64
+    case.before, case.rows[ROOT] = before, rows
+    job = tick(case)
+    assert job['state'] == 'failed' and 'fixture-private-name' not in json.dumps(job)
+    assert index.scope_revision(expected) == revision and len(index.query(expected)['items']) == 1
+
+
+def test_idle_turn_resumes_without_reenumerating_committed_children(case, monkeypatch):
+    monkeypatch.setattr(downloads, 'DIRECTORIES', 3)
+    case.rows[ROOT] = [entry(ROOT + '/' + name, i, True) for i, name in enumerate(('A', 'B', 'C'), 100)]
+    for i, name in enumerate(('A', 'B', 'C'), 200):
+        path = ROOT + '/' + name
+        case.rows[path] = [entry(path + '/' + name + '.mkv', i)]
+    job = tick(case)
+    assert job['state'] == 'interrupted' and job['result_summary'] == 'SCAN_IDLE_PAUSED'
+    assert case.visits == ['/115open', ROOT, ROOT + '/A', ROOT + '/B']
+    assert not tick(case, force=False)
+    assert tick(case)['result_summary'] == 'SCAN_RESUMED_PARTIAL'
+    assert case.visits[4:] == ['/115open', ROOT, ROOT + '/C']
+    assert len(case.host.catalog.index.query(case.drive.expected)['items']) == 3
+
+
+def test_deep_idle_walk_survives_reopen_and_reads_each_of_78_packs_once(case):
+    host = case.host
+    case.rows[ROOT] = [entry(ROOT + '/Film%d.mp4' % i, i + 50) for i in range(4)]
+    packs = [ROOT + '/Pack%02d' % n for n in range(78)]
+    for n, path in enumerate(packs):
+        case.rows[ROOT].append(entry(path, n + 100, True))
+        case.rows[path] = [entry(path + '/Pack%02d.S01E%02d.mkv' % (n, i + 1), 200 + 4*n + i)
+                           for i in range(4)]
+    for turn in range(14):
+        if turn == 3:
+            host.catalog.close()
+            host.catalog = None
+        job = tick(case)
+        if job['result_summary'] == 'SCAN_RESUMED_PARTIAL':
+            break
+        assert job['result_summary'] == 'SCAN_IDLE_PAUSED'
+    else:
+        pytest.fail('bounded idle turns did not drain the persisted frontier')
+    assert all(case.visits.count(path) == 1 for path in packs)
+    assert host.catalog.index.db.execute('SELECT count(*) FROM objects').fetchone()[0] == 316
+    assert not case.drive.wire.calls
+
+
+def test_resumed_same_name_directory_replacement_is_rejected(case, monkeypatch):
+    monkeypatch.setattr(downloads, 'DIRECTORIES', 2)
+    case.rows[ROOT] = [entry(ROOT + '/A', 801, True), entry(ROOT + '/B', 802, True)]
+    case.rows[ROOT + '/A'] = []
+    assert tick(case)['result_summary'] == 'SCAN_IDLE_PAUSED'
+    case.rows[ROOT][1]['file_id'] = '999'
+    assert tick(case)['result_summary'] == 'CATALOG_AUTHORITY_CHANGED'
+    assert ROOT + '/B' not in case.visits
+
+
+def test_one_local_page_per_checkpoint_and_one_cd2_call_per_directory(case, monkeypatch):
+    case.rows[ROOT] = [entry(ROOT + '/%d.mkv' % i, i) for i in range(100, 145)]
+    monkeypatch.setattr(downloads, 'PAGES', 2)
+    assert tick(case)['counts'] == dict(pages=2, scanned=40, discovered=40)
+    assert case.visits == ['/115open', ROOT]
+    assert tick(case)['counts'] == dict(pages=1, scanned=5, discovered=5)
+    assert case.host.catalog.index.db.execute('SELECT count(*) FROM objects').fetchone()[0] == 45
+
+
+@pytest.mark.parametrize('stop', ['play', 'profile', 'logout', 'cancel'])
+def test_cancellation_or_revocation_rejects_late_directory_page(case, stop):
+    waiting, release = Event(), Event()
+    def before(path):
+        if path == ROOT:
+            waiting.set()
+            assert release.wait(3)
+    case.before = before
+    tick(case, block=False)
+    try:
+        assert waiting.wait(3)
+        if stop == 'play':
+            case.host.playing = True
+        elif stop == 'profile':
+            case.host.profile_current = lambda: False
+        elif stop == 'logout':
+            case.drive.legacy.logout(case.drive.legacy.snapshot())
+        else:
+            case.host.catalog.dispatch('catalog_cancel', dict(expected=case.drive.expected, task_id=case.host.catalog.task))
+    finally:
+        release.set()
+    assert wait(case)['state'] in ('canceled', 'interrupted')
+    assert not case.host.catalog.index.query(case.drive.expected)['items']
+
+
+def test_removed_directory_stays_removed_across_restart(case):
+    tick(case)
+    host, expected = case.host, case.drive.expected
+    [source] = host.catalog.dispatch('catalog_sources', dict(expected=expected))['items']
+    host.catalog.dispatch('catalog_remove', dict(expected=expected, source_id=source['id']))
+    host.catalog.close()
+    host.catalog = None
+    case.visits.clear()
+    tick(case)
+    assert not case.visits and not host.catalog.dispatch('catalog_sources', dict(expected=expected))['items']
+
+
+def test_setting_is_an_optional_boolean(tmp_path):
+    path = tmp_path / 'preparation.json'
+    config = dict(schema=1, enabled=True, account='a' * 64, destination='/115open/fixture',
+                  cd2_endpoint='http://127.0.0.1:19798', torrserver_endpoint='http://127.0.0.1:8090',
+                  cd2_token_file='token', download_capability='GetDownloadUrlPath')
+    assert not downloads_enabled(config)
+    assert downloads_enabled(dict(config, reconcile_downloads=True))
+    assert downloads_enabled(dict(config, destination=ROOT))
+    path.write_text(json.dumps(dict(config, destination=ROOT, reconcile_downloads=False)))
+    assert not downloads_enabled(configuration(path))
+    path.write_text(json.dumps(dict(config, reconcile_downloads='false')))
+    with pytest.raises(ValueError):
+        configuration(path)

@@ -24,6 +24,7 @@ from . import catalog_query
 TERMINAL = ('completed', 'failed', 'canceled', 'interrupted')
 FRONTIER_PROOF_VERSION = 1
 RESUMABLE_SCAN_REASONS = frozenset({
+    'SCAN_IDLE_PAUSED',
     'PAN_BUDGET_EXHAUSTED',
     'PAN_OPERATION_TIMEOUT',
     'PAN_RATE_LIMITED',
@@ -1044,6 +1045,25 @@ class MediaIndex:
                             'SET generation=excluded.generation,available=1', (source, file, generation))
         return discovered, available
 
+    def _unchanged_member(self, run, ref):
+        """Track positive observations in the current transaction without rewriting old rows."""
+        saved = self.db.execute(
+            'SELECT o.ref,m.available FROM objects o LEFT JOIN memberships m ON m.file=o.id AND m.source=? '
+            'WHERE o.id=?', (run['source'], ref['id'])).fetchone()
+        if not saved:
+            return False
+        previous = json.loads(saved['ref'])
+        if previous['fingerprint'] and not ref['fingerprint']:
+            # A sparse directory response cannot weaken evidence needed for playback.
+            if previous['size'] != ref['size']:
+                raise ValueError('SCAN_INVALID_PAGE')
+            ref['fingerprint'] = previous['fingerprint']
+        if not saved['available'] or previous != ref:
+            return False
+        self.db.execute('INSERT OR IGNORE INTO temp.scan_point_observations VALUES(?,?)',
+                        (run['id'], ref['id']))
+        return True
+
     def _project_file(self, file):
         now = self.now()
         self.db.execute('INSERT INTO object_times VALUES(?,?,?) ON CONFLICT(file) DO UPDATE SET updated=excluded.updated',
@@ -1141,6 +1161,9 @@ class MediaIndex:
                 identity_scope = (ref['reference_kind'], ref['source_id']) if mounted else (ref['provider'], ref['account_id'])
                 if identity_scope != (run['provider'], run['account']):
                     raise ValueError('CATALOG_ACCOUNT_MISMATCH')
+                if (not mounted and frontier_step and frontier_step.get('incremental')
+                        and self._unchanged_member(run, ref)):
+                    continue
                 ref_changed = False
                 if mounted:
                     if (ref['namespace'], ref.get('mount_generation', ref.get('source_generation'))) != (run['scope']['namespace'], run['scope']['generation']):

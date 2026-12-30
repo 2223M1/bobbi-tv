@@ -787,9 +787,10 @@ class CatalogService:
                             new_dirs=new_dirs,
                             dir_count=dir_count,
                             partial_latch=hit_dir_limit,
+                            incremental=result.get('incremental') is True,
                             continuation=(
                                 dict(
-                                    priority=(0 if is_leaf else 1),
+                                    priority=(0 if is_leaf else getattr(port, 'page_priority', 1)),
                                     node_key=parent,
                                     depth=depth,
                                     leaf=int(is_leaf),
@@ -835,7 +836,8 @@ class CatalogService:
                 state, reason = 'interrupted', 'ACCOUNT_REVOKED'
             else:
                 code = str(error)
-                if code in {'PAN_INCOMPLETE_PAGE', 'PAN_PAGE_EXPIRED', 'SCAN_TOTAL_CHANGED', 'SCAN_DIRECTORY_LIMIT'}:
+                if code in {'PAN_INCOMPLETE_PAGE', 'PAN_PAGE_EXPIRED', 'SCAN_TOTAL_CHANGED', 'SCAN_DIRECTORY_LIMIT',
+                            'SCAN_IDLE_PAUSED'}:
                     state, reason = 'interrupted', code
                 else:
                     reason = code if code in {'SCAN_INVALID_PAGE', 'SCAN_PAGE_CYCLE', 'SCAN_DIRECTORY_LIMIT',
