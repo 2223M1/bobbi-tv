@@ -700,8 +700,9 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     assert not cold.sent and not service.queue.due()
 
 
+@pytest.mark.parametrize('initial_visibility', [False, True])
 def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_sibling(
-        scene, picker, cold, monkeypatch):
+        scene, picker, cold, monkeypatch, initial_visibility):
     from bobbi_core.prepared_subtitles import PreparedSubtitles, magnet_lookup
     from bobbi_platform import kodi
     from lib.services import startup_tracks
@@ -736,6 +737,9 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         if method == 'Player.GetItem':
             return dict(item=dict(file=data['url']))
         assert method == 'Player.GetProperties'
+        if initial_visibility and episode == 3:
+            return dict(subtitles=[dict(index=0, language='jpn', isdefault=True), dict(index=1, language='jpn')],
+                        currentsubtitle=dict(index=0), subtitleenabled=visible)
         return dict(subtitles=[], currentsubtitle={}, subtitleenabled=False)
 
     reader = service.lease.playback_subtitles = PreparedSubtitles(factory, cold.qualifier)
@@ -774,13 +778,24 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         assert not {'_torrent', 'prepared_resource_id', 'siblings', '_cd2_lookup'}.intersection(data)
         assert not reads and list(reader.pending) == [magnet_lookup(data)]
         player.av_generation += 1
-        assert actor.observe(request, data['url'], 1955, 2000, av_started_at=cold.clock(),
+        opening = initial_visibility and episode == 3
+        visible = False
+        assert actor.observe(request, data['url'], 0 if opening else 1955, 2000, av_started_at=cold.clock(),
                              av_generation=player.av_generation)
         player.dispatch(dict(operation='subtitle_start', request_id=request,
                              data=dict(_account=scene.scope, _cd2_lookup=('wrong',))))
         player.bound, player.bound_epoch = request, row.generation
         tracks = startup_tracks.PlaybackSubtitleController(cold.clock())
         tracks.observe(player, row)
+        if opening:
+            # CE2285: the first normal video frame followed the same Japanese
+            # default becoming visible at -132 ms. No remote action intervened.
+            for elapsed, position, visible in ((.38, 0, False), (.523, -.132, True), (.373, .094, True),
+                                               (.374, .295, True)):
+                cold.clock.now += elapsed
+                assert actor.observe(request, data['url'], position, 2000)
+                tracks.observe(player, row)
+            assert player.subtitle_worker is not None
         player.subtitle_worker.join(2)
         player._subtitles()
         cold.clock.now += 2

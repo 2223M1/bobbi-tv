@@ -368,6 +368,41 @@ def test_subtitle_index_can_lag_the_table_and_audio_cache_during_startup(tracks,
             assert p.changes() == [audio, subtitle]
 
 
+@pytest.mark.parametrize('change', ['settled', 'off', 'phone', 'manual', 'changed_track', 'paused',
+                                    'positive_clock', 'resume', 'late'])
+def test_only_the_initial_visibility_of_the_same_foreign_default_can_settle_at_zero(
+        tracks, product, change):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.state.position = 0
+    p.sub_rows = [dict(index=0, language='jpn', isdefault=True), dict(index=1, language='eng')]
+    p.sub, p.visible = 0, False
+    if change == 'resume':
+        p.row.data['_resume_offset_seconds'] = 15
+    lookups = []
+    p.actor.start_discovery = lambda row, stop: lookups.append(row.request_id) or True
+    p.start()
+    product.clock[0] += 1.6 if change == 'late' else .75
+    p.visible = True
+    if change == 'phone':
+        p.sub = 1
+    if change == 'manual':
+        p.row.tracks.manual_choice('subtitle')
+    if change == 'changed_track':
+        p.sub_rows[0]['language'] = 'eng'
+    if change == 'positive_clock':
+        p.state.position = .1
+    if change == 'paused':
+        p.actor.session.paused = lambda: True
+    p.start()
+    if change == 'off':
+        p.visible = False
+    product.clock[0] += 1
+    p.start()
+    assert lookups == ([p.row.request_id] if change == 'settled' else [])
+    assert not p.changes()
+
+
 @pytest.mark.parametrize('change', ['off', 'manual', 'profile', 'deadline'])
 def test_waiting_for_a_subtitle_index_never_revives_a_revoked_choice(tracks, change):
     p = tracks

@@ -2,7 +2,9 @@
 import re
 from threading import Event
 from bobbi_platform.standard_session import matches_path
-from lib.services.native_streams import LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, snapshot
+from lib.services.native_streams import (
+    TRACK_FIELDS, LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, snapshot,
+)
 from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 
 
@@ -141,6 +143,7 @@ class PlaybackSubtitleController:
         self.started = self.due = now
         self.revision = None
         self.baseline = None
+        self.opening_default = None
         self.empty_visible = None
         self.resuming = False
         self.waiting_for_worker = False
@@ -204,7 +207,7 @@ class PlaybackSubtitleController:
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc('Player.SetAudioStream', dict(playerid=audio['player'], stream=chosen['index']))
 
-    def _startup_selection(self, row, table, supplied):
+    def _startup_selection(self, row, table, supplied, *, opening=False):
         """A switch after the first real index wins, including a phone selecting a default."""
         visible, index, rows = table['visible'], table['current'], table['rows']
         # Off wins even if the first tracks arrive in that same observation.
@@ -215,11 +218,24 @@ class PlaybackSubtitleController:
             self.empty_visible = visible
             return True
         selected = _selected_stream(table)
+        # During open, Kodi can publish the same first foreign default hidden,
+        # then show it while the video clock is still zero. Only this one
+        # transition is provisional. Off and actual stream changes always win.
+        initial = None
+        if (opening and not self.resuming and selected and selected is rows[0]
+                and row.clock.position == 0 and not row.clock.paused
+                and selected.get('isforced') is not True
+                and str(selected.get('language') or '').casefold().replace('_', '-')
+                not in CHINESE_CODES | {'', 'und', 'unknown'}):
+            initial = tuple(selected.get(k) for k in TRACK_FIELDS)
         if self.baseline is not None:
             was_visible, previous = self.baseline
-            if visible != was_visible or (selected and index != previous):
+            enabled_at_open = visible and not was_visible and initial is not None and initial == self.opening_default
+            if (visible != was_visible and not enabled_at_open) or (selected and index != previous):
                 self.finish()
                 return False
+        elif not visible:
+            self.opening_default = initial
         if not selected:
             # The selected index can lag a populated table or briefly disappear.
             return False
@@ -308,7 +324,7 @@ class PlaybackSubtitleController:
             marker = external_marker()
             scripts = mounted_ass_scripts(row, rows, marker)
             rows, supplied = _chinese_rows(rows, data, marker, scripts)
-        if not self._startup_selection(row, before, supplied):
+        if not self._startup_selection(row, before, supplied, opening=chinese and age < _EMBEDDED_GRACE):
             return
         # A restored hidden dialogue track is remembered Off. An absent
         # subtitle, foreign default or forced-only stream can still need help.
