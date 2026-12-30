@@ -1,4 +1,5 @@
 """Position corroboration only; never creates EOF or player-control authority."""
+from dataclasses import dataclass
 import math
 
 
@@ -37,3 +38,87 @@ def observed_end(position, duration, observed_at, now, max_age=3):
     return (duration > 0 and 0 < position <= duration + 3
             and duration - position <= min(3, duration * .1)
             and 0 <= now - observed_at <= max_age)
+
+
+@dataclass(slots=True, eq=False)
+class PlaybackClock:
+    """Evidence for just one matched file. A gap preserves resume, never EOF."""
+
+    rolling: bool = False
+    trace: bool = False
+    position: float = 0.
+    duration: float = 0.
+    paused: bool = False
+    av_started: bool = False
+    confirmed: bool = False
+    revision: tuple | None = None
+    _progress_at: float | None = None
+    _end_at: float | None = None
+    _last_emit: float = 0.
+    _moving_since: float | None = None
+    _moving_from: float = 0.
+    _last_motion: float = 0.
+    checkpoint: FileProgressCheckpoint | None = None
+
+    @property
+    def has_progress(self):
+        return self._progress_at is not None
+
+    @property
+    def live(self):
+        return self._end_at is not None
+
+    def gap(self):
+        self._end_at = None
+
+    def at_end(self, now, revision):
+        return ((revision is None or self.revision is None or self.revision == revision)
+                and observed_end(self.position, self.duration, self._end_at, now))
+
+    @staticmethod
+    def valid(position, duration):
+        return (type(position) in (int, float) and type(duration) in (int, float)
+                and 0 <= position <= duration and 0 < duration < 864000)
+
+    def sample(self, now, position, duration, *, paused, revision, first):
+        """Return the history reason and observer trigger for this sample only."""
+        observed = self.valid(position, duration)
+        self.revision = revision
+        self._end_at = now if observed and not paused else None
+        if (self.rolling or self.trace) and not self.confirmed:
+            self._track_motion(now, position)
+        save = trigger = None
+        if first:
+            self._last_emit = now
+        elif observed and not self.has_progress:
+            trigger = 'TimeUpdate'
+        elif paused != self.paused:
+            trigger = 'Pause' if paused else 'Unpause'
+        elif observed:
+            expected = 0. if self.paused else max(0., now - self._progress_at)
+            if abs(position - (self.position + expected)) >= 4 or now - self._last_emit >= 10:
+                trigger = 'TimeUpdate'
+        if trigger:
+            self._last_emit = now
+        self.paused = paused
+        if observed:
+            if first or not self.has_progress:
+                save = 'STARTED'
+            if self.checkpoint and self.checkpoint.due(now, position, duration, paused=paused) and not first:
+                save = 'PROGRESS'
+            self.position, self.duration, self._progress_at = float(position), float(duration), now
+        return save, trigger, observed
+
+    def _track_motion(self, now, position):
+        # A Kodi clock may repeat for two or three owner ticks. Measure both
+        # elapsed time and progress, resetting on a seek or a longer stall.
+        if not self.live:
+            self._moving_since = None
+        elif (self._moving_since is None or self.paused or not self.has_progress
+              or self.rolling and not self.av_started
+              or not 0 <= position - self.position <= now - self._progress_at + 1
+              or position == self.position and now - self._last_motion >= .5):
+            self._moving_since, self._moving_from, self._last_motion = now, position, now
+        elif position > self.position:
+            self._last_motion = now
+            self.confirmed = now - self._moving_since >= 1 and position - self._moving_from >= 1

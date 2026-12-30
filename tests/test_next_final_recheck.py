@@ -4,7 +4,7 @@ from threading import Event
 
 import pytest
 
-from test_standard_session import actor, begin
+from test_standard_session import actor, begin, preview
 from test_standard_product import product, selected, handoff
 
 
@@ -13,7 +13,7 @@ def test_cached_next_is_rechecked_at_eof_and_only_final_result_opens_once(actor,
     data = begin(actor)
     expected = dict(url='https://media.example/verified-115', _next_recheck=True, _next_transport='115')
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    actor.owner.current['next_data'] = dict(url='magnet:?cached', _next_recheck=True, _next_transport=transport)
+    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=True, _next_transport=transport))
     calls = []
     def load(current, cancelled):
         calls.append(deepcopy(current))
@@ -36,7 +36,7 @@ def test_final_recheck_cannot_publish_after_new_intent_account_or_deadline(actor
     release = Event()
     data = begin(actor)
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    actor.owner.current['next_data'] = dict(url='magnet:?cached', _next_recheck=True, _next_transport='bt')
+    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=True, _next_transport='bt'))
     def load(current, cancelled):
         release.wait(1)
         return dict(url='https://media.example/late', _next_recheck=True, _next_transport='115')

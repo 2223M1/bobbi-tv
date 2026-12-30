@@ -355,7 +355,7 @@ def test_blocking_modal_never_blocks_progress_or_rebases_late_choice(pad, action
     try:
         pad.state.position = 81.
         pad.actor.tick()
-        assert pad.actor.session.current['position'] == 81.
+        assert pad.actor.session.current['clock'].position == 81.
         if change == 'profile':
             pad.profile = False
         if change == 'file':

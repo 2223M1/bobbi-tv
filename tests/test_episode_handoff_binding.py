@@ -107,7 +107,7 @@ def playback(rig, product, monkeypatch):
         product.clock[0] += 1410
         state.position = 1410.
         tick()
-        return actor.session.current.get('next_data')
+        return actor.session.next_summary()['next_media_ref']
 
     def finish():
         product.clock[0] += 89
@@ -150,7 +150,7 @@ def test_exact_local_bt_requires_a_unique_cloud_path_again_at_eof(playback, rig,
     if mounted:
         p.resolver.address = None
     candidate = p.start(route)
-    assert candidate and candidate['tv_data'] == dict(season=0, episode=1)
+    assert candidate == 'tmdb:tv:34121:s0:e1'
     if duplicate:
         sibling, = [row for row in rig.published() if (row['season'], row['episode']) == (0, 1)]
         file = rig.cloud.files[sibling['prepared_file_id']]

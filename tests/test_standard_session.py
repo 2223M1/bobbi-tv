@@ -35,6 +35,19 @@ def begin(actor, request='a' * 32, url='https://media.example/a.mkv'):
     return data
 
 
+def preview(session, candidate):
+    """Publish a candidate through the same bounded lookup as the resident."""
+    loader = session.next_loader
+    try:
+        session.next_loader = lambda *_: candidate
+        session.tick(True)
+        session.worker.join(1)
+        assert not session.worker.is_alive()
+        session.tick(True)
+    finally:
+        session.next_loader = loader
+
+
 def test_submission_is_not_av_start_and_wrong_file_cannot_attach(actor):
     data = begin(actor)
     assert actor.saved == []
@@ -61,7 +74,7 @@ def test_selection_b_retires_late_a_and_cancel_cannot_reopen(actor):
 def test_stop_error_or_short_read_never_becomes_completed_or_next(actor, kind, position):
     data = begin(actor)
     actor.owner.observe(data['request_id'], data['url'], position, 100)
-    actor.owner.current['next_data'] = {'url': 'https://media.example/next'}
+    preview(actor.owner, {'url': 'https://media.example/next'})
     assert not actor.owner.terminal(data['request_id'], kind)
     actor.clock[0] += 1
     actor.owner.tick()
@@ -219,13 +232,13 @@ def test_final_eof_discovery_is_bounded_and_single_worker(actor):
 def test_deadline_does_not_depend_on_ready_candidate_or_player(actor, playing):
     data = begin(actor)
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    actor.owner.current['next_data'] = {'url': 'https://media.example/expired'}
+    preview(actor.owner, {'url': 'https://media.example/expired'})
     actor.owner.terminal(data['request_id'], 'ENDED')
     actor.clock[0] += 21
     actor.owner.tick(playing)
     actor.owner.tick()
     assert actor.owner.current['state'] == 'retired'
-    assert actor.owner.current['next_data'] is None
+    assert not actor.owner.handoff_pending
     assert actor.opened == []
 
 

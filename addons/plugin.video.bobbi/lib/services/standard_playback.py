@@ -536,7 +536,7 @@ class StandardPlayback:
         import xbmc
         try:
             return bool(not self.closed and row and row['state'] == 'playing'
-                and row.get('clock_revision') == (self.stream_revision, self.last_seek[0])
+                and row['clock'].revision == (self.stream_revision, self.last_seek[0])
                 and self.host.check_profile() is True and not self.session.paused() and self.player.isPlaying()
                 and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
                 and self._bound_url(row))
@@ -545,7 +545,7 @@ class StandardPlayback:
 
     def _prepare_after_start(self, row):
         """Only a configured, account-bound preparation owner can accept work."""
-        if row.get('prepare_checked') or row['progress_observed'] is None:
+        if row.get('prepare_checked') or not row['clock'].has_progress:
             return
         rolling = self.session.rolling_episode(row)
         if rolling and not self.session.rolling_started(row):
@@ -835,8 +835,7 @@ class StandardPlayback:
     def decide_next(self, request, choice):
         row = self.session.current
         if (not row or self.bound != request or self.bound_epoch != row['generation']
-                or row.get('clock_revision') != (self.stream_revision, self.last_seek[0])
-                or not self.session.decide_next(request, choice)):
+                or not self.session.decide_next(request, choice, (self.stream_revision, self.last_seek[0]))):
             raise ValueError('NEXT_DECISION_STALE')
         self._publish_next_summary()
 
@@ -1039,9 +1038,8 @@ class StandardPlayback:
                 self.session.terminal(request, kind, playing)
         self._consume_overflows()
         if ended and ended is self.session.current:
-            if 'clock_revision' in ended and ended['clock_revision'] != (self.stream_revision, self.last_seek[0]):
-                ended['end_observed'] = None
-            self.session.terminal(ended['request_id'], 'ENDED', playing)
+            self.session.terminal(ended['request_id'], 'ENDED', playing,
+                                  revision=(self.stream_revision, self.last_seek[0]))
 
     def tick(self):
         if self.closed:
@@ -1057,7 +1055,7 @@ class StandardPlayback:
         if playing:
             row = self.session.current
             if row and row['state'] == 'playing':
-                row['end_observed'] = None  # Restored only by another matched clock sample.
+                row['clock'].gap()  # Restored only by another matched clock sample.
             try:
                 revision = self.stream_revision, self.last_seek[0]
                 url = self.player.getPlayingFile()
@@ -1075,19 +1073,11 @@ class StandardPlayback:
                     row = self.session.current
                     if (row and 'facts_av' in row and self.av_generation >= row['facts_av']
                             and request == row['request_id'] and url == row['data'].get('url')
-                            and type(position) in (int, float) and type(duration) in (int, float)
-                            and 0 <= position <= duration and 0 < duration < 864000):
+                            and row['clock'].valid(position, duration)):
                         from lib.services.playback_history import capture_start
                         capture_start(self, row)
-                    if self.session.observe(request, url, position, duration):
-                        row['clock_revision'] = revision
-                        if (self.av_started_at is not None and row['submitted_at'] <= self.av_started_at
-                                and self.av_generation >= row.get('expected_av', 0)
-                                and not row.get('av_reported')):
-                            row['av_reported'] = True
-                            if 'auto_from' in row:
-                                row['auto_count'] = row['auto_from'] + 1
-                            self.session.trace_event(row, 'AV_STARTED', self.av_started_at)
+                    if self.session.observe(request, url, position, duration, revision=revision,
+                                            av_started_at=self.av_started_at, av_generation=self.av_generation):
                         self.bound = request
                         self.bound_epoch = self.session.current['generation']
                         self._prepare_after_start(self.session.current)
@@ -1101,10 +1091,6 @@ class StandardPlayback:
         row = self.session.current
         if not playing:
             self._item_key = None
-        if row and row['state'] == 'playing':
-            # A callback may follow an idle poll. Hide the notice immediately
-            # without discarding the short-lived EOF evidence it will need.
-            row['inactive'] = not playing
         if not playing and row and row['state'] == 'submitted' and row.get('picker'):
             streams = getattr(self.host, 'streams', None)
             selection = row['data'].get('_share_selection')

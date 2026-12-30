@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.core/lib'))
 from bobbi_core.next_episode_summary import project, checked, label
-from test_standard_session import actor, begin
+from test_standard_session import actor, begin, preview
 from test_standard_product import product, selected, handoff
 
 
@@ -80,7 +80,7 @@ def test_projection_exception_clears_caption_and_preserves_real_session(product,
     data = selected(product)
     data['ids'] = {'tmdb_id': 123}
     handoff(product, data)
-    product.actor.session.current['next_data'] = episode(2, prepared_version_key='a'*64, _next_transport='bt')
+    preview(product.actor.session, episode(2, prepared_version_key='a'*64, _next_transport='bt'))
     product.actor.tick()
     assert product.state.props['Bobbi.Next.State'] == 'preparing'
     project_summary = product.actor.session.next_summary
@@ -106,7 +106,7 @@ def test_real_standard_session_clears_summary_without_consuming_next(actor, inva
     data.update(episode())
     actor.owner.current['data'] = deepcopy(data)
     actor.owner.observe(data['request_id'], data['url'], 10, 100)
-    actor.owner.current['next_data'] = episode(2, _next_transport='bt', prepared_version_key='a'*64)
+    preview(actor.owner, episode(2, _next_transport='bt', prepared_version_key='a'*64))
     value = actor.owner.next_summary()
     assert value['state'] == 'preparing' and value['adapter'] == 'standard'
     assert value['allowed_actions'] == [] and not actor.opened
@@ -122,7 +122,7 @@ def test_real_standard_display_changes_once_and_clears_on_callback(product):
     data = selected(product)
     data['ids'] = {'tmdb_id': 123}
     handoff(product, data)
-    product.actor.session.current['next_data'] = episode(2, prepared_version_key='a'*64, _next_transport='bt')
+    preview(product.actor.session, episode(2, prepared_version_key='a'*64, _next_transport='bt'))
     product.actor.tick()
     assert product.state.props['Bobbi.Next.Label'] == '正在准备下一集 · S00E02'
     revision = product.state.props['Bobbi.Next.Revision']
@@ -142,7 +142,7 @@ def test_optional_display_failure_does_not_break_player_and_retries(product, mon
     data = selected(product)
     data['ids'] = {'tmdb_id': 123}
     handoff(product, data)
-    product.actor.session.current['next_data'] = episode(2, prepared_version_key='a'*64, _next_transport='bt')
+    preview(product.actor.session, episode(2, prepared_version_key='a'*64, _next_transport='bt'))
     window = sys.modules['xbmcgui'].Window
     def fail(_):
         raise RuntimeError('Window temporarily unavailable')

@@ -240,7 +240,7 @@ def test_a_busy_first_clock_does_not_spend_the_only_admission(rolling, monkeypat
     busy = True
     monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: busy and condition in key)
     p.sample()
-    assert p.row['clock_confirmed'] and not p.actor.prepare_worker
+    assert p.row['clock'].confirmed and not p.actor.prepare_worker
     busy = False
     p.sample()
     p.drain()

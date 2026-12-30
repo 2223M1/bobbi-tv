@@ -101,7 +101,7 @@ def test_stale_or_unhealthy_playback_cannot_authorize_a_discovery(product, torre
     elif change == 'new_item':
         product.state.item.setProperty('bobbi.standard.request', '1' * 32)
     elif change == 'unobserved':
-        row['progress_observed'] = None
+        row['clock'].gap()
     elif change == 'account':
         product.account['epoch'] += 1
     elif change == 'profile':
@@ -113,7 +113,7 @@ def test_stale_or_unhealthy_playback_cannot_authorize_a_discovery(product, torre
     elif change == 'unreserved':
         row.pop('torrent_selection')
     elif change == 'no_av':
-        row.pop('av_reported')
+        row['clock'].av_started = False
     elif change == 'seek':
         actor.player.onPlayBackSeek(500000, 490000)
     else:

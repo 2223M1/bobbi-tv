@@ -395,8 +395,8 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         actor.session.worker.join(3)
         actor.session.tick(playing=True)
         assert [c for c in env.srv.calls if c[1] == '/Items/ep4/PlaybackInfo'] == pb_before
-        assert actor.session.current['next_data'] is not None
-        assert actor.session.current['next_data']['_next_recheck'] is True
+        assert actor.session._next.candidate is not None
+        assert actor.session._next.candidate['_next_recheck'] is True
 
         # 2. Reach NATURAL_EOF -> final scan opens Host gateway & submits /stream/ URL!
         clock[0] += 49.5

@@ -179,7 +179,7 @@ class StockOSD:
         if opening:
             if opening.row is not self.owner.session.current or opening.row['state'] not in ('submitted', 'playing'):
                 self.start_dialog = None
-            elif opening.row.get('av_reported'):
+            elif opening.row['clock'].av_started:
                 self.start_dialog = None
                 if self._ours() and self.owner.host.check_profile():
                     self._restore_dialog(opening.panel, expected=opening.top)
@@ -282,7 +282,7 @@ class StockOSD:
                 return
             # Monitor and Player callbacks can be pumped on separate turns.
             # Await the owner's matched AV sample without a timer or RPC poll.
-            if not row.get('av_reported'):
+            if not row['clock'].av_started:
                 self.start_dialog = _OpeningDialog(row, top, panel, opened, closed)
                 return
             if opened in self.events or not self.kodi.getCondVisibility('Window.IsActive(' + window + ')'):
@@ -451,14 +451,12 @@ class StockOSD:
 
     def _refresh_decision(self):
         """Renew only the episode buttons after the seek has a matched video clock."""
-        row, seek = self.owner.session.current, self.owner.last_seek[0]
+        seek = self.owner.last_seek[0]
         if self.decision_scope:
             self.decision_scope = ''
             if self._ours():
                 self._clear(Keys.DECISION_SCOPE)
-        if (not row or not row.get('prompt') or row['state'] != 'playing' or row.get('inactive')
-                or self.video.request != row['request_id'] or row.get('end_observed') is None
-                or row.get('clock_revision') != (self.owner.stream_revision, seek)):
+        if not self.owner.session.can_decide_next(self.video.request, (self.owner.stream_revision, seek)):
             return
         self._require(self.video, self.scope)
         token = uuid4().hex

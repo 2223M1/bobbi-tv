@@ -17,10 +17,12 @@ def test_external_audio_finishes_before_eof_budget_never_resumes_old_video(produ
     handoff(product, data)
     product.state.position = 99
     product.actor.tick()
+    from test_standard_session import preview
+    preview(product.actor.session, dict(data, request_id='b'*32, url='https://media.example/B.mkv'))
     product.state.playing = False
     product.actor.player.onPlayBackEnded()
     product.actor.tick()
-    product.actor.session.current['next_data'] = dict(data, request_id='b'*32, url='https://media.example/B.mkv')
+    assert product.actor.session.handoff_pending
     product.state.playing = True
     product.actor.player.isPlayingVideo = lambda: False
     product.actor.player.getVideoInfoTag = lambda: pytest.fail('audio has no video tag')
@@ -33,7 +35,7 @@ def test_external_audio_finishes_before_eof_budget_never_resumes_old_video(produ
     product.actor.player.onPlayBackEnded()
     product.actor.tick()
     assert len(product.state.opened) == 1
-    assert product.actor.session.current['next_data'] is None
+    assert not product.actor.session.handoff_pending
 
 
 def test_late_media_does_not_spend_last_second_on_subtitles(product, monkeypatch):

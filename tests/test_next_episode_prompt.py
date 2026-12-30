@@ -60,7 +60,7 @@ def episodes(product, pad, monkeypatch):
         handoff(product, data)
         actor.player.onAVStarted()
         actor.tick()
-        assert 'auto_count' not in session.current
+        assert session._next.auto_count is None
         return data
 
     def settle():
@@ -91,11 +91,11 @@ def episodes(product, pad, monkeypatch):
         state.url, state.item = state.opened[-1]
         state.playing, state.position = True, 1.
         actor.tick()
-        assert row['state'] == 'playing' and 'auto_count' not in row
+        assert row['state'] == 'playing' and session._next.auto_count == count - 1
         if report:
             actor.player.onAVStarted()
             actor.tick()
-            assert row['auto_count'] == count
+            assert session._next.auto_count == count
 
     state.opened.clear()  # The OSD fixture originally played an unrelated film.
     manual()
@@ -150,7 +150,7 @@ def test_quota_and_explicit_responses_do_not_control_the_current_player(episodes
     e.move(993)
     row = e.session.current
     row['picker'] = dict(media={'mode': 'tv'})
-    assert row['auto_count'] == 1 and e.props[K.NEXT_CHOICE] == 'ask'
+    assert e.session._next.auto_count == 1 and e.props[K.NEXT_CHOICE] == 'ask'
     assert '还在看吗' in e.props[K.NEXT_LABEL]
     if response != 'none':
         e.view.open()
@@ -178,7 +178,7 @@ def test_quota_and_explicit_responses_do_not_control_the_current_player(episodes
         assert e.props[K.NEXT_CHOICE] == 'ask'
     else:
         assert row['state'] == 'retired' and 'picker' not in row
-        assert row['next_choice'] == ('stop' if response.endswith('stop') else 'expired')
+        assert e.session._next.choice == ('stop' if response.endswith('stop') else 'expired')
         assert not e.state.commands and len(e.calls) == before and len(e.state.opened) == 2
 
 
@@ -213,7 +213,7 @@ def test_queued_confirm_is_lost_with_its_scope(episodes, loss):
     else:
         e.settings['cinema_continuity_enabled'] = False
     e.view.notify('Other.BobbiTap.continue_next.' + token)
-    assert 'next_choice' not in row and not e.view.actions
+    assert e.session._next.choice is None and not e.view.actions
     if loss in ('pause', 'seek', 'selection', 'account', 'video'):
         assert K.NEXT_CARD not in e.props
 
@@ -232,7 +232,7 @@ def test_seek_inside_osd_renews_only_the_episode_buttons_after_a_matching_clock(
     e.view.osd.monitor.on_input('bobbi.osd', 'Other.BobbiTap.' + action + '.' + previous)
     e.actor.player.onPlayBackSeek(979000, 30000)
     e.view.osd.process()
-    assert K.DECISION_SCOPE not in e.props and 'next_choice' not in row
+    assert K.DECISION_SCOPE not in e.props and e.session._next.choice is None
     e.state.total = 0
     e.move(979)
     e.view.osd.process()
@@ -246,9 +246,9 @@ def test_seek_inside_osd_renews_only_the_episode_buttons_after_a_matching_clock(
     e.move(984)
     e.view.notify('Other.BobbiTap.' + action + '.' + previous)
     e.view.notify('Other.BobbiTap.' + action + '.' + visit)
-    assert 'next_choice' not in row and e.props[K.DECISION_SCOPE] == renewed
+    assert e.session._next.choice is None and e.props[K.DECISION_SCOPE] == renewed
     e.view.tap(action)
-    assert row['next_choice'] == choice and not e.view.notices and not e.view.actions
+    assert e.props[K.NEXT_CHOICE] == choice and not e.view.notices and not e.view.actions
     e.view.notify('Other.BobbiHide')
     assert K.DECISION_SCOPE not in e.props
     e.finish()
@@ -268,7 +268,7 @@ def test_episode_choice_requires_the_actual_topmost_video_osd(episodes, monkeypa
     monkeypatch.setattr(e.view.osd.gui, 'getCurrentWindowDialogId', lambda: top)
     assert e.view.osd._visible('videoosd')  # Kodi can report the covered OSD as active.
     e.view.osd.process()
-    assert 'next_choice' not in e.session.current and e.props[K.NEXT_CHOICE] == 'ask'
+    assert e.session._next.choice is None and e.props[K.NEXT_CHOICE] == 'ask'
     assert not e.view.notices and not e.view.actions
 
 
@@ -333,7 +333,7 @@ def test_stop_after_without_candidate_never_asks_to_find_a_source(episodes):
     row['picker'] = dict(media={'mode': 'tv'})
     e.view.open()
     e.view.tap('stop_after')
-    assert row['next_choice'] == 'stop' and row['picker_blocked'] and 'picker' not in row
+    assert e.props[K.NEXT_CHOICE] == 'stop' and row['picker_blocked'] and 'picker' not in row
     assert not e.view.actions and not e.view.notices and not e.calls
     e.finish()
     assert len(e.state.opened) == 1 and not e.calls
@@ -365,7 +365,7 @@ def test_repeated_cancel_discards_a_late_preview_and_its_order(episodes):
     e.actor.tick()
     row = e.session.current
     assert cancelled == [True] and not e.view.actions and not e.view.notices
-    assert row['next_data'] is None and '_continuation_order' not in row
+    assert e.session._next.candidate is None and e.session._next.order is None
     assert e.props[K.NEXT_CHOICE] == 'stop' and K.NEXT_CARD not in e.props
     e.finish()
     assert len(e.state.opened) == 1

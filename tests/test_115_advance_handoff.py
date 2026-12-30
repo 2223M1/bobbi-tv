@@ -146,7 +146,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert proof['next']['video_context']['selected']['torrent_file_id'] == file_id == (7 if pending else 42)
     assert not rig.cloud.adds and not rig.reports and len(product.state.opened) == 1
     # Automatic preparation is active. A preview still owns no playback lease.
-    preview = row['next_data']
+    preview = actor.session._next.candidate
     assert preview['_next_recheck'] and preview['video_context'] == proof['next']['video_context']
     assert not preview.get('direct_playback_handoff') and not preview.get('_next_cloud_verified')
     assert actor.session.next_summary()['reason_code'] == 'FINAL_CHECK_REQUIRED'
@@ -171,7 +171,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     product.state.playing, product.state.position = True, .5
     actor.player.onAVStarted()
     actor.tick()
-    assert child['state'] == 'playing' and child['auto_count'] == 1
+    assert child['state'] == 'playing' and actor.session._next.auto_count == 1
 
 
 @pytest.mark.parametrize('late', ['delete', 'changed_binding', 'wrong_origin', 'withdrawn'])

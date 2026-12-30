@@ -345,13 +345,14 @@ def test_product_next_loader_uses_shared_exact_cloud_policy(product, monkeypatch
 
 
 def ended_with_next(product):
+    from test_standard_session import preview
     product.actor.session.next_loader = None
     data = selected(product)
     handoff(product, data)
     product.state.position = 99
     product.actor.tick()
     successor = dict(data, request_id='b'*32, url='https://media.example/b.mkv')
-    product.actor.session.current['next_data'] = successor
+    preview(product.actor.session, successor)
     product.state.playing = False
     product.actor.player.onPlayBackEnded()
     product.actor.tick()
@@ -367,7 +368,7 @@ def test_foreign_video_then_stop_never_resurrects_old_episode(product):
     product.state.playing = True
     product.actor.tick()
     assert product.actor.session.current['state'] == 'retired'
-    assert product.actor.session.current['next_data'] is None
+    assert not product.actor.session.handoff_pending
     product.clock[0] += 60
     product.state.playing = False
     product.actor.player.onPlayBackStopped()

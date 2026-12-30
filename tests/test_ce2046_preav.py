@@ -76,9 +76,9 @@ def test_off_after_prefetch_prevents_the_prepared_item_from_opening(actor):
     actor.owner.tick(True)
     actor.owner.worker.join(1)
     actor.owner.tick(True)
-    assert actor.owner.current['next_data']
     actor.owner.next_policy = lambda early: False
     assert actor.owner.terminal(data['request_id'], 'ENDED')
+    assert actor.owner.handoff_pending
     actor.clock[0] += .4
     actor.owner.tick(False)
     assert actor.opened == [] and actor.owner.current['state'] == 'retired'

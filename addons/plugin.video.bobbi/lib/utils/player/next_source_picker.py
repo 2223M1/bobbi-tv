@@ -208,18 +208,18 @@ def offer(owner, row):
         return
     if row.get('startup_expired'):
         reason = 'start'
-    elif (row['state'] == 'ended' and row.get('next_final_checked') and not row.get('next_data')
-          and picker['media']['mode'] == 'tv'
+    elif (picker['media']['mode'] == 'tv'
           and (row.get('data') or {}).get('file_evidence') not in PLAY_ONCE_EVIDENCE):
-        if owner.session.clock() - row['terminal'] < .25:
+        order = owner.session.recovery_order(row)
+        if order is None:
             return
         position = _position(picker['media'])
         if not position or position != _position(row.get('data') or {}):
             row.pop('picker', None)
             return
-        if '_continuation_order' in row:
+        if order:
             from bobbi_core.episode_sequence import following
-            picker['following'] = following(*position[1:], {'following': row['_continuation_order']})
+            picker['following'] = following(*position[1:], order)
         if picker.get('following') == [] or (position[1] == 0 and 'following' not in picker):
             row.pop('picker', None)
             return

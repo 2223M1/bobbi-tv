@@ -242,13 +242,15 @@ def test_only_resident_order_can_route_an_eof_offer_to_a_special(scene, metadata
     metadata.rows[0] = [NS(episode_number=1, name='Special', air_date='2010-01-01')]
     metadata.rows[1].pop()
     row['data'].update(following=[[1, 2]], _continuation_order=[[1, 2]])
-    row.update(state='ended', next_final_checked=True, terminal=scene.clock - 1,
-               _continuation_order=[] if decision == 'end' else [[0, 1]])
+    def resolve(current, cancelled):
+        assert current['_continuation_final'] and not cancelled()
+        current['_continuation_order'] = [] if decision == 'end' else [[0, 1]]
+    scene.owner.session.next_loader = resolve
     if decision == 'foreign':
         row['data']['tv_data']['season'] = 2
     if decision == 'hidden':
         monkeypatch.setattr(utils, 'get_setting', lambda key, *_: key != 'include_tvshow_specials')
-    picker.offer(scene.owner, row)
+    finish_episode(scene)
     if decision in ('hidden', 'end', 'foreign'):
         assert not scene.commands and not scene.searches and not metadata.calls
         return

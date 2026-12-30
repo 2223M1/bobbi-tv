@@ -83,7 +83,7 @@ def test_play_once_binding_has_no_continuation_and_cannot_be_upgraded_by_rebindi
     assert session.dispatch({'operation':'snapshot'})['desired']['file_evidence'] == evidence
     assert session.observe(RID, data['url'], 100., 100.)
     assert session.terminal(RID, 'ENDED')
-    assert not session.current['next_data']
+    assert not session.handoff_pending
     session.close()
 
 

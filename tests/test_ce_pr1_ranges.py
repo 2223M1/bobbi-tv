@@ -114,7 +114,7 @@ def test_single_combined_file_is_play_once_and_owner_cannot_upgrade_it(token):
     assert actor.register(RID, data)['accepted']
     assert not actor.register(RID, dict(data, file_evidence='AUTO_VERIFIED_FILE'))['accepted']
     assert actor.observe(RID, data['url'], 100., 100.)
-    assert actor.terminal(RID, 'ENDED') and not actor.current['next_data']
+    assert actor.terminal(RID, 'ENDED') and not actor.handoff_pending
     actor.close()
 
 
