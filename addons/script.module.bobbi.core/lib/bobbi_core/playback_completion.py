@@ -51,6 +51,7 @@ class _TailSeek:
     exact: bool
     landing: tuple | None = None
     held_at: float | None = None
+    origin_ms: int | None = None
     slider: bool = False
 
     def held(self, now):
@@ -69,7 +70,11 @@ class _TailSeek:
                 self.held_at = None
         elif abs(position - duration) <= .001 and position > self.origin:
             self.landing = now, position
-        elif position == self.origin and position > 0:
+        elif position > 0 and self.origin_ms is not None and abs(round(position * 1000) - self.origin_ms) <= 1:
+            # Kodi computes the offset at the command, up to a decoded
+            # frame after our last sample. Align once, then require a hold.
+            self.origin, self.origin_ms, self.held_at = position, None, now
+        elif position == self.origin and position > 0 and self.origin_ms is None:
             self.held_at = now
         else:
             self.held_at = None
@@ -152,7 +157,8 @@ class PlaybackClock:
                  and abs(target_ms - total) <= max(1, total * 2**-23)
                  and abs((target_ms - offset_ms) / 1000 - self.position) <= elapsed * 2 + 1)
         target = target_ms / 1000 if type(target_ms) is int else 0.
-        self._seek = _TailSeek(revision, at, target, self.position, exact, held_at=at if exact else None)
+        self._seek = _TailSeek(revision, at, target, self.position, exact, held_at=at if exact else None,
+                               origin_ms=target_ms - offset_ms if exact else None)
 
     def pause(self):
         self.gap()
