@@ -47,26 +47,24 @@ class _TailSeek:
     revision: tuple
     at: float
     target: float
+    origin: float
     exact: bool
     landing: tuple | None = None
 
-    def settled(self, now, position, duration, before):
-        # Kodi can keep reporting the old clock while the seek is in flight.
-        # In particular a rewind can still show the *previous* end position.
-        elapsed = now - self.at
-        if not observed_end(position, duration, now, now):
+    def accepts(self, now, position, duration):
+        # Keep normal bookmarks while the demuxer still shows the old file
+        # clock. They cannot prove a later, out-of-order end sample was played.
+        if duration - position > min(3, duration * .1):
+            self.landing = None
             if position == 0 and self.target >= duration - .001:
-                return False  # Stock Kodi can wrap a paused end seek to zero.
-            # The pre-seek clock can keep advancing until Kodi swaps buffers.
-            # Clear the guard only at the new target or once the request ages
-            # out. A rejected seek must not freeze progress indefinitely.
-            if abs(position - self.target) <= elapsed + 1 and (position != before or position == 0):
-                return True
-            movement = abs(position - before)
-            if movement > elapsed * 2 + 1 or elapsed >= 1 and movement >= 1:
+                return False  # A paused stock end seek can wrap to zero.
+            if abs(position - self.origin) >= 1:
                 self.exact = False
-            return elapsed > 3
-        if self.exact or abs(position - self.target) > elapsed + 1:
+                # The player kept going instead of taking this end seek.
+                # Future tail motion is measured from its real landing.
+                self.target = min(self.target, position)
+            return True
+        if self.exact:
             return False
         if self.landing is None:
             self.landing = now, position
@@ -132,7 +130,8 @@ class PlaybackClock:
                  and offset_ms > 0 and 0 <= elapsed <= 3
                  and abs(target_ms - total) <= max(1, total * 2**-23)
                  and abs((target_ms - offset_ms) / 1000 - self.position) <= elapsed * 2 + 1)
-        self._seek = _TailSeek(revision, at, target_ms / 1000 if type(target_ms) is int else 0., exact)
+        target = target_ms / 1000 if type(target_ms) is int else 0.
+        self._seek = _TailSeek(revision, at, target, self.position, exact)
 
     def pause(self):
         self.gap()
@@ -163,10 +162,9 @@ class PlaybackClock:
         if self._seek:
             if paused or revision != self._seek.revision or observed and duration != self.duration:
                 self._seek.exact = False
-            if observed and self._seek.settled(now, position, duration, self.position):
+            observed = observed and self._seek.accepts(now, position, duration)
+            if observed and self._seek.landing:
                 self._seek = None
-            else:
-                observed = False
         if (not observed or paused or self.paused or revision != self.revision
                 or duration != self.duration or not self.has_progress):
             self._advanced_at = None

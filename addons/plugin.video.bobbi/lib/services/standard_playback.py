@@ -1110,8 +1110,8 @@ class StandardPlayback:
                     child.cancel.set()
                     if session.current is child:
                         session.retire('CANCELLED')
-                if (parent and session.current is parent and parent.request_id == request
-                        and parent.state == 'selected'):
+                if (parent and session.current is parent and (parent.state == 'continued'
+                        or parent.request_id == request and parent.state == 'selected')):
                     session.retire('CANCELLED')
                 self.discard_episode(data)
         if status == 'submitted' and not data.get('subtitles_path') and session.current_request(request):

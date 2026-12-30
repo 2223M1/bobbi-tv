@@ -764,6 +764,11 @@ class StandardSession:
         now = self.clock()
         clock = row.clock
         was_confirmed, had_progress = clock.confirmed, clock.has_progress
+        started = clock.match_av(av_started_at, av_generation)
+        if clock.expected_av and not clock.av_started:
+            # During Player.play() Kodi can already expose the new ListItem
+            # and path while getTime() is still the previous file's clock.
+            position = duration = None
         row.state = 'playing'
         observed, trigger, checkpoint = clock.sample(
             now, position, duration, paused=bool(self.paused()), revision=revision, first=first)
@@ -781,7 +786,7 @@ class StandardSession:
             return False  # A callback retired this generation while publishing.
         if checkpoint:
             self._save(row, 'PROGRESS')  # Keep file sequence advancement after observer delivery.
-        if clock.match_av(av_started_at, av_generation):
+        if started:
             if row.next_episode.auto_count is not None:
                 row.next_episode.auto_count += 1
             self.trace_event(row, 'AV_STARTED', av_started_at)
@@ -859,8 +864,9 @@ class StandardSession:
         if row.data.get('_pan_file'):
             row.data['_file_history_sequence'] = row.data.get('_file_history_sequence', 0) + 1
         data = deepcopy(row.data)
-        if data.get('resolved_backend') == 'cloud_magnet_115':
-            # Reopen the work in the picker. CD2 addresses can contain credentials.
+        if (data.get('resolved_backend') == 'cloud_magnet_115'
+                or data.get('prepared_resource_id') and str(data.get('url', '')).startswith(('http:', 'https:'))):
+            # Reopen from the original resource. A signed CD2 address is ephemeral.
             data.pop('url', None)
         if row.source.origin is not None:
             data['url'] = row.source.origin  # The seek port dies with this playback.

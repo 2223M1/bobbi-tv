@@ -258,6 +258,36 @@ def test_failed_seek_does_not_suppress_subsequent_progress(episodes):
     assert not e.state.saved[-1]['completed']
 
 
+@pytest.mark.parametrize('rewind', [False, True])
+def test_late_endpoint_after_buffering_or_rewind_is_not_a_watched_episode(episodes, rewind):
+    e = episodes
+    e.move(600)
+    e.actor.player.onPlayBackSeek(1000000, 400000)
+    if rewind:
+        e.actor.player.onPlayBackSeek(600000, -400000)
+    e.actor.tick()
+    e.clock[0] += 4
+    e.move(600.2)
+    e.move(1000)
+    e.state.playing = False
+    e.actor.player.onPlayBackEnded()
+    e.actor.tick()
+    assert e.state.saved[-1]['current_time'] < 601 and not e.state.saved[-1]['completed']
+    assert len(e.state.opened) == 1
+
+
+def test_rejected_end_seek_still_allows_playing_through_the_tail(episodes):
+    e = episodes
+    e.move(993)
+    e.actor.player.onPlayBackSeek(1000000, 7000)
+    e.actor.tick()
+    for pos in range(994, 1000):
+        e.clock[0] += 1
+        e.move(pos)
+    e.finish()
+    assert len(e.state.opened) == 2
+
+
 @pytest.mark.parametrize('invalid', ['pause_first', 'track_first', 'late_track', 'chapter', 'wrong_start',
                                     'rewind_late_tail', 'old_keeps_playing', 'rejected', 'wrong_duration'])
 def test_skip_requires_the_same_live_clock_until_the_matching_end(episodes, invalid):
@@ -543,6 +573,9 @@ def test_seek_inside_osd_renews_only_the_episode_buttons_after_a_matching_clock(
     assert e.props[K.NEXT_CHOICE] == choice and not e.view.notices and not e.view.actions
     e.view.notify('Other.BobbiHide')
     assert K.DECISION_SCOPE not in e.props
+    e.clock[0] += 14
+    e.move(998)
+    e.clock[0] += 1.5
     e.finish()
     assert len(e.state.opened) == before + int(action == 'continue_next')
 

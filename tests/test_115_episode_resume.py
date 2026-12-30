@@ -37,6 +37,31 @@ def observed(position=600, **changes):
     return row
 
 
+@pytest.mark.parametrize('started', [False, True])
+def test_previous_files_clock_cannot_replace_a_return_bookmark_before_av(case, started):
+    from lib.cinema.episode_resume import restore_position
+
+    writer = case.writer()
+    assert writer.save(observed(32.726))
+    facts = []
+    session = StandardSession(SimpleNamespace(
+        is_current=lambda _: True, require_current=lambda *a, **kw: None),
+        history=writer.save, observer=facts.append, clock=lambda: 100.)
+    data = dict(episode(), file_evidence='AUTO_VERIFIED_FILE', _resume_offset_seconds=32.726)
+    child = session.stage_episode(data, expected_av=3, direction=-1)
+    assert session.select_successor(child)
+    for pos in (0, 5.906, 5.906):
+        assert session.observe(child.request_id, data['url'], pos, 60., av_generation=2, av_started_at=99.)
+    assert not child.clock.has_progress and not any(f['observed_clock'] for f in facts)
+    if started:
+        assert session.observe(child.request_id, data['url'], 34.5, 60., av_generation=3, av_started_at=100.)
+    session.terminal(child.request_id, 'STOPPED')
+    writer.close()
+    target = episode()
+    restore_position(target, profile_root=writer.profile_root)
+    assert target['_resume_offset_seconds'] == (34.5 if started else 32.726)
+
+
 def test_same_title_115_switch_saves_both_episodes_and_resumes_only_the_target(case, monkeypatch):
     from lib.cinema.frontend_contract import history_owner_prefix, history_rows, parse_time
 
@@ -53,6 +78,7 @@ def test_same_title_115_switch_saves_both_episodes_and_resumes_only_the_target(c
     writer.close()
     rows = case.rows('A')
     assert not writer.failed and len(rows) == 2
+    assert all('url' not in row for row in rows.values())
     (visible,) = history_rows(rows.items(), parse_time)
     previous = visible[1]
     assert previous['tv_data']['episode'] == 12 and previous['current_time'] == 600.5
