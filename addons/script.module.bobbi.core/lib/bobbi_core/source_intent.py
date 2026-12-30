@@ -281,16 +281,23 @@ def select_release_file(media, metadata, selector, catalog):
     return _Source(media, metadata, source, selector, catalog).prove(media).file
 
 
-def next_pack_file(media, metadata, selector, catalog):
-    """A cloud-only pack may advance to its proved adjacent member, never skip a gap."""
-    from .episode_sequence import following
+def next_pack_file(media, metadata, selector, catalog, *, reverse=False):
+    """Prove the adjacent member of a cloud-only pack without skipping gaps."""
+    from .episode_sequence import catalog_previous, following
     from .pack_selection import same_release_directory
     source = _Source(media, metadata, metadata['hash'], selector, catalog)
     current = source.prove(media)
-    order = following(media['season'], media['episode'], current.work)
-    if not order:
-        return None
-    season, episode = order[0]
+    position = media['season'], media['episode']
+    if reverse:
+        target = catalog_previous(catalog, *position)
+        if not target:
+            raise SourceIntentError('first_episode' if position == (1, 1) else 'order_unknown')
+        season, episode = target
+    else:
+        order = following(*position, current.work)
+        if not order:
+            raise SourceIntentError('confirmed_end' if 'following' in current.work else 'order_unknown')
+        season, episode = order[0]
     candidate = dict(media, season=season, episode=episode)
     successor = source.prove(candidate)
     first, second = current.file, successor.file

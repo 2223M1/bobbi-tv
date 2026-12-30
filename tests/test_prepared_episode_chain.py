@@ -77,8 +77,9 @@ def _completed_pack(queue, offset):
 
 @pytest.mark.parametrize('offset', [0, 1], ids=['kamigami', 'dbd'])
 @pytest.mark.parametrize('mounted', [False, True])
+@pytest.mark.parametrize('reverse', [False, True], ids=['forward', 'back'])
 def test_reopened_edition_visits_real_coordinates_under_fresh_file_proofs(
-        product, monkeypatch, tmp_path, offset, mounted):
+        product, monkeypatch, tmp_path, offset, mounted, reverse):
     from lib.utils.player import continuity
     monkeypatch.setattr(continuity, 'specials_visible', lambda: True)
     with Ledger(tmp_path / 'ledger.sqlite') as ledger:
@@ -118,20 +119,32 @@ def test_reopened_edition_visits_real_coordinates_under_fresh_file_proofs(
         entries = {(row['season'], row['episode']): row for row in rows if row['prepared_source_info_hash'] == source}
         pairs = [(1, n) for n in range(1, 14)] + [(0, n) for n in range(1, 4)]
         assert set(entries) == set(pairs)
+        if reverse:
+            pairs.reverse()
+            files.reverse()
         first = entries[pairs[0]]
         current = dict(request_id='e' * 32, mode='anime', ids={'tmdb_id': 34121}, title='永生之酒',
-                       tv_data=dict(season=1, episode=1, name='Old title'), selection_policy='exact',
+                       tv_data=dict(season=first['season'], episode=first['episode'], name='Old title'),
+                       selection_policy='exact',
                        prepared_resource_id=first['key'], prepared_source_info_hash=source,
                        prepared_version_key=first['prepared_version_key'], _account=ACCOUNT)
         project_verified(current, MOUNT_ROOT, session.resolve_entry(current, view, first))
         for i, pair in enumerate(pairs):
+            if reverse:
+                current['_continuation_direction'] = -1
             current.update(_continuation_final=True, subtitles_path=['/old.ass'], _manual_subtitles=True,
                            episode_title_zh='Old title', progress=99, current_time=1399, total_time=1400,
                            _resume_offset_seconds=123, stream_subtitles=['old'])
             result = product.module.next_data(current, lambda: False, session=session)
-            assert current['_continuation_order'] == [list(p) for p in pairs[i + 1:i + 3]]
+            if reverse:
+                assert '_continuation_order' not in current
+            else:
+                assert current['_continuation_order'] == [list(p) for p in pairs[i + 1:i + 3]]
             if pair == pairs[-1]:
                 assert result is None
+                assert current['_continuation_result'].outcome == 'confirmed_end'
+                if reverse:
+                    assert current['_continuation_result'].detail == 'first_episode'
                 break
             target, file = pairs[i + 1], files[i + 1]
             assert result['tv_data'] == dict(season=target[0], episode=target[1])
@@ -143,7 +156,8 @@ def test_reopened_edition_visits_real_coordinates_under_fresh_file_proofs(
             assert result['url'] == (MOUNT_ROOT + item['path'] if mounted else url(item))
             assert not result['subtitles_path'] and 'Old title' not in str(result)
             assert not {'_manual_subtitles', 'progress', 'current_time', 'total_time', 'stream_subtitles',
-                        '_resume_offset_seconds', 'following', '_continuation_order'} & set(result)
+                        '_resume_offset_seconds', 'following', '_continuation_order', '_continuation_direction',
+                        '_continuation_result'} & set(result)
             current = result
         assert len(checks) == len({row['verification_id'] for row in checks}) == len(pairs)
         assert [row['media_id'] for row in checks] == ['tmdb:tv:34121:s%d:e%d' % pair for pair in pairs]
@@ -195,3 +209,57 @@ def test_bt_status_takes_the_same_real_special_before_any_cloud_publication(
     result = bt_continuity.resolve_standard(candidate, lambda: False, SimpleNamespace(select_source=resolve))
     assert result['_torrent'] == dict(info_hash=source, file=files[13])
     assert result['video_context']['media_id'] == 'tmdb:tv:34121:s0:e1'
+
+
+@pytest.mark.parametrize('damage', ['none', 'order', 'table', 'request', 'missing', 'version'])
+def test_bt_back_requires_an_admitted_predecessor_in_the_same_file_table(product, tmp_path, damage):
+    from lib.utils.player import bt_continuity
+    from bobbi_core.preparation_host import Session
+    from bobbi_core.preparation_intake import Intake
+    request, info, work, files = _edition(0, 13)
+    source, selected = info['hash'], files[12]
+    with Ledger(tmp_path / 'ledger.sqlite') as ledger:
+        queue, intake = PreparationQueue(ledger), Intake(ledger)
+        host = Session.__new__(Session)
+        host.lease, host.intake = SimpleNamespace(check=lambda: None), intake
+        intake.accept(request)
+        assert intake.take() == request
+        tasks = []
+        for body, selection in verified_intents(request, info, ACCOUNT['account_id'], ROOT, select_exact_file, work):
+            receipt = queue.request(body, selection)
+            tasks.append(dict(task_id=receipt['task_id'], media_id=body['media_id'], version_key=body['version_key']))
+        intake.finish(request['request_id'], dict(tasks=tasks), True)
+        if damage != 'missing':
+            body, selection = next((b, s) for b, s in iter_pack_intents(
+                request, info, ACCOUNT['account_id'], ROOT, select_exact_file, work) if s['file'] == files[11])
+            if damage == 'order':
+                selection['work_identity']['following'] = []
+            if damage == 'table':
+                selection['metadata_sha256'] = 'a' * 64
+            if damage == 'request':
+                selection['request_id'] = 'b' * 32
+            if damage == 'version':
+                body['version_key'] = 'c' * 64
+            queue.request(body, selection)
+        def call(action, message, **kwargs):
+            if action == 'account_status':
+                return dict(ACCOUNT)
+            assert action == 'preparation' and message['method'] == 'status'
+            assert message['body'] == dict(request_id=request['request_id'], previous=True)
+            answer = host.dispatch('status', message['body'])
+            return dict(answer, component=descriptor())
+        session = PreparedSession(tmp_path, call, ACCOUNT, lambda: True)
+        current = dict(request_id=request['request_id'], mode='anime', ids={'tmdb_id': 34121},
+                       tv_data=dict(season=1, episode=13), selection_policy='exact', _account=ACCOUNT,
+                       resolved_backend='local_torrserver', file_evidence='AUTO_VERIFIED_FILE', info_hash=source,
+                       file_id=selected['id'], torrent_path=selected['path'], _torrent=dict(info_hash=source, file=selected),
+                       _continuation_direction=-1)
+        candidate = bt_continuity.choose_next(current, {'titles': []}, fresh=True, session=session)
+        if damage == 'none':
+            assert candidate['tv_data'] == dict(season=1, episode=12)
+            assert candidate['_next_transport'] == 'bt'
+            assert candidate['_bt_next_selected']['torrent_file_id'] == files[11]['id']
+        else:
+            assert candidate is None
+        assert '_continuation_order' not in current
+        assert ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 1

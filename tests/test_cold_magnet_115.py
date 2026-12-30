@@ -612,6 +612,60 @@ def test_only_a_fresh_manual_click_can_reopen_an_explicitly_removed_transfer(sce
     assert old['state'] == 'suppressed' and old['dedup_key'].startswith('removed:') == (case == 'new')
 
 
+@pytest.mark.parametrize('case', ['previous', 'next', 'missing_order', 'missing_forward_order', 'swapped',
+                                  'cancelled', 'retired', 'pending_stop', 'expired', 'auto'])
+def test_explicit_cloud_pack_change_rechecks_the_member_before_consuming_its_grant(scene, picker, cold, case):
+    from test_episode_sequence import series, catalog
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    service, player = scene.service, scene.player
+    lookup = service.catalog.lookup
+    if case not in ('missing_order', 'missing_forward_order'):
+        order = catalog(*series(identifier=1, counts=(3,)))['episode_sequence']
+        service.catalog.lookup = lambda media: dict(lookup(media), episode_sequence=order)
+    service.lease.playback_subtitles = SimpleNamespace(qualifier=cold.qualifier,
+        provider_factory=lambda: SimpleNamespace(**dict(vars(cold.provider), session=SimpleNamespace(close=lambda: None))))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=dict(scene.intent['media'], episode=2),
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    for _ in range(2):
+        step = service.magnet.take()
+        service._complete('magnet', step, service.magnet.perform(step))
+    result = scene.client.magnet(intent, status=True)
+    data = dict(scene.media, tv_data=dict(season=1, episode=2), url=result['path'], size=result['bytes'],
+                filename=result['filename'], transient_url=True)
+    data.pop('is_torrent')
+    assert player.dispatch(dict(operation='register', data=data, request_id=RID))['accepted']
+    assert player.session.observe(RID, result['path'], 120, 1400)
+    row = player.session.current
+    if case == 'swapped':
+        cold.files[0]['file_id'] = 'other'
+    manual = dict(row.data, _continuation_final=True)
+    if case != 'auto':
+        manual['_continuation_direction'] = 1 if case in ('next', 'missing_forward_order') else -1
+    target = player.next_with_subtitle(manual, lambda: False)
+    assert row.state == 'playing' and not cold.sent and not service.queue.due()
+    if case in ('missing_order', 'missing_forward_order', 'swapped'):
+        assert target is None and manual['_continuation_result'].outcome == 'error'
+        return
+    expected = 3 if case in ('next', 'auto') else 1
+    assert target['tv_data'] == dict(season=1, episode=expected)
+    assert target['url'].endswith('/fixture/' + str(expected))
+    if case == 'cancelled':
+        row.cancel.set()
+    if case == 'retired':
+        row.state = 'retired'
+    if case == 'expired':
+        cold.clock.now += 11
+    if case == 'pending_stop':
+        row.pending_stop = ('STOPPED', cold.clock())
+    claim = player.host.preparation.claim_next_magnet
+    assert not claim(row, dict(target, url=target['url'] + 'x'))
+    assert claim(row, target) == (case in ('previous', 'next'))
+    assert not claim(row, target)
+
+
 @pytest.mark.parametrize('case', ['continue', 'no_prefetch', 'policy_off', 'manual_stop', 'early_end',
                                   'gone', 'swapped', 'changed_edition', 'gap', 'lost_account'])
 def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_directory(

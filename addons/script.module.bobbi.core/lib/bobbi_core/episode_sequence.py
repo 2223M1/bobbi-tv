@@ -24,6 +24,13 @@ def _coordinate(season, episode):
     return _integer(season, 0) and _integer(episode)
 
 
+def continuation_direction(current):
+    direction = current.get('_continuation_direction', 1)
+    if type(direction) is not int or direction not in (-1, 1):
+        raise ValueError('Invalid episode direction')
+    return direction
+
+
 def following(season, episode, evidence=None):
     """Read a projected window. Only legacy regular rows may use arithmetic."""
     if not _coordinate(season, episode) or (evidence is not None and not isinstance(evidence, dict)):
@@ -94,6 +101,13 @@ def catalog_following(catalog, season, episode):
             break
         result.append(list(current))
     return result
+
+
+def catalog_previous(catalog, season, episode):
+    """Invert an actual link, never infer a boundary from the sorted coordinates."""
+    sequence = _sequence(catalog)
+    if sequence and _coordinate(season, episode):
+        return next((pair for pair, target in sequence.links.items() if target == (season, episode)), None)
 
 
 def release_number(catalog, season, episode):

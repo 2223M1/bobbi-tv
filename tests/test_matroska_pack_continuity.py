@@ -111,6 +111,14 @@ def test_commentary_only_difference_survives_reopen_without_promoting_header_to_
     assert first['prepared_version_key'] != second['prepared_version_key']
     assert compatible_next(first, second)
     assert step(view).cloud is second
+    first['following'] = [[1, 2]]
+    back = dict(mode='anime', ids=dict(tmdb_id=DETAILS['id']), tv_data=dict(season=1, episode=2),
+                selection_policy='exact', prepared_resource_id=second['key'], _continuation_direction=-1,
+                prepared_version_key=second['prepared_version_key'], video_context=second['video_context'],
+                prepared_source_info_hash=second['prepared_source_info_hash'])
+    assert episode_step(back, view).cloud is first
+    first.pop('prepared_pack_profile')
+    assert episode_step(back, view).cloud is None
 
 
 @pytest.mark.parametrize('missing', [1, 2])

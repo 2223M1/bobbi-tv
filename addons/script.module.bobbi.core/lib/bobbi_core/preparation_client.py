@@ -11,7 +11,7 @@ class VerificationFailed(ValueError):
     """A bounded final-handoff reason, without provider text or a media address."""
     def __init__(self, reason):
         super().__init__('SELECTED_CLOUD_FILE_CHANGED')
-        known = ('index', 'qualification', 'identity', 'timeout',
+        known = ('index', 'qualification', 'identity', 'timeout', 'auth_required', 'offline',
                  'resolve_finish_rejected', 'cloud_dependency_not_ready')
         self.reason = reason if type(reason) is str and reason in known else 'unavailable'
 
@@ -137,6 +137,7 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
         if return_verification or 'qualification' not in body:
             return None
         body['probe_only'] = True
+    report_failure = return_verification or (pending_on_timeout and not probe_only)
     deadline = time.monotonic() + budget
     while time.monotonic() < deadline and not cancelled():
         remaining = deadline - time.monotonic()
@@ -162,7 +163,7 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
             if cancelled():
                 return None
             if not all(result.get(key) == value for key, value in expected.items()):
-                if return_verification:
+                if report_failure:
                     raise VerificationFailed('identity')
                 return None
             if probe_only:
@@ -182,7 +183,7 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
                 entry = dict(entry, _playback_url=checked_url(result['playback_url']))
             return {'entry': entry, 'verification': dict(body)} if return_verification else entry
         if result.get('state') != 'pending':
-            if return_verification and not cancelled():
+            if report_failure and not cancelled():
                 raise VerificationFailed(result.get('reason'))
             return None
         time.sleep(min(0.1, max(0, deadline - time.monotonic())))

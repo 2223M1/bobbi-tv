@@ -65,6 +65,26 @@ def test_http_proof_survives_initial_finish_and_every_ready_poll_without_new_io(
     assert URL not in str(document(flow.queue, 'account'))
 
 
+@pytest.mark.parametrize('failure,reason', [('16', 'auth_required'), ('http-401', 'auth_required'),
+    ('http-503', 'offline'), ('timeout', 'offline'), ('secret 401', 'unavailable')])
+def test_resolve_failure_preserves_only_known_codes_after_releasing_the_file(flow, failure, reason):
+    from bobbi_core.cd2 import CD2Error
+    def read(_):
+        if failure == 'timeout':
+            raise TimeoutError('secret')
+        raise CD2Error(failure)
+    flow.provider.identified_files = read
+    lane = flow.lane
+    assert lane.request(flow.request)['state'] == 'pending'
+    lane.tick()
+    assert lane.future.exception(timeout=1)
+    lane.tick()
+    result = lane.request(flow.request)
+    assert result.get('reason', 'unavailable') == reason
+    assert result['state'] == 'unavailable' and 'secret' not in repr(result)
+    assert not flow.queue.ledger.get(flow.resource)['active_lease'] and not flow.addresses
+
+
 @pytest.mark.parametrize('outcome', [True, False])
 def test_real_mounted_bool_contract_still_works(flow, outcome):
     flow.resolver.address = None

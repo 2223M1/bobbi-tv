@@ -172,9 +172,9 @@ def resolve_file(provider, destination, observation, media, catalog, qualifier, 
     return dict(path=resolve_address(provider, item, qualifier), bytes=item['bytes'], filename=item['name'])
 
 
-def successor(pack, media, destination, request, provider_factory, qualifier, cancelled, *, final, capture):
+def successor(pack, media, destination, request, provider_factory, qualifier, cancelled, *, final, capture, reverse=False):
     from contextlib import closing
-    candidate = next_pack_file(media, pack['metadata'], select_exact_file, pack['catalog'])
+    candidate = next_pack_file(media, pack['metadata'], select_exact_file, pack['catalog'], reverse=reverse)
     if not candidate or cancelled():
         return None
     target, item = candidate

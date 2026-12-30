@@ -42,7 +42,7 @@ class Intake:
                                 (identifier, payload, 'queued', self.now(), encode(pending)))
         return self.status(identifier)
 
-    def status(self, identifier):
+    def status(self, identifier, *, previous=False):
         row = self.db.execute('SELECT state,result,payload FROM preparation_intents WHERE id=?', (identifier,)).fetchone()
         if row is None:
             raise KeyError(identifier)
@@ -66,7 +66,7 @@ class Intake:
                         task.update(download_status(current, self.now()))
                 return dict(request_id=identifier, state=row[0], result=result)
             from .next_source import project
-            proof = project(self.db, body, result)
+            proof = project(self.db, body, result, previous=previous)
             if proof is not None:
                 result['source_proof'] = proof
         return dict(request_id=identifier, state=row[0], result=result)

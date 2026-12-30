@@ -74,7 +74,20 @@ def _discovered_task(db, current, next_id):
     return result.get('task_id')
 
 
-def _adjacent(db, body, current, selection, task, target, tasks):
+def _previous_target(db, task, media):
+    """Only on explicit Back. Do not scan unrelated tasks or initiate discovery."""
+    from .preparation import TV_EPISODE
+    rows = db.execute('''SELECT media_id FROM preparation_targets
+        WHERE task=? AND json_valid(payload)
+        AND json_extract(payload,'$._selection.work_identity.following[0]')=json_array(?,?) LIMIT 2''',
+        (task, media['season'], media['episode'])).fetchall()
+    if len(rows) == 1:
+        match = TV_EPISODE.fullmatch(rows[0]['media_id'])
+        if match and int(match[1]) == media['tmdb_id']:
+            return dict(media, season=int(match[2]), episode=int(match[3]))
+
+
+def _adjacent(db, body, current, selection, task, target, tasks, *, previous):
     next_id = episode_id(target)
     def versions(key):
         return db.execute('SELECT version_key FROM preparation_targets WHERE task=? AND media_id=? LIMIT 2',
@@ -82,6 +95,8 @@ def _adjacent(db, body, current, selection, task, target, tasks):
     rows = versions(task)
     same_pack = bool(rows)
     if not same_pack:
+        if previous:
+            return None
         task = _discovered_task(db, current, next_id)
         if not task:
             return None
@@ -100,7 +115,7 @@ def _adjacent(db, body, current, selection, task, target, tasks):
         # A later harvest has no slot in the immutable foreground receipt.
         # It still has to come from this admission and this exact file table.
         listed = [t for t in tasks if t.get('media_id') == next_id]
-        if listed:
+        if listed and not previous:
             if len(listed) != 1 or listed[0].get('task_id') != task or listed[0].get('version_key') != version:
                 return None
         elif not evidence['request_id'] == selection['request_id'] == body['request_id']:
@@ -110,16 +125,24 @@ def _adjacent(db, body, current, selection, task, target, tasks):
             return None
     elif selected['source_info_hash'] == body['selected']['source_info_hash']:
         return None
-    if same_release(body, target, current['video_context']['release_key'], version, selected['torrent_path']):
+    first, second = current['video_context'], candidate['video_context']
+    if previous:
+        work = evidence['work_identity']
+        if 'following' not in work or window_target(target, evidence, 1) != body['media']:
+            return None
+        candidate.update(season=target['season'], episode=target['episode'], following=work['following'])
+        first, second = second, first
+        body, target = dict(media=target, selected=selected), body['media']
+    if same_release(body, target, first['release_key'], second['release_key'], second['selected']['torrent_path']):
         return candidate
     if same_pack:
         from .pack_media_equivalence import web_successor
-        if web_successor(current['video_context'], candidate['video_context']):
+        if web_successor(first, second):
             return candidate
 
 
-def project(db, body, accepted):
-    """At most one next file, bound to this accepted current request/tuple."""
+def project(db, body, accepted, *, previous=False):
+    """At most one adjacent file, bound to this accepted current request/tuple."""
     try:
         media, selected, _ = checked_body(body)
         if body['purpose'] != 'current' or media['kind'] != 'tv':
@@ -139,13 +162,16 @@ def project(db, body, accepted):
         if current['video_context']['selected'] != selected:
             return None
         target = window_target(media, selection, 1)
+        if previous:
+            target = _previous_target(db, task, media)
         proof = dict(request_id=body['request_id'], anchor=current['video_context'], account=current['account'], next=None)
         work = selection['work_identity']
         if 'following' in work:
             proof['following'] = work['following']
         if target:
             try:
-                proof['next'] = _adjacent(db, body, current, selection, task, target, tasks)
+                proof['previous' if previous else 'next'] = _adjacent(
+                    db, body, current, selection, task, target, tasks, previous=previous)
             except (ValueError, KeyError, TypeError, AttributeError):
                 pass  # A damaged sibling does not invalidate the exact current file.
         # Host IPC currently uses JSON's ASCII escaping. Budget those exact

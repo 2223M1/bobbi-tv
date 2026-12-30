@@ -242,6 +242,91 @@ def test_one_verified_boundary_for_both_transports(proved, monkeypatch, start, t
     assert '_continuation_order' not in result
 
 
+@pytest.mark.parametrize('case', [
+    'cross_season', 'special', 'hidden', 'missing_order', 'skip', 'missing_file', 'ambiguous',
+    'duplicate_coordinate', 'alternate_cut', 'reused_file', 'expired', 'wrong_order', 'bad_direction',
+])
+def test_back_uses_the_predecessors_own_proved_edge_never_the_next_receipt(proved, monkeypatch, case):
+    from lib.utils.player import continuity
+    monkeypatch.setattr(continuity, 'specials_visible', lambda: case != 'hidden')
+    point = (0, 2) if case in ('special', 'hidden') else (2, 1)
+    previous = (0, 1) if point[0] == 0 else (1, 13)
+    first, _ = _pair(proved, point, (point[0], point[1] + 1))
+    rows = proved.index['titles'][0]['sources']
+    before = dict(_episode(*previous, 3), following=[list(point)])
+    rows.append(before)
+    proved.current['_continuation_direction'] = -1
+    if case == 'missing_order':
+        before.pop('following')
+    if case == 'skip':
+        before['following'] = [[1, 14], list(point)]
+    if case == 'missing_file':
+        rows.remove(before)
+    if case == 'ambiguous':
+        rows.append(dict(_episode(*previous, 4), following=[list(point)]))
+    if case == 'duplicate_coordinate':
+        rows.append(dict(_episode(1, 14, 4), following=[list(point)]))
+    if case == 'alternate_cut':
+        before.update(_episode(*previous, 3, version='a'))
+    if case == 'reused_file':
+        before['prepared_file_id'] = first['prepared_file_id']
+    if case == 'expired':
+        proved.index['account_scope']['epoch'] += 1
+    if case == 'wrong_order':
+        before['following'].append([3, 1])
+    if case == 'bad_direction':
+        proved.current['_continuation_direction'] = True
+    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    assert '_continuation_order' not in proved.current
+    if case in ('cross_season', 'special'):
+        assert result['video_context'] == before['video_context']
+        assert result['_next_transport'] == '115'
+    else:
+        assert result is None
+        failure = proved.current['_continuation_result']
+        if case in ('ambiguous', 'alternate_cut'):
+            assert failure.outcome == 'needs_selection'
+            assert failure.selection['tv_data'] == dict(season=previous[0], episode=previous[1])
+            assert not {'url', '_account', 'video_context', 'request_id'} & set(failure.selection)
+        if case in ('missing_file', 'missing_order', 'skip'):
+            assert (failure.outcome, failure.detail) == ('error', 'order_unknown')
+
+
+@pytest.mark.parametrize('case', ['timeout', 'offline', 'auth', 'identity', 'cancelled'])
+def test_final_cloud_check_retains_safe_reason_without_second_job(proved, case):
+    from bobbi_core.preparation_client import VerificationFailed
+    _pair(proved, (1, 12), (1, 13))
+    proved.status['result'].clear()
+    proved.current.update(_continuation_direction=1, _continuation_final=True)
+    calls = []
+    def resolve(*args, **options):
+        calls.append(options)
+        if case == 'timeout':
+            raise TimeoutError('private address')
+        if case == 'offline':
+            raise ConnectionError('private address')
+        if case == 'cancelled':
+            return None
+        raise VerificationFailed('auth_required' if case == 'auth' else 'identity')
+    proved.session.resolve_entry = resolve
+    result = bt_continuity.choose_next(proved.current, proved.index, lambda: bool(calls) and case == 'cancelled',
+                                       session=proved.session, fresh=True)
+    assert result is None and len(calls) == 1
+    failure = proved.current['_continuation_result']
+    assert failure.outcome == {'timeout': 'offline', 'identity': 'error'}.get(case, case)
+    assert 'private' not in repr(failure)
+
+
+def test_explicit_next_does_not_inherit_legacy_arithmetic(proved):
+    first, _ = _pair(proved, (1, 12), (1, 13))
+    first.pop('following')
+    proved.proof.pop('following')
+    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    manual = dict(proved.current, _continuation_direction=1)
+    assert bt_continuity.choose_next(manual, proved.index, session=proved.session) is None
+    assert manual['_continuation_result'].detail == 'order_unknown'
+
+
 @pytest.mark.parametrize('change', ['hidden', 'legacy-special', 'missing-first', 'ended', 'bad-order',
     'disagree', 'wrong-episode', 'once', 'sole', 'account', 'duplicate', 'foreign-version', 'same-file'])
 def test_no_fabricated_adjacency_or_automatic_version_switch(proved, monkeypatch, change):

@@ -4,7 +4,7 @@ import re
 
 from lib.cinema import _shared
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
-from bobbi_core.prepared_continuity import different_file, episode_step, position
+from bobbi_core.prepared_continuity import different_file, episode_step, failed_step, position
 from bobbi_core.video_context import checked_video
 from .direct_continuity import is_catalog_source
 
@@ -66,7 +66,10 @@ def _service_proof(data, cancelled, session):
     if not isinstance(request, str) or not re.fullmatch('[0-9a-f]{32}', request):
         return None
     account = session.capture_account(data, allow_capture=False)
-    status = session.call('status', {'request_id': request}, expected_account=account)
+    query = {'request_id': request}
+    if data.get('_continuation_direction') == -1:
+        query['previous'] = True
+    status = session.call('status', query, expected_account=account)
     if (cancelled() or status.get('request_id') != request
             or status.get('state') != 'accepted'):
         return None
@@ -99,8 +102,8 @@ def _match_local_video(data, index):
     return True
 
 
-def _bt_data(data, proof, target, *, same_pack_only):
-    row = proof.get('next') if proof else None
+def _bt_data(data, proof, target, *, same_pack_only, reverse):
+    row = proof.get('previous' if reverse else 'next') if proof else None
     if not isinstance(row, dict):
         return None
     anchor, context = checked_video(proof['anchor']), checked_video(row['video_context'])
@@ -109,18 +112,19 @@ def _bt_data(data, proof, target, *, same_pack_only):
     selected = context['selected']
     if (context['media_id'] != next_id or row.get('account') != proof['account']
             or not different_file(anchor['selected'], selected)
-            or same_pack_only and anchor['selected']['source_info_hash'] != selected['source_info_hash']):
+            or (same_pack_only or reverse) and anchor['selected']['source_info_hash'] != selected['source_info_hash']):
         return None
     same = anchor['release_key'] == context['release_key']
     if not same and target[0] == int(tv['season']) and target[0] > 0:
         from pathlib import PurePosixPath
         from bobbi_core.episode_revision import compatible_pair
-        same = compatible_pair(PurePosixPath(anchor['selected']['torrent_path']).name,
-            PurePosixPath(context['selected']['torrent_path']).name, int(tv['season']), int(tv['episode']),
-            anchor['release_key'], context['release_key'])
+        first, second = (context, anchor) if reverse else (anchor, context)
+        same = compatible_pair(PurePosixPath(first['selected']['torrent_path']).name,
+            PurePosixPath(second['selected']['torrent_path']).name, int(tv['season']),
+            target[1] if reverse else int(tv['episode']), first['release_key'], second['release_key'])
         if not same:
             from bobbi_core.pack_media_equivalence import web_successor
-            same = web_successor(anchor, context)
+            same = web_successor(first, second)
     if not same:
         return None
     if selected['torrent_file_id'] < 1:
@@ -138,44 +142,58 @@ def _bt_data(data, proof, target, *, same_pack_only):
 
 def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budget=1.0, *, session=None,
                 same_pack_only=False):
-    """One request-bound order for both transports, with a fresh EOF recheck."""
-    if (not applies(current) or current.get('file_evidence') in PLAY_ONCE_EVIDENCE
-            or not position(current) or cancelled()):
-        return None
+    """One request-bound order for both transports, with a fresh final check."""
+    current.pop('_continuation_result', None)
+    current.pop('_continuation_order', None)
+    point = position(current)
+    if cancelled():
+        return failed_step(current, 'cancelled')
+    if not applies(current) or current.get('file_evidence') in PLAY_ONCE_EVIDENCE or not point:
+        return failed_step(current, 'identity')
     data = deepcopy(current)
     proof = None
+    reason = 'unavailable'
     try:
         proof = _service_proof(data, cancelled, session)
         if proof:
             data['prepared_version_key'] = proof['anchor']['release_key']
-    except (AttributeError, OSError, ValueError, KeyError, TypeError, RuntimeError):
+    except OSError:
+        reason = 'offline'
+    except (AttributeError, ValueError, KeyError, TypeError, RuntimeError):
         pass  # A qualified cloud anchor can stand on its own.
     if cancelled():
-        return None
+        return failed_step(current, 'cancelled')
     from .continuity import next_cloud_data, specials_visible
     try:
         if not proof and data.get('resolved_backend') == 'local_torrserver' and not _match_local_video(data, index):
-            return None
+            return failed_step(current, reason)
         step = episode_step(data, index, proof=proof, same_pack_only=same_pack_only)
         if not step:
-            return None
+            return failed_step(current, reason)
         if step.order is not None:
             # The resident reads this result from its private worker copy only.
             # Playback IPC and source-picker submissions never supply an order.
             current['_continuation_order'] = step.order
-        if (not step.target or step.ambiguous or (step.target[0] == 0 and not specials_visible())):
-            return None
+        reverse = data.get('_continuation_direction') == -1
+        if not step.target:
+            if reverse and point[1:] == (1, 1):
+                return failed_step(current, 'first_episode')
+            return failed_step(current, 'confirmed_end' if step.order == [] else 'order_unknown')
+        if step.target[0] == 0 and not specials_visible():
+            return failed_step(current, 'special_hidden')
+        if step.ambiguous:
+            return failed_step(current, 'ambiguous', step.target)
         candidate = next_cloud_data(data, index, step=step)
     except (AttributeError, KeyError, TypeError, ValueError):
-        return None
+        return failed_step(current, 'identity')
     try:
-        bt = _bt_data(data, proof, step.target, same_pack_only=same_pack_only)
+        bt = _bt_data(data, proof, step.target, same_pack_only=same_pack_only, reverse=reverse)
     except (ValueError, KeyError, TypeError):
         bt = None
     if candidate and bt:
         cloud_hash = candidate['prepared_source_info_hash']
         if cloud_hash == bt['info_hash'] and candidate.get('video_context') != bt['video_context']:
-            return None  # Conflicting files in the same pack require a choice.
+            return failed_step(current, 'ambiguous', step.target)
         if bt['info_hash'] == proof['anchor']['selected']['source_info_hash'] and cloud_hash != bt['info_hash']:
             candidate = None  # A mirror must not displace the selected pack.
         elif cloud_hash != bt['info_hash']:
@@ -186,7 +204,10 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             candidate = None
         if bt and bt['video_context'] != expected:
             bt = None
+        if not (candidate or bt):
+            return failed_step(current, 'identity')
     if candidate and fresh and not cancelled():
+        from bobbi_core.preparation_client import VerificationFailed
         entries = [row for title in index.get('titles', []) for row in title.get('sources', [])
                    if row.get('key') == candidate.get('prepared_resource_id')]
         try:
@@ -202,18 +223,28 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
                 if resolved.get('_caption'):
                     candidate['_verified_caption'] = resolved['_caption']
         except TimeoutError:
-            # A pending cloud read does not justify replacing the selected
-            # episode. The final stock handoff must verify this file again.
+            # A short preliminary read may defer verification. A final read
+            # already spent its budget and must not open a second job.
+            if current.get('_continuation_final'):
+                return failed_step(current, 'cancelled' if cancelled() else 'timeout')
             candidate['_next_cloud_pending'] = True
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        except VerificationFailed as error:
+            reason = error.reason
+            candidate = None
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+            from bobbi_core.prepared_transport import verification_reason
+            reason = verification_reason(error)
             candidate = None
     if candidate:
         candidate.update(_next_recheck=True, _next_transport='115')
     else:
         candidate = bt
-    if (cancelled() or ((fresh or session is not None) and not account_is_current(data, session))
-            or (candidate and fresh and step.target[0] == 0 and not specials_visible())):
-        return None
+    if cancelled() or ((fresh or session is not None) and not account_is_current(data, session)):
+        return failed_step(current, 'cancelled')
+    if not candidate:
+        return failed_step(current, 'other_version' if step.other_version else reason, step.target)
+    if fresh and step.target[0] == 0 and not specials_visible():
+        return failed_step(current, 'special_hidden')
     return candidate
 
 

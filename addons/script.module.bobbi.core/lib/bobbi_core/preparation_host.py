@@ -286,8 +286,10 @@ class PreparationHost:
     def claim_next_magnet(self, parent, data):
         lease = self._playback_lease(data['_account'])
         return bool(lease and lease.valid() and lease.magnet and parent.account == lease.scope
-                    and parent.state == 'continued' and not parent.cancel.is_set()
-                    and lease.magnet.claim_next(parent.data, data, lease.playback_subtitles) and lease.valid())
+                    and parent.state in ('playing', 'continued') and not parent.cancel.is_set()
+                    and not parent.pending_stop
+                    and lease.magnet.claim_next(parent.data, data, lease.playback_subtitles,
+                                                playing=parent.state == 'playing') and lease.valid())
 
     def playback_subtitle(self, scope, key, deadline, cancelled):
         """Resident subtitle worker only. No URL or path comes from the caller."""
@@ -695,13 +697,15 @@ class Session:
                 selected = body if method == 'advance' else body['selected']
                 self.metadata_cache.pin(selected['source_info_hash'])
             return reply
-        if method == 'status' and isinstance(body, dict) and set(body) == {'request_id'}:
+        if method == 'status' and isinstance(body, dict) and set(body) in (
+                {'request_id'}, {'request_id', 'previous'}):
             import re
             identifier = body['request_id']
-            if not isinstance(identifier, str) or not re.fullmatch('[0-9a-f]{32}', identifier):
+            if (not isinstance(identifier, str) or not re.fullmatch('[0-9a-f]{32}', identifier)
+                    or ('previous' in body and body['previous'] is not True)):
                 raise ValueError('PREPARATION_REQUEST_ID')
             try:
-                return self.intake.status(identifier)
+                return self.intake.status(identifier, previous='previous' in body)
             except KeyError:
                 # Explicit negative receipt, unlike an IPC timeout/rejection.
                 return dict(request_id=identifier, state='absent')

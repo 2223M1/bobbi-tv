@@ -1,12 +1,12 @@
-"""Join a playing file to one successor in the account's qualified snapshot.
+"""Join a playing file to one neighbour in the account's qualified snapshot.
 
 The caller supplies an optional service receipt already bound to this request.
-Neither the playback payload nor an adjacent row can declare the episode order.
+Only a verified row's own first link can identify its immediate successor.
 """
 from dataclasses import dataclass
 import re
 
-from .episode_sequence import following
+from .episode_sequence import continuation_direction, following
 from .file_evidence import PLAY_ONCE_EVIDENCE
 from .source_candidates import _normalized_btih
 from .video_context import checked_video, digest
@@ -24,6 +24,25 @@ def position(data):
             return tmdb, season, episode
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def failed_step(current, reason, target=None):
+    """Only a worker's private input carries an outcome back to its owner."""
+    from .next_episode_summary import NextResolution
+    selection = None
+    if reason in ('first_episode', 'confirmed_end'):
+        outcome = 'confirmed_end'
+    elif reason in ('cancelled', 'auth_required'):
+        outcome = 'auth' if reason == 'auth_required' else 'cancelled'
+    elif reason in ('offline', 'timeout', 'cloud_dependency_not_ready'):
+        outcome = 'offline'
+    elif target and reason in ('ambiguous', 'other_version'):
+        outcome = 'needs_selection'
+        selection = dict(mode=current['mode'], ids=dict(tmdb_id=current['ids']['tmdb_id']),
+                         tv_data=dict(season=target[0], episode=target[1]))
+    else:
+        outcome = 'error'
+    current['_continuation_result'] = NextResolution(outcome, selection=selection, detail=reason)
 
 
 def same_version(current, candidate):
@@ -96,7 +115,7 @@ def different_file(first, second):
                 and first['torrent_path'] != second['torrent_path']))
 
 
-def _compatible(current, anchor, entry):
+def _compatible(current, anchor, entry, reverse):
     version = current.get('prepared_version_key')
     if entry.get('state') == 'qualified' and entry.get('prepared_version_key') == version:
         return True
@@ -104,7 +123,18 @@ def _compatible(current, anchor, entry):
         return False
     from .episode_revision import qualified_next
     from .pack_media_equivalence import compatible_next
+    if reverse:
+        anchor, entry = entry, anchor
     return qualified_next(anchor, entry) or compatible_next(anchor, entry)
+
+
+def _precedes(entry, season, episode, order):
+    # A row two positions back can also mention this episode. Require its first
+    # edge and check any overlap between the two independently verified windows.
+    if not entry.get('following') or entry['following'][0] != [season, episode]:
+        return False
+    incoming = following(entry['season'], entry['episode'], entry)
+    return len(incoming) == 1 or order is None or incoming[1:] == order[:1]
 
 
 @dataclass(frozen=True)
@@ -113,6 +143,7 @@ class EpisodeStep:
     target: tuple | None
     cloud: dict | None = None
     ambiguous: bool = False
+    other_version: bool = False
 
 
 def _legacy_step(current, index, rows, season, episode):
@@ -147,10 +178,11 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
             or current.get('_mounted_path') or current.get('_pan_file')):
         return None
     tmdb, season, episode = point
+    reverse = continuation_direction(current) < 0
     rows = [entry for title in index.get('titles', []) if title.get('kind') == 'tv'
             and str(title.get('tmdb_id')) == str(tmdb) for entry in title.get('sources', [])]
     if current.get('selection_policy') != 'exact':
-        return _legacy_step(current, index, rows, season, episode)
+        return None if '_continuation_direction' in current else _legacy_step(current, index, rows, season, episode)
     source = _normalized_btih(current.get('prepared_source_info_hash') or current.get('info_hash'))
     if not source or index.get('account_scope', current.get('_account')) != current.get('_account'):
         return None
@@ -163,24 +195,30 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
     if len(orders) == 2 and orders[0] != orders[1]:
         raise ValueError('Conflicting episode order')
     order = orders[0] if orders else None
-    targets = order if order is not None else following(season, episode)
-    if not targets:
-        return EpisodeStep(order, None)
-    target = tuple(targets[0])
-    next_id = 'tmdb:tv:{}:s{}:e{}'.format(tmdb, *target)
+    target = None
+    if not reverse:
+        if order is None and '_continuation_direction' in current:
+            return EpisodeStep(None, None)
+        targets = order if order is not None else following(season, episode)
+        if not targets:
+            return EpisodeStep(order, None)
+        target = tuple(targets[0])
     parent = (anchor['path'] if anchor else str(current.get('url', '')).removeprefix(index.get('mount_root', '')))
     parent = parent.rpartition('/')[0]
     selected = (proof['anchor'] if proof else (anchor or {}).get('video_context') or {}).get('selected')
-    eligible = []
+    eligible, alternatives = [], set()
     for entry in rows:
-        if (entry.get('season'), entry.get('episode')) != target:
+        pair = entry.get('season'), entry.get('episode')
+        if not reverse and pair != target:
             continue
         same_pack = entry.get('prepared_source_info_hash') == source
         # An exceptionally crowded snapshot may contain only the selected
         # packs. It cannot establish uniqueness among unlisted alternatives.
         if (same_pack_only or index.get('same_pack_only')) and not same_pack:
             continue
-        if not _qualified(entry, next_id, index.get('account')):
+        if reverse and not _precedes(entry, season, episode, order):
+            continue
+        if not _qualified(entry, 'tmdb:tv:{}:s{}:e{}'.format(tmdb, *pair), index.get('account')):
             continue
         if entry.get('video_context') and not selected:
             continue
@@ -190,12 +228,26 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
         if entry['key'] == current.get('prepared_resource_id') or (
                 anchor and any(anchor.get(k) and anchor[k] == entry.get(k) for k in ('key', 'path', 'prepared_file_id'))):
             continue
-        if _compatible(current, anchor, entry):
+        if _compatible(current, anchor, entry, reverse):
             rank = (not same_pack, entry.get('prepared_version_key') != current.get('prepared_version_key'),
                     entry['path'].rpartition('/')[0] != parent)
             eligible.append((rank, entry))
+        else:
+            alternatives.add(pair)
+    if reverse:
+        positions = {(row['season'], row['episode']) for _, row in eligible}
+        previous = proof and proof.get('previous')
+        if previous:
+            if not _precedes(previous, season, episode, order):
+                raise ValueError('Conflicting previous episode')
+            positions.add((previous['season'], previous['episode']))
+        order = None  # Never publish a backward lookup as an autoplay window.
+        positions = positions or alternatives
+        if len(positions) > 1:
+            return EpisodeStep(None, None, ambiguous=True)
+        target = next(iter(positions), None)
     if not eligible:
-        return EpisodeStep(order, target)
+        return EpisodeStep(order, target, other_version=bool(alternatives))
     best = min(rank for rank, _ in eligible)
     candidates = [entry for rank, entry in eligible if rank == best]
     return (EpisodeStep(order, target, candidates[0]) if len(candidates) == 1

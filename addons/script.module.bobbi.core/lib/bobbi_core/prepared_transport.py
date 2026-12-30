@@ -5,6 +5,21 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 
+def verification_reason(error):
+    """Keep a bounded read failure across the worker boundary, never provider text."""
+    if isinstance(error, OSError):
+        return 'offline'
+    if not isinstance(error, RuntimeError):
+        return 'unavailable'
+    from .cd2 import CD2Error
+    if isinstance(error, CD2Error):
+        if error.status in ('16', 'http-401', 'login-rejected'):
+            return 'auth_required'
+        if error.status in ('4', '14', 'http-408', 'http-502', 'http-503', 'http-504'):
+            return 'offline'
+    return 'unavailable'
+
+
 def checked_url(value, endpoint=None):
     if not isinstance(value, str) or len(value) > 16384 or any(ord(c) < 32 for c in value) or '\\' in value:
         raise ValueError('PREPARED_PLAYBACK_ADDRESS')

@@ -84,6 +84,7 @@ class ResolveLane:
         now = self.clock()
         if self.future is not None and self.future.done():
             record = self.records[self.active]
+            reason = None
             try:
                 # The resolver owns the proof contract (mounted True or an
                 # exact portable address), including rejection of other values.
@@ -91,9 +92,13 @@ class ResolveLane:
                 verified = self.future.result()
                 if now >= record['expires'] or not allow_submit:
                     verified = False
-            except Exception:
+            except Exception as error:
+                from .prepared_transport import verification_reason
+                reason = verification_reason(error)
                 verified = False
             result = self._finish(record['plan'], verified)
+            if reason and reason != 'unavailable' and result.get('state') == 'unavailable':
+                result.setdefault('reason', reason)
             expires = now + 2
             if result.get('state') == 'ready' and result.get('qualification'):
                 # A lost reply can be polled for the full original verification
