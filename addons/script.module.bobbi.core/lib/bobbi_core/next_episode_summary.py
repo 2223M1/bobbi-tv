@@ -27,6 +27,7 @@ REASONS = {
     'SEQUENCE_COMPLETE',
     'SOURCE_OFFLINE',
     'AUTH_REQUIRED',
+    'ACCESS_DENIED',
     'SCAN_LIMIT_REACHED',
 }
 FIELDS = {'schema', 'state', 'reason_code', 'current_media_ref', 'next_media_ref', 'release_family_ref'}
@@ -170,7 +171,8 @@ def project(current, candidate=None, *, preparing=False, failed=False, selection
             result.update(state='complete', reason_code='SEQUENCE_COMPLETE')
             return result
         if kind == 'auth':
-            result.update(state='auth_required', reason_code='AUTH_REQUIRED')
+            code = 'ACCESS_DENIED' if resolution.detail == 'PAN_SERVER_FORBIDDEN' else 'AUTH_REQUIRED'
+            result.update(state='auth_required', reason_code=code)
             return result
         if kind == 'offline':
             result.update(state='offline', reason_code='SOURCE_OFFLINE')
@@ -247,6 +249,8 @@ def label(summary, *, english=False):
         'auth_required': ('下一集需要重新登录', 'Sign in to continue'),
     }
     text = labels[value['state']][english]
+    if value['reason_code'] == 'ACCESS_DENIED':
+        text = ('下一集没有播放权限', 'Next episode restricted')[english]
     if summary.get('card') and value['reason_code'] == 'FINAL_CHECK_REQUIRED':
         text = ('片尾核对下一集', 'Up next if verified')[english]
     if summary.get('choice') == 'stop':

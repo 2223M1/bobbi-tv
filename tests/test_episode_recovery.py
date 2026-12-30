@@ -38,6 +38,7 @@ def failures(e, result):
 
 @pytest.mark.parametrize('outcome,detail,label', [
     ('auth', 'auth_required', '检查连接'),
+    ('auth', 'PAN_SERVER_FORBIDDEN', '检查账号'),
     ('error', 'order_unknown', '查看分集'),
     ('confirmed_end', 'confirmed_end', '查看分集'),
     ('offline', 'timeout', '重试'),
@@ -68,6 +69,9 @@ def test_failed_button_preserves_the_current_file_and_executes_the_advertised_ac
         assert calls == [1] and len(e.state.opened) == 1 and e.state.playing
         if label == '检查连接':
             assert e.view.actions[-1] == 'RunScript(script.bobbi.setup,accounts,cloud)'
+        elif label == '检查账号':
+            assert '权限' in e.props[K.NEXT_LABEL] and '登录' not in e.props[K.NEXT_LABEL]
+            assert e.view.actions[-1] == 'RunScript(script.bobbi.setup,accounts,servers)'
         else:
             target = e.view.actions[-1].split('"')[1]
             query = parse_qs(urlsplit(target).query)
