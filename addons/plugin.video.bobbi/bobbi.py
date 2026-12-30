@@ -154,12 +154,14 @@ def _invoke():
             from lib.db.pickle_db import pickle_db
             pickle_db.resume(_bobbi.history)
             _bobbi.history = None
+        preview = None
         if len(sys.argv) > 2 and sys.argv[2].startswith(('?action=am6b_streaming_catalog&', '?action=search_item&api=tmdb&mode=anime&')):
-            from lib.public_page import serve
-            if serve(sys.argv):
+            from lib.public_page import capture, serve
+            preview = capture(sys.argv)
+            if preview and serve(preview, int(sys.argv[1])):
                 return
         from lib.router import addon_router
-        addon_router(prepare_catalog=prepare_catalog)
+        addon_router(prepare_catalog=prepare_catalog, preview=preview)
     finally:
         if _workers() - workers:
             _bobbi.pending = imports, path, workers

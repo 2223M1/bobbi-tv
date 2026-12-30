@@ -559,6 +559,44 @@ def public_page(host):
     assert 'Bobbi.PublicPage' not in host.directory
 
 
+def cancelled_public_miss(host):
+    """The Monitor that sees AbortNotify owns the rest of this invocation."""
+    xbmc, gui = sys.modules['xbmc'], sys.modules['xbmcgui']
+    xbmc.ISO_639_1 = 0
+    host.home['Bobbi.Public.Visit'] = 'same'
+    window = gui.Window
+    monitors = []
+
+    def monitor():
+        state = SimpleNamespace(stopped=False)
+        monitors.append(state)
+        return SimpleNamespace(abortRequested=lambda: state.stopped)
+
+    def native_window(handle):
+        panel = window(handle)
+        read = panel.getProperty
+
+        def get(key):
+            if key.startswith(point):
+                if change_profile:
+                    host.profile = 'B'
+                else:
+                    monitors[0].stopped = True
+            return read(key)
+
+        panel.getProperty = get
+        return panel
+
+    gui.Window, xbmc.Monitor = native_window, monitor
+    for point in ('Bobbi.Public.Wall.', 'Bobbi.Rail.Revision.'):
+        for change_profile in (False, True):
+            host.profile = 'A'
+            monitors.clear()
+            assert not host.invoke(WALL)
+            assert len(monitors) == 1 and len(host.ended) == 1
+            assert host.ended[0]['succeeded'] is False and 'Bobbi.FirstCard' not in host.directory
+
+
 def first_source(host):
     gui = sys.modules['xbmcgui']
     picks = iter(['cancel', 'paste', 'switched', 'broken'])
@@ -635,7 +673,8 @@ def empty_timeline(host):
     assert sum('action=bobbi_refresh_resume' in command for command in host.commands) == 1
 
 
-SCENARIOS = (pages, first_source, empty_timeline, public_boot, public_page, accounts, exits, workers, installation, pressure, search_imports, repeated)
+SCENARIOS = (pages, first_source, empty_timeline, public_boot, public_page, cancelled_public_miss,
+             accounts, exits, workers, installation, pressure, search_imports, repeated)
 
 if __name__ == '__main__':
     for name in ('TMDB_LANGUAGE', 'TMDB_API_KEY', 'TMDB_SESSION_ID'):

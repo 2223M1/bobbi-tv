@@ -73,9 +73,9 @@ class Page:
         from bobbi_platform.paths import ProfileBinding
         self.key, self.content, self.label, self.next = page
         self.shelf = shelf
+        self.monitor = monitor or xbmc.Monitor()
         self.window = xbmcgui.Window(10000)
         self.binding = ProfileBinding()
-        self.monitor = monitor or xbmc.Monitor()
         import hashlib
         self.profile = hashlib.sha256(os.fsencode(self.binding.root_name())).hexdigest()
         self.slot = Keys.PUBLIC_PREFIX + self.key
@@ -164,28 +164,27 @@ def capture(argv):
         page = Page(spec, bool(params))
         if argv[2] != '?' + query and params != f'{page.key}&revision={page.stamp[2]}':
             return
-        if page.current():
-            return page
+        # A revoked invocation must still end its directory. It cannot fall
+        # through to a second profile or a Monitor created after AbortNotify.
+        return page
     except _MISS:
         return
 
 
-def serve(argv):
-    """Only a fully rebuilt, current page may replace a normal invocation."""
-    page = capture(argv)
-    if not page:
-        return False
-    try:
-        rows = page.rows()
-    except _MISS:
-        return False
-    if not rows:
-        return False
+def serve(page, handle):
+    """On a genuine miss the normal route keeps this page and its original visit."""
     from lib.utils.kodi.directory_focus import delivery, finish_results
     import xbmcplugin
-    handle = int(argv[1])
+    rows = None
+    if page.current():
+        try:
+            rows = page.rows()
+        except _MISS:
+            pass
+        if not rows and page.current():
+            return False
     listing = delivery(xbmcplugin, handle, page.current, page.monitor.abortRequested, probe=not page.shelf)
-    if not listing.cancelled(boundary=True):
+    if rows and not listing.cancelled(boundary=True):
         xbmcplugin.setContent(handle, page.content)
         xbmcplugin.setPluginCategory(handle, page.label)
         xbmcplugin.setProperty(handle, 'Bobbi.PublicPage', 'warm')

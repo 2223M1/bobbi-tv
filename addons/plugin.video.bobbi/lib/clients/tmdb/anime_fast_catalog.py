@@ -714,18 +714,20 @@ def _add_next_item(directory_items, action, page, label="下一页", **params):
 
 
 @contextlib.contextmanager
-def _foreground(*, rail=False):
+def _foreground(*, rail=False, preview=None):
     from bobbi_platform.paths import ProfileBinding
 
     handle = _plugin_handle()
     try:
-        binding = ProfileBinding()
+        binding = preview.binding if preview else ProfileBinding()
     except (OSError, RuntimeError, ValueError):
         listing = _delivery(xbmcplugin, handle, lambda: False, lambda: True)
         listing.finish()
         yield listing
         return
-    listing = _delivery(xbmcplugin, handle, binding.is_current, _search_cancelled(), probe=not rail)
+    current = preview.current if preview else binding.is_current
+    stopped = preview.monitor.abortRequested if preview else _search_cancelled()
+    listing = _delivery(xbmcplugin, handle, current, stopped, probe=not rail)
     try:
         with cache_profile(binding):
             yield listing
@@ -846,7 +848,7 @@ def _render_anime(listing, localized, mode, label, **options):
                       "movies" if mode == "movies" else "tvshows", listing=listing, **options)
 
 
-def handle_am6b_anime_catalog(params, next_page=False):
+def handle_am6b_anime_catalog(params, next_page=False, *, preview=None):
     category = params.get("category", "")
     contract = AM6B_FAST_CATALOGS.get(category)
     if not contract or (params.get("submode") or contract[0]) != contract[0]:
@@ -854,11 +856,9 @@ def handle_am6b_anime_catalog(params, next_page=False):
     mode, label = contract
     page = _positive_int(params.get("page"), 1) + int(next_page)
     rail = params.get('rail', '')
-    with _foreground(rail=rail) as listing:
+    with _foreground(rail=rail, preview=preview) as listing:
         if listing.cancelled():
             return True
-        from lib.public_page import capture
-        preview = capture(sys.argv)
         localized = _localized_catalogs(category, mode, page, schedule_hydration=False,
                                         cancelled=listing.cancelled)
         if listing.cancelled():
@@ -870,7 +870,7 @@ def handle_am6b_anime_catalog(params, next_page=False):
     return True
 
 
-def handle_am6b_streaming_catalog(params, next_page=False):
+def handle_am6b_streaming_catalog(params, next_page=False, *, preview=None):
     section = str(params.get("section") or "").lower()
     contract = AM6B_STREAMING_CATALOGS.get(section)
     if not contract:
@@ -878,11 +878,9 @@ def handle_am6b_streaming_catalog(params, next_page=False):
     mode, _path, label = contract
     page = _positive_int(params.get("page"), 1) + int(next_page)
     rail = params.get('rail', '')
-    with _foreground(rail=rail) as listing:
+    with _foreground(rail=rail, preview=preview) as listing:
         if listing.cancelled():
             return True
-        from lib.public_page import capture
-        preview = capture(sys.argv)
         from bobbi_core.metadata_transport import request_budget
         with request_budget(float('inf'), cancelled=listing.cancelled, quiet=True):
             data = _safe_fetch(section + " catalog", lambda: _load_streaming_page("catalog", section, page))

@@ -109,11 +109,11 @@ def _is_am6b_anime_catalog_action(action, params):
     )
 
 
-def _route_am6b_anime_catalog(action, params):
+def _route_am6b_anime_catalog(action, params, preview):
     """Route the locked anime catalogs without importing all navigation clients."""
     from lib.clients.tmdb.anime_fast_catalog import handle_am6b_anime_catalog
 
-    return handle_am6b_anime_catalog(params, next_page=action == "next_page_anime")
+    return handle_am6b_anime_catalog(params, next_page=action == "next_page_anime", preview=preview)
 
 
 def _custom_tmdb_year_or_genres(action, params):
@@ -160,7 +160,7 @@ def _resolve_callable(module_name, attr_path):
     return target
 
 
-def _invoke_spec(spec, action, params):
+def _invoke_spec(spec, action, params, preview=None):
     def _call():
         if spec.custom is not None:
             return spec.custom(action, params)
@@ -168,6 +168,8 @@ def _invoke_spec(spec, action, params):
         if not attr_path:
             return None
         fn = _resolve_callable(spec.module, attr_path)
+        if preview is not None:
+            return fn(params, preview=preview)
         return fn(params) if spec.pass_params else fn()
 
     if spec.completion == "end_directory_finally":
@@ -539,7 +541,7 @@ def _index_routes(specs):
 ROUTE_BY_ACTION = _index_routes(ROUTE_SPECS)
 
 
-def addon_router(*, prepare_catalog=None):
+def addon_router(*, prepare_catalog=None, preview=None):
     param_string = sys.argv[2][1:] if len(sys.argv) > 2 and sys.argv[2] else ""
     params = dict(parse.parse_qsl(param_string))
     action = params.get("action", "")
@@ -557,8 +559,8 @@ def addon_router(*, prepare_catalog=None):
     if prepare_catalog is not None and not spec.bypass_prepare_catalog:
         prepare_catalog()
     if _is_am6b_anime_catalog_action(action, params):
-        return _route_am6b_anime_catalog(action, params)
+        return _route_am6b_anime_catalog(action, params, preview)
     if spec.ensure_tmdb:
         from lib.utils.tmdb_init import ensure_tmdb_init
         ensure_tmdb_init()
-    return _invoke_spec(spec, action, params)
+    return _invoke_spec(spec, action, params, preview)
