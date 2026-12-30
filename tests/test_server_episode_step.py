@@ -61,7 +61,7 @@ def series(tmp_path, monkeypatch, request):
             request_id='d' * 32, host_call=gateway, **({'pick_version': pick} if pick else {}))
 
     return SimpleNamespace(rows=rows, client=client, directory=directory, current=current,
-                           resolve=resolve, opened=opened)
+                           resolve=resolve, opened=opened, gateway=gateway)
 
 
 @pytest.mark.parametrize('series', ('emby', 'jellyfin', 'plex'), indirect=True)
@@ -442,3 +442,29 @@ def test_emby_alias_must_be_a_confirmed_unique_pair(series, issue):
         a['MediaSources'][0]['ItemId'] = 'B'
     assert series.resolve(data, pick=lambda _: 1).outcome != 'candidate'
     assert not series.opened
+
+
+@pytest.mark.parametrize('start', [0, 1])
+@pytest.mark.parametrize('direction', [-1, 1])
+def test_osd_version_then_round_trip_returns_to_the_selected_emby_item(series, tmp_path, start, direction):
+    from bobbi_platform.osd_versions import prepare_version
+    detail = emby_editions(series)[start]
+    original = series.current()
+    chosen = detail['MediaSources'][start]
+    original['_owned_source'].update(item_id=detail['Id'], media_source_id=chosen['Id'])
+    original['_owned_next'] = owned_playback.episode_spec(tmp_path, detail, chosen)
+    original['_osd'] = dict(versions=2)
+    host = SimpleNamespace(root=tmp_path, dispatch=lambda action, body: series.gateway(action, body, 24),
+                           source_streams=None)
+    switched = prepare_version(host, original, 0, SimpleNamespace(select=lambda *_: 0), lambda: True)
+    expected = detail['MediaSources'][1 - start]
+    assert original['_owned_source']['item_id'] == detail['Id']
+    assert series.opened[0]['item_id'] == switched['_owned_source']['item_id'] == expected['ItemId']
+    assert switched['_owned_source']['media_source_id'] == expected['Id']
+    other = series.resolve(switched, direction).candidate
+    other.update(_continuation_owned_identity=owned_playback.next_selection_identity(switched),
+                 _continuation_owned_return=True)
+    restored = series.resolve(other, -direction, pick=lambda _: pytest.fail('known cut'))
+    assert restored.candidate['_owned_source']['item_id'] == expected['ItemId']
+    assert restored.candidate['_owned_source']['media_source_id'] == expected['Id']
+    assert len(series.opened) == 3

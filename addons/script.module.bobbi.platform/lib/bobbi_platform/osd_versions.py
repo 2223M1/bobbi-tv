@@ -42,7 +42,7 @@ class _GatewayRequest:
 def prepare_version(host, data, seconds, dialog, require_current):
     """Worker only. Return a fresh candidate, or None on Back, without retiring the owner."""
     from .emby_dynamic import _fmt_clock, _t, version_labels
-    from .emby_session import _load_emby_client
+    from .emby_session import _load_emby_client, checked_episode_version
     from .emby_version_resume import load
     from .owned_playback import validate_owned_source_meta
     from .server_online import initial_progress, protocol
@@ -81,6 +81,9 @@ def prepare_version(host, data, seconds, dialog, require_current):
     index = choices[pick]
     media = versions[index]
     require_current()
+    if old['provider'] == 'emby' and detail.get('Type') == 'Episode':
+        detail = checked_episode_version(client, detail, media, old)
+        require_current()
 
     def call(action, body, timeout=24):
         require_current()
@@ -93,15 +96,15 @@ def prepare_version(host, data, seconds, dialog, require_current):
     try:
         result = gateway(
             request, dialog, host.root, source_id=old['source_id'], generation=old['source_generation'],
-            server_id=old['server_id'], user_id=old['user_id'], item_id=old['item_id'],
+            server_id=old['server_id'], user_id=old['user_id'], item_id=detail['Id'],
             media_source_id=ids[index], require_current=require_current, open_session=True)
         if not result:
             return None
         url = local_media_url(result)
         require_current()
-        identity = {key: old[key] for key in ('provider', 'source_id', 'source_generation', 'server_id', 'user_id', 'item_id')}
+        identity = {key: old[key] for key in ('provider', 'source_id', 'source_generation', 'server_id', 'user_id')}
         meta = validate_owned_source_meta(dict(
-            identity, media_source_id=ids[index], **initial_progress(detail),
+            identity, item_id=detail['Id'], media_source_id=ids[index], **initial_progress(detail),
             play_session_id=result.get('play_session_id', ''),
             identity_mode=result.get('identity_mode', ''), content_fingerprint=result.get('content_fingerprint', ''),
             handoff_monotonic=f'{time.monotonic():.3f}'))
