@@ -211,6 +211,55 @@ def test_bt_status_takes_the_same_real_special_before_any_cloud_publication(
     assert result['video_context']['media_id'] == 'tmdb:tv:34121:s0:e1'
 
 
+@pytest.mark.parametrize('replaced', [False, True])
+def test_explicit_other_release_rechecks_only_its_own_115_member(product, tmp_path, replaced):
+    from bobbi_core.prepared_index import document
+    from lib.utils.player import bt_continuity
+    with Ledger(tmp_path / 'versions.sqlite') as ledger:
+        queue = PreparationQueue(ledger)
+        original, _, _ = _completed_pack(queue, 0)
+        alternative, directory, files = _completed_pack(queue, 1)
+        account = ACCOUNT['account_id']
+        view = document(queue, account, ACCOUNT)
+        rows = view['titles'][0]['sources']
+        entries = {(r['season'], r['episode']): r for r in rows if r['prepared_source_info_hash'] == original}
+        first = entries[1, 12]
+        rows.remove(entries[1, 13])
+        current = dict(request_id='a' * 32, mode='anime', ids={'tmdb_id': 34121}, title='Series',
+                       selection_policy='exact', tv_data=dict(season=1, episode=12), _account=ACCOUNT,
+                       prepared_resource_id=first['key'], prepared_source_info_hash=original,
+                       prepared_version_key=first['prepared_version_key'], video_context=first['video_context'],
+                       _continuation_direction=1, _continuation_final=True, subtitles_path=['/old.ass'])
+        reads = []
+        provider = SimpleNamespace(account_scope=lambda: account, identified_files=lambda _: directory.values())
+        resolver = PreparedResolver(queue, account, provider)
+        def call(action, message, **kwargs):
+            if action == 'account_status':
+                return dict(ACCOUNT)
+            if message['method'] == 'status':
+                return dict(state='absent', component=descriptor())
+            assert message['method'] == 'resolve'
+            plan = resolver.plan(message['body'])
+            reads.append(plan['file']['file_id'])
+            return dict(resolver.finish(plan, resolver.perform(plan)), component=descriptor())
+        session = PreparedSession(tmp_path, call, ACCOUNT, lambda: True)
+        target = directory[files[12]['id']]
+        before = target['file_id']
+        def pick(labels):
+            assert not reads and len(labels) == 1 and 'S01E13' in labels[0]
+            if replaced:
+                target['file_id'] = 'replacement'
+            return 0
+        result = bt_continuity.choose_next(current, view, fresh=True, session=session, pick_version=pick)
+        assert reads == [before] and ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 2
+        if replaced:
+            assert result is None
+        else:
+            assert result['prepared_source_info_hash'] == alternative and result['_next_cloud_verified']
+            assert result['url'] == MOUNT_ROOT + target['path'] and not result['subtitles_path']
+            assert result['_torrent']['file'] == files[12]
+
+
 @pytest.mark.parametrize('damage', ['none', 'order', 'table', 'request', 'missing', 'version'])
 def test_bt_back_requires_an_admitted_predecessor_in_the_same_file_table(product, tmp_path, damage):
     from lib.utils.player import bt_continuity

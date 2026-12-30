@@ -143,7 +143,7 @@ class EpisodeStep:
     target: tuple | None
     cloud: dict | None = None
     ambiguous: bool = False
-    other_version: bool = False
+    choices: tuple = ()  # Qualified rows for one coordinate, local to this read.
 
 
 def _legacy_step(current, index, rows, season, episode):
@@ -206,7 +206,7 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
     parent = (anchor['path'] if anchor else str(current.get('url', '')).removeprefix(index.get('mount_root', '')))
     parent = parent.rpartition('/')[0]
     selected = (proof['anchor'] if proof else (anchor or {}).get('video_context') or {}).get('selected')
-    eligible, alternatives = [], set()
+    eligible, alternatives = [], []
     for entry in rows:
         pair = entry.get('season'), entry.get('episode')
         if not reverse and pair != target:
@@ -223,6 +223,7 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
         if entry.get('video_context') and not selected:
             continue
         if selected and (not entry.get('video_context') or not entry.get('prepared_qualification')
+                         or not entry.get('prepared_file_id')
                          or not different_file(selected, entry['video_context']['selected'])):
             continue
         if entry['key'] == current.get('prepared_resource_id') or (
@@ -233,7 +234,7 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
                     entry['path'].rpartition('/')[0] != parent)
             eligible.append((rank, entry))
         else:
-            alternatives.add(pair)
+            alternatives.append(entry)
     if reverse:
         positions = {(row['season'], row['episode']) for _, row in eligible}
         previous = proof and proof.get('previous')
@@ -242,13 +243,13 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
                 raise ValueError('Conflicting previous episode')
             positions.add((previous['season'], previous['episode']))
         order = None  # Never publish a backward lookup as an autoplay window.
-        positions = positions or alternatives
+        positions = positions or {(row['season'], row['episode']) for row in alternatives}
         if len(positions) > 1:
             return EpisodeStep(None, None, ambiguous=True)
         target = next(iter(positions), None)
-    if not eligible:
-        return EpisodeStep(order, target, other_version=bool(alternatives))
-    best = min(rank for rank, _ in eligible)
+    best = min((rank for rank, _ in eligible), default=None)
     candidates = [entry for rank, entry in eligible if rank == best]
-    return (EpisodeStep(order, target, candidates[0]) if len(candidates) == 1
-            else EpisodeStep(order, target, ambiguous=True))
+    if len(candidates) == 1:
+        return EpisodeStep(order, target, candidates[0])
+    choices = tuple(candidates) + tuple(row for row in alternatives if (row['season'], row['episode']) == target)
+    return EpisodeStep(order, target, ambiguous=bool(candidates), choices=choices)

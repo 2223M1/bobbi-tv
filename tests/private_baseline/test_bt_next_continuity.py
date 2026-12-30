@@ -327,6 +327,77 @@ def test_explicit_next_does_not_inherit_legacy_arithmetic(proved):
     assert manual['_continuation_result'].detail == 'order_unknown'
 
 
+@pytest.mark.parametrize('case', [
+    'other_version', 'back', 'tie', 'mixed', 'cancel', 'cancelled_during_pick', 'invalid_index',
+    'account', 'hidden', 'preview', 'automatic', 'same_release', 'bt', 'pinned', 'changed_file',
+])
+def test_manual_version_choice_is_one_scoped_file_read_without_identity_or_transport_fallback(proved, case):
+    first, next_row = _pair(proved, (1, 12), (1, 13))
+    rows = proved.index['titles'][0]['sources']
+    manual = proved.current
+    manual.update(_continuation_direction=-1 if case == 'back' else 1, _continuation_final=True)
+    if case not in ('bt', 'tie', 'changed_file'):
+        proved.status['result'].clear()
+    target = (1, 11 if case == 'back' else 13)
+    if case not in ('same_release', 'tie', 'mixed', 'changed_file'):
+        rows.remove(next_row)
+    if case == 'automatic':
+        manual.pop('_continuation_direction')
+    if case == 'preview':
+        manual.pop('_continuation_final')
+    if case == 'pinned':
+        manual['_continuation_video_context'] = next_row['video_context']
+    if case == 'hidden':
+        first['following'] = [[0, 1]]
+    version = 'b' if case in ('tie', 'changed_file') else 'e'
+    choices = [_episode(*target, n, version=version) for n in (5, 6)]
+    if case == 'mixed':
+        rows.append(_episode(*target, 4))
+        choices[-1] = _episode(*target, 6, source='d', version='a', directory='Other')
+    for row in choices:
+        row['title'] = 'private-name/token=private-token.1080p.HEVC.mkv'
+        row['following'] = [[1, 12]] if case == 'back' else [[1, 14]]
+    rows.extend(choices)
+    rows.extend([_episode(1, 14, 8), dict(_episode(*target, 9), state='checking')])
+    labels, reads, cancelled = [], [], [False]
+    def pick(items):
+        labels.extend(items)
+        if case == 'account':
+            proved.session.account_current = lambda _: False
+        if case == 'cancelled_during_pick':
+            cancelled[0] = True
+        return None if case == 'cancel' else True if case == 'invalid_index' else len(items) - 1
+    def resolve(data, index, entry, *args, **options):
+        reads.append(entry['key'])
+        return None if case == 'changed_file' else dict(entry, _caption=dict(mounted=True))
+    proved.session.resolve_entry = resolve
+    result = bt_continuity.choose_next(manual, proved.index, lambda: cancelled[0],
+        fresh=case != 'preview', session=proved.session, pick_version=pick)
+    if case in ('preview', 'automatic', 'same_release', 'bt', 'pinned', 'hidden'):
+        assert not labels
+        if case == 'same_release':
+            assert reads == [next_row['key']] and result['video_context'] == next_row['video_context']
+        elif case == 'bt':
+            assert not reads and result['_next_transport'] == 'bt'
+        else:
+            assert not result and not reads
+        return
+    assert len(labels) == {'tie': 3, 'changed_file': 3, 'mixed': 4}.get(case, 2)
+    assert all(isinstance(label, str) and 'private' not in label and '/' not in label for label in labels)
+    assert '1080p' in labels[-1] and f'S01E{target[1]:02}' in labels[-1]
+    if case in ('cancel', 'cancelled_during_pick', 'invalid_index', 'account'):
+        assert not result and not reads and manual['_continuation_result'].outcome == 'cancelled'
+        return
+    assert reads == [choices[-1]['key']]
+    if case == 'changed_file':
+        assert result is None  # The original BT tuple lost the viewer's explicit choice.
+    else:
+        assert result['_next_cloud_verified'] and result['_verified_caption'] == dict(mounted=True)
+        assert result['video_context'] == choices[-1]['video_context']
+        assert result['_next_transport'] == '115' and 'subtitles_path' in result
+        assert not result['subtitles_path'] and not result.get('_bt_next_selected')
+
+
 @pytest.mark.parametrize('change', ['hidden', 'legacy-special', 'missing-first', 'ended', 'bad-order',
     'disagree', 'wrong-episode', 'once', 'sole', 'account', 'duplicate', 'foreign-version', 'same-file'])
 def test_no_fabricated_adjacency_or_automatic_version_switch(proved, monkeypatch, change):

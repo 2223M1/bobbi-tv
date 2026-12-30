@@ -140,8 +140,17 @@ def _bt_data(data, proof, target, *, same_pack_only, reverse):
     return result
 
 
+def _version_labels(step):
+    """Only the episode, technical badges and size may leave the private snapshot."""
+    from bobbi_core.catalog_display import filename_specs, size_label
+    episode = 'S%02dE%02d' % step.target
+    return [' · '.join(filter(None, (str(number), episode, filename_specs(entry['title']),
+                                    size_label(entry['bytes']))))
+            for number, entry in enumerate(step.choices, 1)]
+
+
 def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budget=1.0, *, session=None,
-                same_pack_only=False):
+                same_pack_only=False, pick_version=None):
     """One request-bound order for both transports, with a fresh final check."""
     current.pop('_continuation_result', None)
     current.pop('_continuation_order', None)
@@ -181,15 +190,34 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             return failed_step(current, 'confirmed_end' if step.order == [] else 'order_unknown')
         if step.target[0] == 0 and not specials_visible():
             return failed_step(current, 'special_hidden')
-        if step.ambiguous:
-            return failed_step(current, 'ambiguous', step.target)
-        candidate = next_cloud_data(data, index, step=step)
     except (AttributeError, KeyError, TypeError, ValueError):
         return failed_step(current, 'identity')
     try:
         bt = _bt_data(data, proof, step.target, same_pack_only=same_pack_only, reverse=reverse)
     except (ValueError, KeyError, TypeError):
         bt = None
+    expected = data.get('_continuation_video_context')
+    if step.ambiguous or (step.choices and not bt):
+        if expected is not None:
+            return failed_step(current, 'identity')
+        if not (fresh and not same_pack_only and '_continuation_direction' in data
+                and data.get('_continuation_final') is True and callable(pick_version)):
+            return failed_step(current, 'ambiguous' if step.ambiguous else 'other_version', step.target)
+        if cancelled() or not account_is_current(data, session):
+            return failed_step(current, 'cancelled')
+        selected = pick_version(_version_labels(step))
+        if (type(selected) is not int or not 0 <= selected < len(step.choices)
+                or cancelled() or not account_is_current(data, session)):
+            return failed_step(current, 'cancelled')
+        if step.target[0] == 0 and not specials_visible():
+            return failed_step(current, 'special_hidden')
+        from dataclasses import replace
+        step = replace(step, cloud=step.choices[selected], ambiguous=False, choices=())
+        bt = None  # An explicit cloud file can never authorize the original BT sibling.
+    try:
+        candidate = next_cloud_data(data, index, step=step)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return failed_step(current, 'identity')
     if candidate and bt:
         cloud_hash = candidate['prepared_source_info_hash']
         if cloud_hash == bt['info_hash'] and candidate.get('video_context') != bt['video_context']:
@@ -198,7 +226,6 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             candidate = None  # A mirror must not displace the selected pack.
         elif cloud_hash != bt['info_hash']:
             bt = None  # A failed cloud recheck may only fall back to this very file.
-    expected = data.get('_continuation_video_context')
     if expected is not None:
         if candidate and candidate.get('video_context') != expected:
             candidate = None
@@ -242,7 +269,7 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
     if cancelled() or ((fresh or session is not None) and not account_is_current(data, session)):
         return failed_step(current, 'cancelled')
     if not candidate:
-        return failed_step(current, 'other_version' if step.other_version else reason, step.target)
+        return failed_step(current, reason, step.target)
     if fresh and step.target[0] == 0 and not specials_visible():
         return failed_step(current, 'special_hidden')
     return candidate
