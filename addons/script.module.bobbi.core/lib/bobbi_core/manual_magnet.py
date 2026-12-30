@@ -61,14 +61,14 @@ class ManualMagnet:
         self._lock, self._grant = Lock(), None
         self._pack = self._next = None
 
-    def claim(self, row, data):
+    def claim(self, row, data, subtitles):
         """The resident consumes the exact result once, without a provider call."""
         from .preparation_client import source_media
         with self._lock:
             grant = self._grant
             if not grant:
                 return False
-            intent, result, expires, pack = grant
+            intent, result, expires, capture = grant
             if (self.clock() >= expires or not authorize(row, intent, status=True)
                     or row['cancel'].is_set() or data.get('request_id') != intent['request_id']
                     or data.get('_account') != row['account'] or data.get('selection_policy') != 'exact'
@@ -84,7 +84,10 @@ class ManualMagnet:
             except (KeyError, TypeError, ValueError):
                 return False
             self._grant = None
+            pack = capture.get('pack')
             self._pack = (self._identity(data), pack) if pack else None
+            if capture['siblings']:
+                subtitles.remember_magnet(data, self.queue.account, capture['siblings'])
             return True
 
     @staticmethod
@@ -101,8 +104,9 @@ class ManualMagnet:
             return None
         identity, pack = anchor
         final = current.get('_continuation_final') is True
+        capture = {}
         result = successor(pack, identity[2], self.queue.destination, request, subtitles.provider_factory,
-                           subtitles.qualifier, cancelled, final=final)
+                           subtitles.qualifier, cancelled, final=final, capture=capture)
         if not result or cancelled():
             return None
         with self._lock:
@@ -110,16 +114,20 @@ class ManualMagnet:
                 return None
             if final:
                 media = dict(identity[2], season=result['season'], episode=result['episode'])
-                self._next = (request, result['info_hash'], media, result['filename'], result['size'],
-                              sha256(result['url'].encode()).digest())
+                target = (request, result['info_hash'], media, result['filename'], result['size'],
+                          sha256(result['url'].encode()).digest())
+                self._next = target, capture['siblings']
             return result
 
-    def claim_next(self, current, data):
+    def claim_next(self, current, data, subtitles):
         with self._lock:
             if (not self._pack or self._pack[0] != self._identity(current)
-                    or not self._next or self._next != self._identity(data)):
+                    or not self._next or self._next[0] != self._identity(data)):
                 return False
-            self._pack, self._next = (self._next, self._pack[1]), None
+            target, siblings = self._next
+            self._pack, self._next = (target, self._pack[1]), None
+            if siblings:
+                subtitles.remember_magnet(data, self.queue.account, siblings)
             return True
 
     def _transfer(self):
@@ -218,12 +226,12 @@ class ManualMagnet:
         if observation:
             media = body['media']
             catalog = self.catalog.lookup(media)
-            pack = {}
+            capture = {}
             result = resolve_file(provider, destination, observation, media, catalog, self.worker.qualifier,
-                                  cancelled, capture=pack)
+                                  cancelled, capture=capture)
             if cancelled() or not self.current(body) or provider.account_scope() != self.queue.account:
                 return dict(state='unavailable')
-            return dict(state='ready', pack=pack, **result)
+            return dict(state='ready', capture=capture, **result)
         rows = [r for r in provider.offline_tasks(destination) if r['info_hash'] == source]
         if not rows and may_submit and self.clock() < self.lookup_end:
             capacity = provider.space('/115open')
@@ -266,6 +274,6 @@ class ManualMagnet:
         elif result['state'] == 'ready':
             self.expires = min(self.expires, self.clock() + 10)
             with self._lock:
-                pack = result.pop('pack')
-                self._grant = (body, result, self.expires, pack)
+                capture = result.pop('capture')
+                self._grant = (body, result, self.expires, capture)
         self.reply = result

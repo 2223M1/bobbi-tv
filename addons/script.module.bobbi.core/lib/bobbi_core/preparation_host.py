@@ -257,7 +257,7 @@ class PreparationHost:
 
     def claim_magnet(self, row, data):
         lease = self._playback_lease(row['account'])
-        return bool(lease and lease.valid() and lease.magnet and lease.magnet.claim(row, data)
+        return bool(lease and lease.valid() and lease.magnet and lease.magnet.claim(row, data, lease.playback_subtitles)
                     and lease.valid() and not self.stop.is_set())
 
     def next_magnet(self, current, request, cancelled):
@@ -271,7 +271,7 @@ class PreparationHost:
         lease = self._playback_lease(data['_account'])
         return bool(lease and lease.valid() and lease.magnet and parent['account'] == lease.scope
                     and parent['state'] == 'continued' and not parent['cancel'].is_set()
-                    and lease.magnet.claim_next(parent['data'], data) and lease.valid())
+                    and lease.magnet.claim_next(parent['data'], data, lease.playback_subtitles) and lease.valid())
 
     def playback_subtitle(self, scope, key, deadline, cancelled):
         """Resident subtitle worker only. No URL or path comes from the caller."""

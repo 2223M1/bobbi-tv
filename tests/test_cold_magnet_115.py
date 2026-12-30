@@ -1,7 +1,8 @@
 """Public magnet selection through the stock owner and the real preparation ledger."""
 from copy import deepcopy
+from pathlib import Path
 import sys
-from threading import Event, Lock
+from threading import Event, Lock, get_ident
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
@@ -64,6 +65,9 @@ def cold(scene):
     host = scene.player.host
     bridge = PreparationHost.__new__(PreparationHost)
     bridge.stop, bridge.lock, bridge.state, bridge.lease = Event(), Lock(), 'RUNNING', service.lease
+    bridge.root = host.plugin_root
+    host.subtitle_root = bridge.root / 'subtitle-browser'
+    host.preparation.playback_subtitle = bridge.playback_subtitle
     host.preparation.claim_magnet = bridge.claim_magnet
     host.preparation.next_magnet = bridge.next_magnet
     host.preparation.claim_next_magnet = bridge.claim_next_magnet
@@ -694,3 +698,107 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     else:
         assert not picker.opened
     assert not cold.sent and not service.queue.due()
+
+
+def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_sibling(
+        scene, picker, cold, monkeypatch):
+    from bobbi_core.prepared_subtitles import PreparedSubtitles, magnet_lookup
+    from bobbi_platform import kodi
+    from lib.services import startup_tracks
+    from test_bobbi_torrent_adapter import Response
+    from test_prepared_cd2_subtitles import ASS
+    service, player = scene.service, scene.player
+    actor = player.session
+    reads, bodies, history, online, attached = [], {}, [], [], []
+    for video in cold.files[:]:
+        for script in ('tc', 'sc'):
+            key = video['file_id'] + '-' + script
+            name = video['name'][:-4] + '.' + script + '.ass'
+            bodies[key] = ASS.replace('English', key).encode('utf-16')
+            cold.files.append(dict(video, file_id=key, name=name, path=DEST + '/Series/' + name,
+                                   bytes=len(bodies[key])))
+
+    def get(url, **options):
+        key = url.rsplit('/', 1)[1]
+        reads.append((key, get_ident()))
+        raw = bodies[key]
+        response = Response(raw, status=206)
+        response.headers = {'Content-Range': f'bytes 0-{len(raw)-1}/{len(raw)}'}
+        return response
+
+    def factory():
+        session = SimpleNamespace(get=get, close=lambda: None)
+        return SimpleNamespace(**dict(vars(cold.provider), session=session))
+
+    def rpc(method, params):
+        if method == 'Player.GetActivePlayers':
+            return [dict(playerid=1, type='video')]
+        if method == 'Player.GetItem':
+            return dict(item=dict(file=data['url']))
+        assert method == 'Player.GetProperties'
+        return dict(subtitles=[], currentsubtitle={}, subtitleenabled=False)
+
+    reader = service.lease.playback_subtitles = PreparedSubtitles(factory, cold.qualifier)
+    monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
+    monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
+    monkeypatch.setattr(kodi, 'standard_handoff', picker.module.standard_handoff)
+    monkeypatch.setattr(kodi, 'rpc', rpc)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(notification=lambda *a, **k: None))
+    player.host.subtitle_candidates = lambda: online.append(True)
+    player.player = SimpleNamespace(isPlaying=lambda: False, isPlayingVideo=lambda: True, setSubtitles=attached.append,
+        getPlayingFile=lambda: data['url'], getPlayingItem=lambda: SimpleNamespace(getProperty=lambda _: request))
+    player.av_generation = player.stream_revision = 0
+    actor.history, actor.clock = history.append, cold.clock
+    actor.next_loader, actor.open_next = player.next_with_subtitle, player.open_next
+    actor.next_policy = lambda prefetch: not prefetch
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                             selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=dict(scene.intent['media'], episode=2),
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    for _ in range(2):
+        step = service.magnet.take()
+        service._complete('magnet', step, service.magnet.perform(step))
+    result = scene.client.magnet(intent, status=True)
+    assert result['state'] == 'ready' and not {'pack', 'capture', 'siblings'}.intersection(result)
+    data = dict(scene.media, tv_data=dict(season=1, episode=2), url=result['path'], size=result['bytes'],
+                filename=result['filename'], transient_url=True)
+    data.pop('is_torrent')
+    assert player.dispatch(dict(operation='register', data=data, request_id=RID))['accepted']
+
+    for episode in (2, 3):
+        row = actor.current
+        request, data = row['request_id'], row['data']
+        assert data['tv_data']['episode'] == episode and data['resolved_backend'] == 'cloud_magnet_115'
+        assert not {'_torrent', 'prepared_resource_id', 'siblings', '_cd2_lookup'}.intersection(data)
+        assert not reads and list(reader.pending) == [magnet_lookup(data)]
+        player.av_generation += 1
+        assert actor.observe(request, data['url'], 1955, 2000, av_started_at=cold.clock(),
+                             av_generation=player.av_generation)
+        player.dispatch(dict(operation='subtitle_start', request_id=request,
+                             data=dict(_account=scene.scope, _cd2_lookup=('wrong',))))
+        player.bound, player.bound_epoch = request, row['generation']
+        tracks = startup_tracks.PlaybackSubtitleController(cold.clock())
+        tracks.observe(player, row)
+        player.subtitle_worker.join(2)
+        player._subtitles()
+        cold.clock.now += 2
+        tracks.observe(player, row)
+        key = f'{episode}-sc'
+        chosen, thread = reads.pop()
+        assert chosen == key and thread != get_ident() and not reads and not online and not reader.pending
+        local = Path(attached.pop())
+        assert not attached and str(local) == row['subtitle']['file']
+        assert local.parent == player.host.subtitle_root and local.name.endswith('.zh.ass')
+        assert local.read_bytes() == bodies[key].decode('utf-16').encode()
+        if episode == 2:
+            assert actor.observe(request, data['url'], 1999, 2000)
+            assert actor.terminal(request, 'ENDED')
+            cold.clock.now += 1
+            actor.tick(False)
+            actor.worker.join(2)
+            actor.tick(False)
+            assert len(picker.opened) == 1
+    assert history and all('url' not in item and '_cd2_lookup' not in item and '.ass' not in str(item)
+                           for item in history)

@@ -69,19 +69,23 @@ def resolve_file(provider, destination, observation, media, catalog, qualifier, 
     if fresh['path'] != root['path'] or fresh['directory'] != root['directory']:
         raise ValueError('MAGNET_ROOT_CHANGED')
     # A newly added competing cut invalidates an earlier unique selection.
-    if identities(_files(provider, fresh, cancelled)) != members or cancelled():
+    verified = _files(provider, fresh, cancelled)
+    if identities(verified) != members or cancelled():
         raise ValueError('MAGNET_FILE_CHANGED')
-    if capture is not None and root['directory'] and media['kind'] == 'tv':
+    if capture is not None:
+        from .prepared_subtitles import siblings
+        capture['siblings'] = siblings(item, verified)
+    if capture is not None and expected is None and root['directory'] and media['kind'] == 'tv':
         # One in-memory pack on the account lease. No URL, provider session
         # or temporary search ordinal is stored in history or sent to a plugin.
         from .metadata_cache import LIMIT
         if sum(len(f['path'].encode()) + len(f['file_id'].encode()) for f in files) <= LIMIT:
-            capture.update(metadata=metadata, catalog=catalog, observation=observation, members=members,
-                           ids=tuple(f['file_id'] for f in files))
+            capture['pack'] = dict(metadata=metadata, catalog=catalog, observation=observation, members=members,
+                                   ids=tuple(f['file_id'] for f in files))
     return dict(path=resolve_address(provider, item, qualifier), bytes=item['bytes'], filename=item['name'])
 
 
-def successor(pack, media, destination, request, provider_factory, qualifier, cancelled, *, final):
+def successor(pack, media, destination, request, provider_factory, qualifier, cancelled, *, final, capture):
     from contextlib import closing
     candidate = next_pack_file(media, pack['metadata'], select_exact_file, pack['catalog'])
     if not candidate or cancelled():
@@ -94,6 +98,6 @@ def successor(pack, media, destination, request, provider_factory, qualifier, ca
         with closing(provider.session):
             expected = dict(members=pack['members'], next_id=pack['ids'][item['id']])
             file = resolve_file(provider, destination, pack['observation'], target, pack['catalog'],
-                                qualifier, cancelled, expected=expected)
+                                qualifier, cancelled, expected=expected, capture=capture)
         result['url'] = file['path']
     return result

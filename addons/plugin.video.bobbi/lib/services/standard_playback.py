@@ -186,11 +186,11 @@ def discover(data, host, deadline, cancelled):
     if cancelled() or not host.check_profile() or (preferred_subtitle() or '').casefold() not in CHINESE_CODES:
         return None
     stopped = lambda: cancelled() or not host.check_profile()
-    if data.get('_prepared_lookup'):
+    if data.get('_cd2_lookup'):
         try:
             from pathlib import Path
             descriptor = host.preparation.playback_subtitle(
-                data['_account'], data['_prepared_lookup'], deadline, stopped)
+                data['_account'], data['_cd2_lookup'], deadline, stopped)
             if descriptor and Path(descriptor['path']).parent == Path(host.subtitle_root) and not stopped():
                 return dict(file=descriptor['path'], bytes=descriptor['bytes'], sha256=descriptor['sha256'],
                             account_scope=data['_account'])
@@ -886,12 +886,15 @@ class StandardPlayback:
             return False
         data = dict(row.get('subtitle_context', {}), **compact_subtitle_data(row['data']))
         # A subtitle_start hint cannot redirect an authenticated cloud read.
-        # Bind only to this registered player's request, resource and transport.
-        data.pop('_prepared_lookup', None)
-        if row['data'].get('prepared_resource_id'):
+        # Bind only to this registered player's request, source and transport.
+        data.pop('_cd2_lookup', None)
+        if row['data'].get('resolved_backend') == 'cloud_magnet_115':
+            from bobbi_core.prepared_subtitles import magnet_lookup
+            data['_cd2_lookup'] = magnet_lookup(row['data'])
+        elif row['data'].get('prepared_resource_id'):
             from bobbi_platform.playback import selected_identity
-            data['_prepared_lookup'] = (row['request_id'], row['data']['prepared_resource_id'],
-                                        selected_identity(row['data']['url']))
+            data['_cd2_lookup'] = (row['request_id'], row['data']['prepared_resource_id'],
+                                   selected_identity(row['data']['url']))
         job = self.subtitle_job = dict(request_id=row['request_id'], data=deepcopy(data),
             cancel=row['cancel'], stop=stop, deadline=time.monotonic() + 30)
         def work():

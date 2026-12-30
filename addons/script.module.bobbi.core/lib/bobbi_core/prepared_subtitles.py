@@ -17,6 +17,11 @@ from .fonts import subtitle_utf8
 from .torrent_subtitles import MAX_SUBTITLE_BYTES, sidecar_rank, torrent_sidecar_rank
 
 
+def magnet_lookup(data):
+    """Separate from a prepared resource key. Only the resident claims a magnet."""
+    return ('magnet', data['request_id'], data['info_hash'], hashlib.sha256(data['url'].encode()).hexdigest())
+
+
 def siblings(video, rows):
     """Prefer explicit simplified, then traditional. Never choose between ties."""
     parent, media = video['path'].rsplit('/', 1)
@@ -140,13 +145,19 @@ class PreparedSubtitles:
             verification = (result['video_context']['key'], result['qualification'], result['verification_id'], pair)
         if (result.get('caption') or {}).get('prefer_simplified'):
             siblings = siblings[:1]  # The existing local export is the traditional fallback.
+        self._remember(key, result['account'], result.get('caption'), siblings, verification)
+
+    def remember_magnet(self, data, account, siblings):
+        self._remember(magnet_lookup(data), account, None, siblings, None)
+
+    def _remember(self, key, account, caption, siblings, verification):
         now = time.monotonic()
         with self.lock:
             self.pending = {k: v for k, v in self.pending.items() if v[0] > now and k != key}
-            if verification or siblings or result.get('caption'):
+            if verification or siblings or caption:
                 if len(self.pending) >= 32:
                     self.pending.pop(next(iter(self.pending)))
-                self.pending[key] = (now + 90, result['account'], result.get('caption'), siblings, verification)
+                self.pending[key] = (now + 90, account, caption, siblings, verification)
 
     def claim_video(self, key, video_key):
         """Registration consumes the video proof, leaving the sidecars for their worker."""
