@@ -536,7 +536,9 @@ def _offline_failure(stage, error):
 
 
 def _retry_allowed(window):
-    options = window._standard_options
+    options = getattr(window, '_standard_options', None)
+    if options is None:
+        return False  # A host without a recorded manual choice has no retry grant.
     session = getattr(window, 'source_session', None)
     return (getattr(session, 'retry_enabled', None) and getattr(window, '_source_interacted', False)
             and not any(options.get(k) for k in ('retry_of', 'offline_115', 'pack_select', 'manual', 'subtitle_download'))
