@@ -369,12 +369,12 @@ def test_subtitle_index_can_lag_the_table_and_audio_cache_during_startup(tracks,
 
 
 @pytest.mark.parametrize('change', ['settled', 'off', 'phone', 'manual', 'changed_track', 'paused',
-                                    'positive_clock', 'resume', 'late'])
-def test_only_the_initial_visibility_of_the_same_foreign_default_can_settle_at_zero(
+                                    'positive_initial', 'advanced', 'resume', 'late'])
+def test_only_the_same_foreign_default_hidden_at_zero_can_settle_during_open(
         tracks, product, change):
     p = tracks
     p.settings['auto_audio'] = False
-    p.state.position = 0
+    p.state.position = .1 if change == 'positive_initial' else 0
     p.sub_rows = [dict(index=0, language='jpn', isdefault=True), dict(index=1, language='eng')]
     p.sub, p.visible = 0, False
     if change == 'resume':
@@ -382,7 +382,7 @@ def test_only_the_initial_visibility_of_the_same_foreign_default_can_settle_at_z
     lookups = []
     p.actor.start_discovery = lambda row, stop: lookups.append(row.request_id) or True
     p.start()
-    product.clock[0] += 1.6 if change == 'late' else .75
+    product.clock[0] += 3.1 if change == 'late' else .75
     p.visible = True
     if change == 'phone':
         p.sub = 1
@@ -390,8 +390,8 @@ def test_only_the_initial_visibility_of_the_same_foreign_default_can_settle_at_z
         p.row.tracks.manual_choice('subtitle')
     if change == 'changed_track':
         p.sub_rows[0]['language'] = 'eng'
-    if change == 'positive_clock':
-        p.state.position = .1
+    if change == 'advanced':
+        p.state.position = 1.6
     if change == 'paused':
         p.actor.session.paused = lambda: True
     p.start()
@@ -421,6 +421,32 @@ def test_waiting_for_a_subtitle_index_never_revives_a_revoked_choice(tracks, cha
     p.sub = 3 if change == 'manual' else 0
     p.start()
     assert not p.changes()
+
+
+@pytest.mark.parametrize('change', ['off', 'picked', 'manual'])
+def test_an_explicit_action_after_the_initial_default_is_shown_cancels_discovery(tracks, product, change):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.state.position = 0
+    p.sub_rows = [dict(index=0, language='jpn', isdefault=True), dict(index=1, language='eng')]
+    p.sub, p.visible = 0, False
+    stops = []
+    p.actor.start_discovery = lambda row, stop: stops.append(stop) or True
+    p.start()
+    for delay, position, p.visible in ((1.65, .677, False), (.38, 1.053, True)):
+        product.clock[0] += delay
+        p.state.position = position
+        p.start()
+    assert len(stops) == 1 and not stops[0].is_set()
+    if change == 'off':
+        p.visible = False
+    if change == 'picked':
+        p.sub = 1
+    if change == 'manual':
+        p.row.tracks.manual_choice('subtitle')
+    product.clock[0] += .38
+    p.start()
+    assert stops[0].is_set() and not p.changes() and not p.state.subtitles
 
 
 @pytest.mark.parametrize('change', ['transient', 'off', 'picked', 'lost_reply'])

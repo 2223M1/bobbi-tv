@@ -701,7 +701,7 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
 
 
 @pytest.mark.parametrize('queryless', [False, True])
-@pytest.mark.parametrize('initial_visibility', [False, True])
+@pytest.mark.parametrize('initial_visibility', ['empty', 'before_read', 'during_read'])
 def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_sibling(
         scene, picker, cold, monkeypatch, initial_visibility, queryless):
     from bobbi_core.prepared_subtitles import PreparedSubtitles, magnet_lookup
@@ -712,6 +712,9 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
     service, player = scene.service, scene.player
     actor = player.session
     reads, bodies, history, online, attached = [], {}, [], [], []
+    requested, release = Event(), Event()
+    reports = []
+    monkeypatch.setattr(player.host, 'report', reports.append)
     if queryless:
         download = cold.qualifier.download_url
         cold.qualifier.download_url = lambda provider, item: (download(provider, item)
@@ -728,6 +731,9 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
     def get(url, **options):
         key = url.rsplit('/', 1)[1]
         reads.append((key, get_ident()))
+        if initial_visibility == 'during_read' and key == '3-sc':
+            requested.set()
+            assert release.wait(3)
         raw = bodies[key]
         response = Response(raw, status=206)
         response.headers = {'Content-Range': f'bytes 0-{len(raw)-1}/{len(raw)}'}
@@ -743,7 +749,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         if method == 'Player.GetItem':
             return dict(item=dict(file=data['url'].partition('?')[0] if queryless else data['url']))
         assert method == 'Player.GetProperties'
-        if initial_visibility and episode == 3:
+        if initial_visibility != 'empty' and episode == 3:
             return dict(subtitles=[dict(index=0, language='jpn', isdefault=True), dict(index=1, language='jpn')],
                         currentsubtitle=dict(index=0), subtitleenabled=visible)
         return dict(subtitles=[], currentsubtitle={}, subtitleenabled=False)
@@ -786,7 +792,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         assert not {'_torrent', 'prepared_resource_id', 'siblings', '_cd2_lookup'}.intersection(data)
         assert not reads and list(reader.pending) == [magnet_lookup(data)]
         player.av_generation += 1
-        opening = initial_visibility and episode == 3
+        opening = initial_visibility != 'empty' and episode == 3
         visible = False
         assert actor.observe(request, data['url'], 0 if opening else 1955, 2000, av_started_at=cold.clock(),
                              av_generation=player.av_generation)
@@ -813,7 +819,25 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
             tag.getUniqueID = lambda _: request
         tracks = startup_tracks.PlaybackSubtitleController(cold.clock())
         tracks.observe(player, row)
-        if opening:
+        if opening and initial_visibility == 'during_read':
+            # CE2286: fullscreen enabled the same default at 1.053 s while
+            # CD2 was returning this episode's single verified ASS range.
+            try:
+                for elapsed, position in ((.350, 0), (.553, -.064), (.374, .135), (.377, .677)):
+                    cold.clock.now += elapsed
+                    assert actor.observe(request, data['url'], position, 2000)
+                    tracks.observe(player, row)
+                assert requested.wait(1)
+                visible = True
+                cold.clock.now += .376
+                assert actor.observe(request, data['url'], 1.053, 2000)
+                tracks.observe(player, row)
+            finally:
+                release.set()
+            player.subtitle_worker.join(2)
+            assert 'SUBTITLE_CD2_UNAVAILABLE' not in reports
+            assert not tracks.stop.is_set()
+        elif opening:
             # CE2285: the first normal video frame followed the same Japanese
             # default becoming visible at -132 ms. No remote action intervened.
             for elapsed, position, visible in ((.38, 0, False), (.523, -.132, True), (.373, .094, True),

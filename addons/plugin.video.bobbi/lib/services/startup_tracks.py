@@ -11,6 +11,7 @@ from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
 _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError)
 _AUDIO_WINDOW = 2.0
 _EMBEDDED_GRACE = 1.5
+_DEFAULT_VISIBILITY_WINDOW = 3.0
 _COMMENTARY = re.compile(r'\bcommentary\b|评论音轨|評論音軌|导演解说|導演解說', re.I)
 _CAPTION_FILE = re.compile(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', re.I)
 
@@ -218,12 +219,12 @@ class PlaybackSubtitleController:
             self.empty_visible = visible
             return True
         selected = _selected_stream(table)
-        # During open, Kodi can publish the same first foreign default hidden,
-        # then show it while the video clock is still zero. Only this one
-        # transition is provisional. Off and actual stream changes always win.
+        # Kodi may first show its foreign default on fullscreen entry, after
+        # discovery has already started. Only a default observed hidden at
+        # zero qualifies. Off and actual stream changes always win.
         initial = None
         if (opening and not self.resuming and selected and selected is rows[0]
-                and row.clock.position == 0 and not row.clock.paused
+                and row.clock.position <= _EMBEDDED_GRACE and not row.clock.paused
                 and selected.get('isforced') is not True
                 and str(selected.get('language') or '').casefold().replace('_', '-')
                 not in CHINESE_CODES | {'', 'und', 'unknown'}):
@@ -234,7 +235,7 @@ class PlaybackSubtitleController:
             if (visible != was_visible and not enabled_at_open) or (selected and index != previous):
                 self.finish()
                 return False
-        elif not visible:
+        elif not visible and initial is not None and row.clock.position == 0:
             self.opening_default = initial
         if not selected:
             # The selected index can lag a populated table or briefly disappear.
@@ -324,7 +325,7 @@ class PlaybackSubtitleController:
             marker = external_marker()
             scripts = mounted_ass_scripts(row, rows, marker)
             rows, supplied = _chinese_rows(rows, data, marker, scripts)
-        if not self._startup_selection(row, before, supplied, opening=chinese and age < _EMBEDDED_GRACE):
+        if not self._startup_selection(row, before, supplied, opening=chinese and age < _DEFAULT_VISIBILITY_WINDOW):
             return
         # A restored hidden dialogue track is remembered Off. An absent
         # subtitle, foreign default or forced-only stream can still need help.
