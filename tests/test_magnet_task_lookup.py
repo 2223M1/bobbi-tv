@@ -16,7 +16,7 @@ from test_selected_115_preparation import ACCOUNT, DEST, HASH, RID, scene
 def _start(scene):
     scene.select()
     intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
-                  generation=scene.player.session.current['generation'], release_bytes=0)
+                  generation=scene.player.session.current.generation, release_bytes=0)
     assert scene.client.magnet(intent, status=False)['state'] == 'pending'
     return intent
 
