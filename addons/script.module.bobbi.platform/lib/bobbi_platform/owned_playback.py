@@ -36,17 +36,26 @@ def next_selection_identity(candidate: dict) -> str:
     return 'transport:' + selected_identity(next_selection_locator(candidate))
 
 
+def episode_group(source_id, spec):
+    """A known show can span seasons. A season alone never joins two shows."""
+    group = 'series:' + spec['series_id'] if spec.get('series_id') else spec['season_id']
+    return hashlib.sha256(f'{source_id}:{group}'.encode()).hexdigest()[:16]
+
+
 def resolve_owned_next_result(current, spec, cancelled, *, open_session=True,
-                              host_call=None, request_id=None) -> NextResolution:
+                              host_call=None, request_id=None, pick_version=None) -> NextResolution:
     if cancelled():
         return NextResolution('cancelled')
     if not isinstance(spec, dict) or spec.get('resolver') != 'emby_same_season':
         return NextResolution('error', detail='unknown_resolver')
+    direction = current.get('_continuation_direction')
+    if '_continuation_direction' in current and (type(direction) is not int or direction not in (-1, 1)):
+        return NextResolution('error', detail='invalid_direction')
     # The resident can receive a next-episode request in a different invoker
     # from the one that built the directory. No import-time registration.
     from .emby_session import resolve_next_episode_result
     return resolve_next_episode_result(current, spec, cancelled, open_session=open_session,
-                                       host_call=host_call, request_id=request_id)
+        host_call=host_call, request_id=request_id, manual_step=direction, pick_version=pick_version)
 
 
 def library_source_scope(source_id: str, generation: str) -> dict:
@@ -228,9 +237,7 @@ class OwnedPlaybackReservation:
                 and isinstance(next_candidate.get('season_id'), str)
             ):
                 data['mode'] = 'tv'
-                data['_emby_season_ref'] = hashlib.sha256(
-                    f"{meta.get('source_id', '')}:{next_candidate['season_id']}".encode('utf-8')
-                ).hexdigest()[:16]
+                data['_emby_season_ref'] = episode_group(meta.get('source_id', ''), next_candidate)
         if start_over or not resume_offset or resume_offset <= 0:
             data['_bobbi_start_over'] = True
             data['_resume_offset_seconds'] = 0

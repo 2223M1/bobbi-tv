@@ -140,7 +140,10 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
                 start = int(q['StartIndex'][0])
                 size = int(q['Limit'][0])
                 parent = q.get('ParentId', [''])[0]
-                if parent == 'bigseason':
+                if parent == 'ser1':
+                    # A season tail alone cannot establish a series finale.
+                    all_rows = [dict(Id='bigseason', SeriesId='ser1', Type='Season', IndexNumber=1)]
+                elif parent == 'bigseason':
                     all_rows = [ep_row('g', i + 1, i + 1) for i in range(1000)]
                 elif parent == 'reordered':
                     all_rows = [
@@ -200,7 +203,9 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
                 ident = u.path.rsplit('/', 1)[1]
                 prefix = ''.join(ch for ch in ident if ch.isalpha())
                 num = int(''.join(ch for ch in ident if ch.isdigit()))
-                obj = ep_row(prefix, num, num)
+                # The authenticated detail must agree with the ordered directory.
+                season_id = {'ro': 'reordered', 'sh': 'shifted', 'pc': 'pagecap200k'}.get(prefix, 'bigseason')
+                obj = ep_row(prefix, num, 1001 if ident == 'ro21' else num, season_id=season_id)
                 if ident == 'g600':
                     obj['MediaSources'] = [
                         {'Id': 'm1', 'Protocol': 'File', 'Path': '/v/600a.mkv', 'Size': 100, 'SupportsDirectPlay': True},

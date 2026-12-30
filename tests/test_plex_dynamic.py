@@ -98,7 +98,10 @@ def pms():
             elif path == '/library/metadata/3/children':
                 row = dict(video('4', 'episode'), grandparentTitle='Story', parentIndex=1, index=2,
                            parentRatingKey='3', grandparentRatingKey='2', grandparentGuid='tmdb://425')
-                value = dict(size=1, Metadata=[row])
+                episodes = getattr(state, 'episodes', [row])
+                value = dict(size=len(episodes), Metadata=episodes)
+                if getattr(state, 'expired', False):
+                    status = 401
             elif path == '/hubs/continueWatching':
                 value = dict(Hub=[
                     dict(hubIdentifier='home.continue', Metadata=[
@@ -189,6 +192,40 @@ def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registe
         pms.store.save(replace(pms.source, password='new-secret'))
         with pytest.raises(HTTPError):
             urlopen(request, timeout=3)
+
+
+def test_previous_episode_uses_the_plex_part_and_never_auto_advances_a_split_file(tmp_path, registered):
+    from bobbi_platform.owned_playback import emby_source_scope, resolve_owned_next_result
+    pms = registered
+    group = dict(parentIndex=1, parentRatingKey='3', grandparentRatingKey='2')
+    pms.item = dict(video('42', 'episode'), index=1, **group)
+    second = dict(video('43', 'episode'), index=2, **group)
+    second['Media'][0]['Part'][0].update(id=85, key='/library/parts/85/735/second.mkv')
+    pms.episodes = [pms.item, second]
+    scope = emby_source_scope(provider='plex', server_id='pms1', user_id='1',
+                              source_id=pms.source.id, generation=pms.generation)
+    data = dict(_account=scope, _continuation_direction=-1, _owned_source=dict(
+        provider='plex', server_id='pms1', user_id='1', source_id=pms.source.id,
+        source_generation=pms.generation, item_id='43', media_source_id='85'))
+    spec = dict(resolver='emby_same_season', profile_root=str(tmp_path), series_id='2',
+                season_id='3', season=1, episode=2)
+    split = dict(id=86, size=100, key='/library/parts/86/735/file.mkv')
+    with closing(SourceStreams(tmp_path, lambda: True)) as gateway:
+        def previous():
+            return resolve_owned_next_result(data, spec, lambda: False,
+                host_call=lambda _, body, timeout: gateway.open(body), pick_version=lambda _: 0)
+        result = previous()
+        assert result.outcome == 'candidate' and result.candidate['_owned_source']['media_source_id'] == '84'
+        assert result.candidate['_owned_source']['item_id'] == '42'
+        assert 'fixture-secret' not in str(result) and not pms.writes
+        pms.item['Media'][0]['Part'].append(split)
+        assert previous().detail == 'multi_part'
+        pms.item['Media'][0]['Part'].pop()
+        second['Media'][0]['Part'].append(split)
+        assert previous().detail == 'multi_part'
+        pms.expired = True
+        assert previous().outcome == 'auth'
+        assert len([path for _, path, *_ in pms.calls if '/library/parts/' in path]) == 1
 
 
 @pytest.mark.parametrize('change', ['none', 'away', 'revoked', 'missing', 'multi'])

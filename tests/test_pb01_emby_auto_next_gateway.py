@@ -31,6 +31,7 @@ from bobbi_platform.emby_session import (
     resolve_next_episode_result,
 )
 from bobbi_platform.libraries import Registry
+from bobbi_platform.owned_playback import next_selection_identity, resolve_owned_next_result
 from test_emby_playback_closed_loop import emby_env
 from test_library_plugin import plugin
 
@@ -258,6 +259,46 @@ def test_auto_next_multi_version_final_episode_cancel_and_unapproved_http_origin
     assert end_res.outcome == 'confirmed_end'
 
 
+@pytest.mark.parametrize('emby_env', ('emby', 'jellyfin'), indirect=True)
+def test_explicit_steps_return_to_the_exact_bookmark_and_propagate_expired_login(plugin, emby_env):
+    env = emby_env
+    env.srv.media_etags.update(ms3='"original"', ms4='"first"', **{'ms4-alt': '"alt"'})
+    _, request, ep3 = _start_manual_ep3(plugin, env)
+    meta = ep3['_owned_source']
+    assert emby_version_resume.begin(env.tmp_path, meta, request)
+    assert emby_version_resume.finish(env.tmp_path, meta, request, 180 * TICKS_PER_SECOND, 1200 * TICKS_PER_SECOND)
+
+    def step(current, direction, pick=None, **extra):
+        return resolve_owned_next_result(dict(current, _continuation_direction=direction, **extra),
+            current['_owned_next'], lambda: False, pick_version=pick)
+
+    versions = env.srv.items['ua', 'ep4']['MediaSources']
+    versions.append(dict(versions[0], Id='ms4-alt', Name='Alt', Path='/tv/s02e04-alt.mkv'))
+    before = len(env.srv.media_requests)
+    assert step(ep3, 1, lambda _: -1).outcome == 'cancelled'
+    assert len(env.srv.media_requests) == before
+    selected = step(ep3, 1, lambda _: 1)
+    assert selected.outcome == 'candidate'
+    ep4 = selected.candidate
+    assert ep4['_owned_source']['media_source_id'] == 'ms4-alt'
+    assert env.srv.media_requests[before:] == [('ms4-alt', 'bytes=0-0', None)]
+    assert ep4['_resume_offset_seconds'] == 0
+
+    originals = env.srv.items['ua', 'ep3']['MediaSources']
+    originals.insert(0, dict(originals[0], Id='ms3-alt', Name='Another', Path='/tv/s02e03-alt.mkv'))
+    old = next_selection_identity(ep3)
+    back = step(ep4, -1, _continuation_owned_identity=old).candidate
+    assert back['_owned_source']['media_source_id'] == 'ms3'
+    assert back['_resume_offset_seconds'] == 180 and not back['_bobbi_start_over']
+    env.srv.media_etags['ms3'] = '"replacement"'
+    changed = step(ep4, -1, _continuation_owned_identity=old).candidate
+    assert changed['_resume_offset_seconds'] == 0 and changed['_bobbi_start_over']
+    env.srv.auth_revoked_tokens.add(env.src_a.password)
+    before = len(env.srv.media_requests)
+    assert step(ep4, -1).outcome == 'auth'
+    assert len(env.srv.media_requests) == before
+
+
 # ---------------------------------------------------------------------------
 # 4. Browse A->B isolation vs source deletion, credential rotation, service close
 # ---------------------------------------------------------------------------
@@ -300,6 +341,8 @@ def test_browse_a_to_b_keeps_a_gateway_alive_while_delete_rotate_or_close_revoke
         store.close()
     ep3_rotated = deepcopy(ep3_data)
     ep3_rotated['_owned_source']['source_generation'] = new_rev
+    assert resolve_next_episode_data(ep3_rotated, ep3_rotated['_owned_next'], lambda: False) is None
+    ep3_rotated['_account']['generation'] = new_rev
     cand2 = resolve_next_episode_data(ep3_rotated, ep3_rotated['_owned_next'], lambda: False)
     assert cand2 is not None
     with urlopen(Request(cand2['url'], headers={'Range': 'bytes=0-0'}), timeout=2) as reply:

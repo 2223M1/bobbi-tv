@@ -194,6 +194,8 @@ def card(item, *, detail=False):
     versions = []
     for media, part, index, count in parts(item):
         version = dict(Id=ident(part['id']))
+        if count > 1:
+            version['PartCount'] = count  # A span cannot stand in for an entire episode.
         if detail:
             part_key(part)
             container = part.get('container') or media.get('container')

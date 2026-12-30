@@ -279,18 +279,20 @@ def test_u03_pb09_six_distinct_summary_states_and_4k_to_1080p_not_same_release(t
         def page_rows(self, _parent, page, _size, display=True):
             if self.mode == 'network':
                 raise PanError('PAN_NETWORK_ERROR')
+            current_row = dict(Type='Episode', ParentIndexNumber=1, IndexNumber=1, Id='ep1', SeasonId='s1')
             if self.mode == 'confirmed_end':
-                return [], 0
+                return [current_row], 1
             if self.mode == 'page_limit':
                 start = 3 + (page - 1) * 20
                 return [{'Type': 'Episode', 'ParentIndexNumber': 1, 'IndexNumber': i, 'Id': f'ep{i}'} for i in range(start, start + 20)], 205
-            return [{'Type': 'Episode', 'ParentIndexNumber': 1, 'IndexNumber': 2, 'Id': 'ep2'}], 1
+            return [current_row, dict(current_row, IndexNumber=2, Id='ep2')], 2
 
         def _item(self, iid):
             sources = [{'Id': 'v1080', 'Protocol': 'File', 'MediaStreams': [{'Type': 'Video', 'Width': 1920, 'Height': 1080}]}]
             if self.mode == 'multi_version':
                 sources.append({'Id': 'v4k', 'Protocol': 'File'})
-            return {'Id': iid, 'Name': 'Ep 2 (1080p)', 'MediaSources': sources, 'RunTimeTicks': 1200 * TICKS_PER_SECOND}
+            return dict(Id=iid, Name='Ep 2 (1080p)', Type='Episode', SeasonId='s1', ParentIndexNumber=1,
+                        IndexNumber=2, MediaSources=sources, RunTimeTicks=1200 * TICKS_PER_SECOND)
 
         def open_playback_session(self, *a, **kw):
             pb_sessions.append(self.mode)

@@ -1,0 +1,259 @@
+"""The same provider lookup serves previews, autoplay and explicit episode changes."""
+from contextlib import nullcontext
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from bobbi_core.next_episode_summary import media, same_series
+from bobbi_platform import emby_session, owned_playback
+from bobbi_platform.pan_accounts import PanError
+
+
+def episode(season, index, *versions, **extra):
+    name = f's{season}e{index}'
+    return dict(Id=name, Type='Episode', SeriesId='show', SeasonId=f's{season}',
+                ParentIndexNumber=season, IndexNumber=index, Name=name,
+                MediaSources=[dict(Id=v, Name=v, Protocol='File') for v in versions or (name + 'v',)], **extra)
+
+
+@pytest.fixture
+def series(tmp_path, monkeypatch, request):
+    provider = getattr(request, 'param', 'emby')
+    saved = dict(provider=provider, server_id='server', user_id='user')
+    scope = owned_playback.emby_source_scope(source_id='a' * 32, generation='b' * 64, **saved)
+    rows = {0: [episode(0, 1), episode(0, 2)], 1: [episode(1, 1), episode(1, 2)],
+            2: [episode(2, 1), episode(2, 2), episode(2, 3)]}
+    directory = [dict(Type='Season', Id=f's{s}', IndexNumber=s, SeriesId='show') for s in (2, 0, 1)]
+    opened = []
+
+    def listing(parent, page, size, *, display=False):
+        values = directory if parent == 'folder:show' else rows[int(parent.removeprefix('folder:s'))]
+        return deepcopy(values[(page - 1) * size:page * size]), len(values)
+
+    def details(item):
+        return deepcopy(next(row for season in rows.values() for row in season if row['Id'] == item))
+
+    client = SimpleNamespace(session=SimpleNamespace(budget=lambda _: nullcontext()), _identity=lambda **kw: None,
+        _item=details, page_rows=listing, season_episode_page=lambda sid, p, n: listing('folder:' + sid, p, n))
+    monkeypatch.setattr(emby_session, '_load_emby_client', lambda *_: (client, saved))
+
+    def gateway(action, body, timeout):
+        assert action == 'source_stream_open' and body['source_id'] == scope['source_id']
+        opened.append(body['selection'])
+        return dict(url='http://127.0.0.1:8096/stream/' + body['request_id'] + '/video.mkv',
+                    size=8, play_session_id='new', identity_mode='weak_session', mime='video/x-matroska')
+
+    def current(season=2, number=2):
+        row = rows[season][number - 1]
+        reservation = owned_playback.OwnedPlaybackReservation(binding=None, host_call=None, adapter='standard',
+            request_id='c' * 32, account_scope=scope)
+        return reservation.build_data('http://127.0.0.1:8096/stream/' + 'c' * 32 + '/video.mkv',
+            title=row['Name'], source_meta=dict(**saved, source_id=scope['source_id'],
+                source_generation=scope['generation'], item_id=row['Id'], media_source_id=row['MediaSources'][0]['Id']),
+            info=dict(season=season, episode=number), next_candidate=dict(resolver='emby_same_season',
+                profile_root=str(tmp_path), series_id='show', season_id=f's{season}', season=season, episode=number))
+
+    def resolve(data, direction=1, *, final=True, pick=None, cancelled=lambda: False):
+        if direction is not None:
+            data = dict(data, _continuation_direction=direction)
+        return owned_playback.resolve_owned_next_result(data, data['_owned_next'], cancelled, open_session=final,
+            request_id='d' * 32, host_call=gateway, **({'pick_version': pick} if pick else {}))
+
+    return SimpleNamespace(rows=rows, client=client, directory=directory, current=current,
+                           resolve=resolve, opened=opened)
+
+
+@pytest.mark.parametrize('series', ('emby', 'jellyfin', 'plex'), indirect=True)
+@pytest.mark.parametrize('start,direction,target', [
+    ((2, 2), -1, (2, 1)), ((2, 2), 1, (2, 3)), ((2, 1), -1, (1, 2)), ((1, 2), 1, (2, 1)),
+    ((1, 2), None, (2, 1)), ((0, 2), -1, (0, 1)), ((0, 1), 1, (0, 2)),
+])
+def test_step_and_recheck_through_original_gateway(series, start, direction, target):
+    data = series.current(*start)
+    preview = series.resolve(data, direction, final=False)
+    assert preview.outcome == 'candidate' and not preview.candidate['url'] and not series.opened
+    assert same_series(media(data), media(preview.candidate))
+    result = series.resolve(data, direction)
+    assert result.outcome == 'candidate'
+    selected = result.candidate
+    season, number = target
+    assert selected['tv_data'] == {'season': season, 'episode': number}
+    assert selected['_owned_next']['season_id'] == f's{season}'
+    assert selected['_owned_next']['episode'] == number
+    assert selected['_owned_source']['item_id'] == series.opened[0]['item_id'] == f's{season}e{number}'
+    assert selected['_account'] == data['_account'] and selected['prepared_version_key'] is None
+    assert len(series.opened) == 1
+
+
+@pytest.mark.parametrize('start,direction', [((1, 1), -1), ((2, 3), 1), ((0, 1), -1), ((0, 2), 1)])
+def test_boundaries_never_connect_specials_implicitly(series, start, direction):
+    assert series.resolve(series.current(*start), direction).outcome == 'confirmed_end'
+    assert not series.opened
+
+
+@pytest.mark.parametrize('direction', [True, False, 0, 2, '-1', -1.0])
+def test_direction_is_private_and_strict(series, direction):
+    assert series.resolve(series.current(), direction).outcome == 'error'
+    assert not series.opened
+
+
+@pytest.mark.parametrize('issue', ['gap', 'different_current', 'same_id', 'malformed_index', 'missing_media',
+                                  'duplicate', 'incomplete', 'different_show', 'movie', 'virtual', 'season_conflict'])
+def test_do_not_hide_a_gap_or_trust_a_changed_item(series, issue):
+    data = series.current()
+    row = series.rows[2][2]
+    if issue == 'gap':
+        row['IndexNumber'] = 4
+    elif issue == 'different_current':
+        series.rows[2][1]['Id'] = 'replacement'
+    elif issue == 'same_id':
+        row['Id'] = 's2e2'
+    elif issue == 'malformed_index':
+        row['IndexNumber'] = True
+    elif issue == 'missing_media':
+        row['MediaSources'] = []
+    elif issue == 'duplicate':
+        series.rows[2].append(dict(row, Id='duplicate'))
+    elif issue == 'incomplete':
+        row['MediaSourceCount'] = 2
+    elif issue == 'virtual':
+        row['LocationType'] = 'Virtual'
+    else:
+        changed = {'movie': dict(Type='Movie'), 'different_show': dict(SeriesId='other'),
+                   'season_conflict': dict(SeasonId='others')}[issue]
+        series.client._item = lambda _: dict(row, **changed)
+    result = series.resolve(data)
+    assert result.outcome in ('error', 'needs_selection') and not series.opened
+
+
+@pytest.mark.parametrize('error,expected', [
+    ('PAN_SERVER_UNAUTHORIZED', 'auth'), ('PAN_AUTH_REQUIRED', 'auth'), ('PAN_SERVER_FORBIDDEN', 'auth'),
+    ('PAN_NETWORK_ERROR', 'offline'), ('PAN_OPERATION_CANCELLED', 'cancelled'), ('PAN_ACCOUNT_CHANGED', 'cancelled'),
+])
+def test_provider_reasons_survive_resolution(series, error, expected):
+    def failed(**kwargs):
+        raise PanError(error)
+    series.client._identity = failed
+    assert series.resolve(series.current()).outcome == expected
+    assert not series.opened
+
+
+def test_manual_version_choice_is_target_bound_and_never_runs_in_preview_or_autoplay(series):
+    data = series.current()
+    series.rows[2][-1] = episode(2, 3, 'first', 'second')
+    labels = []
+
+    def pick(options):
+        labels.extend(options)
+        return 1
+
+    for direction, final in ((1, False), (None, False), (None, True)):
+        result = series.resolve(data, direction, final=final, pick=pick)
+        assert result.outcome == 'needs_selection' and result.detail == 'multi_version'
+        assert result.selection['tv_data']['episode'] == 3
+    assert not labels and not series.opened
+    assert series.resolve(data, pick=lambda _: -1).outcome == 'cancelled'
+    assert not series.opened
+    result = series.resolve(data, pick=pick)
+    assert len(labels) == 2 and 'second' in labels[1]
+    assert result.candidate['_owned_source']['media_source_id'] == 'second'
+    assert [entry['media_source_id'] for entry in series.opened] == ['second']
+    expected = owned_playback.next_selection_identity(result.candidate)
+    data['_continuation_owned_identity'] = expected
+    series.rows[2][-1]['MediaSources'].reverse()
+    assert series.resolve(data, pick=pick).candidate['_owned_source']['media_source_id'] == 'second'
+    assert len(labels) == 2
+    series.rows[2][-1]['MediaSources'].pop(0)
+    assert series.resolve(data, pick=pick).outcome == 'needs_selection'
+    assert len(series.opened) == 2
+
+
+def test_cancel_during_version_choice_never_opens_a_stream(series):
+    series.rows[2][-1] = episode(2, 3, 'first', 'second')
+    cancelled = []
+    def pick(labels):
+        cancelled.append(True)
+        return 0
+    result = series.resolve(series.current(), pick=pick, cancelled=lambda: bool(cancelled))
+    assert result.outcome == 'cancelled' and not series.opened
+
+
+@pytest.mark.parametrize('change', ['removed_cut', 'other_episode', 'expired_login', 'changed_origin'])
+def test_choice_rechecks_the_account_episode_and_version_before_obtaining_a_ticket(series, change):
+    series.rows[2][-1] = episode(2, 3, 'a', 'b')
+
+    def pick(labels):
+        row = series.rows[2][-1]
+        if change == 'removed_cut':
+            row['MediaSources'].pop()
+        elif change == 'other_episode':
+            row['IndexNumber'] = 4
+        elif change == 'changed_origin':
+            row['MediaSources'][1]['Path'] = '/new.mkv'
+        else:
+            def expired(**kwargs):
+                raise PanError('PAN_SERVER_UNAUTHORIZED')
+            series.client._identity = expired
+        return 1
+
+    result = series.resolve(series.current(), pick=pick)
+    assert result.outcome in (('auth',) if change == 'expired_login' else ('needs_selection', 'error'))
+    assert not series.opened
+
+
+def test_combined_episodes_use_declared_span_in_both_directions(series):
+    series.rows[2] = [episode(2, 1, IndexNumberEnd=2), episode(2, 3)]
+    current = series.current(2, 1)
+    following = series.resolve(current).candidate
+    assert following['tv_data']['episode'] == 3
+    assert series.resolve(following, -1).candidate['tv_data']['episode'] == 1
+
+
+@pytest.mark.parametrize('problem', ['duplicate_season', 'foreign_series', 'missing_season',
+                                     'duplicate_target', 'no_premiere', 'premiere_missing'])
+def test_no_cross_season_when_either_edge_is_uncertain(series, problem):
+    if problem == 'duplicate_season':
+        series.directory.append(dict(series.directory[0], Id='another'))
+    elif problem == 'foreign_series':
+        series.directory[0]['SeriesId'] = 'other'
+    elif problem == 'missing_season':
+        series.directory[0].update(Id='s3', IndexNumber=3)
+    elif problem == 'duplicate_target':
+        series.rows[2].insert(0, dict(episode(2, 1), Id='another'))
+    elif problem == 'no_premiere':
+        series.rows[2] = []
+    else:
+        series.rows[2].pop(0)
+    assert series.resolve(series.current(1, 2)).outcome in ('needs_selection', 'error')
+    assert not series.opened
+
+
+@pytest.mark.parametrize('field', ['user_id', 'server_id', 'provider', 'generation', 'source_id'])
+def test_scope_must_agree_with_the_registered_original(series, field):
+    data = series.current()
+    data['_account'][field] = 'different'
+    assert series.resolve(data).outcome == 'cancelled'
+    assert not series.opened
+
+
+def test_socket_checks_use_lightweight_interrupt_but_a_late_account_change_still_wins(series):
+    checks, invalid = [], []
+
+    def cancelled():
+        checks.append(1)
+        return bool(invalid)
+
+    cancelled.interrupted = lambda: False
+    original = series.client._item
+
+    def refresh(item):
+        before = len(checks)
+        assert not any(series.client.session.cancelled() for _ in range(100))
+        assert len(checks) == before
+        invalid.append(True)
+        return original(item)
+
+    series.client._item = refresh
+    assert series.resolve(series.current(), cancelled=cancelled).outcome == 'cancelled'
+    assert not series.opened
