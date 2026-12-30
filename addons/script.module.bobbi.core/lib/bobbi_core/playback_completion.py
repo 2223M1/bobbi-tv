@@ -50,6 +50,29 @@ class _TailSeek:
     origin: float
     exact: bool
     landing: tuple | None = None
+    held_at: float | None = None
+    slider: bool = False
+
+    def held(self, now):
+        # Bound one outstanding gesture. Never renew it from the endpoint
+        # itself: even a failed demuxer seek can display 100% on stock Kodi.
+        return (self.exact and self.held_at is not None and self.at <= now < self.at + 45
+                and 0 <= now - self.held_at <= 3)
+
+    def observe_hold(self, now, position, duration, valid):
+        if self.held_at is None:
+            return
+        if not valid or not self.held(now):
+            self.held_at = None
+        elif self.landing is not None:
+            if position != self.landing[1]:
+                self.held_at = None
+        elif abs(position - duration) <= .001 and position > self.origin:
+            self.landing = now, position
+        elif position == self.origin and position > 0:
+            self.held_at = now
+        else:
+            self.held_at = None
 
     def accepts(self, now, position, duration):
         # Keep normal bookmarks while the demuxer still shows the old file
@@ -127,7 +150,7 @@ class PlaybackClock:
                  and abs(target_ms - total) <= max(1, total * 2**-23)
                  and abs((target_ms - offset_ms) / 1000 - self.position) <= elapsed * 2 + 1)
         target = target_ms / 1000 if type(target_ms) is int else 0.
-        self._seek = _TailSeek(revision, at, target, self.position, exact)
+        self._seek = _TailSeek(revision, at, target, self.position, exact, held_at=at if exact else None)
 
     def pause(self):
         self.gap()
@@ -136,13 +159,20 @@ class PlaybackClock:
 
     def skipped_tail(self, now, revision):
         jump = self._seek
-        return bool(jump and jump.exact and jump.revision == revision and 0 <= now - jump.at <= 3)
+        return bool(jump and jump.exact and jump.revision == revision
+                    and (0 <= now - jump.at <= 3 or jump.slider and jump.held(now)))
+
+    def accept_slider(self, now, revision):
+        """The user requested the end in this visit, independent of a future EOF."""
+        jump = self._seek
+        if jump and jump.revision == revision and jump.held(now) and 0 <= now - jump.at <= 3:
+            jump.slider = True
 
     def confirm_tail(self, now, revision):
         """A recent tail gesture can justify an offer, never playback by itself."""
         jump = self._seek
         return bool(self.av_started and jump and jump.revision == revision
-                    and observed_end(jump.target, self.duration, jump.at, now))
+                    and (jump.held(now) or observed_end(jump.target, self.duration, jump.at, now)))
 
     def at_end(self, now, revision):
         return (self.live and (revision is None or self.revision is None or self.revision == revision)
@@ -163,6 +193,7 @@ class PlaybackClock:
         if self._seek:
             if paused or revision != self._seek.revision or observed and duration != self.duration:
                 self._seek.exact = False
+            self._seek.observe_hold(now, position, duration, observed)
             observed = observed and self._seek.accepts(now, position, duration)
             if observed and self._seek.landing:
                 self._seek = None

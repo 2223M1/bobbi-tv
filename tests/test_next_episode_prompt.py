@@ -158,6 +158,72 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
         assert len([event for event in events if event['event'] == 'TERMINAL']) == 1
 
 
+@pytest.mark.parametrize('case', ['matched', 'missed_frame', 'slow', 'rpc', 'late_open', 'stale_control',
+                                  'lost_sample', 'paused', 'stop', 'error', 'changed', 'disable', 'expired',
+                                  'rewind', 'after_stop', 'quota', 'zero', 'returns', 'stale_landing'])
+def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monkeypatch, case):
+    e = episodes
+    e.state.total = 1480.94
+    e.move(3.538)
+    row = e.session.current
+    condition = e.view.osd.kodi.getCondVisibility
+    monkeypatch.setattr(e.view.osd.kodi, 'getCondVisibility', lambda key:
+        case != 'rpc' if key == 'Control.HasFocus(87) + !System.IdleTime(1)' else condition(key))
+    if case != 'late_open':
+        e.view.open()
+    if case == 'stale_control':
+        e.props.pop(K.DECISION_SCOPE, None)
+    if case == 'after_stop':
+        e.view.tap('stop_after')
+    if case == 'quota':
+        row.next_episode.auto_count = 1
+    e.actor.player.onPlayBackSeek(1480940, 1477402)
+    for i in range(73):
+        e.clock[0] += .31 if case == 'slow' else .11
+        if i == 9:
+            if case == 'late_open':
+                e.view.open()
+            elif case == 'lost_sample':
+                e.clock[0] += 4
+            elif case == 'paused':
+                e.actor.player.onPlayBackPaused()
+            elif case == 'changed':
+                e.actor.player.onAVChange()
+            elif case == 'rewind':
+                e.actor.player.onPlayBackSeek(3500, -1477440)
+            elif case == 'disable':
+                e.settings['cinema_continuity_enabled'] = False
+        e.move(0 if case == 'zero' and i == 11 else 3.538)
+        e.view.osd.process()
+    if case != 'missed_frame':
+        for _ in range(40 if case == 'stale_landing' else 1):
+            e.clock[0] += .11
+            e.move(1480.94)
+    if case == 'returns':
+        e.move(3.538)
+    if case == 'expired':
+        e.clock[0] += 60
+    e.clock[0] += .099
+    e.state.playing = False
+    if case == 'stop':
+        e.actor.player.onPlayBackStopped()
+    elif case == 'error':
+        e.actor.player.onPlayBackError()
+    e.actor.player.onPlayBackEnded()
+    for _ in range(5):
+        e.actor.tick()
+        if e.session.worker:
+            e.session.worker.join(1)
+        e.clock[0] += .1
+    assert not any(s['completed'] for s in e.state.saved)
+    assert len(e.state.opened) == 1 + (case in ('matched', 'slow', 'missed_frame'))
+    if case in ('rpc', 'stale_control', 'late_open'):
+        assert row.recovery.episode and row.recovery.episode[1].detail == 'confirm_tail'
+    if case in ('matched', 'slow', 'missed_frame'):
+        assert e.state.saved[-1]['current_time'] == 3.538
+        assert e.state.saved[-1]['terminal_reason'] == 'STOP'
+
+
 @pytest.mark.parametrize('hold', [.4, 3.2, 89.5])
 @pytest.mark.parametrize('resume', [False, True])
 @pytest.mark.parametrize('early_event', [False, True])

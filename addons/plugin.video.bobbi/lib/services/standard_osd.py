@@ -509,13 +509,22 @@ class StockOSD:
     def _refresh_decision(self):
         """Renew only the episode buttons after the seek has a matched video clock."""
         seek = self.owner.last_seek[0]
+        previous = self.decision_scope and self.next_seek is not None and self.next_seek + 1 == seek
         if self.decision_scope:
+            previous = previous and self.window.getProperty(Keys.DECISION_SCOPE) == self.decision_scope
             self.decision_scope = ''
             if self._ours():
                 self._clear(Keys.DECISION_SCOPE)
-        if not self.owner.session.can_decide_next(self.video.request, (self.owner.stream_revision, seek)):
+        session, revision = self.owner.session, (self.owner.stream_revision, seek)
+        if not session.can_decide_next(self.video.request, revision):
             return
-        self._require(self.video, self.scope)
+        data = self._require(self.video, self.scope)
+        # Only an already open, focused slider may acknowledge this exact
+        # input. Reopening an OSD later cannot adopt a programmatic seek.
+        if (previous and session.current.clock.skipped_tail(session.clock(), revision)
+                and not self._leaving_osd() and self._transport_active() and self._episode(data)
+                and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')):
+            session.current.clock.accept_slider(session.clock(), revision)
         token = uuid4().hex
         self.window.setProperty(Keys.DECISION_SCOPE, token)
         self.decision_scope, self.next_seek = token, seek
