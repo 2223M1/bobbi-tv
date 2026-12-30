@@ -111,6 +111,7 @@ class OsdProperties:
     INTRO_START = "Bobbi.OSD.IntroStart"
     INTRO_END = "Bobbi.OSD.IntroEnd"
     AUDIO_BADGE = "Bobbi.OSD.AudioBadge"
+    PROCESS_AUDIO_BADGE = "Bobbi.OSD.ProcessAudioBadge"
     SOURCE_AUDIO = "Bobbi.OSD.SourceAudio"
     DV_CONFIG = "Bobbi.OSD.DVConfig"
     STATIC_LIGHT = "Bobbi.OSD.StaticLight"
@@ -284,6 +285,7 @@ _ALL_DESCRIPTORS: Tuple[HomePropertyKey, ...] = (
     HomePropertyKey(OsdProperties.INTRO_START, "osd", transient=True, description="Intro start in seconds"),
     HomePropertyKey(OsdProperties.INTRO_END, "osd", transient=True, description="Intro end in seconds"),
     HomePropertyKey(OsdProperties.AUDIO_BADGE, "osd", transient=True, description="Current audio track format"),
+    HomePropertyKey(OsdProperties.PROCESS_AUDIO_BADGE, "osd", transient=True, description="Selected track format in process info"),
     HomePropertyKey(OsdProperties.SOURCE_AUDIO, "osd", transient=True, description="Formats available on this file"),
     HomePropertyKey(OsdProperties.DV_CONFIG, "osd", transient=True, description="Verified HEVC Dolby configuration"),
     HomePropertyKey(OsdProperties.STATIC_LIGHT, "osd", transient=True, description="File MaxCLL and MaxFALL in nits"),

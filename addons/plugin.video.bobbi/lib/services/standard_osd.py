@@ -21,7 +21,7 @@ from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 from lib.services.osd_signal import FIELDS as SIGNAL_FIELDS, ProcessInfo
 
 _CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
-_PUBLISHED = (Keys.DECISION_SCOPE, Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.SOURCE_AUDIO, Keys.AUDIO_BADGE,
+_PUBLISHED = (Keys.DECISION_SCOPE, Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.AUDIO_BADGE,
               Keys.INTRO_START, Keys.INTRO_END, *_CAST)
 _DECISIONS = {'continue_next': 'confirmed', 'stop_after': 'stop'}
 _ROWS = tuple(key for fields in ROW_KEYS for key in fields)
@@ -150,7 +150,8 @@ class StockOSD:
             self.generation += 1
             self.events.clear()
             self.events.append(_AV_START if method == 'Player.OnAVStart' else 'retire')
-        elif sender == 'xbmc' and method == 'Player.OnAVChange' and self.video and (self.scope or self.tracks):
+        elif (sender == 'xbmc' and method == 'Player.OnAVChange'
+              and (self.info.video or self.video and (self.scope or self.tracks))):
             if len(self.events) < 12 and 'signal' not in self.events:
                 self.events.append('signal')
         elif (sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi')
@@ -350,6 +351,8 @@ class StockOSD:
                     self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
             return
         if method == 'signal':
+            if self.info.video:
+                self.info.refresh_audio(self)
             if self.tracks:
                 audio = self.tracks.kind == 'audio'
                 self._refresh_tracks()
@@ -494,10 +497,6 @@ class StockOSD:
                     self.window.setProperty(Keys.INTRO_START, str((at + 999) // 1000))
                 elif kind == 'after_intro':
                     self.window.setProperty(Keys.INTRO_END, str((at + 999) // 1000))
-            audio = hints.get('audio')
-            if isinstance(audio, list):
-                formats = [s for s in ('Atmos', 'DTS:X') if s in audio]
-                self.window.setProperty(Keys.SOURCE_AUDIO, ' · '.join(formats))
             self.window.setProperty(Keys.CHAPTERS, points)
             self.window.setProperty(Keys.MARKERS, spans)
         self._signal(self.video)

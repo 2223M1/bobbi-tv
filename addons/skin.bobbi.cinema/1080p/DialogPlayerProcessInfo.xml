@@ -4,6 +4,8 @@
   <onload>ClearProperty(Bobbi.OSD.DVConfig,Home)</onload>
   <onload>ClearProperty(Bobbi.OSD.StaticLight,Home)</onload>
   <onload>ClearProperty(Bobbi.OSD.HDMISignal,Home)</onload>
+  <onload>ClearProperty(Bobbi.OSD.SourceAudio,Home)</onload>
+  <onload>ClearProperty(Bobbi.OSD.ProcessAudioBadge,Home)</onload>
   <onload condition="Player.HasVideo + $EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiProcessInfo)</onload>
   <onunload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiCloseInfo)</onunload>
   <include content="PanelOpen"><param name="slide">0,18</param></include>
@@ -236,14 +238,14 @@
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
             <param name="label">$LOCALIZE[31884]</param>
-            <param name="value">$VAR[AudioCodecLabel]$VAR[BobbiSpatialAudio,  ·  ]$INFO[Player.Process(audiochannels),  ·  ,]</param>
+            <param name="value">$VAR[AudioCodecLabel]$VAR[BobbiSpatialAudio,  ·  ]$INFO[VideoPlayer.AudioChannels,  ·  ,ch]</param>
             <param name="visible">!String.IsEmpty(VideoPlayer.AudioCodec)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
             <param name="label">$LOCALIZE[31885]</param>
-            <param name="value">$INFO[Player.Process(audiosamplerate),, Hz]$INFO[Player.Process(audiobitspersample),  ·  , bit]</param>
-            <param name="visible">!String.IsEmpty(Player.Process(audiosamplerate))</param>
+            <param name="value">$INFO[Player.Process(audiosamplerate),, Hz]$VAR[BobbiSampleBits, · ]$VAR[BobbiSampleLayout, · ]</param>
+            <param name="visible">Integer.IsGreater(Player.Process(audiosamplerate),0)</param>
           </include>
           <include content="OSDTelemetryRow">
             <param name="h">42</param>
@@ -267,7 +269,7 @@
             <param name="h">42</param>
             <param name="label">$LOCALIZE[31988]</param>
             <param name="value">$INFO[Window(Home).Property(Bobbi.OSD.SourceAudio)]</param>
-            <param name="visible">Window.IsActive(videoosd) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.SourceAudio))</param>
+            <param name="visible">Player.HasVideo + $EXP[StockOSD] + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.SourceAudio))</param>
           </include>
         </control>
       </control>

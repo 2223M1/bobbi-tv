@@ -171,7 +171,7 @@ def test_actual_owner_boot_has_zero_idle_reads_and_no_private_method_or_worker(p
     assert before == pad.props and pad.osd.worker is None
     pad.open()
     assert pad.props[K.VERSIONS] == '2' and pad.props[K.AUDIO_BADGE] == 'Atmos'
-    assert pad.props[K.SOURCE_AUDIO] == 'Atmos' and pad.props[K.CHAPTERS] and pad.props[K.MARKERS]
+    assert K.SOURCE_AUDIO not in pad.props and pad.props[K.CHAPTERS] and pad.props[K.MARKERS]
     assert not any('https://' in v or 'session-old' in v or 'cutA' in v for v in pad.props.values())
     assert not pad.actions and not pad.notices
     pad.notify('Other.BobbiHide')
@@ -500,7 +500,82 @@ def test_signal_refresh_only_reports_the_active_track(pad):
     pad.audio = 2
     pad.notify('Player.OnAVChange', 'xbmc')
     assert not pad.props[K.AUDIO_BADGE]
-    assert pad.props[K.SOURCE_AUDIO] == 'Atmos'
+    assert K.SOURCE_AUDIO not in pad.props
+
+
+@pytest.mark.parametrize('through_osd', [False, True])
+def test_process_audio_owns_its_visit_and_refreshes_only_on_player_changes(pad, through_osd):
+    if through_osd:
+        pad.open()
+        assert pad.props[K.AUDIO_BADGE] == 'Atmos'
+    pad.audio = 2
+    pad.active.add('playerprocessinfo')
+    pad.notify('Other.BobbiProcessInfo')
+    assert pad.props[K.SOURCE_AUDIO] == 'Atmos · DTS:X · TrueHD · DTS · AAC'
+    assert not pad.props.get(K.PROCESS_AUDIO_BADGE)
+    if through_osd:
+        pad.active.remove('videoosd')
+        pad.notify('Other.BobbiHide')
+    assert pad.props[K.SOURCE_AUDIO] and not pad.osd.video
+    before = list(pad.reads)
+    for _ in range(20):
+        pad.osd.process()
+    assert before == pad.reads
+    pad.audio = 1
+    pad.notify('Player.OnAVChange', 'xbmc')
+    assert pad.props[K.PROCESS_AUDIO_BADGE] == 'DTS:X'
+    pad.audio_rows = [dict(index=0, codec='aac', channels=2, name='Atmos')]
+    pad.audio = 0
+    pad.notify('Player.OnAVChange', 'xbmc')
+    assert pad.props[K.SOURCE_AUDIO] == 'AAC 2ch' and not pad.props.get(K.PROCESS_AUDIO_BADGE)
+    pad.notify('Other.BobbiCloseInfo')
+    assert not {K.PROCESS_AUDIO_BADGE, K.SOURCE_AUDIO}.intersection(pad.props)
+    before = list(pad.reads)
+    pad.notify('Player.OnAVChange', 'xbmc')
+    assert before == pad.reads and not pad.actions and not pad.notices
+
+
+@pytest.mark.parametrize('loss', ['path', 'profile', 'closed', 'rpc', 'invalid', 'stop'])
+def test_process_audio_discards_a_retired_or_unreadable_table(pad, loss):
+    pad.active.add('playerprocessinfo')
+    pad.notify('Other.BobbiProcessInfo')
+    assert pad.props[K.SOURCE_AUDIO] and pad.props[K.PROCESS_AUDIO_BADGE]
+    rpc = pad.osd.rpc
+
+    def changed(method, params):
+        result = rpc(method, params)
+        if method == 'Player.GetProperties':
+            if loss == 'path':
+                pad.state.url = '/other.mkv'
+            elif loss == 'profile':
+                pad.profile = False
+            elif loss == 'closed':
+                pad.active.clear()
+            elif loss == 'rpc':
+                raise RuntimeError()
+            elif loss == 'invalid':
+                result['audiostreams'] = [dict(index=0)] * 2
+        return result
+
+    pad.osd.rpc = changed
+    pad.notify('Player.OnStop' if loss == 'stop' else 'Player.OnAVChange', 'xbmc')
+    assert not {K.PROCESS_AUDIO_BADGE, K.SOURCE_AUDIO}.intersection(pad.props)
+    assert not pad.notices and not pad.actions
+
+
+def test_process_audio_on_an_external_file_cannot_reuse_the_previous_edition(pad):
+    pad.active.add('playerprocessinfo')
+    pad.audio_rows = [dict(index=0, codec='truehd', channels=8)]
+    pad.notify('Other.BobbiProcessInfo')
+    assert pad.props[K.SOURCE_AUDIO] == 'Atmos · TrueHD 8ch' and K.PROCESS_AUDIO_BADGE not in pad.props
+    pad.actor.session.retire('EXTERNAL_PLAYBACK')
+    pad.state.item.setProperty('bobbi.standard.request', '')
+    pad.state.item.tag.ids.clear()
+    pad.state.url = '/media/Atmos.DTS-X.mkv'
+    pad.notify('Player.OnAVStart', 'xbmc')
+    assert K.SOURCE_AUDIO not in pad.props
+    pad.notify('Other.BobbiProcessInfo')
+    assert pad.props[K.SOURCE_AUDIO] == 'TrueHD 8ch' and K.PROCESS_AUDIO_BADGE not in pad.props
 
 
 @pytest.mark.parametrize('change', ['tracks', 'toggle', 'active', 'account', 'file', 'window', 'late_panel'])
@@ -823,7 +898,23 @@ def test_fel_mel_and_source_audio_are_independent_of_language_or_extension():
     assert all('AudioLanguage' not in n.get('condition', '') for n in codec)
     process = (SKIN / 'DialogPlayerProcessInfo.xml').read_text('utf8')
     assert '$VAR[BobbiEnhancementLayer]' in process and '$VAR[BobbiSpatialAudio,' in process
-    assert 'Bobbi.OSD.SourceAudio' in process
+    dialog = ET.fromstring(process)
+    assert 'ClearProperty(Bobbi.OSD.SourceAudio,Home)' in [s.text for s in dialog.findall('onload')]
+    rows = {node.findtext("param[@name='label']"): node
+            for node in dialog.findall(".//include[@content='OSDTelemetryRow']")}
+    source = rows['$LOCALIZE[31988]']
+    assert source.findtext("param[@name='value']") == '$INFO[Window(Home).Property(Bobbi.OSD.SourceAudio)]'
+    visible = source.findtext("param[@name='visible']")
+    assert 'videoosd' not in visible.lower() and 'Player.HasVideo' in visible and K.SOURCE_AUDIO in visible
+    current = rows['$LOCALIZE[31884]'].findtext("param[@name='value']")
+    assert 'VideoPlayer.AudioChannels' in current and K.SOURCE_AUDIO not in current
+    assert rows['$LOCALIZE[31945]'].findtext("param[@name='value']") == '$VAR[BobbiActiveAudioPath]'
+    assert 'Player.Passthrough' in root.find("variable[@name='BobbiSampleLayout']/value").get('condition')
+    assert root.find("variable[@name='BobbiSampleBits']/value").get('condition') == (
+        'Integer.IsGreater(Player.Process(audiobitspersample),0)')
+    spatial = root.find("variable[@name='BobbiSpatialAudio']")
+    assert spatial.find("value[@condition='Window.IsVisible(playerprocessinfo)']").text == (
+        '$INFO[Window(Home).Property(Bobbi.OSD.ProcessAudioBadge)]')
     # Amlogic exposes the display format even with no file loaded. Never
     # present it as the bit depth of the H.264 / HEVC source.
     assert process.index('Player.Process(amlogic.displaymode)') < process.index('Player.Process(amlogic.pixformat)')

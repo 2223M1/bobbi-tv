@@ -2140,7 +2140,7 @@ msgid "Audio & Subtitles"
 msgstr ""
 
 msgctxt "#31884"
-msgid "Audio Codec"
+msgid "Current track"
 msgstr ""
 
 msgctxt "#31885"

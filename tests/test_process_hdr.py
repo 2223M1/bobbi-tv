@@ -163,6 +163,18 @@ def process(episode, replay, ready, monkeypatch, request):
     return p
 
 
+@pytest.mark.parametrize('process', ['http', 'mount'], indirect=True)
+def test_process_audio_reads_the_115_stream_table_even_when_native_hdr_is_complete(process):
+    p = process
+    p.labels = {'Player.Process(video.dovi.profile)': '8', 'Player.Process(video.dovi.l6.max.cll)': '911'}
+    p.audio_rows = [dict(index=0, codec='eac3', channels=6), dict(index=1, codec='truehd_atmos', channels=8)]
+    p.audio = 0
+    p.show_info()
+    assert p.props[K.SOURCE_AUDIO] == 'Atmos · E-AC-3 6ch · TrueHD 8ch'
+    assert not p.props.get(K.PROCESS_AUDIO_BADGE) and not p.props.get(K.TAP_SCOPE)
+    assert not p.osd.info.worker and not p.calls and not p.actions and not p.notices
+
+
 def test_explicit_info_only_reads_the_registered_transport_once_and_displays_static_values(process):
     p = process
     p.open()
@@ -354,6 +366,7 @@ def test_av_start_restores_the_current_process_dialog_once(process, monkeypatch,
         p.osd.process()
     assert p.props[K.DV_CONFIG] == CONFIG and p.props[K.STATIC_LIGHT] == VALUE
     assert p.props[K.HDMI_SIGNAL] == 'DV-Std' and not p.props.get(K.TAP_SCOPE)
+    assert p.props[K.SOURCE_AUDIO] == 'Atmos · DTS:X · TrueHD · DTS · AAC'
     assert len(p.calls) == 1 and p.reads.count('Player.GetActivePlayers') == 1
     assert not p.osd._pending() and not p.actions and not p.notices
 

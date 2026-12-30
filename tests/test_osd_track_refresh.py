@@ -461,6 +461,22 @@ def test_unconfirmed_setter_never_replays_or_announces_success(pad, fault):
 
 
 @pytest.mark.parametrize('transport', [False, True])
+def test_process_audio_without_videoosd_uses_the_bound_bt_file(repeated_bt, transport):
+    p = repeated_bt
+    p.osd.rpc = kodi.rpc
+    p.row['data'].pop('_osd', None)
+    if transport:
+        p.row['torrent_selection'] = 'transport:' + 'b' * 64
+    p.audio_rows = [dict(index=0, codec='flac', channels=2), dict(index=1, codec='ac3', channels=6)]
+    p.active.add('playerprocessinfo')
+    p.notify('Other.BobbiProcessInfo')
+    assert p.props[K.SOURCE_AUDIO] == 'FLAC 2ch · AC-3 6ch' and not p.props.get(K.TAP_SCOPE)
+    p.row['data']['file_id'] += 1
+    p.notify('Player.OnAVChange', 'xbmc')
+    assert K.SOURCE_AUDIO not in p.props and not p.notices and not p.actions
+
+
+@pytest.mark.parametrize('transport', [False, True])
 def test_queryless_local_bt_rpc_allows_the_exact_replay_only(repeated_bt, transport):
     p = repeated_bt
     p.osd.rpc = kodi.rpc

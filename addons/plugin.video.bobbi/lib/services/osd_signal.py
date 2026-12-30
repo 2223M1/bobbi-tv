@@ -1,11 +1,13 @@
-"""Optional, per-visit static facts for Kodi's native process dialog."""
+"""Per-visit audio streams and optional HDR facts for Kodi's process dialog."""
 from threading import Thread
 
 from bobbi_core.ui_properties import OsdProperties as Keys
-from bobbi_platform.osd_media import hdmi_signal
+from bobbi_platform.osd_media import hdmi_signal, process_audio
+from lib.services.native_streams import snapshot
 from lib.services.osd_session import Video
 
-FIELDS = (Keys.DV_CONFIG, Keys.STATIC_LIGHT, Keys.HDMI_SIGNAL)
+_AUDIO = (Keys.SOURCE_AUDIO, Keys.PROCESS_AUDIO_BADGE)
+FIELDS = (Keys.DV_CONFIG, Keys.STATIC_LIGHT, Keys.HDMI_SIGNAL, *_AUDIO)
 
 
 def _need_file(kodi):
@@ -22,10 +24,31 @@ def _need_file(kodi):
 class ProcessInfo:
     """One optional read independent of the command/dialog worker."""
     def __init__(self):
-        self.visit = self.worker = self.finished = None
+        self.video = self.visit = self.worker = self.finished = None
 
     def retire(self):
-        self.visit = None
+        self.video = self.visit = None
+
+    def refresh_audio(self, osd):
+        """A direct key need not open VideoOSD. Never borrow its selection or scope."""
+        video = self.video
+        try:
+            osd._clear(*_AUDIO)
+            if not osd._visible('playerprocessinfo') or not video:
+                return
+            if not video.request and video.file_key[-1] != video.path:
+                return
+            data = video.require(osd.owner, osd.generation)
+            seen = snapshot(osd.rpc, 'audio', 'standard', observed=(video.player_id, video.file_key))
+            source, current = process_audio(seen, data.get('_osd') if data.get('_owned_source') else None)
+            video.require(osd.owner, osd.generation)
+            if self.video is video and osd._ours() and osd._visible('playerprocessinfo'):
+                if source:
+                    osd.window.setProperty(Keys.SOURCE_AUDIO, source)
+                if current:
+                    osd.window.setProperty(Keys.PROCESS_AUDIO_BADGE, current)
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            pass  # Optional audio cannot suppress native labels or the independent HDR read.
 
     def show(self, osd, *, video=None):
         from bobbi_core.prepared_transport import verified_playback
@@ -39,10 +62,13 @@ class ProcessInfo:
                 output = hdmi_signal()
                 if output:
                     osd.window.setProperty(Keys.HDMI_SIGNAL, output)
-            row = osd.owner.session.current
-            if not row or not verified_playback(row) or not _need_file(osd.kodi):
-                return
             video = video or Video.observe(osd.owner, osd.rpc, osd.generation)
+            self.video = video
+            self.refresh_audio(osd)
+            row = osd.owner.session.current
+            if (not row or not verified_playback(row) or not _need_file(osd.kodi)
+                    or not osd._ours() or not osd._visible('playerprocessinfo')):
+                return
             if not video.request or video.require(osd.owner, osd.generation) is not row['data']:
                 return
             self.visit = ticket = object()
@@ -65,7 +91,7 @@ class ProcessInfo:
             worker.start()
             self.worker = worker
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-            self.retire()
+            self.visit = None
 
     def publish(self, osd):
         from bobbi_core.prepared_transport import verified_playback
@@ -88,4 +114,4 @@ class ProcessInfo:
                 cll, fall = signal.light
                 osd.window.setProperty(Keys.STATIC_LIGHT, f'MaxCLL {cll}  ·  MaxFALL {fall} nits')
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
-            self.retire()
+            self.visit = None

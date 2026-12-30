@@ -16,6 +16,27 @@ def test_label_must_match_the_actual_track(codec, label, expected):
     assert osd_media.track_format(codec, label) == expected
 
 
+@pytest.mark.parametrize('rows, index, expected', [
+    ([], None, ('', '')),
+    ([dict(codec='truehd', channels=8)], 0, ('Atmos · TrueHD 8ch', '')),
+    ([dict(codec='dtshd_ma_x', channels=8)], 0, ('DTS:X 8ch', 'DTS:X')),
+    ([dict(codec='dca', name='DTS:X', channels=6)], False, ('DTS:X · DTS 6ch', '')),
+    ([dict(codec='aac', name='Atmos', channels=2)] * 3, 1, ('AAC 2ch', '')),
+    ([dict(codec='flac', channels=True), dict(codec='pcm_s24le', channels=0)], 0, ('FLAC · PCM', '')),
+    ([dict(codec='https://host/token/Atmos'), dict(codec='[B]Atmos[/B]')], 1, ('', '')),
+])
+def test_process_audio_never_promotes_an_edition_hint_to_the_active_track(rows, index, expected):
+    seen = dict(rows=[dict(row, index=i) for i, row in enumerate(rows)], current=index)
+    assert osd_media.process_audio(seen, dict(audio=['Atmos', 'https://host/secret'])) == expected
+
+
+def test_process_audio_limits_source_text_but_checks_the_full_table_for_the_selection():
+    rows = [dict(index=i, codec='flac', channels=i + 1) for i in range(64)]
+    rows.append(dict(index=64, codec='truehd_atmos'))
+    source, current = osd_media.process_audio(dict(rows=rows, current=64), None)
+    assert current == 'Atmos' and source == 'Atmos · FLAC 1ch · FLAC 2ch · …'
+
+
 @pytest.mark.parametrize('plot_size,with_titles', [(24, True), (13500, False)])
 def test_chapters_are_optional_but_the_selected_file_is_not(plot_size, with_titles):
     observed = []

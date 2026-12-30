@@ -2141,8 +2141,8 @@ msgid "Audio & Subtitles"
 msgstr "音频与字幕"
 
 msgctxt "#31884"
-msgid "Audio Codec"
-msgstr "音频编码"
+msgid "Current track"
+msgstr "当前音轨"
 
 msgctxt "#31885"
 msgid "Sample Format"
@@ -2478,7 +2478,7 @@ msgstr "延迟"
 
 msgctxt "#31988"
 msgid "Source tracks"
-msgstr "片源包含"
+msgstr "片源音轨"
 
 msgctxt "#31989"
 msgid "Checking versions…   ·   Back to cancel"

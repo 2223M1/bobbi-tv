@@ -495,6 +495,12 @@
     <value condition="String.StartsWith(Player.Process(audiodecoder),ff-)">$LOCALIZE[31947]  ·  $INFO[Player.Process(audiodecoder)]</value>
     <value>$INFO[Player.Process(audiodecoder)]</value>
   </variable>
+  <variable name="BobbiSampleBits">
+    <value condition="Integer.IsGreater(Player.Process(audiobitspersample),0)">$INFO[Player.Process(audiobitspersample),, bit]</value>
+  </variable>
+  <variable name="BobbiSampleLayout">
+    <value condition="!Player.Passthrough + !String.IsEqual(Player.Process(audiochannels),NULL)">$INFO[Player.Process(audiochannels)]</value>
+  </variable>
   <variable name="BobbiActiveVideoPath">
     <value condition="Player.Process(videohwdecoder)">$LOCALIZE[31946]$INFO[Player.Process(videodecoder),  ·  ,]</value>
     <value>$INFO[Player.Process(videodecoder)]</value>
@@ -522,6 +528,7 @@
   <variable name="BobbiSpatialAudio">
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,dtsx) | String.IsEqual(VideoPlayer.AudioCodec,dtshd_ma_x) | String.IsEqual(VideoPlayer.AudioCodec,eac3_atmos)" />
     <value condition="String.IsEqual(VideoPlayer.AudioCodec,truehd_atmos)">Atmos</value>
+    <value condition="Window.IsVisible(playerprocessinfo)">$INFO[Window(Home).Property(Bobbi.OSD.ProcessAudioBadge)]</value>
     <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">$INFO[Window(Home).Property(Bobbi.OSD.AudioBadge)]</value>
   </variable>
   <variable name="AudioLangLabel">

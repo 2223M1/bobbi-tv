@@ -63,6 +63,49 @@ def track_format(codec, *labels):
     return badge if base.startswith(('truehd', 'dolbytruehd', 'eac3', 'dd+', 'ac4')) else ''
 
 
+_AUDIO_NAMES = {
+    'aac': 'AAC', 'aac_latm': 'AAC', 'ac3': 'AC-3', 'eac3': 'E-AC-3', 'eac3_atmos': 'E-AC-3',
+    'ac4': 'AC-4', 'truehd': 'TrueHD', 'truehd_atmos': 'TrueHD', 'dca': 'DTS', 'dts': 'DTS',
+    'dtshd_ma': 'DTS-HD MA', 'dtshd_hra': 'DTS-HD HR', 'dtsx': 'DTS:X', 'dtshd_ma_x': 'DTS:X',
+    'flac': 'FLAC', 'alac': 'ALAC', 'opus': 'Opus', 'vorbis': 'Vorbis', 'mp3': 'MP3', 'mp2': 'MP2', 'pcm': 'PCM',
+}
+
+
+def process_audio(seen, hints):
+    """Summarize Kodi's file-bound stream table separately from its active track."""
+    formats, badges, current = {}, set(), ''
+    available = hints.get('audio') if isinstance(hints, dict) else None
+    for row in seen['rows']:
+        codec = _text(row.get('codec')).casefold()
+        if codec.startswith('pcm_'):
+            codec = 'pcm'
+        name = _AUDIO_NAMES.get(codec)
+        if not name:
+            continue
+        badge = track_format(codec, row.get('name'))
+        if type(seen['current']) is int and seen['current'] == row['index']:
+            current = badge
+        if badge:
+            badges.add(badge)
+        # An exact-edition server hint can supplement the file's formats,
+        # but cannot identify which stream carries them or what HDMI emits.
+        if isinstance(available, list):
+            for tag in ('Atmos', 'DTS:X'):
+                if tag in available and track_format(codec, tag) == tag:
+                    badges.add(tag)
+        channels = row.get('channels')
+        if type(channels) is int and 0 < channels <= 64:
+            name += f' {channels}ch'
+        formats[name] = None
+    parts = [tag for tag in ('Atmos', 'DTS:X') if tag in badges and not any(s.startswith(tag) for s in formats)]
+    for name in formats:
+        if len(' · '.join([*parts, name])) > 36:  # 568 px, single unscrolled line
+            parts.append('…')
+            break
+        parts.append(name)
+    return ' · '.join(parts), current
+
+
 def _ms(ticks):
     if type(ticks) is int and 0 <= ticks < _MAX_MS * 10000:
         return ticks // 10000
