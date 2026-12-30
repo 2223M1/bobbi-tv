@@ -51,6 +51,7 @@ def scene(monkeypatch, tmp_path):
         state.picks.append(row.guid)
         state.on_resolve()
         if state.fail == row.guid:
+            state.on_failure()  # Providers may finish while the failed card is still captured.
             raise OSError('provider secret')
         return dict(url=row.url, title=row.title)
     def show(win):
@@ -64,7 +65,6 @@ def scene(monkeypatch, tmp_path):
         return False
     def dialog_error(*args):
         state.notices.append(args)
-        state.on_failure()
     def open_dialog(rows, actions):
         state.actions = list(actions)
         binding = ProfileBinding(lambda addon: tmp_path / state.profile / addon)
@@ -122,14 +122,25 @@ def test_failure_rebinds_the_exact_card_and_allows_one_fresh_manual_choice(scene
     a, b = source('a'), source('b')
     scene.fail = b.guid
     def publish():
-        scene.session.publish(scene.session.epoch, 'late', [source('0')])
+        assert scene.session.confirmed == scene.session.key(b)
+        assert scene.session.publish(scene.session.epoch, 'late', [source('0')])
+    def retry(win):
+        assert win.display_list.getSelectedItem().getProperty('source_key') == scene.session.key(b)
+        message = scene.properties['playback_error']
+        assert '解析失败' in message and '上下键' in message and '确认键' in message
+        assert 'secret' not in message and 'private' not in message
+        assert not scene.notices and not scene.opens and scene.picks == [b.guid]
+        assert scene.session.confirmed is None and scene.owner.generation == 1
+        assert not scene.owner.current_request(scene.home[portable.SELECTION])
+        assert portable.PICKER_FOCUS not in scene.home
+        choose(1)(win)
     scene.on_failure = publish
-    assert scene.open([a, b], [choose(1), choose(1)])
+    assert scene.open([a, b], [choose(1), retry])
     assert scene.picks == [b.guid, a.guid]
     assert scene.retries[1][1:] == (2, ['fixture:0', a.guid, b.guid])
     assert scene.opens == [(a.url, scene.owner.current.request_id)]
-    assert scene.owner.generation == 2 and len(scene.notices) == 1
-    assert 'secret' not in str(scene.notices)
+    assert scene.owner.generation == 2 and not scene.notices
+    assert scene.home[portable.PICKER_FOCUS].endswith('.' + scene.session.key(a))
 
 
 @pytest.mark.parametrize('change', ['same', 'account', 'profile', 'removed'])
