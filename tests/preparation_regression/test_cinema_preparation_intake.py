@@ -93,6 +93,27 @@ def prepared_context(intake):
                 version_key='family', source_info_hash='b' * 40, qualification=token)
 
 
+@pytest.mark.parametrize('code,expected', [('BYTE_BUDGET', 'UNAVAILABLE'), ('TIME_BUDGET', 'RETRY')])
+def test_optional_full_demux_does_not_keep_reading_an_oversized_ready_resource(intake, code, expected):
+    from types import SimpleNamespace
+    from bobbi_core.media_probe import ProbeError
+    from bobbi_core.media_profile_refresh import MediaProfileRefresh
+    from bobbi_core.preparation import PreparationQueue
+    context = prepared_context(intake)
+    queue = PreparationQueue(intake.ledger)
+    def probe(*args):
+        raise ProbeError(code)
+    refresh = MediaProfileRefresh(queue, SimpleNamespace(account_scope=lambda: 'account'), probe, lambda: True)
+    plan = refresh.next_action()
+    assert plan['resource'] == context['resource_id']
+    assert not refresh.complete(plan, refresh.perform(plan))
+    state, attempts = queue.db.execute('SELECT state,attempts FROM media_profile_refresh').fetchone()
+    assert (state, attempts) == (expected, 1)
+    queue.now = lambda: intake.now() + 600
+    assert bool(refresh.next_action()) == (expected == 'RETRY')
+    assert intake.ledger.get(context['resource_id'])['state'] == 'ready'
+
+
 def test_prepared_second_episode_reenters_intake_from_real_binding(intake):
     message = prepared_context(intake)
     assert intake.accept_advance(message)['state'] == 'queued'

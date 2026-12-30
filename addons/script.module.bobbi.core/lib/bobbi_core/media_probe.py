@@ -25,7 +25,12 @@ _LANE = threading.BoundedSemaphore(1)
 
 
 class ProbeError(RuntimeError):
-    pass
+    # These limits are intrinsic to the file and this probe. A timed retry
+    # cannot change its layout. Timeouts and lost connections stay retryable.
+    STRUCTURAL_LIMITS = frozenset({
+        'BYTE_BUDGET', 'REQUEST_BUDGET', 'OUTPUT_BUDGET', 'STREAM_BUDGET', 'MP4_BOX_LIMIT',
+        'MATROSKA_HEADER_UNSUPPORTED', 'CONTAINER_HEADER_UNSUPPORTED', 'MP4_HEADER_UNSUPPORTED',
+    })
 
 
 class ProbeHTTPServer(HTTPServer):

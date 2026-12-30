@@ -11,6 +11,7 @@ from bobbi_core.prepared_qualification import qualification_token
 
 KEY = 'extension:media-profile-refresh:schema'
 PROFILE_POLICY = 'explicit-numbered-commentary-v2'
+_LIMIT_REACHED = object()
 DDL = {'media_profile_refresh': '''CREATE TABLE media_profile_refresh(
     resource TEXT PRIMARY KEY REFERENCES resources(id), state TEXT NOT NULL,
     attempts INTEGER NOT NULL, next_attempt REAL NOT NULL)'''}
@@ -90,11 +91,16 @@ class MediaProfileRefresh:
         return None
 
     def perform(self, plan):
+        from .media_probe import ProbeError
         try:
             if self.provider.account_scope() != plan['request']['account']:
                 return None
             result = self.qualifier(self.provider, plan['request'])
             return result if self.provider.account_scope() == plan['request']['account'] else None
+        except ProbeError as error:
+            # Full demux can still hit its cap after a successful header
+            # qualification. Keep the file playable and skip identical reads.
+            return _LIMIT_REACHED if str(error) in ProbeError.STRUCTURAL_LIMITS else None
         except (OSError, ValueError, RuntimeError):
             return None
 
@@ -111,7 +117,8 @@ class MediaProfileRefresh:
             self._record(plan, 'REJECTED_CHANGED_RESOURCE')
             return False
         if not isinstance(result, dict) or not result.get('qualification', {}).get('media_profile'):
-            self._record(plan, 'RETRY' if plan['attempts'] < 3 else 'UNAVAILABLE')
+            retry = result is not _LIMIT_REACHED and plan['attempts'] < 3
+            self._record(plan, 'RETRY' if retry else 'UNAVAILABLE')
             return False
         fields = ('provider', 'account', 'file_id', 'cloud_path', 'bytes', 'kind', 'media_id', 'version_key')
         if result.get('file') != {key: current[key] for key in fields}:

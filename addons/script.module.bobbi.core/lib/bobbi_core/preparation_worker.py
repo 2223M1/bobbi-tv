@@ -15,15 +15,6 @@ from uuid import uuid4
 from .preparation import IDLE_TARGET, MANUAL_RETRY, check_mapping, finished_task, in_manual_window, lookup_existing
 
 
-# These limits are intrinsic to the file and the current probe. Repeating
-# the same read on a timer cannot make its header fit. Timeouts and lost
-# connections remain transient and use the normal IO backoff.
-_PROBE_LIMITS = frozenset({
-    'BYTE_BUDGET', 'REQUEST_BUDGET', 'OUTPUT_BUDGET', 'STREAM_BUDGET',
-    'MATROSKA_HEADER_UNSUPPORTED', 'CONTAINER_HEADER_UNSUPPORTED', 'MP4_HEADER_UNSUPPORTED',
-})
-
-
 def _target_key(value):
     if (type(value) is list and len(value) == 2
             and all(type(item) is str and 1 <= len(item) <= 256 for item in value)):
@@ -270,8 +261,9 @@ class PreparationWorker:
             metrics = _probe_metrics(result.get('probe'))
             if action.kind == 'qualify' and metrics:
                 detail['probe'] = metrics
+            from .media_probe import ProbeError
             blocked = (target is not None and detail.get('error') == 'ProbeError'
-                       and detail.get('code') in _PROBE_LIMITS)
+                       and detail.get('code') in ProbeError.STRUCTURAL_LIMITS)
             self._defer(action.task, 60, 'preparation_io_failed', detail, target=target, manual_only=blocked)
             return True
         if action.kind == 'capacity' and 'observation' in result:
