@@ -980,6 +980,7 @@ def resolve(locator, guid, title, size, media, state=STATE, deadline=None, cance
 
 
 def next_file(current, identity, cancelled, deadline, state=STATE, client=None, *, endpoint=None):
+    from .episode_sequence import continuation_direction
     state = sharelib_api.state_path(state)
     tmdb, season, episode = identity
     pointer = current.get('direct_source') or {}
@@ -988,9 +989,12 @@ def next_file(current, identity, cancelled, deadline, state=STATE, client=None, 
                           media_key(tmdb, 'tv', season, episode), state, deadline, cancelled)
         if not anchor.get('parent'):
             return None, 'CURRENT_PARENT_UNKNOWN'
-        spec = _spec(dict(anchor['spec'], season=season, episode=episode+1,
-                    media_key=media_key(tmdb, 'tv', season, episode+1),
-                    release_episode=anchor['spec']['release_episode']+1))
+        step = continuation_direction(current)
+        target, release = episode + step, anchor['spec']['release_episode'] + step
+        if min(target, release) < 1:
+            return None, 'ORDER_UNKNOWN'
+        spec = _spec(dict(anchor['spec'], season=season, episode=target,
+                     media_key=media_key(tmdb, 'tv', season, target), release_episode=release))
         envelope = release_envelope(anchor['name'], anchor['spec']['release_season'], anchor['spec']['release_episode'])
         if envelope is None:
             return None, 'RELEASE_ENVELOPE_UNPROVEN'

@@ -48,7 +48,7 @@ def _identity(current):
         return None
 
 
-def _mdsub(current, identity):
+def _mdsub(current, identity, target):
     from bobbi_mdsub.catalog import load, find_sources, source_fields
     import xbmcaddon
     if xbmcaddon.Addon('script.module.bobbi.mdsub').getSetting('enabled').lower() == 'false':
@@ -69,16 +69,16 @@ def _mdsub(current, identity):
     envelope = release_envelope(anchor['path'].rsplit('/', 1)[-1], season, episode)
     if envelope is None:
         return None, 'RELEASE_ENVELOPE_UNPROVEN'
-    rows = [row for row in find_sources(catalog, tmdb, 'tv', season, episode + 1)
-            if row['episodes'] == [episode + 1]
+    rows = [row for row in find_sources(catalog, tmdb, 'tv', season, target)
+            if row['episodes'] == [target]
             and row['path'].rsplit('/', 1)[0] == anchor['path'].rsplit('/', 1)[0]
-            and release_envelope(row['path'].rsplit('/', 1)[-1], season, episode + 1) == envelope]
+            and release_envelope(row['path'].rsplit('/', 1)[-1], season, target) == envelope]
     if len(rows) != 1:
         return None, 'NEXT_MISSING_OR_AMBIGUOUS'
     return source_fields(rows[0]), 'INDEXED_DIRECT_SAME_RELEASE'
 
 
-def _qqdocs(current, identity, cancelled):
+def _qqdocs(current, identity, target, cancelled):
     from bobbi_catalog.catalog import Cache, fields, share_for
     from bobbi_catalog.identity import media_key
     from lib.clients.qqdocs_provider import enabled
@@ -106,18 +106,18 @@ def _qqdocs(current, identity, cancelled):
         # Host gives this read six seconds; the normal three-second IPC timeout
         # must not discard a valid slow same-share continuation response.
         receipt = call('share_search', dict(account=expected, share=share_for(anchor['cell']),
-            query='S{:02d}E{:02d}'.format(season, episode + 1)), timeout=6.5)
+            query='S{:02d}E{:02d}'.format(season, target)), timeout=6.5)
         if receipt.get('account') != expected or not isinstance(receipt.get('rows'), list):
             return None, 'ACCOUNT_SCOPE_CHANGED'
         rows = receipt['rows']
         if cancelled():
             return None, 'CANCELLED'
-        candidates = [r for r in rows if release_envelope(r['name'], season, episode + 1) == envelope]
+        candidates = [r for r in rows if release_envelope(r['name'], season, target) == envelope]
         if len(candidates) != 1:
             return None, 'NEXT_MISSING_OR_AMBIGUOUS'
         row = dict(candidates[0], cell=anchor['cell'], origin=anchor['origin'])
         result = fields(row)
-        cache.remember(result['guid'], media_key(tmdb, 'tv', season, episode + 1), row)
+        cache.remember(result['guid'], media_key(tmdb, 'tv', season, target), row)
         return result, 'INDEXED_DIRECT_SAME_RELEASE'
     finally:
         cache.close()
@@ -130,9 +130,16 @@ def is_catalog_source(current):
 
 
 def next_direct_data(current, cancelled=lambda: False):
+    from bobbi_core.episode_sequence import continuation_direction
     identity = _identity(current)
     if not identity or cancelled():
         return None, 'NOT_DIRECT_EPISODE'
+    # These catalogues expose regular episodes only. A coordinate is a lookup
+    # key, not proof: require an independent exact row in the same release.
+    _, season, episode = identity
+    target = episode + continuation_direction(current)
+    if target < 1:
+        return None, 'FIRST_EPISODE' if season == 1 else 'ORDER_UNKNOWN'
     if 'direct_source' in current:
         pointer = current['direct_source']
         if (not isinstance(pointer, dict)
@@ -145,9 +152,9 @@ def next_direct_data(current, cancelled=lambda: False):
         # Only records predating pointers may use the exact legacy catalogue URL.
         provider = 'mdsub' if current.get('indexer') == '漫迪 MDsub' else None
     if provider == 'mdsub':
-        fields, reason = _mdsub(current, identity)
+        fields, reason = _mdsub(current, identity, target)
     elif provider == 'qqdocs':
-        fields, reason = _qqdocs(current, identity, cancelled)
+        fields, reason = _qqdocs(current, identity, target, cancelled)
     elif provider == 'sharelib':
         from lib.clients.sharelib_provider import next_source
         fields, reason = next_source(current, identity, cancelled, time.monotonic() + 16)
@@ -155,8 +162,7 @@ def next_direct_data(current, cancelled=lambda: False):
         return None, 'NO_DIRECT_CATALOG_ADAPTER'
     if not fields or cancelled():
         return None, reason if not cancelled() else 'CANCELLED'
-    _, season, episode = identity
-    result = episode_data(current, season, episode + 1)
+    result = episode_data(current, season, target)
     result.update(url=fields['url'], source_title=fields['title'], size=fields['size'],
                   type='Direct', indexer=fields['indexer'], _catalog_next=True, _next_recheck=True,
                   direct_source=dict(provider=provider, guid=fields['guid'], locator=fields['url'],

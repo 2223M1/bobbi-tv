@@ -23,6 +23,35 @@ def test_damaged_explicit_source_never_falls_back_to_legacy_catalog_or_torrent(p
     assert direct.is_catalog_source(data) and not bt.applies(data)
 
 
+@pytest.mark.parametrize('direction,number,target', [(-1, 1, None), (-1, 2, 1), (1, 2, 3)])
+def test_bound_catalog_uses_requested_direction_and_requires_an_exact_unique_row(
+        product, monkeypatch, direction, number, target):
+    from lib.utils.player import direct_continuity as direct
+    data = selected(product)
+    data.update(ids={'tmdb_id': 181}, direct_source=dict(provider='mdsub'))
+    title = lambda n: f'Fixture.S01E{n:02d}.1080p.Group.mkv'
+    rows = [dict(episodes=[n], path='/dir/'+title(n), size=100 + n,
+                 title=title(n), guid=str(n), url=f'https://media.example/{n}', indexer='mdsub')
+            for n in range(1, 4)]
+    fake = SimpleNamespace(load=lambda: rows, find_sources=lambda _, *args: rows, source_fields=dict)
+    monkeypatch.setitem(sys.modules, 'bobbi_mdsub.catalog', fake)
+    monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(
+        Addon=lambda _: SimpleNamespace(getSetting=lambda _: 'true')))
+    anchor = rows[number-1]
+    data['direct_source'].update(guid=anchor['guid'], title=anchor['title'], size=anchor['size'],
+                                 locator=anchor['url'])
+    data.update(source_title=anchor['title'], tv_data=dict(season=1, episode=number),
+                _continuation_direction=direction)
+    item, _ = direct.next_direct_data(data)
+    if target is None:
+        assert item is None
+    else:
+        assert item['tv_data']['episode'] == target
+        assert item['url'] == rows[target-1]['url']
+        rows.append(dict(rows[target-1], guid='duplicate'))
+        assert direct.next_direct_data(data)[0] is None
+
+
 def test_legacy_catalog_with_stale_torrent_fields_still_uses_its_bound_source(product, monkeypatch):
     from lib.utils.player import bt_continuity as bt, direct_continuity as direct
     data, fields, _, _ = catalogue(product, monkeypatch, legacy=True)

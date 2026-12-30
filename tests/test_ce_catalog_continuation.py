@@ -1,5 +1,6 @@
 """Observed bracketed S/E release through the real ShareLib cache/next-file chain."""
 from contextlib import closing
+from pathlib import Path
 import time
 
 import pytest
@@ -8,7 +9,8 @@ from bobbi_core import sharelib_catalog as cat
 
 
 @pytest.mark.parametrize('difference', ['none', 'edition', 'group', 'quality', 'parent', 'share', 'ambiguous', 'cancel'])
-def test_bracketed_release_through_sharelib_next_file(tmp_path, difference):
+def test_bracketed_release_through_sharelib_next_file(tmp_path, difference, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'addons/script.module.bobbi.catalog/lib'))
     spec = cat._spec(dict(tmdb_id=116727, mode='tv', season=1, episode=1,
                          year=2021, aliases=['ODDTAXI']))
     work = dict(tmdbId=116727, typeId=2, year=2021, title='ODDTAXI')
@@ -44,6 +46,11 @@ def test_bracketed_release_through_sharelib_next_file(tmp_path, difference):
         selected = cat.selected(result['url'], result['guid'], result['title'],
                                 result['size'], cat.media_key(116727, 'tv', 1, 2), state=tmp_path)
         assert selected['fid'] == '2'
+        back = dict(direct_source=dict(locator=result['url'], guid=result['guid'], title=result['title'],
+                                       size=result['size']), _continuation_direction=-1)
+        previous, reason = cat.next_file(back, (116727, 1, 2), lambda: False, time.monotonic()+5, state=tmp_path)
+        assert reason == 'INDEXED_DIRECT_SAME_RELEASE'
+        assert previous['guid'] == current['direct_source']['guid']
     else:
         assert result is None
         assert reason != 'INDEXED_DIRECT_SAME_RELEASE'
