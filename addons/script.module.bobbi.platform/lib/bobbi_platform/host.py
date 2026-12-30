@@ -967,11 +967,16 @@ class Host:
                 if self.stopping.is_set():
                     raise OSError('NATIVE_OWNER_UNAVAILABLE')
                 return result
+            def magnet_tasks(scope):
+                if self.root != path.parent or self.stopping.is_set() or not self.check_profile():
+                    raise OSError('NATIVE_OWNER_UNAVAILABLE')
+                return self._pans().magnet_tasks(scope)
+
             # Capture installation capabilities here. Session receives the
             # already-bound root/config; no worker resolves the current profile.
             session_factory = partial(Session, lock_factory=InstanceLock,
                 pairing_loader=load, owner_call=owner_call,
-                magnet_tasks=lambda scope: self._pans().magnet_tasks(scope),
+                magnet_tasks=magnet_tasks,
                 subtitle_exporter=self.export_subtitle)
             self.preparation = PreparationHost(self.preparation_root, self.accounts, config,
                 playing=lambda: self.playing, report=self.report, session_factory=session_factory,

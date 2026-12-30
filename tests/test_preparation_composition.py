@@ -308,11 +308,21 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
         assert callable(prepared.factory.keywords['owner_call'])
         assert prepared.factory.keywords['subtitle_exporter'] == host.export_subtitle
         assert prepared.current == host.check_profile
-        assert {key: value for key, value in prepared.factory.keywords.items() if key not in ('owner_call', 'subtitle_exporter')} == dict(lock_factory=InstanceLock,
-            pairing_loader=pairing.load)
+        lookup = prepared.factory.keywords['magnet_tasks']
+        assert prepared.factory.keywords == dict(lock_factory=InstanceLock, pairing_loader=pairing.load,
+            owner_call=prepared.factory.keywords['owner_call'], subtitle_exporter=host.export_subtitle,
+            magnet_tasks=lookup)
+        assert host.pans is None
+        calls = []
+        monkeypatch.setattr(host, '_pans', lambda: SimpleNamespace(magnet_tasks=calls.append))
+        lookup(setup.scope)
+        assert calls == [setup.scope]
         config['cd2_token_file'] = 'new-profile-token'
         host.configure_preparation(tmp_path / 'plugin-b')
         host.root = tmp_path / 'platform-b'
+        with pytest.raises(OSError, match='NATIVE_OWNER_UNAVAILABLE'):
+            lookup(setup.scope)
+        assert calls == [setup.scope]
         session = prepared.factory(prepared.root, prepared.config, Lease(setup.accounts, setup.scope),
             prepared.playing, prepared.report)
         try:
