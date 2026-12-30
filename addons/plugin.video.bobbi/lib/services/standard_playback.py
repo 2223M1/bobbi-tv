@@ -750,6 +750,9 @@ class StandardPlayback:
         return result
 
     def _select(self, body):
+        if 'retry_of' in body:
+            if self.player.isPlaying() or not self.session.can_retry_source(body):
+                return {}  # Check before clearing anyone's subtitle/preparation state.
         if 'after_login' in body:
             if self.player.isPlaying() or not self.session.can_select_after_login(body['after_login']):
                 return {}  # Superseded during QR. Leave the newer subtitles and preparation alone.

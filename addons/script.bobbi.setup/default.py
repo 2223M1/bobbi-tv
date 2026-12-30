@@ -552,6 +552,7 @@ def show_playback_prefs(dialog):
         ('subtitle_automation', 32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles'),
         ('auto_play', 32080, '自动选源直接播放', 'Auto-Select Source & Play'),
         ('autoscrape_next_episode', 32081, '后台准备后续剧集（可能消耗 115 配额）', 'Prepare next episodes (may use 115 quota)'),
+        ('source_retry_once', 32134, '片源失效时自动换源一次', 'Try one alternative if a source fails'),
     ]
     preselect = 0
     changed = False

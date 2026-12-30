@@ -164,6 +164,7 @@ class _SourceSelection:
     """The picker owns the transfer choice. Only inspection can bind a URL to a hash."""
 
     mode: Literal['default', 'local_bt', 'offline_115'] = 'default'
+    retry_of: str | None = None
     target: dict | None = None
     ticket: str = ''
     info_hash: str | None = None
@@ -480,6 +481,15 @@ class StandardSession:
         return (type(generation) is int and generation == self.generation and not self.closed
                 and (self.current is None or self.current.state == 'retired'))
 
+    def can_retry_source(self, body):
+        """A single foreground retry may replace only its unsubmitted parent."""
+        prior = self.current
+        return (set(body) == {'operation', 'request_id', 'account', 'retry_of'}
+                and self.current_request(body['retry_of']) and self.current is prior and prior.state == 'selected'
+                and prior.account == body['account'] and prior.source.mode != 'offline_115'
+                and prior.source.retry_of is None and body['request_id'] != prior.request_id
+                and isinstance(body['request_id'], str) and bool(re.fullmatch('[0-9a-f]{32}', body['request_id'])))
+
     @staticmethod
     def _allow_offline_selection(row, body):
         """Pin one explicit pre-play choice. A retry cannot change its file or media."""
@@ -632,6 +642,8 @@ class StandardSession:
         if operation == 'select':
             if 'after_login' in body and not self.can_select_after_login(body['after_login']):
                 return {}
+            if 'retry_of' in body and not self.can_retry_source(body):
+                return {}
             offline = body.get('offline_115') is True
             if 'offline_target' in body:
                 from bobbi_core.public_torrent import valid_pick_target
@@ -641,11 +653,13 @@ class StandardSession:
                 from bobbi_core.account_scope import validate_snapshot
                 validate_snapshot(body['account'], authenticated=True)
             result = self.select(body['request_id'], body['account'])
-            if offline or body.get('local_bt') is True:
-                # Never reuse the pre-play transfer grant for background work.
+            if offline or body.get('local_bt') is True or 'retry_of' in body:
+                # The pre-play transfer belongs to the picker. A retry may
+                # read a direct share, but never grants cloud preparation.
                 row = self.current
                 row.source.mode = 'offline_115' if offline else 'local_bt'
                 row.source.target = deepcopy(body.get('offline_target'))
+                row.source.retry_of = body.get('retry_of')
                 row.preparation.state = 'closed'
             return result
         if operation == 'register':

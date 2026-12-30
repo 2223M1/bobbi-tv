@@ -412,7 +412,8 @@ def _playing_request():
 
 def queue_selected(window, source, pack_select=False, subtitle_download=False, local_subtitle=None,
                    local_subtitle_origin='local', *, offline_115=False, local_bt=False, replace_request=None):
-    if window._selection_locked or not selection_current(window):
+    closed = getattr(window, '_source_closed', None)
+    if window._selection_locked or (closed is not None and closed.is_set()) or not selection_current(window):
         return
     window._selection_locked = True
     if replace_request is None and getattr(window, '_source_interacted', False):
@@ -467,10 +468,15 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
                                       window.item_information['request_id'], account)
         if replace_request:
             selection_args['replace_request'] = replace_request
+        if closed is not None and closed.is_set():
+            return
         selection = _control(window, 'standard_playback', dict(operation='select',
             request_id=window.item_information['request_id'], account=account, **selection_args))
         if not isinstance(selection, dict) or selection.get('request_id') != window.item_information['request_id']:
             raise ValueError('PLAYBACK_SELECTION_CHANGED')
+        if closed is not None and closed.is_set():
+            _control(window, 'standard_playback', dict(operation='cancel', request_id=selection['request_id']))
+            return
         window.item_information['_account'] = account
     except (OSError, ValueError, RuntimeError):
         window._selection_locked = False
@@ -529,24 +535,66 @@ def _offline_failure(stage, error):
     return message + '，已提交的任务会保留。请返回选源。'
 
 
+def _try_alternative(window, source, failure, monitor, still_selected, current_request):
+    options = window._standard_options
+    session = getattr(window, 'source_session', None)
+    if (not getattr(session, 'retry_enabled', None) or not getattr(window, '_source_interacted', False)
+            or any(options.get(k) for k in ('retry_of', 'offline_115', 'pack_select', 'manual', 'subtitle_download'))
+            or window.item_information.get('playnext_context') or not current_request()):
+        return None
+    try:
+        from lib.sources.one_retry import offer
+        offered = offer(window, source, failure, monitor, still_selected)
+        if not offered or not current_request():
+            return None
+        alternative, position, key = offered
+        parent = window.item_information['request_id']
+        account = window.item_information['_account']
+        if (account != _control(window, 'account_status', {}) or not still_selected()
+                or not session.retry_enabled()):
+            return None
+        # The resident atomically checks that the parent is still selected.
+        # A newer play, stop or cancellation must win even during this IPC.
+        request = uuid4().hex
+        result = _control(window, 'standard_playback', dict(operation='select', request_id=request,
+                                                          account=account, retry_of=parent))
+        if result.get('request_id') != request:
+            return None
+        if not still_selected():
+            _control(window, 'standard_playback', dict(operation='cancel', request_id=request))
+            return None
+        window.item_information.pop('episode_binding', None)
+        window.item_information.update(request_id=request, selection_policy='exact')
+        window._standard_options = dict(retry_of=parent, local_bt=alternative.type == 'Torrent')
+        window._restore_key, window.position = key, position
+        xbmcgui.Window(10000).setProperty(SELECTION, request)
+        return alternative
+    except (AttributeError, ImportError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return None  # No second attempt on an uncertain admission.
+
+
 def manual_modal(window, base_modal):
     from lib.utils.kodi.utils import get_addon_handle
     monitor = xbmc.Monitor()
     window._auto_select_pending = bool(window.item_information.get('auto_select_sources') is True
                                        and getattr(window, 'source_session', None))
+    alternative = None
     while not monitor.abortRequested():
         if not selection_current(window):
             return False
-        window._selection_locked = False
-        window._pending_selection = None
-        window.setProperty("instant_close", "false")
-        window.setProperty("resolving", "false")
-        if getattr(window, 'source_session', None) is None:
-            base_modal()
+        if alternative is not None:
+            source, alternative = alternative, None
         else:
-            window._run_progressive_window()
-        source = window._pending_selection
-        window._auto_select_pending = False  # A retry always belongs to the viewer.
+            window._selection_locked = False
+            window._pending_selection = None
+            window.setProperty("instant_close", "false")
+            window.setProperty("resolving", "false")
+            if getattr(window, 'source_session', None) is None:
+                base_modal()
+            else:
+                window._run_progressive_window()
+            source = window._pending_selection
+            window._auto_select_pending = False
         if source is None or not selection_current(window):
             if getattr(window, 'source_pump', None):
                 window.source_pump.cancel()
@@ -592,6 +640,7 @@ def manual_modal(window, base_modal):
                 return False
 
         handoff = None
+        failure = None
         stage = 'source'
         offline = getattr(window, '_standard_options', {}).get('offline_115') is True
         try:
@@ -645,6 +694,10 @@ def manual_modal(window, base_modal):
                     source_data = window._ensure_playback_info(source)
                 if not source_data:
                     raise ValueError('SELECTED_SOURCE_UNRESOLVED')
+                if options.get('retry_of'):
+                    if not str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
+                        raise ValueError('ALTERNATIVE_REQUIRES_STOCK_BT')
+                    source_data['_auto_local_fallback'] = True
                 if str(source_data.get('url', '')).startswith('plugin://plugin.video.bobbi.torrent/'):
                     # The picker already built the signed-in profile's exact adapter
                     # request, including its episode binding. Never resolve the raw
@@ -671,6 +724,9 @@ def manual_modal(window, base_modal):
                                                 choose_file=options.get('pack_select', False), offline_115=offline,
                                                 renew_115=renew_115 if offline else None)
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
+                    if options.get('retry_of'):
+                        from lib.sources.one_retry import verify_local_file
+                        verify_local_file(window, source, data)
                 elif offline:
                     raise UnsupportedPlayback('无法确认这条磁力，请返回选源。')
                 elif not source_data.get('is_torrent', True):
@@ -753,6 +809,7 @@ def manual_modal(window, base_modal):
             window.last_error = engine_message(error.code)
         except UnsupportedPlayback as error:
             window.last_error = str(error)
+            failure = error
         except (ValueError, OSError, RuntimeError) as error:
             if not current_request():
                 return False
@@ -768,12 +825,18 @@ def manual_modal(window, base_modal):
                 window.last_error = _offline_failure(stage, error)
             else:
                 window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
+                failure = error
+        if stage == 'source' and failure is not None:
+            alternative = _try_alternative(window, source, failure, monitor, still_selected, current_request)
+            if alternative is not None:
+                continue
         if not retire():
             return False
         # The source list can change while the resolver or dialog is open.
         # Retain only the failed card's presentation key, never an alternative.
         window._failed_source = (getattr(window, '_restore_key', None) or str(id(source)), window.last_error)
-        xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
+        if getattr(window, 'source_session', None) is None:
+            xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
         # Preserve the actual candidate pool and user's position on retry.
         window._restore_position = window.position
         if getattr(window, 'source_session', None):

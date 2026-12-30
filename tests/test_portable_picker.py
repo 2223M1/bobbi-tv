@@ -172,7 +172,7 @@ def test_failure_before_submission_reopens_without_switching_source(picker):
     assert picker.opened == []
     assert picker.calls == ['modal', 'reopen', 'modal', 'pump_cancel', 'session_cancel']
     assert window._restore_position == 4
-    assert len(picker.dialogs) == 1
+    assert not picker.dialogs and window.last_error and window._failed_source[1] == window.last_error
 
 
 def test_a_cancelled_second_attempt_does_not_redisplay_the_first_failure(picker):
@@ -189,8 +189,9 @@ def test_a_cancelled_second_attempt_does_not_redisplay_the_first_failure(picker)
         window.base_modal()
     window._run_progressive_window = modal
     assert not picker.module.manual_modal(window, modal)
-    assert not picker.opened and picker.sources == [bad, other] and len(picker.dialogs) == 1
-    message = picker.dialogs[0][1]
+    assert not picker.opened and picker.sources == [bad, other] and not picker.dialogs
+    message = presentations[1][0]
+    assert message
     assert 'private provider text' not in message
     assert presentations == [('', None), (message, ('bad-key', message)), ('', None)]
     assert not window._auto_select_pending

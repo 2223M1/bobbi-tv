@@ -1143,6 +1143,16 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     # Reuse the original session so opening the picker after providers start
     # needs no second account read while their requests are in flight.
     session.picker_prepared = prepared_session
+    if (binding is not None and not (playback_context or {}).get('playnext_context')
+            and setting('source_retry_once', False) is True):
+        def retry_enabled():
+            # The search owns the profile. A later opt-in applies only to a
+            # new search, but switching it off takes effect before a retry.
+            try:
+                return capture_settings(query_root, current)('source_retry_once', False) is True
+            except (OSError, ValueError, RuntimeError, SyntaxError, TypeError):
+                return False
+        session.retry_enabled = retry_enabled
     from bobbi_core.search_trace import configure, observe
     if binding is not None and current():
         configure(binding.root('script.module.bobbi.core'), session.epoch)

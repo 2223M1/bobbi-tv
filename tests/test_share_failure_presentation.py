@@ -77,15 +77,15 @@ def test_resolver_failure_never_starts_playback_or_revives_a_stale_selection(pic
     win.source_session = session
     assert not picker.module.manual_modal(win, win.base_modal)
     assert not picker.opened
-    assert 'private media URL' not in str(picker.dialogs)
+    assert not picker.dialogs and 'private media URL' not in win.last_error
     if change in ('cancel', 'replacement', 'stale_window'):
-        assert not picker.dialogs
+        assert not win._failed_source
     else:
-        assert len(picker.dialogs) == 1
+        assert win._failed_source[1] == win.last_error and win.last_error
     if change == 'replacement':
         assert picker.actor.current_request('b'*32)
     if change == 'same':
-        assert failure.message('share_revoked') in picker.dialogs[0]
+        assert failure.message('share_revoked') == win.last_error
     [(visible_key, visible)] = session.snapshot()['entries']
     assert visible_key == key
     assert getattr(visible, 'shareFailure', '') == ('share_revoked' if change == 'same' else '')

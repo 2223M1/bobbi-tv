@@ -591,6 +591,9 @@ class SourceSelect(BaseWindow):
             self._pressed_source = None
         # An explicit move, page, or pointer action takes ownership of the cursor.
         if action_id in (1, 2, 3, 4, 5, 6, 159, 160) or 100 <= action_id <= 109:
+            # A pointer press may be the first half of the stale click itself.
+            if not 100 <= action_id <= 109:
+                self._displaced_focus = False
             self._source_moved(control_id)
         self._take_manual_control()
         # Native dialog callbacks may yield while a popup is open. Retain its
@@ -602,7 +605,6 @@ class SourceSelect(BaseWindow):
             self._source_modal = False
 
     def _source_moved(self, control_id):
-        self._displaced_focus = False
         self._navigation_until = monotonic() + _NAVIGATION_QUIET
         pending = getattr(self, '_cursor_after_bind', None)
         keys = getattr(self, '_rendered_keys', ())
@@ -1018,18 +1020,18 @@ class SourceSelect(BaseWindow):
         return None
 
     def _show_playback_error(self, keys):
-        # The dialog already explained the failure. Offer a remote action
-        # only for cards actually in the filtered, capped list now on screen.
+        # Keep the reason visible alongside actions that are possible in
+        # the filtered, capped list. The live picker needs no extra popup.
         message = getattr(self, 'last_error', '')
         failed = getattr(self, '_failed_source', None)
         if failed and message == failed[1]:
             if any(key != failed[0] and not getattr(row, 'shareFailure', '')
                    for key, row in zip(keys, self.list_sources)):
-                message = ('按上下键选择其他片源，再按确认键尝试' if len(keys) > 1
-                           else '请核对新的片源，按确认键尝试')
+                message += (' · 按上下键选择其他片源，再按确认键尝试' if len(keys) > 1
+                            else ' · 请核对新的片源，按确认键尝试')
             elif (self.filter_applied and self.filtered_sources is not None
                   and len(self.sources) > len(self.filtered_sources)):
-                message = '可在“已筛选”中重置条件，查看其他片源'
+                message += ' · 可在“已筛选”中重置条件，查看其他片源'
         self.setProperty('playback_error', message)
 
     def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
@@ -1073,6 +1075,9 @@ class SourceSelect(BaseWindow):
                 self._restore_key = key_for(alternate)
             self._auto_select_pending = False
         selected_key = self._source_cursor()[0] if incremental else getattr(self, '_restore_key', None)
+        if focused and not selected_key:
+            # The first bind can still be pending when another batch arrives.
+            selected_key = previous_keys[0]
         selected_position = previous_keys.index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         film_quality = cinema_quality_order(context)

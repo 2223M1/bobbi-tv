@@ -381,6 +381,24 @@ def entry_filters(pipeline, tmp_path, monkeypatch):
         pump.cancel()
 
 
+def test_source_retry_needs_prior_opt_in_and_a_fresh_read_on_the_original_profile(entry_filters):
+    fixture = entry_filters
+    default, _ = fixture.create()
+    assert not hasattr(default, 'retry_enabled')
+    fixture.write('A', dict(source_retry_once=True))
+    enabled, _ = fixture.create()
+    assert enabled.retry_enabled()
+    assert not hasattr(default, 'retry_enabled')
+    fixture.write('A', dict(source_retry_once=False))
+    assert not enabled.retry_enabled()
+    fixture.write('A', dict(source_retry_once=True))
+    fixture.write('B', dict(source_retry_once=True))
+    fixture.active[0] = 'B'
+    assert not enabled.retry_enabled()
+    fixture.active[0] = 'A'
+    assert not enabled.retry_enabled()
+
+
 def test_actual_entry_filters_keep_xml_snapshot_and_revoke_observed_profile_switch(entry_filters):
     fixture = entry_filters
     a = configuration(codec_hevc_enabled=False, include_season_packs=False)

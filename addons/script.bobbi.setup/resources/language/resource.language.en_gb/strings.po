@@ -541,3 +541,7 @@ msgstr ""
 msgctxt "#32133"
 msgid "Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on."
 msgstr ""
+
+msgctxt "#32134"
+msgid "Try one alternative if a source fails"
+msgstr ""

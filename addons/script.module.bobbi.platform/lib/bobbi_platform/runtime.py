@@ -178,6 +178,11 @@ def _ownership_request(action, body):
         return valid_binding(body)
     if operation == 'select':
         fields = {'operation', 'request_id', 'account'}
+        if 'retry_of' in body:
+            prior = body['retry_of']
+            return (set(body) == fields | {'retry_of'} and isinstance(body['account'], dict)
+                    and isinstance(prior, str) and re.fullmatch('[0-9a-f]{32}', prior) is not None
+                    and prior != request)
         if body.get('offline_115') is True:
             fields.add('offline_115')
             if 'offline_target' in body:

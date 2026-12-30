@@ -282,6 +282,10 @@ def resolve_http(locator, get, active, monotonic, deadline, *, torrent_policy=No
                 response.raise_for_status()
             except Exception:
                 _diagnostic('http', 'HTTP_STATUS', response.status_code)
+                if response.status_code in (404, 410):
+                    from .backend import BackendError
+                    active()
+                    raise BackendError('TORRENT_LINK_GONE', 'torrent_download_failed') from None
                 raise
             if response.status_code != 200:
                 _diagnostic('http', 'BODY_UNAVAILABLE', response.status_code)

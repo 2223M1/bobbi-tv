@@ -541,3 +541,7 @@ msgstr "Kodi 已选用波比。请在 Kodi 的字幕设置中更改。"
 msgctxt "#32133"
 msgid "Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on."
 msgstr "无法确认默认服务。请检查 Kodi 字幕设置和波比字幕插件。"
+
+msgctxt "#32134"
+msgid "Try one alternative if a source fails"
+msgstr "片源失效时自动换源一次"

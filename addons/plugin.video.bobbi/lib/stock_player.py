@@ -3,11 +3,16 @@ from threading import Event
 from bobbi_platform.kodi import standard_handoff
 from bobbi_platform.playback import (
     selected_identity,
+    UnsupportedPlayback,
     compact_subtitle_data,
     compact_standard_register_data,
 )
 _CAPTURE_PREPARED = object()
 _CAPTURE_HOST = object()
+
+
+class LocalSourceUnavailable(UnsupportedPlayback):
+    """A missing torrent link or timeout, before file choice or cancellation."""
 
 
 def _restore_bt_position(history, data):
@@ -41,7 +46,6 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
     from bobbi_torrent.entry import resolve_for_stock, failure_log
     from bobbi_torrent.backend import BackendError
     from bobbi_platform.i18n import tr
-    from bobbi_platform.playback import UnsupportedPlayback
     from bobbi_platform.torrserver import Cancelled
     import xbmc
 
@@ -65,6 +69,8 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
                                     '115 could not prepare this file. Submitted tasks are kept. Return to sources.'),
             'metadata_timeout': (32010, '未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。',
                                  'Could not read the BT file list in time. Check seeds or choose another source.'),
+            'torrent_download_timeout': (None, '下载种子文件超时，请选择其他片源。',
+                                         'The torrent download timed out. Choose another source.'),
             'target_unresolved': ((32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',
                                    'No matching file was confirmed. Check the episode or choose another source.')
                                   if episode else (None, '无法确认所选正片，请换一个片源。',
@@ -75,7 +81,16 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
                                'Buffering timed out. Check seeds or choose another source.'),
         }.get(error.category, (32013, 'BT 后台未能打开所选文件，请检查后台连接或选择其他片源。',
                                 'Could not open this file. Check the BT backend or choose another source.'))
-        raise UnsupportedPlayback(tr(*reason, addon_id='plugin.video.bobbi.torrent')) from None
+        gone = error.category == 'torrent_download_failed' and error.code == 'TORRENT_LINK_GONE'
+        if gone:
+            reason = (None, '种子链接已失效，请选择其他片源。', 'This torrent link is gone. Choose another source.')
+        message = tr(*reason, addon_id='plugin.video.bobbi.torrent')
+        if (not offline_115 and not choose_file
+                and (gone or error.category in ('metadata_timeout', 'buffer_timeout', 'torrent_download_timeout'))
+                and 'file_choice_ms' not in error.diagnostic
+                and error.diagnostic.get('wait_choice') not in ('cancel', 'sources')):
+            raise LocalSourceUnavailable(message) from None
+        raise UnsupportedPlayback(message) from None
     data.update(media)
     for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
         data.pop(flag, None)

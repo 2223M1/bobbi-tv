@@ -169,6 +169,32 @@ def test_visible_kamigami_stays_first_as_dbd_moves_ahead_of_other_cards(picker, 
     assert picker.picks == ['Kamigami']
 
 
+def test_late_prepared_copy_and_saved_cursor_do_not_take_the_visible_115_card(picker, monkeypatch):
+    session, control = picker.source_session, picker.display_list
+    def cloud(name):
+        return TorrentStream(type='Direct', guid='bobi:' + name, indexer='115 · CD2',
+                             preparedResourceId=name, title='[' + name + '] Baccano S01E02 1080p.mkv')
+    early, saved = cloud('Kamigami'), cloud('DBD-Raws')
+    session.rank = lambda rows: list(reversed(rows))
+    session.publish(session.epoch, 'initial', [early])
+    picker._restore_key = session.key(saved)
+    first = []
+
+    def step(clock):
+        if not first:
+            assert clock.focus == 1000
+            first.append(control.getSelectedItem())
+            session.publish(session.epoch, 'fixture', [saved])
+            return
+        assert control.getSelectedItem() is first[0] and control.position == 0
+        assert [card.preparedResourceId for card in picker.list_sources] == ['Kamigami', 'DBD-Raws']
+        picker.onClick(1000)
+        picker.close()
+
+    run_picker(picker, monkeypatch, step)
+    assert picker.picks == [early.guid]
+
+
 def test_superseded_visible_card_requires_a_fresh_click_even_if_click_is_dispatched_first(picker, monkeypatch):
     session = picker.source_session
     session.publish(session.epoch, 'initial', [release('old', 1, infoHash='a' * 40)])
@@ -319,6 +345,7 @@ def test_failure_guidance_follows_the_visible_list_and_never_selects_a_card(pick
         picker._change_filter('reset')
         control.dispatch()
     assert '上下键' in props['playback_error'] and '确认键' in props['playback_error']
+    assert picker.last_error in props['playback_error']
     assert control.getSelectedItem().getProperty('source_key') == session.key(failed)
     assert not picker.picks and not session.confirmed and not picker._auto_select_pending
     monkeypatch.setattr(ui.xbmc, 'getInfoLabel', lambda _: control.gui_items[control.position].getProperty('source_key'))

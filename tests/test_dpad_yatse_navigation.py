@@ -467,7 +467,7 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
     exposed_keys = [key for key, _sid, _zh, _en in exposed]
     assert 'skip_intro_auto' not in exposed_keys
     assert 'skip_intro_enabled' in exposed_keys
-    assert len(exposed) == len(set(exposed_keys)) == 6
+    assert len(exposed) == len(set(exposed_keys)) == 7
 
     # 1. Verify bilingual PO files for script.bobbi.setup remain synced and cover every exposed playback_prefs string.
     en_po = _parse_po_entries(ROOT / 'addons/script.bobbi.setup/resources/language/resource.language.en_gb/strings.po')
@@ -514,6 +514,10 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
         'subtitle_automation': lambda: _has_get_setting_call(kodi_settings_tree, 'subtitle_automation') and _has_call_name(tracks, 'subtitle_automation_enabled'),
         'auto_play': lambda: _has_get_setting_call(kodi_settings_tree, 'auto_play') and _has_call_name(search_tree, 'auto_play_enabled'),
         'autoscrape_next_episode': lambda: _has_get_setting_call(standard, 'autoscrape_next_episode'),
+        'source_retry_once': lambda: any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'setting'
+            and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == 'source_retry_once'
+            for node in ast.walk(search_tree)),
     }
     assert set(exposed_keys) == set(consumer_checks), f'Unverified quick playback keys: {set(exposed_keys) ^ set(consumer_checks)}'
     for key, check in consumer_checks.items():
@@ -595,8 +599,8 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
 
         snapshots = []
         titles = []
-        # Toggle skip_intro_enabled off->on->off, then open full settings (index 6).
-        picks = iter([2, 2, 6])
+        # Toggle skip_intro_enabled off->on->off, then open full settings.
+        picks = iter([2, 2, len(exposed)])
 
         def _select(title, rows, preselect=-1):
             titles.append(title)
@@ -605,7 +609,7 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
 
         assert mod.show_playback_prefs(types.SimpleNamespace(select=_select)) is True
         assert titles == [expected_title, expected_title, expected_title]
-        assert len(snapshots[0]) == 7
+        assert len(snapshots[0]) == len(exposed) + 1
         assert snapshots[0][2] == f'{expected_skip_label}  ·  {off_lbl}'
         assert snapshots[1][2] == f'{expected_skip_label}  ·  {on_lbl}'
         assert snapshots[2][2] == f'{expected_skip_label}  ·  {off_lbl}'
