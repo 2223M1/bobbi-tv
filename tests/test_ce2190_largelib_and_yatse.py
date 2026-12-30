@@ -248,7 +248,7 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
                 {
                     'resolver': 'emby_same_season', 'profile_root': str(tmp_path),
                     'series_id': 'ser1', 'season_id': 'bigseason', 'item_id': f'g{ep}',
-                    'season': 1, 'episode': ep,
+                    'season': 1, 'episode': ep, 'episode_end': ep,
                 },
                 lambda: False,
                 open_session=False,
@@ -265,7 +265,7 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
             {
                 'resolver': 'emby_same_season', 'profile_root': str(tmp_path),
                 'series_id': 'ser1', 'season_id': 'bigseason', 'item_id': 'g1000',
-                'season': 1, 'episode': 1000,
+                'season': 1, 'episode': 1000, 'episode_end': 1000,
             },
             lambda: False,
             open_session=False,
@@ -279,7 +279,7 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
             {
                 'resolver': 'emby_same_season', 'profile_root': str(tmp_path),
                 'series_id': 'ser1', 'season_id': 'dupseason', 'item_id': 'dp200',
-                'season': 1, 'episode': 200,
+                'season': 1, 'episode': 200, 'episode_end': 200,
             },
             lambda: False,
             open_session=False,
@@ -300,7 +300,7 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
             {
                 'resolver': 'emby_same_season', 'profile_root': str(tmp_path),
                 'series_id': 'ser1', 'season_id': 'reordered',
-                'season': 1, 'episode': 1000,
+                'season': 1, 'episode': 1000, 'episode_end': 1000,
             },
             lambda: False,
             open_session=False,

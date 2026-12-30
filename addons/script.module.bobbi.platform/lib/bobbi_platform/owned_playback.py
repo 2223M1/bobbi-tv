@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 
 from bobbi_core.next_episode_summary import NextResolution
-from bobbi_core.server_ref import PROVIDERS
+from bobbi_core.server_ref import PROVIDERS, identifier
 from bobbi_core.playback_request import SelectionChanged
 from .kodi import make_item
 from .playback import Handoff, check_media, selected_identity
@@ -40,6 +40,43 @@ def episode_group(source_id, spec):
     """A known show can span seasons. A season alone never joins two shows."""
     group = 'series:' + spec['series_id'] if spec.get('series_id') else spec['season_id']
     return hashlib.sha256(f'{source_id}:{group}'.encode()).hexdigest()[:16]
+
+
+def episode_end(row):
+    """A merged file covers every episode through IndexNumberEnd, inclusive."""
+    number, end = row.get('IndexNumber'), row.get('IndexNumberEnd')
+    if end is None:
+        end = number
+    if type(number) is not int or type(end) is not int or not 1 <= number <= end:
+        raise ValueError('INVALID_EPISODE_SPAN')
+    return end
+
+
+def split_episode(row, media_id=None):
+    """Jellyfin can flag the item, Plex the selected original Part."""
+    return row.get('PartCount', 1) != 1 or any(
+        v.get('PartCount', 1) != 1 and (media_id is None or v.get('Id') == media_id)
+        for v in row.get('MediaSources') or ())
+
+
+def episode_spec(root, detail, media):
+    """Keep only the show, season and selected file's span from the authenticated detail."""
+    season = detail.get('ParentIndexNumber')
+    if detail.get('Type') != 'Episode' or type(season) is not int or season < 0:
+        return None
+    try:
+        end = episode_end(detail)
+        spec = dict(resolver='emby_same_season', profile_root=str(root),
+                    season_id=identifier(detail.get('SeasonId')), season=season, episode=detail['IndexNumber'])
+        if detail.get('SeriesId'):
+            spec['series_id'] = identifier(detail['SeriesId'])
+        if 'series_id' in spec or end != spec['episode']:
+            spec['episode_end'] = end
+        if split_episode(detail, media.get('Id')):
+            spec['split_source'] = identifier(media.get('Id'))
+        return spec
+    except ValueError:
+        return None
 
 
 def resolve_owned_next_result(current, spec, cancelled, *, open_session=True,

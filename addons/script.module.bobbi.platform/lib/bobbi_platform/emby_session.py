@@ -45,7 +45,8 @@ from .emby_ws_client import (
     ws_accept_digest,
 )
 from .libraries import ProfileRegistryGate
-from .owned_playback import emby_source_scope, episode_group, next_selection_identity
+from .owned_playback import (emby_source_scope, episode_end, episode_group, episode_spec,
+                             next_selection_identity, split_episode)
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
 from .server_online import connection, initial_progress, online_client, playback_projection, protocol
@@ -95,9 +96,7 @@ def _episode_key(row):
 
 
 def _consecutive(left, right):
-    season, number = _episode_key(left)
-    end = left.get('IndexNumberEnd') or number
-    return type(end) is int and end >= number and _episode_key(right) == (season, end + 1)
+    return _episode_key(right) == (_episode_key(left)[0], episode_end(left) + 1)
 
 
 class _EpisodeOrder:
@@ -110,6 +109,8 @@ class _EpisodeOrder:
         self.key = spec['season'], spec['episode']
         self.item = meta.get('item_id') or spec.get('item_id')
         self.media, self.server = meta.get('media_source_id'), meta['server_id']
+        self.end = spec.get('episode_end')
+        self.split = self.media and spec.get('split_source') == self.media
         self.pages, self.totals = {}, {}
         self.requests = 0
 
@@ -182,7 +183,9 @@ class _EpisodeOrder:
     def _forward_slice(self):
         """StartItemId proves a positive match only. Display order cannot prove a finale."""
         fetch = getattr(self.client, 'season_episodes_from', None)
-        if not self.series or not self.item or not fetch:
+        # Older player records have no authenticated span. Use the fuller
+        # sorted directory instead of guessing what a short suffix omitted.
+        if not self.series or not self.item or not fetch or self.end is None:
             return
         self._check()
         try:
@@ -194,12 +197,9 @@ class _EpisodeOrder:
         if (len(rows) < 2 or len(rows) == 2 < total or rows[0]['Id'] != self.item
                 or _episode_key(rows[0]) != self.key or not _consecutive(rows[0], rows[1])):
             return
-        self._validate(rows[0], self.season)
         keys = [_episode_key(row) for row in rows]
         if keys == sorted(keys):
-            if keys.count(keys[1]) != 1:
-                return NextResolution('needs_selection', detail='duplicate_episode')
-            return rows[1], self.season
+            return rows
 
     def _boundary(self, direction):
         season, episode = self.key
@@ -234,26 +234,36 @@ class _EpisodeOrder:
         if (not target or _episode_key(target)[0] != following[0]
                 or direction > 0 and target['IndexNumber'] != 1):
             return NextResolution('needs_selection', detail='episode_gap')
-        return self._unique(parent, position, target)
+        return self._unique(parent, target, self._at(parent, position - 1), self._at(parent, position + 1))
 
-    def _unique(self, parent, position, target):
-        for side in (-1, 1):
-            other = self._at(parent, position + side)
-            if other and _episode_key(other) == _episode_key(target):
-                return NextResolution('needs_selection', detail='duplicate_episode')
+    def _unique(self, parent, target, before, after):
+        # Different start numbers can still cover the very same episode.
+        season, number = _episode_key(target)
+        if ((before and _episode_key(before)[0] == season and episode_end(before) >= number)
+                or (after and _episode_key(after)[0] == season and episode_end(target) >= after['IndexNumber'])):
+            return NextResolution('needs_selection', detail='duplicate_episode')
+        if split_episode(target):
+            return NextResolution('needs_selection', detail='multi_part')
+        self._validate(target, parent)
+        if target.get('Id') == self.item:
+            raise PanError('PAN_FILE_CHANGED')
         return target, parent
 
     def neighbour(self, direction):
-        if direction > 0 and (result := self._forward_slice()):
-            return result
-        position = self._locate()
-        current = self._at(self.season, position)
-        self._validate(current, self.season)
-        if any(row.get('Id') == self.media and row.get('PartCount', 1) != 1
-               for row in current.get('MediaSources') or ()):
+        if self.split:
             return NextResolution('needs_selection', detail='multi_part')
-        position += direction
-        target = self._at(self.season, position)
+        rows = self._forward_slice() if direction > 0 else None
+        if rows:
+            current, target = rows[:2]
+        else:
+            position = self._locate()
+            current = self._at(self.season, position)
+            target = self._at(self.season, position + direction)
+        self._validate(current, self.season)
+        if split_episode(current, self.media):
+            return NextResolution('needs_selection', detail='multi_part')
+        if self.end is not None and episode_end(current) != self.end:
+            return NextResolution('needs_selection', detail='episode_gap')
         if target is None:
             return self._boundary(direction)
         if _episode_key(target) == self.key:
@@ -263,19 +273,12 @@ class _EpisodeOrder:
             if self.totals[self.season] > SEASON_LOOKUP_PAGE_SIZE * len(self.pages):
                 raise _PageLimit
             return NextResolution('needs_selection', detail='episode_gap')
-        return self._unique(self.season, position, target)
-
-    def resolve(self, direction, root):
-        found = self.neighbour(direction)
-        if isinstance(found, NextResolution):
-            return found
-        row, parent = found
-        self._validate(row, parent)
-        if row.get('Id') == self.item:
-            raise PanError('PAN_FILE_CHANGED')
-        return row, dict(resolver='emby_same_season', profile_root=root, season_id=parent,
-                         season=row['ParentIndexNumber'], episode=row['IndexNumber'],
-                         **({'series_id': self.series} if self.series else {}))
+        if rows:
+            outer = rows[2] if len(rows) > 2 else None
+        else:
+            outer = self._at(self.season, position + 2 * direction)
+        before, after = (current, outer) if direction > 0 else (outer, current)
+        return self._unique(self.season, target, before, after)
 
 
 def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, server_base: str, media: dict, token: str) -> str | None:
@@ -320,14 +323,14 @@ def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, 
     return None
 
 
-def _episode_detail(client, target, spec, server_id):
+def _episode_detail(client, target, parent, series, server_id):
     """Don't turn a moved item, missing file or a partial version list into a single cut."""
     entry = identifier(target['Id'])
     detail = client._item(entry)
     if (detail.get('Id') != entry or detail.get('ServerId', server_id) != server_id
             or _episode_key(detail) != _episode_key(target)
-            or detail.get('SeasonId') != spec['season_id']
-            or spec.get('series_id') and detail.get('SeriesId') != spec['series_id']):
+            or episode_end(detail) != episode_end(target)
+            or detail.get('SeasonId') != parent or series and detail.get('SeriesId') != series):
         raise PanError('PAN_FILE_CHANGED')
     if detail.get('LocationType') in ('Virtual', 'Offline') or detail.get('IsMissing') or detail.get('IsVirtualUnaired'):
         raise PanError('PAN_MEDIA_UNSUPPORTED')
@@ -346,7 +349,7 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version):
     versions = detail.get('MediaSources')
     if not versions:
         return NextResolution('error', detail='no_media_sources')
-    if any(version.get('PartCount', 1) != 1 for version in versions):
+    if split_episode(detail):
         return NextResolution('needs_selection', selection=selection, detail='multi_part')
     if expected and (manual or len(versions) == 1):
         for version in versions:
@@ -415,15 +418,16 @@ def resolve_next_episode_result(
         client.session.cancelled = getattr(cancelled, 'interrupted', cancelled)
         with client.session.budget(8):
             client._identity(user_scoped_read=True)
-            found = _EpisodeOrder(client, spec, meta, cancelled).resolve(manual_step or 1, root_str)
+            order = _EpisodeOrder(client, spec, meta, cancelled)
+            found = order.neighbour(manual_step or 1)
             if cancelled():
                 return NextResolution('cancelled')
             if isinstance(found, NextResolution):
                 return found
-            target, next_spec = found
-            selection = dict(mode='tv', _emby_season_ref=episode_group(source_id, next_spec),
-                             tv_data=dict(season=next_spec['season'], episode=next_spec['episode']))
-            detail = _episode_detail(client, target, next_spec, saved['server_id'])
+            target, parent = found
+            selection = dict(mode='tv', _emby_season_ref=episode_group(source_id, spec),
+                             tv_data=dict(season=target['ParentIndexNumber'], episode=target['IndexNumber']))
+            detail = _episode_detail(client, target, parent, order.series, order.server)
         origin = dict(provider=provider, server_id=saved['server_id'], user_id=saved['user_id'],
                       source_id=source_id, source_generation=generation, item_id=detail['Id'])
         expected = current.get('_continuation_owned_identity')
@@ -442,9 +446,14 @@ def resolve_next_episode_result(
         if open_session and len(detail['MediaSources']) > 1 and not expected:
             with client.session.budget(8):
                 client._identity(user_scoped_read=True)
-                detail = _episode_detail(client, target, next_spec, saved['server_id'])
+                detail = _episode_detail(client, target, parent, order.series, order.server)
             if media not in (detail.get('MediaSources') or ()):
                 return NextResolution('needs_selection', selection=selection, detail='version_changed')
+        next_spec = episode_spec(root_path, detail, media)
+        if not next_spec:
+            raise PanError('PAN_FILE_CHANGED')
+        if not order.series:
+            next_spec.pop('series_id', None)  # Keep the original season-only scope.
         hints = playback_projection(client if open_session else None, detail, mid)
         http = media.get('Protocol') == 'Http'
         if open_session:

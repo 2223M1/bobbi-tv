@@ -538,7 +538,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 raise PanError('PAN_ROUTE_REJECTED')
             entry = identifier(params['id'])
 
-            from .owned_playback import reserve_playback
+            from .owned_playback import episode_spec, reserve_playback
             with reserve_playback(
                 f'{provider}://{source.id}/{entry}',
                 emby_scope,
@@ -672,28 +672,6 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     if art_url:
                         art_dict = {'poster': art_url, 'thumb': art_url}
 
-                next_spec = None
-                if (
-                    detail.get('Type') == 'Episode'
-                    and isinstance(detail.get('SeasonId'), str)
-                    and detail.get('SeasonId')
-                    and type(detail.get('ParentIndexNumber')) is int
-                    and type(detail.get('IndexNumber')) is int
-                ):
-                    try:
-                        season_id = identifier(detail['SeasonId'])
-                        next_spec = {
-                            'resolver': 'emby_same_season',
-                            'profile_root': str(root),
-                            'season_id': season_id,
-                            'season': detail['ParentIndexNumber'],
-                            'episode': detail['IndexNumber'],
-                        }
-                        if isinstance(detail.get('SeriesId'), str) and detail.get('SeriesId'):
-                            next_spec['series_id'] = identifier(detail['SeriesId'])
-                    except ValueError:
-                        next_spec = None
-
                 reservation.submit(
                     handle,
                     result['url'] + options,
@@ -704,7 +682,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     mime=result['mime'],
                     resume_offset=chosen_resume,
                     start_over=start_over,
-                    next_candidate=next_spec,
+                    next_candidate=episode_spec(root, detail, versions[index]),
                     osd=hints,
                     ready=is_current_source,
                 )

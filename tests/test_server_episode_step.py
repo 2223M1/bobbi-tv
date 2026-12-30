@@ -257,3 +257,73 @@ def test_socket_checks_use_lightweight_interrupt_but_a_late_account_change_still
     series.client._item = refresh
     assert series.resolve(series.current(), cancelled=cancelled).outcome == 'cancelled'
     assert not series.opened
+
+
+@pytest.mark.parametrize('fast', [True, False])
+@pytest.mark.parametrize('conflict', ['current_item_parts', 'current_file_parts', 'target_parts', 'combined',
+                                     'duplicate', 'overlap', 'changed_detail', 'invalid_end'])
+def test_forward_slice_and_paginated_directory_check_the_same_evidence(series, fast, conflict):
+    data = series.current()
+    data['_owned_next']['episode_end'] = 2
+    rows = series.rows[2]
+    if conflict == 'current_item_parts':
+        rows[1]['PartCount'] = 2
+    elif conflict == 'current_file_parts':
+        rows[1]['MediaSources'][0]['PartCount'] = 2
+    elif conflict == 'target_parts':
+        rows[2]['PartCount'] = 2
+    elif conflict == 'combined':
+        data['_owned_next']['episode_end'] = 3  # Details at playback start proved E02-E03.
+        rows[1]['IndexNumberEnd'] = None
+    elif conflict == 'duplicate':
+        rows.append(dict(rows[2], Id='other'))
+    elif conflict == 'overlap':
+        rows[2]['IndexNumberEnd'] = 4
+        rows.append(episode(2, 4))
+    elif conflict == 'changed_detail':
+        series.client._item = lambda _: dict(rows[2], IndexNumberEnd=4)
+    else:
+        rows[2]['IndexNumberEnd'] = False
+    if fast:
+        series.client.season_episodes_from = lambda *args: (deepcopy(rows[1:]), len(rows) - 1)
+    result = series.resolve(data)
+    assert result.outcome in ('error', 'needs_selection') and not series.opened
+
+
+def test_legacy_unbound_span_uses_the_ordered_directory_instead_of_a_partial_suffix(series):
+    data = series.current()
+    series.rows[2][1]['IndexNumberEnd'] = 3
+    series.client.season_episodes_from = lambda *args: ([episode(2, 2), episode(2, 3)], 2)
+    assert series.resolve(data).outcome != 'candidate' and not series.opened
+
+
+def test_selected_span_survives_delivery_and_keeps_one_list_read_per_step(series):
+    data = series.current()
+    data['_owned_next']['episode_end'] = 2
+    rows = series.rows[2]
+    rows[2]['IndexNumberEnd'] = 4
+    rows.append(episode(2, 5))
+    calls = []
+
+    def tail(show_id, season_id, current_id, size):
+        calls.append(current_id)
+        start = next(i for i, row in enumerate(rows) if row['Id'] == current_id)
+        return deepcopy(rows[start:]), len(rows) - start
+
+    series.client.season_episodes_from = tail
+    series.client.season_episode_page = lambda *_: pytest.fail('valid suffix should require only one list request')
+    merged = series.resolve(data).candidate
+    assert merged['_owned_next']['episode_end'] == 4
+    assert series.resolve(merged).candidate['tv_data']['episode'] == 5
+    assert calls == ['s2e2', 's2e3']
+
+
+@pytest.mark.parametrize('where', ['item', 'media'])
+def test_a_selected_split_file_stays_split_when_a_light_listing_omits_the_flag(series, where):
+    data = series.current()
+    detail = deepcopy(series.rows[2][1])
+    media = detail['MediaSources'][0]
+    (detail if where == 'item' else media)['PartCount'] = 2
+    data['_owned_next'] = owned_playback.episode_spec(data['_owned_next']['profile_root'], detail, media)
+    series.client.season_episode_page = lambda *_: pytest.fail('no directory needed for a known split file')
+    assert series.resolve(data).detail == 'multi_part' and not series.opened
