@@ -199,6 +199,35 @@
     </definition>
   </include>
 
+  <include name="SettingsSheetBody">
+    <right>66</right><top>84</top><width>804</width><height>956</height>
+    <include content="PanelOpen"><param name="slide">48,0</param></include>
+    <control type="label">
+      <left>30</left><top>32</top><width>744</width><height>32</height>
+      <label>$VAR[SettingsSheetContext]</label>
+      <aligny>center</aligny><include>MotionLabel</include><scrollspeed>30</scrollspeed>
+      <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
+    </control>
+  </include>
+
+  <!-- Five native setting rows above the player title and timeline. -->
+  <include name="PlaybackSettingsBody">
+    <right>80</right><top>48</top><width>804</width><height>650</height>
+    <include content="PanelOpen"><param name="slide">24,0</param></include>
+    <include content="BobbiModalFace"><param name="w">804</param><param name="h">650</param></include>
+    <control type="label" id="2">
+      <left>30</left><top>20</top><width>288</width><height>46</height>
+      <font>Head34</font><textcolor>text</textcolor><aligny>center</aligny>
+      <include>MotionLabel</include>
+    </control>
+    <control type="label">
+      <left>334</left><top>20</top><width>440</width><height>46</height>
+      <label>$LOCALIZE[31790]</label>
+      <align>right</align><aligny>center</aligny><include>MotionLabel</include>
+      <font>Meta22</font><textcolor>$VAR[BobbiPanelCaption]</textcolor>
+    </control>
+  </include>
+
   <!-- ===== templates for core-generated setting rows (on-device 66px stadium capsules) ===== -->
   <include name="SettingTemplates">
     <param name="w">744</param>

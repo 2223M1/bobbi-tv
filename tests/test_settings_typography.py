@@ -42,12 +42,31 @@ def test_login_help_uses_the_setting_text_column_even_with_legacy_defaults():
         assert 0 <= y <= int(group.findtext('height')) - int(hint.findtext('height'))
 
 
-@pytest.mark.parametrize('name, lines', [('DialogSettings.xml', 2), ('DialogAddonSettings.xml', 3)])
-def test_dialog_help_stays_clear_of_list_and_actions(name, lines):
+@pytest.mark.parametrize('name, body, lines', [
+    ('DialogSettings.xml', 'SettingsSheetBody', 2),
+    ('DialogSettings.xml', 'PlaybackSettingsBody', 2),
+    ('DialogAddonSettings.xml', None, 3),
+])
+def test_dialog_help_stays_clear_of_list_and_actions(name, body, lines):
     root = ET.parse(SKIN / name)
     rows, help_box, actions = [root.find(f".//control[@id='{key}']") for key in ('5', '6', '9000')]
     size = ET.parse(SKIN / 'Font.xml').findtext(f".//font[name='{help_box.findtext('font')}']/size")
     # BobbiTV's Regular face requires approximately 1.4 em per line.
     assert int(help_box.findtext('height')) >= lines * 1.4 * int(size)
-    assert int(rows.findtext('top')) + int(rows.findtext('height')) + 8 <= int(help_box.findtext('top'))
-    assert int(help_box.findtext('top')) + int(help_box.findtext('height')) + 8 <= int(actions.findtext('top'))
+    if body:
+        assert root.find(f".//include[.='{body}']") is not None
+        frame = ET.parse(SKIN / 'Includes_Dialogs.xml').find(f"include[@name='{body}']")
+        height = int(frame.findtext('height'))
+        rows_end = height - int(rows.findtext('bottom'))
+        assert rows_end - int(rows.findtext('top')) >= 5 * 66 + 4 * int(rows.findtext('itemgap'))
+    else:
+        rows_end = int(rows.findtext('top')) + int(rows.findtext('height'))
+
+    def top(control):
+        value = control.findtext('top')
+        return height - int(value[:-1]) if value.endswith('r') else int(value)
+
+    assert rows_end + 8 <= top(help_box)
+    assert top(help_box) + int(help_box.findtext('height')) + 8 <= top(actions)
+    if body:
+        assert top(actions) + int(actions.findtext('height')) <= height

@@ -256,18 +256,26 @@
       </control>
     </definition>
   </include>
+  <!-- Fade between classic and live as the renderer qualifies. The closing
+       fade finishes within PanelOpen's 65 ms dismissal. -->
+  <include name="DialogScrimTransition">
+    <animation effect="fade" time="120" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion)">VisibleChange</animation>
+    <animation effect="fade" start="100" end="0" time="60" tween="cubic" easing="in" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowClose</animation>
+  </include>
   <include name="DialogScrim">
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture colordiffuse="4D000000">bobbi/white.png</texture>
       <visible>String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       <include>DialogBackdropOpen</include>
+      <include>DialogScrimTransition</include>
     </control>
     <control type="image">
       <left>0</left><top>0</top><width>1920</width><height>1080</height>
       <texture colordiffuse="classic_scrim">bobbi/white.png</texture>
       <visible>!String.IsEqual(Window(Home).Property(Bobbi.Glass.DrawMode),live)</visible>
       <include>DialogBackdropOpen</include>
+      <include>DialogScrimTransition</include>
     </control>
   </include>
 
@@ -1182,6 +1190,7 @@
     <param name="id" />
     <param name="label" />
     <param name="width">220</param>
+    <param name="enable">true</param>
     <param name="visible">true</param>
     <param name="onclick">noop</param>
     <param name="onclick2">noop</param>
@@ -1199,6 +1208,7 @@
         <align>center</align><aligny>center</aligny>
         <texturefocus colordiffuse="focus" border="36,0,36,0">bobbi/glass/capsule-72.png</texturefocus>
         <texturenofocus diffuse="bobbi/glass/lg-pill.png" border="36,0,36,0">bobbi/glass/glass-pill-72.png</texturenofocus>
+        <enable>$PARAM[enable]</enable>
         <visible>$PARAM[visible]</visible>
       </control>
     </definition>

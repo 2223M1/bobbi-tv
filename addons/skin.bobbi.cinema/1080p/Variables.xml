@@ -466,6 +466,7 @@
     <value>$VAR[BobbiStreamPlaceholder]</value>
   </variable>
   <variable name="BobbiStreamPlaceholder">
+    <value condition="!$EXP[StockOSD]">$LOCALIZE[31814]</value>
     <value condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.StreamPanel)) | !String.IsEqual(Window(Home).Property(Bobbi.OSD.StreamPanelRead),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31813]</value>
     <value condition="String.IsEqual(Window(Home).Property(Bobbi.OSD.FailedStreamPanel),Window(Home).Property(Bobbi.OSD.StreamPanel))">$LOCALIZE[31814]</value>
     <value>$LOCALIZE[31813]</value>

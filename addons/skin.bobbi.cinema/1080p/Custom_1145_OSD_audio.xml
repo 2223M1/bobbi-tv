@@ -11,11 +11,6 @@
   <onunload>ClearProperty(Bobbi.OSD.StreamView,Home)</onunload>
   <onunload condition="$EXP[StockOSD]">NotifyAll(bobbi.osd,BobbiCloseTracks)</onunload>
   <controls>
-    <control type="image">
-      <left>0</left><top>0</top><width>1920</width><height>320</height>
-      <texture>bobbi/glass/scrim-top.png</texture>
-    </control>
-    <include content="OSDScrim"><param name="top">520</param></include>
     <include content="StreamPicker">
       <param name="settings">OSDAudioSettings</param>
       <param name="issub">false</param>
