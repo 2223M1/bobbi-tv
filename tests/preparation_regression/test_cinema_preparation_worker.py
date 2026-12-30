@@ -241,7 +241,7 @@ def test_unreadable_first_target_does_not_starve_other_pack_episodes_after_resta
     def failed(provider, request):
         attempts.append(request['targets'][0]['media_id'])
         if unavailable == 'error':
-            raise ProbeError('BYTE_BUDGET')
+            raise ProbeError('TIME_BUDGET')
         return None
     for _ in range(4):
         # Each owner restart must preserve fairness, not revive a permanently
@@ -322,7 +322,73 @@ def test_bad_first_episode_does_not_prevent_real_ledger_publication_of_second(st
     assert q.generation() == 1
     assert q.resolve('a', second['media_id'], second['version_key'])['file_id'] == 'cloud-e2'
     assert q.resolve('a', first['media_id'], first['version_key']) is None
-    action = w.next_action()
+    clock[0] += 86400
+    w = PreparationWorker(q, p, qualify)
+    assert w.next_action() is None
+    selection = first.pop('_selection')
+    q.request(dict(first, purpose='manual'), selection=dict(selection, request_id='e' * 32))
+    action = w.next_action(playing=True)
     assert action.request['targets'][0]['media_id'] == first['media_id']
     assert len(p.submissions) == 1
     assert q.status(task)['payload']['provider_observation']['state'] == 'finished'
+
+
+def test_seven_structural_failures_are_parked_across_restarts_until_one_new_click(state):
+    import json
+    from bobbi_core.media_probe import ProbeError
+    w, q, p, clock, task = state
+    original = json.loads(q.db.execute('SELECT payload FROM preparation_targets WHERE task=?', (task,)).fetchone()[0])
+    selection = original.pop('_selection')
+    episodes = [dict(original, media_id=f'tmdb:tv:123:s1:e{n}') for n in range(1, 8)]
+    for episode in episodes:
+        q.request(episode, selection, target_rank=3)
+    execute(w, 'capacity')
+    execute(w, 'submit')
+    p.rows = [dict(info_hash='a' * 40, status=2, file_id='root', parent_id='parent')]
+    clock[0] += 5
+    execute(w, 'poll')
+    attempts = []
+
+    def fail(provider, request):
+        attempts.append(request['targets'][0]['media_id'])
+        raise ProbeError('BYTE_BUDGET')
+
+    for second in range(420):
+        if second % 60 == 0:
+            w = PreparationWorker(q, p, fail)
+        action = w.next_action()
+        if action:
+            assert action.kind == 'qualify'
+            assert w.complete(action, w.perform(action))
+        clock[0] += 1
+    assert attempts == [episode['media_id'] for episode in episodes]
+    q.request(episodes[4], dict(selection, request_id='c' * 32))
+    assert not q.due()
+    clicked = dict(episodes[4], purpose='manual')
+    receipt = dict(selection, request_id='d' * 32)
+    q.request(clicked, receipt)
+    retry = w.next_action(playing=True)
+    assert retry.kind == 'qualify' and w.complete(retry, w.perform(retry))
+    assert attempts[7:] == [clicked['media_id']]
+    q.request(clicked, receipt)
+    assert not q.due() and q.manual_delay() is None
+    assert q.generation() == 0 and len(p.submissions) == 1
+
+
+@pytest.mark.parametrize('stale', [dict(ok=False, error='ProbeError', code='BYTE_BUDGET'),
+                                   dict(ok=True, qualified=None)])
+def test_late_probe_cannot_delay_a_new_selection(state, stale):
+    w, q, p, clock, task = state
+    execute(w, 'capacity')
+    execute(w, 'submit')
+    p.rows = [dict(info_hash='a' * 40, status=2, file_id='root', parent_id='parent')]
+    clock[0] += 5
+    execute(w, 'poll')
+    clock[0] += 15
+    action = w.next_action()
+    target = action.request['targets'][0]
+    selection = dict(target.pop('_selection'), request_id='d' * 32)
+    q.request(dict(target, purpose='manual'), selection)
+    assert w.complete(action, stale) is False
+    fresh = w.next_action(playing=True)
+    assert fresh.kind == 'qualify' and fresh.request['targets'][0]['_selection'] == selection

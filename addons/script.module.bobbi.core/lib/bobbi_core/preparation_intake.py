@@ -54,10 +54,15 @@ class Intake:
                 # The admission receipt is immutable. Report the live state of
                 # this task so the waiting picker can stop on terminal failure.
                 for task in result['tasks']:
-                    current = self.db.execute('SELECT state,payload,updated,next_poll FROM tasks WHERE id=?',
-                                              (task['task_id'],)).fetchone()
-                    task['state'] = current['state'] if current else 'failed'
-                    if current:
+                    current = self.db.execute('''SELECT t.state,t.payload,t.updated,t.next_poll,s.retry_at
+                        FROM tasks t LEFT JOIN preparation_target_schedule s
+                        ON s.task=t.id AND s.media_id=? AND s.version_key=? WHERE t.id=?''',
+                        (task.get('media_id'), task.get('version_key'), task['task_id'])).fetchone()
+                    # Finish only this wait. Other episodes keep the original transfer.
+                    if not current or (current['state'] == 'mapping' and (current['retry_at'] or 0) < 0):
+                        task['state'] = 'failed'
+                    else:
+                        task['state'] = current['state']
                         task.update(download_status(current, self.now()))
                 return dict(request_id=identifier, state=row[0], result=result)
             from .next_source import project

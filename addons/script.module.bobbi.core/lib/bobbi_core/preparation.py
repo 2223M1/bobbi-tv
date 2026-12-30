@@ -21,6 +21,9 @@ DOWNLOAD_POLL = 15
 MEDIA = re.compile(r'tmdb:(?:movie:[1-9]\d*|tv:[1-9]\d*:s\d+:e[1-9]\d*)\Z')
 TV_EPISODE = re.compile(r'tmdb:tv:([1-9]\d*):s(\d+):e([1-9]\d*)\Z')
 IDLE_TARGET = 3
+# A negative retry_at is not a date. Only a new explicit selection can
+# re-arm a file that exhausted a structural probe limit.
+MANUAL_RETRY = -1
 
 
 def scope_path(value):
@@ -311,10 +314,14 @@ class PreparationQueue:
                 self.ledger._audit('preparation_requested', None, {'task': task, 'dedup_key': key})
             inserted = self.db.execute('INSERT OR IGNORE INTO preparation_targets VALUES(?,?,?,?)',
                                        (task, request['media_id'], request['version_key'], encode(payload))).rowcount
+            fresh_selection = selection is not None
+            repeated_click = False
             if not inserted and selection is not None:
                 old_payload = json.loads(self.db.execute('SELECT payload FROM preparation_targets WHERE task=? AND media_id=? AND version_key=?',
                     (task, request['media_id'], request['version_key'])).fetchone()[0])
                 old = old_payload.get('_selection')
+                fresh_selection = not old or old.get('request_id') != selection['request_id']
+                repeated_click = not fresh_selection and old_payload['purpose'] == 'manual'
                 if old and (any(old.get(key) != selection.get(key) for key in ('file', 'metadata_sha256', 'release_title'))
                             or ('metadata_backend' in old and old['metadata_backend'] != selection.get('metadata_backend'))):
                     raise ValueError('Prepared target metadata changed; reconcile before replacing')
@@ -352,14 +359,20 @@ class PreparationQueue:
                 self.db.execute('''UPDATE tasks SET state='mapping',next_poll=0,
                     priority=CASE WHEN ? THEN ? ELSE priority END WHERE id=?''', (idle, IDLE_TARGET, task))
             if (request['purpose'] == 'manual' and existing_task is None
+                    and not repeated_click
                     and (not existing or new_target or row['state'] not in TERMINAL)
                     and not self.db.execute('''SELECT 1 FROM prepared_bindings
                         WHERE task=? AND media_id=? AND version_key=? LIMIT 1''',
                         (task, request['media_id'], request['version_key'])).fetchone()):
-                # Promote the exact target of this click, including another episode
-                # in a completed pack. Keep submission state and IO error backoff.
+                # Wake this file only. A refreshed pack can carry the original
+                # manual purpose, but is never a new click.
                 now = self.now()
                 active = json.loads(row['payload']) if existing else dict(request)
+                if existing and row['state'] == 'mapping' and fresh_selection and target_rank == 0:
+                    self.db.execute('''UPDATE preparation_target_schedule SET retry_at=0
+                        WHERE task=? AND media_id=? AND version_key=?''',
+                        (task, request['media_id'], request['version_key']))
+                    self.db.execute('UPDATE tasks SET next_poll=0 WHERE id=?', (task,))
                 active['_manual_until'] = now + MANUAL_WINDOW
                 active['_manual_target'] = [request['media_id'], request['version_key']]
                 poll_at = now if existing and row['state'] == 'mapping' else now + 1
@@ -506,7 +519,7 @@ class PreparationQueue:
             AND (state!='mapping' OR EXISTS (
                 SELECT 1 FROM preparation_targets p LEFT JOIN preparation_target_schedule s
                   USING(task,media_id,version_key)
-                WHERE p.task=tasks.id AND COALESCE(s.retry_at,0)<=?
+                WHERE p.task=tasks.id AND COALESCE(s.retry_at,0) BETWEEN 0 AND ?
                   AND (?=0 OR COALESCE(s.priority,0)<? OR
                       (json_extract(tasks.payload,'$._manual_until')>? AND json_extract(tasks.payload,'$._manual_until')<=?
                        AND p.media_id=json_extract(tasks.payload,'$._manual_target[0]')

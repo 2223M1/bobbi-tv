@@ -350,7 +350,7 @@ class PackHarvest:
                 (json_extract(t.payload,'$._qualification_cursor[0]')=j.media_id
                  AND json_extract(t.payload,'$._qualification_cursor[1]')=j.version_key)
                 OR EXISTS(SELECT 1 FROM preparation_target_schedule s WHERE s.task=j.task
-                    AND s.media_id=j.media_id AND s.version_key=j.version_key AND s.retry_at>0)
+                    AND s.media_id=j.media_id AND s.version_key=j.version_key AND s.retry_at<>0)
                 OR EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=j.task
                     AND b.media_id=j.media_id AND b.version_key=j.version_key))))
             ORDER BY j.updated DESC,j.task LIMIT 1''',

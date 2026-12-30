@@ -12,7 +12,16 @@ import re
 import time
 from uuid import uuid4
 
-from .preparation import IDLE_TARGET, check_mapping, finished_task, in_manual_window, lookup_existing
+from .preparation import IDLE_TARGET, MANUAL_RETRY, check_mapping, finished_task, in_manual_window, lookup_existing
+
+
+# These limits are intrinsic to the file and the current probe. Repeating
+# the same read on a timer cannot make its header fit. Timeouts and lost
+# connections remain transient and use the normal IO backoff.
+_PROBE_LIMITS = frozenset({
+    'BYTE_BUDGET', 'REQUEST_BUDGET', 'OUTPUT_BUDGET', 'STREAM_BUDGET',
+    'MATROSKA_HEADER_UNSUPPORTED', 'CONTAINER_HEADER_UNSUPPORTED', 'MP4_HEADER_UNSUPPORTED',
+})
 
 
 def _target_key(value):
@@ -46,7 +55,7 @@ def next_qualification_target(db, task, payload, *, now=None, playing=False):
             return json.loads(row[0]) if row else None
     row = db.execute('''SELECT t.payload FROM preparation_targets t
         LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
-        WHERE t.task=? AND COALESCE(s.retry_at,0)<=?
+        WHERE t.task=? AND COALESCE(s.retry_at,0) BETWEEN 0 AND ?
           AND (?=0 OR COALESCE(s.priority,0)<? OR (t.media_id,t.version_key)=(?,?))
         AND NOT EXISTS(SELECT 1 FROM prepared_bindings b WHERE b.task=t.task
             AND b.media_id=t.media_id AND b.version_key=t.version_key)
@@ -198,7 +207,7 @@ class PreparationWorker:
                     result['probe'] = metrics
             return result
 
-    def _defer(self, task, delay, event, detail=None, *, target=None):
+    def _defer(self, task, delay, event, detail=None, *, target=None, manual_only=False):
         with self.queue.ledger.transaction():
             now = self.queue.now()
             due = now + delay
@@ -208,26 +217,43 @@ class PreparationWorker:
                 self.queue.db.execute('''INSERT INTO preparation_target_schedule
                     (task,media_id,version_key,priority,retry_at) VALUES(?,?,?,0,?)
                     ON CONFLICT(task,media_id,version_key) DO UPDATE SET retry_at=excluded.retry_at''',
-                    (task, target['media_id'], target['version_key'], due))
+                    (task, target['media_id'], target['version_key'], MANUAL_RETRY if manual_only else due))
                 earliest = self.queue.db.execute('''SELECT MIN(COALESCE(s.retry_at,0))
                     FROM preparation_targets p LEFT JOIN preparation_target_schedule s USING(task,media_id,version_key)
-                    WHERE p.task=? AND NOT EXISTS(SELECT 1 FROM prepared_bindings b
+                    WHERE p.task=? AND COALESCE(s.retry_at,0)>=0 AND NOT EXISTS(SELECT 1 FROM prepared_bindings b
                         WHERE b.task=p.task AND b.media_id=p.media_id AND b.version_key=p.version_key)''',
                     (task,)).fetchone()[0]
                 if earliest is not None:
-                    due = max(now + 1, earliest)
+                    clicked = in_manual_window(self.queue.status(task)['payload'], now)
+                    due = max(now if clicked else now + 1, earliest)
             self.queue.db.execute('UPDATE tasks SET next_poll=? WHERE id=?', (due, task))
             self.queue.ledger._audit(event, None, dict(task=task, **(detail or {})))
+
+    def _current_target(self, row, request, target):
+        """A late failure must not park a renewed selection or a bound file."""
+        if (row['state'] != 'mapping' or not finished_task(row)
+                or row['payload']['provider_observation'] != request['observation']
+                or any(row[k] != request[k] for k in ('account', 'destination', 'source_hash', 'reserved_bytes'))):
+            return False
+        current = self.queue.db.execute('''SELECT p.payload FROM preparation_targets p
+            WHERE p.task=? AND p.media_id=? AND p.version_key=?
+            AND NOT EXISTS (SELECT 1 FROM prepared_bindings b WHERE b.task=p.task
+                AND b.media_id=p.media_id AND b.version_key=p.version_key)''',
+            (row['id'], target['media_id'], target['version_key'])).fetchone()
+        return current is not None and json.loads(current[0]) == target
 
     def complete(self, action, result):
         """Consume a network result once on the SQLite owner thread."""
         if self.pending is None or action != self.pending:
             return False
         self.pending = None
-        if self.queue.status(action.task)['state'] == 'suppressed':
+        row = self.queue.status(action.task)
+        if row['state'] == 'suppressed':
             return False  # Late IO after confirmed removal cannot republish.
         request = action.request if action.kind == 'qualify' else None
         target = request['targets'][0] if request else None
+        if target is not None and not self._current_target(row, request, target):
+            return False
         if action.kind == 'submit':
             self.queue.submitted(action.task, result.get('ok') is True)
             if result.get('ok') is not True:
@@ -244,7 +270,9 @@ class PreparationWorker:
             metrics = _probe_metrics(result.get('probe'))
             if action.kind == 'qualify' and metrics:
                 detail['probe'] = metrics
-            self._defer(action.task, 60, 'preparation_io_failed', detail, target=target)
+            blocked = (target is not None and detail.get('error') == 'ProbeError'
+                       and detail.get('code') in _PROBE_LIMITS)
+            self._defer(action.task, 60, 'preparation_io_failed', detail, target=target, manual_only=blocked)
             return True
         if action.kind == 'capacity' and 'observation' in result:
             # This account already has a task for the hash. Never add it a
@@ -267,14 +295,6 @@ class PreparationWorker:
                 return True
             # Both checks may fail. Leave the task unresolved and preserve the
             # observed resource; there is no index publication before publish.
-            row = self.queue.status(action.task)
-            current = self.queue.db.execute('''SELECT payload FROM preparation_targets
-                WHERE task=? AND media_id=? AND version_key=?''',
-                (action.task, target['media_id'], target['version_key'])).fetchone()
-            if (not current or json.loads(current[0]) != target or not finished_task(row)
-                    or row['payload']['provider_observation'] != request['observation']
-                    or any(row[k] != request[k] for k in ('account', 'destination', 'source_hash', 'reserved_bytes'))):
-                return False
             try:
                 file, mapping = value['file'], value['mapping']
                 check_mapping(row, file, target, mapping)

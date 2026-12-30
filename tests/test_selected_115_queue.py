@@ -94,6 +94,29 @@ def test_click_qualifies_its_own_episode_first_in_a_shared_pack(scene, state):
     assert queue.status(task)['attempts'] == 1
 
 
+def test_structural_limit_ends_the_manual_wait_without_failing_the_shared_task(scene):
+    service, queue = scene.service, scene.service.queue
+    scene.select()
+    assert scene.client.call('prepare_selected', scene.intent)['state'] == 'queued'
+    intent = service.intake.take()
+    service._complete('intent', intent, service._validate(intent))
+    def status():
+        reply = scene.client.call('status', dict(request_id=intent['request_id']))
+        return reply['result']['tasks'][0]
+    task = status()['task_id']
+    assert queue.begin_submission(task, 1000000, 900000)
+    queue.submitted(task, True)
+    queue.observe(task, dict(account=ACCOUNT, destination=DEST, source_info_hash=HASH,
+                            state='finished', file_id='root', parent_id='dest'))
+    assert status()['state'] == 'mapping'
+    worker = PreparationWorker(queue, None, lambda *_: None)
+    action = worker.next_action(playing=True)
+    assert worker.complete(action, dict(ok=False, error='ProbeError', code='REQUEST_BUDGET'))
+    assert status()['state'] == 'failed'
+    assert queue.status(task)['state'] == 'mapping'
+    assert not queue.due()
+
+
 def test_new_episode_in_a_ready_pack_reuses_the_completed_transfer(scene):
     queue = scene.service.queue
     (first, selection), (second, chosen), _ = scene.service._validate(dict(scene.intent, purpose='current'))
