@@ -119,7 +119,8 @@ def chapters(ordered=None,extra=b'',atom_extra=b'',start=0,end=None,nested=b''):
 
 
 class Sparse:
-    def __init__(self,metadata=None,chapters_data=None,attachments=15*1024*1024,tail=b'',unknown=False,cluster_bytes=2*1024*1024):
+    def __init__(self,metadata=None,chapters_data=None,attachments=15*1024*1024,tail=b'',unknown=False,cluster_bytes=2*1024*1024,
+                 cluster_window=0):
         ebml=elem(mkv.EBML,elem(0x4282,b'matroska')+integer(0x4285,4))
         metadata=info()+elem(mkv.TRACKS,track()) if metadata is None else metadata
         after=(chapters() if chapters_data is None else chapters_data)+tail+head(mkv.CLUSTER,cluster_bytes)
@@ -127,7 +128,7 @@ class Sparse:
         segment=(mkv.SEGMENT.to_bytes(4,'big')+b'\xff') if unknown else head(mkv.SEGMENT,payload)
         prefix=ebml+segment+metadata+head(mkv.ATTACHMENTS,attachments)
         self.font=(len(prefix),len(prefix)+attachments)
-        self.pieces=[(0,prefix),(self.font[1],after)]
+        self.pieces=[(0,prefix),(self.font[1],after + bytes(cluster_window))]
         self.size=self.font[1]+len(after)+cluster_bytes
         self.calls=[]
     def read(self,start,end):
@@ -148,26 +149,29 @@ def ass_entry(number=7, size=190082, codec=b'S_TEXT/ASS', kind=17, extra=b''):
 
 
 @pytest.mark.parametrize('binary', [None, 'configured'])
-def test_large_ass_private_headers_leave_only_bounded_qualification_reads(monkeypatch, binary):
+@pytest.mark.parametrize('medium,voids', [(1926, 0), (1926, 3), (56000, 1)])
+def test_large_ass_private_headers_leave_only_bounded_qualification_reads(monkeypatch, binary, medium, voids):
     # Synthetic eight-track layout with the observed Tracks, ASS private and
     # attachment sizes. No real scripts, audio, pictures or attachment data.
     monkeypatch.setattr(media, '_probe', lambda *a, **kw: pytest.fail('unexpected demux'))
     tracks = (track() + audio_track(codec=b'A_FLAC') + audio_track(3, b'A_AAC')
-              + audio_track(4, b'A_AAC') + ass_entry(5, 1926) + ass_entry(6, 1309)
+              + audio_track(4, b'A_AAC') + ass_entry(5, medium) + ass_entry(6, 1309)
               + ass_entry() + ass_entry(8, 217856))
-    tracks += elem(0xec, bytes(412073 - len(tracks) - 3))
-    assert len(tracks) == 412073
+    if medium == 1926:
+        tracks += elem(0xec, bytes(412073 - len(tracks) - 3))
+        assert len(tracks) == 412073
     metadata = (elem(mkv.SEEKHEAD, elem(0xec, bytes(97))) + elem(0xec, bytes(3992))
-                + info() + elem(mkv.TRACKS, tracks) + elem(0xec, bytes(1262)))
+                + info() + elem(mkv.TRACKS, tracks) + elem(0xec, bytes(1262)) + elem(0xec)*voids)
+    chapter = chapters(atom_extra=elem(0x80, elem(0x85, bytes(120))))
     source = Sparse(metadata=metadata, attachments=25362841, cluster_bytes=4744329824,
-                    tail=elem(0xec, bytes(101)))
+                    chapters_data=chapter, tail=elem(0xec, bytes(101)))
     calls = []
 
     def read(start, end):
         calls.append((start, end))
         for offset, data in source.pieces:
             if offset <= start < offset + len(data):
-                if binary:
+                if binary and offset == 0:
                     assert end < offset + len(data)
                 yield data[start-offset:end-offset+1].ljust(end-start+1, b'\0')
                 return
@@ -180,6 +184,9 @@ def test_large_ass_private_headers_leave_only_bounded_qualification_reads(monkey
     assert all(s['codec_type'] in ('video', 'audio') for s in result['streams'])
     assert result['requests'] == len(calls) < 24
     assert result['read_bytes'] == sum(end-start+1 for start, end in calls) < 128 * 1024
+    if binary:
+        assert all(end < source.font[0] or start >= source.font[1] for start, end in calls)
+        assert len([start for start, _ in calls if start >= source.font[1]]) == 1
 
 
 @pytest.mark.parametrize('entry', [
@@ -193,14 +200,14 @@ def test_large_ass_private_headers_leave_only_bounded_qualification_reads(monkey
          + head(0x63a2, 100000) + bytes(90000)),
 ], ids=lambda entry: 'bytes-' + str(len(entry)))
 def test_sparse_tracks_still_reject_ambiguous_or_oversized_fields(entry):
-    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + entry))
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + entry), cluster_window=16384)
     with pytest.raises(mkv.UnsupportedLayout) as raised:
         mkv.inspect_headers(source.budget(), 1)
     assert raised.value.stage == 'tracks'
 
 
 def test_sparse_tracks_provider_failure_is_terminal(monkeypatch):
-    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + ass_entry()))
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + ass_entry()), cluster_window=16384)
     monkeypatch.setattr(media, '_probe', lambda *a, **kw: pytest.fail('retried provider fault'))
 
     def read(start, end):
@@ -214,7 +221,7 @@ def test_sparse_tracks_provider_failure_is_terminal(monkeypatch):
 
 def test_sparse_tracks_prefetch_respects_original_soft_scan_limit(monkeypatch):
     scripts = b''.join(ass_entry(number) for number in range(2, 10))
-    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + scripts))
+    source = Sparse(metadata=info() + elem(mkv.TRACKS, track() + scripts), cluster_window=16384)
 
     def fallback(*args, **kwargs):
         budget = kwargs['budget']

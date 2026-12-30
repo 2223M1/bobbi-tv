@@ -465,6 +465,8 @@ class Headers:
         return result
 
     def inspect(self):
+        from bobbi_core.media_probe import _HeaderRanges
+
         ident,payload,end=self.header(0,self.budget.size)
         if ident!=EBML: unsupported()
         self.stage='ebml'
@@ -474,6 +476,7 @@ class Headers:
         if ident!=SEGMENT: unsupported()
         offset,covered,advertised,attachments=segment,{},[],0
         metadata,seekheads={},[]
+        sparse = False
         for _ in range(64):
             ident,payload,upper=self.header(offset,end)
             if ident in {INFO,TRACKS,CHAPTERS} and ident in covered:
@@ -484,10 +487,23 @@ class Headers:
                 break
             if ident in {INFO,TRACKS,CHAPTERS}:
                 metadata[ident]=(payload,upper)
+                if ident == TRACKS:
+                    sparse = upper - payload > TRACK_BYTES
             elif ident==ATTACHMENTS: attachments+=upper-payload
             elif ident==SEEKHEAD:
                 seekheads.append((payload,upper))
             elif ident not in SKIP|{CUES,TAGS}: unsupported()
+            if sparse and attachments >= self.minimum_attachments and not isinstance(self.budget, _HeaderRanges):
+                # Once both sizes are confirmed, coalesce fields before the
+                # attachment and the chapter/cluster headers after it. Neither
+                # window crosses the attachment we just skipped.
+                track_start, track_end = metadata[TRACKS]
+                prior = any(at < track_start for at in covered.get(ATTACHMENTS, ()))
+                regions = [(track_start if prior else segment, track_end)]
+                if ident == ATTACHMENTS:
+                    regions.append((upper, end))
+                self.budget = _HeaderRanges(self.budget, regions=regions,
+                                            prefetch_limit=self.initial_bytes + SCAN_BYTES)
             self.stage='prefix'
             offset=upper
             if offset>=end: unsupported()  # Need the actual first Cluster boundary.
@@ -499,15 +515,6 @@ class Headers:
             self.stage='required_headers'
             unsupported()
         track_start, track_end = metadata[TRACKS]
-        sparse = track_end - track_start > TRACK_BYTES
-        if sparse:
-            # The configured bridge normally reads exact element ranges. Share
-            # adjacent fields here, but never prefetch into an attachment.
-            from bobbi_core.media_probe import _HeaderRanges
-            if not isinstance(self.budget, _HeaderRanges):
-                prior = any(at < track_start for at in covered.get(ATTACHMENTS, ()))
-                self.budget = _HeaderRanges(self.budget, lower=track_start if prior else segment,
-                                            upper=track_end, prefetch_limit=self.initial_bytes + SCAN_BYTES)
         self.stage='seekhead'
         for start,upper in seekheads:
             advertised.extend(self.seeks(self.body(start,upper,8192)))
