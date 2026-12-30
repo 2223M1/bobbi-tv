@@ -600,7 +600,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                     and not pending_state.get('host_pending')
                     and pending_state.get('phase') in ('complete', 'restored')):
                 stage = 'lang'
-                ensure_host_language(host, installer, dialog, payload=payload)
+                ensure_host_language(host, installer, dialog, payload=payload, before_install=True)
         stage = 'font'
         if not readable_text(host, dialog):
             return

@@ -288,6 +288,8 @@ def is_cjk_locale(locale=None, *, host=None, rpc_fn=None):
 
 def active_locale(host=None, rpc_fn=None):
     """Read Kodi's live UI locale dynamically without caching across switches."""
+    if getattr(host, 'install_locale', None) == 'zh_cn':
+        return 'zh_cn'  # Only this launcher's prompts, before first registration.
     raw = None
     if host is not None and callable(getattr(host, 'locale', None)):
         try:

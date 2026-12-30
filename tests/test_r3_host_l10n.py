@@ -158,7 +158,8 @@ def test_readable_text_is_locale_aware_and_never_blocks_english_default_font():
     assert settings['lookandfeel.font'] == 'Arial'
 
 
-def test_fresh_managed_profile_defaults_to_verified_zh_cn_once_with_readback(tmp_path):
+@pytest.mark.parametrize('first_bundle', [False, True])
+def test_fresh_managed_profile_defaults_to_verified_zh_cn_once_with_readback(tmp_path, first_bundle):
     """R3-L10N-HOST-C01: Fresh profile seeds verified zh_cn, verifies readback, writes init marker once."""
     userdata = tmp_path / 'userdata'
     addons = tmp_path / 'addons'
@@ -202,7 +203,16 @@ def test_fresh_managed_profile_defaults_to_verified_zh_cn_once_with_readback(tmp
     )
 
     assert classify_language_profile(host.locale(), work=work, addons_root=addons, userdata_root=userdata) == 'fresh_managed'
-    result = ensure_host_language(host, installer, dialog, rpc_fn=fake_rpc)
+    if first_bundle:
+        from bobbi_platform.bootstrap_i18n import active_locale
+        pending = ensure_host_language(host, installer, dialog, payload='bundle.zip', rpc_fn=fake_rpc,
+                                       before_install=True)
+        assert pending['action'] == 'pending_registration'
+        assert active_locale(host) == 'zh_cn' and host.locale() == 'resource.language.en_gb'
+        assert not enabled_addons and not (work / LANGUAGE_MARKER).exists()
+        installer._read = lambda: {'phase': 'complete'}
+    result = ensure_host_language(host, installer, dialog, rpc_fn=fake_rpc,
+                                  payload='bundle.zip' if first_bundle else None)
     assert result['action'] == 'default_zh_cn'
     assert result['locale'] == 'resource.language.zh_cn'
     assert settings['locale.language'] == 'resource.language.zh_cn'
@@ -216,6 +226,33 @@ def test_fresh_managed_profile_defaults_to_verified_zh_cn_once_with_readback(tmp
     second = ensure_host_language(host, installer, dialog, rpc_fn=fake_rpc)
     assert second['action'] == 'already_initialized'
     assert settings['locale.language'] == 'resource.language.en_gb'
+
+
+@pytest.mark.parametrize('change', ['decline_font', 'profile', 'locale'])
+def test_first_bundle_language_consent_cannot_survive_a_change(tmp_path, monkeypatch, change):
+    from bobbi_platform import ce_install_language as language
+
+    work = tmp_path / 'first'
+    work.mkdir()
+    host = SimpleNamespace(locale=lambda: 'resource.language.en_gb', details=lambda key: None)
+    installer = SimpleNamespace(work=work, preferences=work, addons=tmp_path / 'addons', _read=lambda: None)
+    monkeypatch.setattr(language, 'readable_text', lambda *a, **kw: change != 'decline_font')
+    monkeypatch.setattr(language, 'ensure_zh_cn_ready_and_selected',
+                        lambda *a, **kw: pytest.fail('stale language consent'))
+    decision = ensure_host_language(host, installer, None, payload='bundle.zip', before_install=True)
+    assert not (work / LANGUAGE_MARKER).exists()
+    if change == 'decline_font':
+        assert decision['action'] == 'cancelled' and not installer._pending_language
+        return
+    assert decision['action'] == 'pending_registration'
+    installer._read = lambda: {'phase': 'complete'}
+    if change == 'profile':
+        installer.preferences = tmp_path / 'other'
+        installer.preferences.mkdir()
+    else:
+        host.locale = lambda: 'resource.language.fr_fr'
+    assert ensure_host_language(host, installer, None, payload='bundle.zip')['action'] == 'preserved_existing'
+    assert not host.install_locale and not installer._pending_language
 
 
 def test_explicit_existing_and_ambiguous_historical_language_profiles(tmp_path, monkeypatch):

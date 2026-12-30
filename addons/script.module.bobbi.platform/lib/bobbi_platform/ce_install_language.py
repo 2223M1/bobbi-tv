@@ -261,7 +261,7 @@ def ensure_zh_cn_ready_and_selected(host, addons_root, dialog, *, payload=None, 
     return dict(ok=True, locale=actual_locale, version=actual_addon['version'])
 
 
-def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
+def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None, before_install=False):
     """Apply first-use / upgrade host language policy without unsolicited resets."""
     if (
         not callable(getattr(host, 'locale', None))
@@ -273,6 +273,8 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
         return dict(action='skipped_unmanaged_host')
 
     call_rpc = rpc_fn or kodi.rpc
+    if getattr(host, 'install_locale', None):
+        host.install_locale = None
     try:
         current_locale = host.locale()
     except Exception:
@@ -338,6 +340,16 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
         _write_language_marker(preferences, 'kept_current', current_locale or 'resource.language.en_gb')
         return dict(action='kept_current', locale=current_locale)
 
+    requested = 'fresh_managed' if automatic else 'selected_zh_cn'
+    if before_install and not bobbi_installed and payload:
+        # Kodi loads add-on strings on a language change, not on a local
+        # add-on scan. Keep the consent local until the bundle is registered.
+        if not readable_text(host, dialog, cjk_needed=True, rpc_fn=call_rpc):
+            return dict(action='cancelled', locale=current_locale)
+        installer._pending_language = (preferences, current_locale, requested)
+        host.install_locale = 'zh_cn'
+        return dict(action='pending_registration', locale=current_locale)
+
     result = ensure_zh_cn_ready_and_selected(
         host, installer.addons, dialog, payload=payload, trust=installer.trust, rpc_fn=call_rpc
     )
@@ -345,7 +357,7 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None):
         decision = 'default_zh_cn' if automatic else 'selected_zh_cn'
         _write_language_marker(preferences, decision, ZH_CN_ADDON_ID)
         return dict(action=decision, locale=ZH_CN_ADDON_ID, version=result['version'])
-    installer._pending_language = (preferences, current_locale, 'fresh_managed' if automatic else 'selected_zh_cn')
+    installer._pending_language = (preferences, current_locale, requested)
     if hasattr(dialog, 'ok'):
         dialog.ok(
             tr('lang_pack_unavailable_title', locale=current_locale),
