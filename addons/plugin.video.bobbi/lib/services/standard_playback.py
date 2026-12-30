@@ -369,7 +369,6 @@ def next_data(current, cancelled, *, session=None, host=None):
         if same_pack:
             return None
         from bobbi_platform import owned_playback as op
-        owned_next = deepcopy(current['_owned_next'])
         req_id = uuid4().hex
         host_call = None
         if is_final and host is not None and hasattr(host, '_dispatch'):
@@ -379,7 +378,7 @@ def next_data(current, cancelled, *, session=None, host=None):
                 return host._dispatch(action, body)
         res = op.resolve_owned_next_result(
             current,
-            owned_next,
+            current['_owned_next'],
             cancelled,
             open_session=is_final,
             host_call=host_call,
@@ -416,7 +415,7 @@ def next_data(current, cancelled, *, session=None, host=None):
             from bobbi_core.prepared_continuity import failed_step
             return failed_step(current, reason.lower())
         previous = current.get('_continuation_direct_source')
-        if data and previous is not None and data['direct_source'] != previous:
+        if previous is not None and data['direct_source'] != previous:
             return None  # The original candidate disappeared; do not resolve its replacement.
     else:
         from lib.utils.player.continuity import next_cloud_data
@@ -1110,10 +1109,16 @@ class StandardPlayback:
                     child.cancel.set()
                     if session.current is child:
                         session.retire('CANCELLED')
-                if (parent and session.current is parent and (parent.state == 'continued'
-                        or parent.request_id == request and parent.state == 'selected')):
+                if (parent and session.current is parent and parent.request_id == request
+                        and parent.state == 'selected'):
                     session.retire('CANCELLED')
                 self.discard_episode(data)
+        if status == 'submission_unknown' and not require_current and session.current is child:
+            try:
+                from lib.services.osd_playback import _notice
+                _notice('pending')
+            except (ImportError, AttributeError, RuntimeError):
+                pass
         if status == 'submitted' and not data.get('subtitles_path') and session.current_request(request):
             self.dispatch(dict(operation='subtitle_start', request_id=request, data=data))
         return status
@@ -1153,17 +1158,13 @@ class StandardPlayback:
                 queued = self.events.get_nowait()
             except Empty:
                 break
-            if len(queued) >= 3:
-                request, epoch, kind, *details = queued
-            else:
-                request, kind = queued
-                epoch, details = 0, []
+            request, epoch, kind, *details = queued
             row = self.session.current
             if (kind == 'STOPPED' and row and row.replacing_video is not None
                     and row.replacing_video == (request, epoch, self.av_generation)):
                 row.replacing_video = None
                 row.switch_stopped = self.av_generation
-            if kind == 'STOPPED' and row and not request:
+            if kind == 'STOPPED' and row and (not request or row.state == 'submitted' and not playing):
                 # Before the first matched sample there is no bound request.
                 # A possible user stop can suppress a prompt, never start one.
                 row.recovery.block()

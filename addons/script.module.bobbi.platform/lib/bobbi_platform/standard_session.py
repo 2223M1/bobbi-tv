@@ -12,6 +12,7 @@ import time
 from typing import Literal, Protocol
 from uuid import uuid4
 
+from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 from bobbi_core.next_episode_summary import NextPrompt, NextResolution, episode_ref, media, same_series
 from bobbi_core.playback_completion import FileProgressCheckpoint, PlaybackClock
 from bobbi_core.prepared_transport import PlaybackBinding
@@ -482,6 +483,16 @@ class StandardSession:
         row.next_episode.final = 'offered'
         row.recovery.episode = direction, result
 
+    def episode_view_current(self, row):
+        """An expired start may only offer navigation, never another submission."""
+        if not row or row is not self.current or self.closed:
+            return False
+        if row.recovery.expired:
+            return (row.state == 'retired' and not row.recovery.blocked
+                    and self.clock() - row.clock.submitted_at < 2 * self.START_TIMEOUT
+                    and self.accounts.is_current(row.account))
+        return self.current_request(row.request_id)
+
     def answer_episode(self, row, direction, retry):
         if (row is not self.current or row.state != 'ended' or row.next_episode.final != 'offered'
                 or self.change or not self.current_request(row.request_id)):
@@ -491,7 +502,6 @@ class StandardSession:
             return False
         row.next_episode.ended_at = self.clock()
         self.change = self._lookup(row, True, direction)
-        self.change.detached = True
         return True
 
     def _discard_candidate(self, episode):
@@ -1000,14 +1010,14 @@ class StandardSession:
                 or row.pending_stop or row.state == 'playing' and row.inactive or not self.current_request(row.request_id)):
             self.cancel_change()
             return NextResolution('cancelled')
+        result = job.resolution or NextResolution('error', detail='unavailable')
         if self.clock() >= job.deadline:
             self.cancel_change()
-            return NextResolution('offline', detail='timeout')
-        result = job.resolution or NextResolution('error', detail='unavailable')
-        if result.candidate and (not same_series(episode_ref(row.data), episode_ref(result.candidate))
+            result = NextResolution('offline', detail='timeout')
+        elif result.candidate and (not same_series(episode_ref(row.data), episode_ref(result.candidate))
                 or result.candidate.get('_account') != row.account or not self._verified_for_next(row)):
             self.cancel_change()
-            return NextResolution('error', detail='identity_changed')
+            result = NextResolution('error', detail='identity_changed')
         if result.outcome not in ('candidate', 'cancelled') and job.data['_continuation_direction'] == 1:
             episode = row.next_episode
             episode.resolution = result
@@ -1040,10 +1050,21 @@ class StandardSession:
         if result:
             direction = job.data['_continuation_direction']
             if result.candidate:
-                row.state = 'continued'
-                self.open_next(result.candidate, direction=direction)
+                self._deliver(row, result.candidate, direction)
             else:
                 self._offer_episode(row, result, direction)
+
+    def _deliver(self, row, data, direction=None):
+        """Claim the end once. Recovery is safe only before a send."""
+        row.state = 'continued'
+        status = self.open_next(data, direction=direction) if direction else self.open_next(data)
+        if row is not self.current:
+            return
+        if status == 'before_submission_failed' and self.current_request(row.request_id):
+            row.state = 'ended'
+            self._offer_episode(row, NextResolution('error', detail='not_submitted'), direction or 1)
+        elif status == 'cancelled':
+            self.retire('CANCELLED')
 
     def _finish_lookup(self, row):
         worker = self.worker
@@ -1055,7 +1076,7 @@ class StandardSession:
         if worker is self.change:
             return
         if (row and worker.owner is row.next_episode and worker.owner.final != 'offered'
-                and worker.deadline is None and not worker.cancelled()
+                and worker.deadline is None and not worker.cancelled.interrupted()
                 and self.current_request(row.request_id) and row is self.current):
             if worker.owner.candidate is not worker.result:
                 self._discard_candidate(worker.owner)
@@ -1086,6 +1107,9 @@ class StandardSession:
         self._finish_lookup(row)
         if not row or self.closed or row.cancel.is_set() or self.current is not row:
             return
+        if row.state == 'ended' and row.next_episode.expired(self.clock()):
+            self.retire('NEXT_DEADLINE')
+            return
         if self.change:
             self._advance_change(row, playing)
             return
@@ -1095,20 +1119,23 @@ class StandardSession:
             # Never stop a player or save an invented position on timeout.
             row.recovery.expired = not playing
             self.retire('UNCONFIRMED_START')
+            if (not playing and row.clock.expected_av and not row.recovery.blocked and episode_ref(row.data)):
+                row.recovery.picker = None
+                row.recovery.episode = 1, NextResolution('error', detail='unconfirmed_start')
+                if self.discard:
+                    self.discard(row.data)
             return
         self._continue(row, playing)
 
     def _continue(self, row, playing):
         episode = row.next_episode
         ended = row.state == 'ended'
-        if ended and episode.expired(self.clock()):
-            self.retire('NEXT_DEADLINE')
-            return
         if episode.final == 'offered':
             return
-        if row.data.get('_mounted_path'):
-            return  # Opening a specific path does not select any other file.
-        if episode.order == [] or episode.unverified:
+        data = row.data
+        if (episode.order == [] or episode.unverified or data.get('_mounted_path') or data.get('_pan_file')
+                or data.get('mode') in ('movie', 'movies') or data.get('file_evidence') in PLAY_ONCE_EVIDENCE):
+            # A film or a grant for one file has no episode lookup to run.
             if ended:
                 self.retire('CONTINUITY_UNAVAILABLE')
             return
@@ -1136,8 +1163,7 @@ class StandardSession:
             return
         if self.current_request(row.request_id) and row is self.current:
             data, episode.candidate = episode.candidate, None
-            row.state = 'continued'  # Claim once before sending anything.
-            self.open_next(data)
+            self._deliver(row, data)
 
     def close(self):
         self.closed = True

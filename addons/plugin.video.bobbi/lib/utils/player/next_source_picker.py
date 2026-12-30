@@ -95,7 +95,9 @@ def episode_action(result, direction, data, english):
     """The hint and the actual OK action come from the same decision."""
     if result.detail == 'confirm_tail':
         return 'retry', ('跳过片尾？', 'Skip the ending?')[english], ('播放下一集', 'Play next episode')[english]
-    if result.outcome == 'confirmed_end':
+    if result.detail == 'unconfirmed_start':
+        reason = ('未确认起播', 'Playback not confirmed')
+    elif result.outcome == 'confirmed_end':
         reason = ('已经是第一集', 'First episode') if direction < 0 else ('已经是最后一集', 'Last episode')
     elif result.detail == 'special_hidden':
         reason = ('已隐藏特别篇', 'Specials are hidden')
@@ -156,7 +158,7 @@ def episode_destination(owner, row, action, dialog, visit):
         gate = ProfileRegistryGate.for_binding(binding)
         with closing(gate.open(read_only=True, timeout=.1)) as store:
             source, valid = store.source_session_snapshot(meta['source_id'], meta['source_generation'])
-            if (not valid or not owner.session.current_request(row.request_id)
+            if (not valid or not owner.session.episode_view_current(row)
                     or row.account['source_id'] != source.id or row.account['generation'] != meta['source_generation']
                     or any(source.metadata[k] != meta[k] or meta[k] != row.account[k]
                            for k in ('provider', 'server_id', 'user_id'))):

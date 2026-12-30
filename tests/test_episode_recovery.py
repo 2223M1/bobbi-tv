@@ -1,4 +1,5 @@
 """The stock player's recovery prompts must lead to a real, still-owned action."""
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -205,3 +206,67 @@ def test_new_native_seek_supersedes_a_previous_button_even_in_one_callback_batch
     pump(e)
     assert requests == [-1, None] and e.state.opened[-1][0].endswith('/2.mkv')
     assert len(e.state.opened) == 2 and not e.state.saved[-1]['completed']
+
+
+@pytest.mark.parametrize('kind', ['movie', 'movies', '_mounted_path', '_pan_file', 'USER_CONFIRMED_FILE',
+                                  'SOLE_ELIGIBLE_FILE'])
+def test_single_file_and_movie_do_not_schedule_episode_lookups(episodes, kind):
+    e = episodes
+    e.settings['autoscrape_next_episode'] = True
+    row = e.session.current
+    if kind.startswith('_'):
+        row.data[kind] = True
+    elif kind.startswith('movie'):
+        row.data['mode'] = kind
+    else:
+        row.data['file_evidence'] = kind
+    for position in (880, 886, 902, 933, 964, 999.5):
+        e.clock[0] += 30
+        e.move(position)
+    e.state.playing = False
+    e.actor.player.onPlayBackEnded()
+    pump(e)
+    assert not e.calls and not e.session.worker and len(e.state.opened) == 1
+
+
+@pytest.mark.parametrize('fault', ['before', 'unknown', 'arrived', 'stop', 'switch'])
+def test_autoplay_distinguishes_failure_before_send_and_unconfirmed_start(episodes, monkeypatch, fault):
+    from bobbi_platform import kodi
+    from lib.utils.player import next_source_picker
+    e = episodes
+    monkeypatch.setattr(next_source_picker, 'current_view', lambda **kw: 'card')
+    dialogs = []
+    def choose(title, options, timeout):
+        dialogs.append(options)
+        return -1
+    e.view.dialog.select = choose
+    def fail(*args):
+        raise RuntimeError('no acknowledgement')
+    if fault == 'before':
+        monkeypatch.setattr(kodi, 'make_item', fail)
+    else:
+        cls = sys.modules['xbmc'].Player
+        send = cls.play
+        def unknown(*args):
+            if fault == 'arrived':
+                send(*args)
+            fail()
+        monkeypatch.setattr(cls, 'play', unknown)
+    e.move(999)
+    e.state.playing = False
+    e.actor.player.onPlayBackEnded()
+    pump(e)
+    if fault == 'before':
+        assert dialogs == [['重试', '查看分集', '返回']]
+        assert not e.view.notices and len(e.state.opened) == 1
+        return
+    assert e.view.notices == ['pending'] and not dialogs
+    if fault == 'arrived':
+        e.child(1)
+    elif fault == 'stop':
+        e.actor.player.onPlayBackStopped()
+    elif fault == 'switch':
+        e.actor.host.accounts.is_current = lambda _: False
+    pump(e, .1, 21, .1, .2)
+    assert dialogs == ([['查看分集', '返回']] if fault == 'unknown' else [])
+    assert len(e.state.opened) == 1 + (fault == 'arrived')

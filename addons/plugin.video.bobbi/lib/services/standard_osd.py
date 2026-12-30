@@ -670,7 +670,10 @@ class StockOSD:
         """After EOF, reuse the existing dialog worker. The result is single-use."""
         from lib.utils.player.next_source_picker import current_view, episode_action
         owner, session = self.owner, self.owner.session
-        if session.clock() - row.next_episode.ended_at < .25 or not self._ours() or owner.player.isPlaying():
+        if not session.episode_view_current(row) or owner.player.isPlaying():
+            row.recovery.episode = None
+            return
+        if not self._ours() or not row.recovery.expired and session.clock() - row.next_episode.ended_at < .25:
             return
         view = current_view(allow_home=True)
         if not view:
@@ -690,8 +693,8 @@ class StockOSD:
 
         def require():
             if (not self._ours() or owner.closed or not owner.host.check_profile()
-                    or session.current is not row or row.state != 'ended' or owner.player.isPlaying()
-                    or not session.current_request(row.request_id) or current_view(allow_home=True) != view):
+                    or not session.episode_view_current(row) or owner.player.isPlaying()
+                    or current_view(allow_home=True) != view):
                 raise ValueError('EPISODE_OFFER_RETIRED')
 
         def choose(dialog):
