@@ -78,8 +78,8 @@ def drain(full):
 @pytest.mark.parametrize('action', ['STOP', 'EOF', 'CLOSE'])
 def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, action, monkeypatch):
     disk, actor, writer = full.disk, full.actor, full.writer
-    # Keep EOF observable as 'ended' regardless of the profile's autoplay
-    # preference. The fixture disables next_loader, so no new file can open.
+    # Even with autoplay on, a personal file must finish its single write
+    # and retire without keeping a next-episode lookup alive.
     actor.session.next_policy = lambda _: True
     position = 99 if action == 'EOF' else 42
     reason = {'STOP': 'STOP', 'EOF': 'NATURAL_EOF', 'CLOSE': 'SERVICE_CLOSED'}[action]
@@ -87,6 +87,9 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
     accepted, submitted, errors = [], Event(), []
     original = actor.session.history
     def save(data):
+        if action == 'EOF':
+            assert actor.session.current.state == 'ended'
+            assert data['terminal_reason'] == 'NATURAL_EOF' and data['completed'] is True
         result = original(data)
         accepted.append(result)
         submitted.set()
@@ -108,7 +111,8 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
         assert accepted == [True] and writer.accepted == 34 and writer.completed == 0
         assert writer.queue.qsize() == 32 and len(writer._jobs) == 33
         assert not actor.session.current.history_error
-        assert actor.session.current.state == ('ended' if action == 'EOF' else 'retired')
+        assert actor.session.current.state == 'retired'
+        assert actor.session.worker is None
         full.release.set()
         if closer:
             closer.join(3)
