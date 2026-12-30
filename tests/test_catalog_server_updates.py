@@ -444,6 +444,31 @@ def test_idle_rechecks_a_legacy_directory_after_its_only_proof_was_evicted(scene
     assert len(scene.service.dispatch('catalog_wall', {})['items']) == 2
 
 
+def test_idle_batch_yields_when_leaving_and_a_live_notification_can_promote_one_item(scene):
+    endpoint = offline_addition(scene)
+    idle_turn(scene.service)
+    assert scene.service.updates.pending
+    scene.service.updates.flush(idle=False)
+    drain(scene)
+    assert not any(path == endpoint for path, _ in scene.wire.calls)
+    push(scene, endpoint.rsplit('/', 1)[-1])
+    drain(scene)
+    assert sum(path == endpoint for path, _ in scene.wire.calls) == 1
+    assert not scene.service.updates.pending
+
+
+def test_known_page_after_restart_does_not_hide_the_next_pending_page(scene):
+    new_film(scene)
+    task = scan(scene)
+    source = scene.directory['id']
+    assert scene.index.continue_recent(source, task, 1, added=True, more=True)
+    scene.service.close()
+    with closing(CatalogService(scene.root, scene.pans)) as owner:
+        assert owner.index.continue_recent(source, task, 1, added=False, more=True)
+        assert not owner.index.continue_recent(source, task, 2, added=False, more=False)
+        assert not owner.index.continue_recent(source, task, 1, added=False, more=True)
+
+
 def test_cold_notification_cannot_create_an_index_or_block_the_socket_reader(tmp_path):
     host = Host(tmp_path)
     try:

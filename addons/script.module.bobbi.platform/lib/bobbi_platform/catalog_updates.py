@@ -22,7 +22,7 @@ class ServerUpdates:
         self.due, self.idle = (0 if pending else float('inf')), False
         self.folders = deque()
 
-    def _queue(self, source_id, generation, item_ids, added):
+    def _queue(self, source_id, generation, item_ids, added, *, idle_only=False):
         if not isinstance(item_ids, (tuple, list)) or not 1 <= len(item_ids) <= PAGE:
             return False
         try:
@@ -35,7 +35,8 @@ class ServerUpdates:
             return False
         for item in items:
             key = source_id, generation, item
-            self.pending[key] = item in added or self.pending.get(key, False)
+            was_added, deferred = self.pending.get(key, (False, True))
+            self.pending[key] = (item in added or was_added, idle_only and deferred)
             self.pending.move_to_end(key)
         while len(self.pending) > 64:
             self.pending.popitem(last=False)
@@ -67,10 +68,15 @@ class ServerUpdates:
                     self._queue(*inbox.popleft())
             if owner.worker and owner.worker.is_alive():
                 return
-            if self.pending:
-                source, generation, _ = next(iter(self.pending))
-                keys = [key for key in self.pending if key[:2] == (source, generation)][:PAGE]
-                target, args = self._run, (owner, source, generation, {key[2]: self.pending[key] for key in keys})
+            # A live websocket hint may promote a deferred id, never the reverse.
+            ready = [key for key, (_, deferred) in self.pending.items() if not deferred]
+            if not ready and idle:
+                ready = list(self.pending)
+            if ready:
+                source, generation, _ = ready[0]
+                keys = [key for key in ready if key[:2] == (source, generation)][:PAGE]
+                items = {key[2]: self.pending[key][0] for key in keys}
+                target, args = self._run, (source, generation, items, self.pending[keys[0]][1])
             elif due:
                 keys = ()
                 target, args = self._idle_turn, ()
@@ -112,7 +118,8 @@ class ServerUpdates:
                         if owner.stop.is_set() or owner.playing() or not self.idle:
                             return
                         owner.task, owner.max_queue = task, 1
-                    owner._scan(task, NativePort(owner.pans), parent, expected)
+                    repairing = expected['provider'] in PROVIDERS and owner.index.needs_server_scan(expected, source)
+                    owner._scan(task, NativePort(owner.pans), parent, expected, repairing=repairing)
                 return
             with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
                 rows = {r['id']: r for r in store.directories() if r['provider'] in PROVIDERS}
@@ -140,7 +147,8 @@ class ServerUpdates:
         expected = owner.pans.accounts.snapshot(row['provider'])
         if not expected['authenticated'] or expected['account_id'] != row['account_id']:
             return
-        if not owner.index.completed_server_scans(expected, [source]):
+        task = owner.index.completed_server_scans(expected, [source]).get(source)
+        if not task:
             if owner.index.needs_server_scan(expected, source):
                 owner.start_scan(expected, source)
             return
@@ -164,14 +172,16 @@ class ServerUpdates:
         known = owner.index.indexed_server_items(expected, [source], server.metadata['server_id'], items)
         added = tuple(item for item in items if item not in known)
         if added:
-            owner.observe_server(expected['source_id'], generation, added, added)
+            with owner.lock:
+                if not owner.stop.is_set():
+                    self._queue(expected['source_id'], generation, added, added, idle_only=True)
         # No absence inference. Only newly observed ids go through the same
         # authenticated detail + ancestor checks used for a websocket event.
-        if added and page * PAGE < min(total, 12000):
+        if owner.index.continue_recent(source, task, page, bool(added), page * PAGE < min(total, 12000)):
             self.folders.append((source, page + 1))
 
-    @staticmethod
-    def _run(owner, source_id, generation, items):
+    def _run(self, source_id, generation, items, idle_only):
+        owner = self.owner
         try:
             owner._profile()
             with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
@@ -201,10 +211,13 @@ class ServerUpdates:
                 return
 
             def postpone(offset):
-                if not owner.playing():
+                if not owner.playing() and (self.idle or not idle_only):
                     return False
                 rest = eligible[offset:]
-                owner.observe_server(source_id, generation, rest, tuple(i for i in rest if items[i]))
+                with owner.lock:
+                    if not owner.stop.is_set():
+                        self._queue(source_id, generation, rest, tuple(i for i in rest if items[i]),
+                                    idle_only=idle_only)
                 return True
 
             port = NativePort(owner.pans)

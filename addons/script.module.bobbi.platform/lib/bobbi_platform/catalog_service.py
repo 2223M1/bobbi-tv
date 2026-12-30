@@ -463,7 +463,7 @@ class CatalogService:
             raise RuntimeError('CATALOG_WORKER_UNAVAILABLE') from None
         return dict(task_id=task)
 
-    def _scan(self, task, port, root_parent, expected):
+    def _scan(self, task, port, root_parent, expected, *, repairing=False):
         state, reason = 'failed', 'SCAN_UNAVAILABLE'
         try:
             self._profile()
@@ -486,6 +486,8 @@ class CatalogService:
                 def safe(local=False):
                     self._profile()
                     port.check(operation, local=local)
+                    if repairing and (self.playing() or not self.updates.idle):
+                        raise ValueError('SCAN_RECHECK_REQUIRED')
                     self._profile()
                 safe(local=True)
                 with self.lock:
@@ -847,7 +849,7 @@ class CatalogService:
             else:
                 code = str(error)
                 if code in {'PAN_INCOMPLETE_PAGE', 'PAN_PAGE_EXPIRED', 'SCAN_TOTAL_CHANGED', 'SCAN_DIRECTORY_LIMIT',
-                            'SCAN_IDLE_PAUSED'}:
+                            'SCAN_IDLE_PAUSED', 'SCAN_RECHECK_REQUIRED'}:
                     state, reason = 'interrupted', code
                 else:
                     reason = code if code in {'SCAN_INVALID_PAGE', 'SCAN_PAGE_CYCLE', 'SCAN_DIRECTORY_LIMIT',

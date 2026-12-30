@@ -150,9 +150,10 @@ class MediaIndex:
         the old outcome immediately, even before its first batch is committed.
         """
         fields = 'id,source,scope,state,cancel_requested,pages,scanned,discovered,reason,updated'
-        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='scan_results'").fetchone():
+        columns = {row['name'] for row in self.db.execute('PRAGMA table_info(scan_results)')}
+        if not columns:
             self.db.execute(f'''CREATE TABLE scan_results AS
-                SELECT {fields} FROM scans WHERE rowid IN (
+                SELECT {fields},1 AS recent_depth FROM scans WHERE rowid IN (
                     SELECT max(rowid) FROM scans GROUP BY source)
                     AND source IN (SELECT source FROM catalog_sources WHERE active=1)
                     AND state NOT IN ('queued','running')''')
@@ -162,6 +163,9 @@ class MediaIndex:
                 WHERE state='completed' AND NOT EXISTS (
                     SELECT 1 FROM memberships m WHERE m.source=scan_results.source
                     AND m.generation=scan_results.id AND m.available=1)""")
+        elif 'recent_depth' not in columns:
+            self.db.execute('ALTER TABLE scan_results ADD COLUMN recent_depth INTEGER NOT NULL DEFAULT 1')
+            self.db.execute('DROP TRIGGER IF EXISTS remember_scan')
         self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS result_source ON scan_results(source)')
         # An older installation may have removed a directory during rollback.
         self.db.execute('DELETE FROM scan_results WHERE source IN (SELECT source FROM catalog_sources WHERE active=0)')
@@ -173,11 +177,11 @@ class MediaIndex:
             END''')
         self.db.execute(f'''CREATE TRIGGER IF NOT EXISTS remember_scan AFTER UPDATE OF state ON scans
             WHEN NEW.state NOT IN ('queued','running') BEGIN
-                INSERT OR REPLACE INTO scan_results SELECT {fields} FROM scans WHERE id=NEW.id;
+                INSERT OR REPLACE INTO scan_results SELECT {fields},1 FROM scans WHERE id=NEW.id;
             END''')
         self.db.execute(f'''CREATE TEMP VIEW current_scans AS
             SELECT {fields} FROM scans WHERE state IN ('queued','running')
-            UNION ALL SELECT * FROM scan_results WHERE source NOT IN (
+            UNION ALL SELECT {fields} FROM scan_results WHERE source NOT IN (
                 SELECT source FROM scans WHERE state IN ('queued','running'))''')
 
     def _attach_frontier(self):
@@ -712,7 +716,7 @@ class MediaIndex:
     def needs_server_scan(self, expected, source):
         """Only restore evidence lost by old writers. Never resume a canceled job."""
         with self.lock:
-            row = self.db.execute('SELECT scope,reason FROM current_scans WHERE source=?', (source,)).fetchone()
+            row = self.db.execute('SELECT scope,reason FROM scan_results WHERE source=?', (source,)).fetchone()
             if row:
                 return row['reason'] == 'SCAN_RECHECK_REQUIRED' and json.loads(row['scope']) == expected
             return self.db.execute('SELECT 1 FROM memberships m JOIN objects o ON o.id=m.file '
@@ -1098,6 +1102,28 @@ class MediaIndex:
                 "WHERE j.state='completed'")
             return {source: task for source, task, saved in rows
                     if source in sources and json.loads(saved) == expected}
+
+    def continue_recent(self, source, task, page, added, more):
+        """A restart can leave a known first page in front of an unseen second page.
+
+        Always restart at the head. Remember how far to look until a clean pass
+        confirms the pending pages. Neither a page number nor a hint grants access.
+        """
+        with self.transaction():
+            row = self.db.execute('SELECT recent_depth FROM scan_results WHERE source=? AND id=?',
+                                  (source, task)).fetchone()
+            if not row:
+                return False
+            depth = row[0]
+            follow = more and (added or page < depth)
+            if added:
+                target = max(depth, page + int(more))
+            else:
+                target = depth if follow else 1
+            if depth != target:
+                self.db.execute('UPDATE scan_results SET recent_depth=? WHERE source=? AND id=?',
+                                (target, source, task))
+            return follow
 
     def _native_object(self, ref):
         previous = self.db.execute('SELECT ref FROM objects WHERE id=?', (ref['id'],)).fetchone()
