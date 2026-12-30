@@ -373,11 +373,46 @@ class Client:
                         parents.add('folder:' + _id(row.get('Id')))
         return tuple(sorted(parents.intersection(requested)))
 
+    def _series_identity(self, item):
+        """A Jellyfin episode usually has a SeriesId and only its own ProviderIds."""
+        from bobbi_core.resume_identity import server_work
+        if not item.get('SeriesId') or item.get('SeriesProviderIds'):
+            return server_work(item)
+        entry = _id(item['SeriesId'])
+        shows = self._scan_shows()
+        if entry not in shows:
+            try:
+                show = self.session.request('/Users/' + self.saved['user_id'] + '/Items/' + entry)
+            except PanError as error:
+                if str(error) not in ('PAN_SERVER_FORBIDDEN', 'PAN_SERVER_NOT_FOUND'):
+                    raise
+                show = None
+            self._remember_show(entry, show)
+        return server_work(dict(item, SeriesProviderIds=shows[entry]))
+
+    def _scan_shows(self):
+        operation = self.session.operation
+        if not hasattr(operation, '_series_ids'):
+            operation._series_ids = {}
+        return operation._series_ids
+
+    def _remember_show(self, entry, show):
+        # Only the current scan owns these public identifiers. A later scan
+        # starts empty even if the same client or file is reused.
+        shows = self._scan_shows()
+        tmdb = None
+        if (type(show) is dict and show.get('Type') == 'Series' and show.get('Id') == entry
+                and show.get('ServerId') == self.saved['server_id']):
+            ids = show.get('ProviderIds')
+            tmdb = ids.get('Tmdb') if type(ids) is dict else None
+        if len(shows) >= 64 and entry not in shows:
+            shows.pop(next(iter(shows)))
+        shows[entry] = {'Tmdb': tmdb} if type(tmdb) in (str, int) and len(str(tmdb)) <= 9 else None
+
     def _description(self, item):
         ids = item.get('ProviderIds')
         ids = {key.lower(): value for key, value in ids.items() if key in ('Tmdb', 'Imdb', 'Tvdb')} if type(ids) is dict else {}
-        from bobbi_core.resume_identity import server_work
-        series = server_work(item) if item.get('Type') == 'Episode' else None
+        series = self._series_identity(item) if item.get('Type') == 'Episode' else None
         return observed(self.provider, item['Id'],
             item_type='movie' if item.get('Type') == 'Movie' else 'episode' if item.get('Type') == 'Episode' else None,
             title=item.get('Name'), overview=item.get('Overview'), year=item.get('ProductionYear'),
@@ -387,21 +422,33 @@ class Client:
     def _page_files(self, parent, rows):
         """Use a complete single version; ambiguous entries retain the detail path."""
         files = {}
+        verified = {parent[7:]}
         for row in rows:
             if row.get('ServerId') not in (None, self.saved['server_id']):
                 raise PanError('PAN_PAGE_EXPIRED')
+            if (row.get('Type') == 'Series' and row.get('IsFolder') is True and row.get('ServerId')
+                    and type(row.get('ProviderIds')) is dict and row['ProviderIds'].get('Tmdb')):
+                self._remember_show(row['Id'], row)
             if (row.get('Type') not in ('Movie', 'Episode') or row.get('IsFolder') is not False
-                    or not row.get('ServerId') or row.get('ParentId') != parent[7:]
+                    or not row.get('ServerId') or not row.get('ParentId')
                     or row.get('PartCount', 1) != 1 or row.get('MediaSourceCount', 1) != 1
                     or row.get('AlternateMediaSources') or type(row.get('MediaSources')) is not list
                     or len(row['MediaSources']) != 1 or type(row['MediaSources'][0]) is not dict
                     or row['MediaSources'][0].get('ItemId', row['Id']) != row['Id']):
                 continue
+            # A virtual collection can represent more than one physical root.
+            # Verify each distinct root on this authenticated page only.
+            physical = _id(row['ParentId'])
+            if physical not in verified:
+                if not self._verified_roots(row, (parent,)):
+                    continue
+                verified.add(physical)
             try:
                 key = row['Id']
-                files[key] = self._file(key, row['MediaSources'][0]), self._description(row)
+                selected = self._file(key, row['MediaSources'][0])
             except (TypeError, ValueError):
                 continue
+            files[key] = selected, self._description(row)
         return files
 
     def list_files(self, parent='root', page=1, size=10):

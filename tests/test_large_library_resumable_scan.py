@@ -229,6 +229,65 @@ def test_listed_item_with_no_files_keeps_previous_versions(scene):
     assert (job['result_summary'], obs['present_count']) == ('SERVER_VERSIONS_EXCLUDED', 1)
 
 
+@pytest.mark.parametrize('scene', ['jellyfin', 'emby'], indirect=True)
+def test_virtual_collection_and_show_are_checked_once_then_forgotten(scene):
+    """Jellyfin 12.4 lists a physical ParentId and only the episode's own TMDb."""
+    with closing(Registry(scene.root / 'libraries.sqlite3')) as registry:
+        source = registry.save_directory('Movies', scene.expected, 'folder:library1')['id']
+    request = scene.wire.request
+    evidence = []
+
+    def respond(path, **kwargs):
+        if path == '/Users/user1/Items':
+            page = request(path, **kwargs)
+            page['Items'] = [
+                dict(Id=f'ep{n}', IsFolder=False, ServerId='server1', Type='Episode',
+                     Name=f'Episode {n}', ParentId='physical', SeriesId='show1', ParentIndexNumber=0,
+                     IndexNumber=n, ProviderIds=dict(Tmdb=str(600+n)), MediaSources=scene.wire.media)
+                for n in (1, 2)]
+            page['TotalRecordCount'] = len(page['Items'])
+            return page
+        if path.endswith('/Ancestors'):
+            evidence.append('folder')
+            return [dict(Id='library1', ServerId='server1', IsFolder=True, Type='CollectionFolder')]
+        if path == '/Users/user1/Items/show1':
+            evidence.append('show')
+            return dict(Id='show1', Type='Series', ServerId='server1', ProviderIds=dict(Tmdb=series))
+        return request(path, **kwargs)
+
+    scene.wire.request = respond
+    for series in ('42', '43'):
+        evidence.clear()
+        job, obs = _run_once(scene.service, scene.expected, source)
+        assert (job['state'], job['counts']['pages'], obs['present_count']) == ('completed', 1, 2)
+        assert evidence == ['folder', 'show']
+        files = scene.index.query(scene.expected, query=dict(view='files'))['items']
+        assert {f['metadata_key'] for f in files} == {'tmdb:tv:' + series}
+        assert {(f['season'], f['episode']) for f in files} == {(0, 1), (0, 2)}
+
+
+@pytest.mark.parametrize('change', ['server', 'id', 'kind', 'forbidden', 'absent'])
+def test_episode_cannot_inherit_an_unverified_series(change):
+    from types import SimpleNamespace
+    from bobbi_platform.pan_accounts import PanError
+
+    calls = []
+    def read(path):
+        calls.append(path)
+        if change in ('forbidden', 'absent'):
+            raise PanError('PAN_SERVER_FORBIDDEN' if change == 'forbidden' else 'PAN_SERVER_NOT_FOUND')
+        return dict(Type='Movie' if change == 'kind' else 'Series', Id='other' if change == 'id' else 'show',
+                    ServerId='wrong' if change == 'server' else 'srv', ProviderIds={'Tmdb': '42'})
+
+    client = Client('jellyfin', dict(server_id='srv', user_id='guest'),
+                    SimpleNamespace(operation=SimpleNamespace(), request=read))
+    for index in (1, 2):
+        row = client._description(dict(Type='Episode', Id='entry', SeriesId='show', IndexNumber=index,
+                                       ParentIndexNumber=1, ProviderIds={'Tmdb': '603'}))
+        assert row['ids'] == {'tmdb': '603'}
+    assert calls == ['/Users/guest/Items/show']
+
+
 def test_added_movie_publishes_all_versions_from_one_detail_response(scene):
     scan(scene)
     _add_versions(scene, 20)
