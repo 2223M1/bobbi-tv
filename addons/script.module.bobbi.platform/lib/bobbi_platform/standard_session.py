@@ -151,6 +151,7 @@ class _Continuation:
                 data['_continuation_owned_identity'] = next_selection_identity(candidate)
             if self.return_version and direction == self.return_version[0]:
                 data['_continuation_owned_identity'] = self.return_version[1]
+                data['_continuation_owned_return'] = True
             if direction is None:
                 self.final = 'pending'
         elif not self.prefetch:
@@ -445,7 +446,7 @@ class StandardSession:
         if choice in ('stop', 'confirmed') and offered == choice:
             return True  # A repeated OK from this visit cannot change the decision.
         if choice == 'stop':
-            episode.candidate = None
+            self._discard_candidate(episode)
             row.recovery.block()
         elif choice == 'confirmed' and offered == 'ask':
             if not row.clock.av_started or self.paused():
@@ -467,6 +468,11 @@ class StandardSession:
                 and not episode.candidate and self.clock() - episode.ended_at >= .25):
             return {} if episode.order is None else {'following': deepcopy(episode.order)}
 
+    def _discard_candidate(self, episode):
+        candidate, episode.candidate = episode.candidate, None
+        if candidate and self.discard:
+            self.discard(candidate)
+
     def retire(self, reason='SUPERSEDED'):
         row = self.current
         if row:
@@ -474,7 +480,7 @@ class StandardSession:
             if reason != 'UNCONFIRMED_START':
                 row.recovery.picker = None
             row.cancel.set()
-            row.next_episode.candidate = None
+            self._discard_candidate(row.next_episode)
             if row.state in ('submitted', 'playing'):
                 self.trace_event(row, reason)
             if row.state == 'playing':
@@ -836,7 +842,7 @@ class StandardSession:
         if handoff:
             row.next_episode.ended_at = now
         else:
-            row.next_episode.candidate = None
+            self._discard_candidate(row.next_episode)
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)
         if not handoff:
@@ -999,6 +1005,8 @@ class StandardSession:
             return
         if (row and worker.owner is row.next_episode and worker.deadline is None and not worker.cancelled()
                 and self.current_request(row.request_id) and row is self.current):
+            if worker.owner.candidate is not worker.result:
+                self._discard_candidate(worker.owner)
             worker.owner.accept(worker, self.clock())
         elif worker.result and self.discard:
             self.discard(worker.result)

@@ -57,9 +57,15 @@ class _TailSeek:
         if not observed_end(position, duration, now, now):
             if position == 0 and self.target >= duration - .001:
                 return False  # Stock Kodi can wrap a paused end seek to zero.
-            # A rejected seek may leave the original video running. A repeated
-            # old position is no evidence that the rewind actually settled.
-            return elapsed > 3 or abs(position - before) > .1
+            # The pre-seek clock can keep advancing until Kodi swaps buffers.
+            # Clear the guard only at the new target or once the request ages
+            # out. A rejected seek must not freeze progress indefinitely.
+            if abs(position - self.target) <= elapsed + 1 and (position != before or position == 0):
+                return True
+            movement = abs(position - before)
+            if movement > elapsed * 2 + 1 or elapsed >= 1 and movement >= 1:
+                self.exact = False
+            return elapsed > 3
         if self.exact or abs(position - self.target) > elapsed + 1:
             return False
         if self.landing is None:

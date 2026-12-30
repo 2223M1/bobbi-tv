@@ -1062,7 +1062,13 @@ class StandardPlayback:
                 require_current()
             elif self.player.isPlaying() or not direction and not session.next_policy(False):
                 return False
-            if direction and (self.host.owner_work_pending() or not self.events.empty()):
+            # Kodi can pump callbacks during ListItem construction. Reconcile
+            # the batch on the owner, ignoring only duplicate end signals.
+            if not self.events.empty() and self._terminal_events(self.player.isPlaying()):
+                return False
+            pending = getattr(self.host, 'owner_work_pending', None)
+            if (self.host.stopping.is_set() or pending and pending()
+                    or parent and (parent.cancel.is_set() or session.current is not parent)):
                 return False
             if data.get('resolved_backend') == 'cloud_magnet_115':
                 if not self.host.preparation.claim_next_magnet(parent, data):
@@ -1141,6 +1147,7 @@ class StandardPlayback:
         # Reconcile a batch before publishing completion. A later STOP/ERROR
         # or a dropped event cannot retract an already sent watched report.
         ended = None
+        interrupted = False
         while True:
             try:
                 queued = self.events.get_nowait()
@@ -1163,6 +1170,8 @@ class StandardPlayback:
             if (not request or not row or row.request_id != request
                     or (epoch and row.generation != epoch)):
                 continue
+            if kind != 'ENDED':
+                interrupted = True
             if kind == 'SEEK' and row.clock:
                 row.clock.seek(*details)
             elif kind == 'PAUSE' and row.clock:
@@ -1176,6 +1185,7 @@ class StandardPlayback:
             row, revision = ended
             if revision is None or revision == self.revision():
                 self.session.terminal(row.request_id, 'ENDED', playing, revision=revision)
+        return interrupted
 
     def tick(self):
         if self.closed:

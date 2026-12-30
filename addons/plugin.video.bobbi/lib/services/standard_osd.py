@@ -550,14 +550,16 @@ class StockOSD:
         if not self.owner.session.change_episode(self.video.request, direction):
             self._reject('unavailable')
             return
-        self.changing = direction, self.owner.revision()
+        # A decoder may discover another subtitle while the viewer chooses
+        # a version. Video.require rechecks the file, AV generation and visit.
+        self.changing = direction, self.owner.last_seek[0]
         hint = ('正在核对上一集', 'Checking previous episode') if direction < 0 else ('正在核对下一集', 'Checking next episode')
         en = is_english()
         self.window.setProperty(Keys.EPISODE_STATUS, hint[en] + (' · Back to cancel' if en else ' · 返回取消'))
         self.window.setProperty(Keys.PREPARING, 'true')
 
     def _finish_episode(self):
-        direction, revision = self.changing
+        direction, seek = self.changing
         owner, video, token = self.owner, self.video, self.scope
         row = owner.session.current
         if row and row.state == 'ended':
@@ -568,13 +570,13 @@ class StockOSD:
 
         def require():
             data = self._require(video, token)
-            if (owner.revision() != revision or self.gui.getCurrentWindowDialogId() != 12901
+            if (owner.last_seek[0] != seek or self.gui.getCurrentWindowDialogId() != 12901
                     or not self._episode(data) or 'Hide' in self.events or 'Refresh' in self.events):
                 raise ValueError('EPISODE_VISIT_CHANGED')
 
         if (not video or not self._ours()
                 or self.window.getProperty(Keys.TAP_SCOPE) != token
-                or not owner.host.check_profile() or owner.revision() != revision):
+                or not owner.host.check_profile() or owner.last_seek[0] != seek):
             self._cancel_episode()
             return
         result = owner.session.take_change()

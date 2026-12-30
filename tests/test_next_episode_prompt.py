@@ -181,6 +181,55 @@ def test_early_natural_end_requires_prior_motion_then_immediate_matching_idle(ep
     assert e.state.saved[-1]['completed'] == (after == 'idle')
 
 
+@pytest.mark.parametrize('rewind', [False, True])
+@pytest.mark.parametrize('landing', [False, True])
+def test_native_clock_can_advance_before_the_seek_lands(episodes, landing, rewind):
+    e = episodes
+    e.state.total = 60
+    e.move(.909)
+    e.clock[0] += .524
+    e.actor.player.onPlayBackSeek(60000, 58888)
+    if rewind:
+        e.actor.player.onPlayBackSeek(30000, -30000)
+    e.move(1.111)
+    e.clock[0] += .505
+    if landing:
+        e.move(60)
+    e.state.playing = False
+    e.actor.player.onPlayBackEnded()
+    e.actor.tick()
+    if e.session.worker:
+        e.session.worker.join(1)
+    e.clock[0] += .3
+    e.actor.tick()
+    assert not e.state.saved[-1]['completed'] and e.state.saved[-1]['current_time'] <= 1.111
+    assert len(e.state.opened) == (1 if rewind else 2)
+
+
+@pytest.mark.parametrize('signal', ['stop', 'error', 'cancel', 'pending', 'closing', 'duplicate'])
+def test_autoplay_claim_checks_for_input_received_while_building_the_listitem(episodes, monkeypatch, signal):
+    from bobbi_platform import kodi
+    e = episodes
+    make_item = kodi.make_item
+    row = e.session.current
+
+    def build(*args):
+        item = make_item(*args)
+        if signal == 'pending':
+            e.view.pending = True
+        elif signal == 'cancel':
+            e.actor.dispatch(dict(operation='cancel', request_id=row.request_id))
+        elif signal == 'closing':
+            e.actor.host.stopping.set()
+        else:
+            getattr(e.actor.player, 'onPlayBack' + dict(stop='Stopped', error='Error', duplicate='Ended')[signal])()
+        return item
+
+    monkeypatch.setattr(kodi, 'make_item', build)
+    e.finish()
+    assert len(e.state.opened) == 1 + int(signal == 'duplicate')
+
+
 def test_paused_native_seek_wrap_to_zero_cannot_erase_the_bookmark(episodes):
     e = episodes
     e.move(600)
@@ -251,7 +300,7 @@ def test_skip_requires_the_same_live_clock_until_the_matching_end(episodes, inva
 
 
 @pytest.mark.parametrize('direction', [-1, 1])
-@pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'stop', 'disabled', 'duplicate',
+@pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'stop', 'disabled', 'duplicate', 'track',
                                   'account', 'item_failed', 'lost_reply', 'late_end', 'idle', 'monitor'])
 def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, monkeypatch, direction, case):
     from bobbi_platform import kodi
@@ -299,6 +348,10 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
         if case == 'duplicate':
             for _ in range(8):
                 e.view.tap(key)
+        elif case == 'track':
+            e.actor.player.onAVChange()
+            e.view.notify('Player.OnAVChange', sender='xbmc')
+            e.actor.tick()
         elif case == 'back':
             e.view.notify('Other.BobbiHide')
         elif case == 'account':
@@ -330,6 +383,8 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
             assert source.state == 'playing' and not source.cancel.is_set()
         return
     assert len(e.state.opened) == before + 1
+    if case not in ('late_end', 'idle', 'monitor'):
+        assert e.view.actions.count('Dialog.Close(videoosd)') == 1
     e.state.url, e.state.item = e.state.opened[-1]
     assert e.state.url.endswith(f'/{target}.mkv') and e.state.item.tag.episode == target
     assert e.state.item.subs == [f'/captions/{target}.zh.ass']
