@@ -171,7 +171,7 @@ class StockOSD:
             if event in ('Hide', 'Refresh'):
                 # Back and a new visit supersede transport taps, even in a full burst.
                 self.events = deque(item for item in self.events if not (
-                    isinstance(item, str) and (item.startswith('Tap.') or item == 'Refresh')))
+                    isinstance(item, str) and (item.startswith('Tap.') or item in ('Hide', 'Refresh'))))
                 if len(self.events) == 12:
                     self.events.pop()
             if len(self.events) == 12:
@@ -517,7 +517,7 @@ class StockOSD:
 
     def _open(self):
         claimed = self.window.getProperty(Keys.TRANSPORT_SCOPE)
-        if self.scope and self.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
+        if self.video and self.scope and self.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
             return  # The same onload was already bound by AVStart.
         token = self.next_scope
         self.episode_actions.clear()

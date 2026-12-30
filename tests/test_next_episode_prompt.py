@@ -371,7 +371,8 @@ def test_transport_can_arrive_before_the_pause_owner_wakes(episodes, monkeypatch
 
 
 @pytest.mark.parametrize('repeat', [1, 9, 10, 11, 24])
-def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monkeypatch, repeat):
+@pytest.mark.parametrize('split', [False, True])
+def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monkeypatch, repeat, split):
     e = episodes
     e.manual('c', tv_data=dict(season=1, episode=12))
     e.move(600)
@@ -381,6 +382,10 @@ def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monk
     seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
     notify = lambda command: view.osd.notify('bobbi.osd', 'Other.Bobbi' + command)
     notify('Refresh')
+    if split:
+        # The second onload already ran on the GUI thread. The owner
+        # processes the first Refresh before receiving Tap, Hide, Refresh.
+        view.osd.process()
     for _ in range(repeat):
         notify('Tap.transport_previous.' + seed)
     notify('Hide')
