@@ -297,6 +297,9 @@
       </control>
     </control>
     <include>StageScrim</include>
+    <!-- Capture the complete artwork before labels and moving rows.
+         The foreground still paints below the floating controls. -->
+    <include>LGBarrierNav</include>
 
     <!-- Keep the episode synopsis available while navigating with the remote. -->
     <control type="textbox">
@@ -398,9 +401,8 @@
     </control>
   </include>
 
-  <!-- Floating Storefront & Directory Chrome (drawn AFTER DirectoryPanel so scrolling posters refract underneath!) -->
+  <!-- Keep the floating chrome above the scrolling DirectoryPanel. -->
   <include name="DirectoryChrome">
-    <include>LGBarrierNav</include>
     <!-- premium TV Storefront Horizontal Category Capsule Strip (id=9040, y=248) -->
     <include>StorefrontFilterStrip</include>
 

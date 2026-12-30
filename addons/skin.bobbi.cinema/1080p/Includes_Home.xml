@@ -904,6 +904,7 @@
            title, badges and posters can change the input to the navigation. -->
       <include>LGBarrierHero</include>
       <include>LGBarrierTopBar</include>
+      <include>LGBarrierSidebar</include>
       <control type="group">
         <include content="HomeStageOffset"><param name="y">80</param></include>
         <include>HomeSidebarInset</include>

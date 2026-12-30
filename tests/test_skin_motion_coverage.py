@@ -49,7 +49,7 @@ def test_all_reachable_effects_and_list_artwork_timings_share_motion_policy():
                 if 'Skin.HasSetting(BobbiReduceMotion)' not in animation.get('condition', ''):
                     missed.append((path, name, 'animation'))
         for tag, owners in [('scrolltime', ('MotionListTravel',)),
-                            ('fadetime', ('MotionArtBlend', 'MotionBackdropBlend'))]:
+                            ('fadetime', ('MotionArtBlend', 'MotionBackdropBlend', 'MotionGlassBlend'))]:
             if name not in owners and any((part.text or '').strip() != '0' for part in node.iter(tag)):
                 missed.append((path, name, tag))
     # Textbox auto-reading, image display duration and instant state offsets
@@ -141,7 +141,7 @@ def test_home_yields_its_capture_after_opaque_detail_opens_without_unmounting_ro
     home = ET.parse(SKIN/'Home.xml')
     stage = ET.parse(SKIN/'Includes_Home.xml')
     directory = ET.parse(SKIN/'MyVideoNav.xml')
-    effect, reduced = ET.parse(SKIN/'Includes.xml').findall("include[@name='CoveredByDetail']/animation")
+    effect, reduced = ET.parse(SKIN/'Includes.xml').findall("include[@name='CoveredByDetail']/animation")[:2]
     duration = ET.parse(SKIN/'Includes.xml').find("include[@name='PageOpen']/animation[.='WindowOpen']")
     assert effect.text == 'Conditional' and effect.get('condition') == 'Window.IsActive(movieinformation) + !Skin.HasSetting(BobbiReduceMotion)'
     assert reduced.get('condition') == 'Window.IsActive(movieinformation) + Skin.HasSetting(BobbiReduceMotion)'
@@ -155,6 +155,32 @@ def test_home_yields_its_capture_after_opaque_detail_opens_without_unmounting_ro
                  directory.find("controls/control/include[@content='TopBar']/..")):
         assert body.find("include[.='CoveredByDetail']") is not None
         assert body.find('visible') is None
+
+
+def test_source_picker_cover_requires_the_active_bobbi_xml_and_an_opaque_canvas():
+    includes = ET.parse(SKIN/'Includes.xml')
+    identity = includes.findtext("expression[@name='BobbiSourcePicker']")
+    folder = '/addons/plugin.video.bobbi/resources/skins/Default/1080i/'
+    names = ('source_select.xml', 'source_select_direct.xml')
+    for number in (13001, 13000):
+        paths = ' | '.join(f'String.EndsWith(Window({number}).Property(xmlfile),{folder}{name})'
+                           for name in names)
+        assert f'[Window.IsActive({number}) + [{paths}]]' in identity
+    fade, reduced = includes.findall("include[@name='CoveredByDetail']/animation")[2:]
+    assert fade.get('condition') == '$EXP[BobbiSourcePicker] + !Skin.HasSetting(BobbiReduceMotion)'
+    assert reduced.get('condition') == '$EXP[BobbiSourcePicker] + Skin.HasSetting(BobbiReduceMotion)'
+    assert reduced.get('time') == '0' and not reduced.get('delay')
+    for effect in (fade, reduced):
+        assert effect.text == 'Conditional' and effect.get('reversible') == 'false'
+        assert (effect.get('effect'), effect.get('start'), effect.get('end')) == ('fade', '100', '0')
+    for name in names:
+        picker = ET.parse(SKIN.parents[2] / folder.lstrip('/') / name)
+        opening = picker.find("animation[.='WindowOpen']")
+        assert int(fade.get('delay')) >= int(opening.get('time')) + int(opening.get('delay', 0))
+        canvas = picker.find('controls/control')
+        assert canvas.findtext('texture').endswith('/skin.bobbi.cinema/media/bobbi/glass/settings-bg.png')
+        assert not canvas.find('texture').attrib and canvas.find('visible') is None
+        assert [canvas.findtext(k) for k in ('left', 'top', 'width', 'height')] == ['0', '0', '1920', '1080']
 
 
 def test_long_fade_belongs_only_to_the_full_size_backdrops():

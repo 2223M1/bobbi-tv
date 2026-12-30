@@ -98,12 +98,16 @@
       <animation effect="zoom" start="100" end="$PARAM[zoom]" time="150" tween="cubic" easing="out" center="$PARAM[center]" reversible="true" condition="!Skin.HasSetting(BobbiReduceMotion) + !Player.HasVideo">Focus</animation>
     </definition>
   </include>
-  <!-- The detail page fills the screen after its 150 ms opening fade.
-       At alpha zero Kodi skips the underlying draw while processing the
-       focused list. Restore it on the first closing frame. -->
+  <!-- Python can reuse the same ID for a translucent dialog. Only yield to
+       the active full-screen picker, after its opaque canvas has faded in.
+       IsActive becomes false on the first closing frame. -->
+  <expression name="BobbiSourcePicker">[Window.IsActive(13001) + [String.EndsWith(Window(13001).Property(xmlfile),/addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml) | String.EndsWith(Window(13001).Property(xmlfile),/addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml)]] | [Window.IsActive(13000) + [String.EndsWith(Window(13000).Property(xmlfile),/addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select.xml) | String.EndsWith(Window(13000).Property(xmlfile),/addons/plugin.video.bobbi/resources/skins/Default/1080i/source_select_direct.xml)]]</expression>
+  <!-- Hold the focused list in place while skipping draws at alpha zero. -->
   <include name="CoveredByDetail">
     <animation effect="fade" start="100" end="0" delay="180" time="1" condition="Window.IsActive(movieinformation) + !Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
     <animation effect="fade" start="100" end="0" time="0" condition="Window.IsActive(movieinformation) + Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
+    <animation effect="fade" start="100" end="0" delay="210" time="1" condition="$EXP[BobbiSourcePicker] + !Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
+    <animation effect="fade" start="100" end="0" time="0" condition="$EXP[BobbiSourcePicker] + Skin.HasSetting(BobbiReduceMotion)" reversible="false">Conditional</animation>
   </include>
   <include name="PageOpen">
     <animation effect="fade" start="0" end="100" time="150" tween="cubic" easing="out" condition="!Skin.HasSetting(BobbiReduceMotion)">WindowOpen</animation>
@@ -158,9 +162,13 @@
   <include name="MotionArtBlend"><fadetime>110</fadetime></include>
   <include name="MotionArtStill"><fadetime>0</fadetime></include>
   <include name="BackdropFade">
-    <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionBackdropBlend</include>
+    <!-- Choose once when Kodi resolves the skin. A live/probe transition
+         must not restart the fade. Each changed alpha needs a fresh blur. -->
+    <include condition="!Skin.HasSetting(BobbiReduceMotion) + $EXP[BobbiGlassEnabled]">MotionGlassBlend</include>
+    <include condition="!Skin.HasSetting(BobbiReduceMotion) + !$EXP[BobbiGlassEnabled]">MotionBackdropBlend</include>
     <include condition="Skin.HasSetting(BobbiReduceMotion)">MotionArtStill</include>
   </include>
+  <include name="MotionGlassBlend"><fadetime>150</fadetime></include>
   <include name="MotionBackdropBlend"><fadetime>400</fadetime></include>
   <include name="ListMotion">
     <include condition="!Skin.HasSetting(BobbiReduceMotion)">MotionListTravel</include>
@@ -306,7 +314,9 @@
     <control type="image">
       <left>0</left><top>0</top><width>1</width><height>1</height>
       <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-      <visible>$EXP[BobbiGlassCapture]</visible>
+      <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
+      <!-- Keep the capture marker opaque until the sidebar fade ends. -->
+      <animation effect="fade" start="100" end="100" time="150" condition="$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiReduceMotion) + !Skin.HasSetting(BobbiNavTopBar) + !ControlGroup(9700).HasFocus()">Hidden</animation>
       <include>LGProbePulse</include>
     </control>
   </include>
@@ -421,14 +431,7 @@
     <param name="video_nav">false</param>
     <definition>
       <include condition="!$PARAM[skip_nav_barrier]">LGBarrierTopBar</include>
-      <control type="image">
-        <left>0</left><top>0</top><width>1</width><height>1</height>
-        <texture colordiffuse="01FFFFFF">bobbi/glass/lg-barrier-sidebar.png</texture>
-        <visible>$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()</visible>
-        <!-- Keep the capture marker opaque until the sidebar fade ends. -->
-        <animation effect="fade" start="100" end="100" time="150" condition="$EXP[BobbiGlassCapture] + !Skin.HasSetting(BobbiReduceMotion) + !Skin.HasSetting(BobbiNavTopBar) + !ControlGroup(9700).HasFocus()">Hidden</animation>
-        <include>LGProbePulse</include>
-      </control>
+      <include condition="!$PARAM[home_nav]">LGBarrierSidebar</include>
       <include content="SideNav" condition="!Skin.HasSetting(BobbiNavTopBar)">
         <param name="down" value="$PARAM[down]" />
         <param name="library_pill" value="$PARAM[library_pill]" />

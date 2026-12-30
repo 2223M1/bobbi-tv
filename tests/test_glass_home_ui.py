@@ -872,7 +872,8 @@ def test_glass_probe_pulse_keeps_smartredraw_alive_only_during_probe_and_no_empt
     topbar = includes.find("include[@name='TopBar']/definition")
     topbar_barriers = [c for c in topbar.findall("control[@type='image']")
                        if 'lg-barrier-' in (c.findtext('texture') or '')]
-    assert [c.findtext('texture') for c in topbar_barriers] == ['bobbi/glass/lg-barrier-sidebar.png']
+    assert not topbar_barriers
+    assert topbar.find("include[.='LGBarrierSidebar']").get('condition') == '!$PARAM[home_nav]'
     assert topbar.find("include[.='LGBarrierTopBar']").get('condition') == '!$PARAM[skip_nav_barrier]'
     nav = includes.find("include[@name='LGBarrierTopBar']/control")
     assert nav.findtext('texture') == 'bobbi/glass/lg-barrier-nav1.png'
@@ -880,12 +881,23 @@ def test_glass_probe_pulse_keeps_smartredraw_alive_only_during_probe_and_no_empt
         '$EXP[BobbiGlassCapture] + [Control.IsEnabled(9731) | !ControlGroup(9700).HasFocus()]')
     home = ET.parse(SKIN / '1080p/Home.xml')
     assert home.find(".//include[@content='TopBar']/param[@name='skip_nav_barrier']").get('value') == 'true'
+    assert home.find(".//include[@content='TopBar']/param[@name='home_nav']").get('value') == 'true'
     stage = ET.parse(SKIN / '1080p/Includes_Home.xml').find("include[@name='HomeStage']/control")
     layers = list(stage)
     hero = stage.find("include[.='LGBarrierHero']")
-    assert layers[layers.index(hero) + 1] is stage.find("include[.='LGBarrierTopBar']")
-    for barrier in topbar_barriers:
-        assert any((inc.text or '').strip() == 'LGProbePulse' for inc in barrier.findall('include'))
+    start = layers.index(hero) - 1
+    assert [inc.text for inc in layers[start:start + 4]] == [
+        'StageScrim', 'LGBarrierHero', 'LGBarrierTopBar', 'LGBarrierSidebar']
+    # A label's indexed glyph VBO before a marker invalidates its scene.
+    # Keep the marker on the complete backdrop, ahead of those glyphs.
+    views = ET.parse(SKIN / '1080p/Includes_Views.xml')
+    header = list(views.find("include[@name='DirectoryHeader']"))
+    stop = header.index(views.find("include[@name='DirectoryHeader']/include[.='LGBarrierNav']"))
+    assert header[stop - 1].text == 'StageScrim'
+    assert views.find("include[@name='DirectoryChrome']/include[.='LGBarrierNav']") is None
+    for first in (layers[:start], header[:stop]):
+        assert not any(control.get('type') in ('label', 'textbox', 'list', 'panel')
+                       for layer in first for control in layer.iter('control'))
     # No empty <include name="..."/> definitions (Kodi logs "Skin has invalid include").
     for name in ('Includes_HomeHero.generated.xml', 'Includes_HomeRails.generated.xml',
                  'Includes_HomeNav.generated.xml', 'Includes_Home.xml', 'Includes.xml'):

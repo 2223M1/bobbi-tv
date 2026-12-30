@@ -566,7 +566,9 @@ def test_long_detail_headlines_stay_still_and_leave_room_for_the_poster():
 
 def test_sidebar_keeps_its_own_capture_through_the_exit_fade():
     root = ET.parse(SKIN/'Includes.xml')
-    bar = root.find("include[@name='TopBar']/definition/control[texture='bobbi/glass/lg-barrier-sidebar.png']")
+    bar = root.find("include[@name='LGBarrierSidebar']/control[texture='bobbi/glass/lg-barrier-sidebar.png']")
+    assert bar.findtext('visible') == (
+        '$EXP[BobbiGlassCapture] + !Control.IsEnabled(9731) + ControlGroup(9700).HasFocus()')
     hold = bar.find("animation[.='Hidden']")
     fade = root.find("include[@name='SideNav']//animation[@type='Conditional']/effect[@type='fade'][@end='0']")
     assert hold.get('time') == fade.get('time') == '150'

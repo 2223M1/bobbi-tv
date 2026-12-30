@@ -667,7 +667,6 @@ def validate_motion(root: Path = ROOT) -> list[str]:
     for name, tag, moving, still, durations in (
         ('ListMotion', 'scrolltime', 'MotionListTravel', 'MotionListStill', ('88', '145')),
         ('ArtFade', 'fadetime', 'MotionArtBlend', 'MotionArtStill', ('110', '0')),
-        ('BackdropFade', 'fadetime', 'MotionBackdropBlend', 'MotionArtStill', ('400',)),
     ):
         branches = [(inc.get('condition'), (inc.text or '').strip())
                     for inc in includes.findall(f"include[@name='{name}']/include")]
@@ -675,6 +674,20 @@ def validate_motion(root: Path = ROOT) -> list[str]:
                 or includes.findtext(f"include[@name='{moving}']/{tag}") not in durations
                 or includes.findtext(f"include[@name='{still}']/{tag}") != '0'):
             errors.append(f'{name}: expected {durations} ms and an instant reduced-motion branch')
+
+    # A new alpha is a new backdrop for the blur. Keep the short glass
+    # blend independent of runtime probe changes and of the classic fade.
+    backdrop = includes.findall("include[@name='BackdropFade']/include")
+    branches = {
+        (normal + ' + $EXP[BobbiGlassEnabled]', 'MotionGlassBlend'): '150',
+        (normal + ' + !$EXP[BobbiGlassEnabled]', 'MotionBackdropBlend'): '400',
+        (reduced, 'MotionArtStill'): '0',
+    }
+    if (len(backdrop) != len(branches)
+            or {(inc.get('condition'), (inc.text or '').strip()) for inc in backdrop} != branches.keys()
+            or any(includes.findtext(f"include[@name='{name}']/fadetime") != duration
+                   for (_, name), duration in branches.items())):
+        errors.append('BackdropFade: expected 150 ms with glass, 400 ms classic and zero for reduced motion')
 
     def conditional(nodes, *terms):
         return next((node for node in nodes if event(node) == 'Conditional'

@@ -254,8 +254,8 @@ static int draw_tinted_frame(EGLDisplay display, EGLSurface surface, const char 
     static const unsigned short indices[] = {0, 1, 2, 2, 1, 3};
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    /* Background quad whose geometry, texture, epoch, program, and alpha remain
-     * identical across frames while m_unicol RGB changes. */
+    /* Hold geometry, texture, epoch and program constant while the uniform
+     * changes color or opacity. */
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, test_base);
     glUseProgram(test_bg_program);
@@ -895,6 +895,78 @@ static void test_filter_fallback(EGLDisplay display, EGLSurface surface, EGLConf
     free(pixels);
 }
 
+/* Kodi's GUIFontTTFGLES submits glyphs with a VBO, index buffer and zero
+ * index offset. The hook cannot infer their pixels from the buffer names.
+ * Draw outside both capture regions, as a label below the directory tabs
+ * or to the right of the expanded Home sidebar would be. */
+static void test_navigation_backdrop(EGLDisplay display, EGLSurface surface, GLuint program,
+                                     GLuint art, GLuint nav, GLuint pill) {
+    const float vertices[][2] = {{920,500}, {940,500}, {920,530}, {940,530}};
+    const unsigned short indices[] = {0,1,2,1,3,2};
+    GLuint buffers[2];
+    glGenBuffers(2, buffers);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    GLuint side = make_rgba_tex(16, 4), panel = make_rgba_tex(16, 4);
+    BobbiTag sidebar = {.kind = TAG_BARRIER, .slot = 10, .shapeOrRoi = 4};
+    BobbiTag material = {.kind = TAG_GLASS, .slot = 2, .shapeOrRoi = 41, .bevelPx = 4,
+                         .refractPx = 3, .rimClarity = 55, .tintAlpha = 105,
+                         .specStrength = 108, .vibrancy = 135};
+    register_tag(side, &sidebar);
+    register_tag(panel, &material);
+    for (int s = 1; s <= 2; ++s) {
+        GlassSlot *slot = &g_gpu.slots[s];
+        GLuint marker = s == 1 ? nav : side;
+        unsigned char pixels[6][4];
+        unsigned hitsByOrder[2] = {0};
+        for (int frame = 0; frame < 6; ++frame) {
+            uint64_t runs = slot->runs, hits = slot->hits;
+            test_now += 16666667;
+            clear_backdrop(frame >= 4);
+            if (frame >= 2)
+                home_quad(program, marker, 0, 0, 0, 1, 1);
+            glBindTexture(GL_TEXTURE_2D, art);
+            glUseProgram(program);
+            glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+            glEnableVertexAttribArray(0);
+            glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, NULL);
+            glDisableVertexAttribArray(0);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+            glUseProgram(0);
+            assert(tls_scene[s == 1 ? 1 : 4].untracked);
+            if (frame < 2)
+                home_quad(program, marker, 0, 0, 0, 1, 1);
+            if (s == 1)
+                home_quad(program, test_base, pill, 102, 60, 164, 60);
+            else
+                home_quad(program, test_base, panel, 35, 35, 340, 1010);
+            glReadPixels(184, 990, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels[frame]);
+            assert(glGetError() == GL_NO_ERROR);
+            assert(eglSwapBuffers(display, surface) && g_stats.presentedSlots == (1u << s));
+            int hit = frame == 3 || frame == 5;
+            assert(slot->hits == hits + hit && slot->runs == runs + !hit);
+            hitsByOrder[frame >= 2] += slot->hits - hits;
+            if (frame == 1) assert(!strcmp(slot->lastReason, "unverified_scene"));
+            assert(slot->reusable == (frame >= 2));
+        }
+        for (int f = 1; f < 4; ++f) assert(!memcmp(pixels[0], pixels[f], 4));
+        assert(memcmp(pixels[3], pixels[4], 4) && !memcmp(pixels[4], pixels[5], 4));
+        printf("{\"phase\":\"navigation-backdrop\",\"slot\":%d,\"foreground_first_hits\":%u,"
+               "\"backdrop_first_hits\":%u,\"changed_background_refreshed\":true}\n",
+               s, hitsByOrder[0], hitsByOrder[1]);
+    }
+    glDeleteBuffers(2, buffers);
+    glDeleteTextures(1, &panel);
+    glDeleteTextures(1, &side);
+}
+
 static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext context) {
     EGLint size[] = {EGL_WIDTH, 1920, EGL_HEIGHT, 1080, EGL_NONE};
     EGLSurface surface = eglCreatePbufferSurface(display, config, size);
@@ -1007,6 +1079,7 @@ static void test_adjacent_nav(EGLDisplay display, EGLConfig config, EGLContext c
     test_lens_state(display, surface, program, art, nav, pill);
     test_hero_extent(display, surface, program, art, nav, pill, image);
     glViewport(0, 0, 1920, 1080);
+    test_navigation_backdrop(display, surface, program, art, nav, pill);
     test_marker_boundaries(display, config, context, surface, program, nav);
     test_filter_fallback(display, surface, config, context, program, art, nav, pill);
     free(actual);
@@ -1150,6 +1223,25 @@ int main(int argc, char **argv) {
         assert(g_stats.presentedSlots == (1u << 3));
     }
     assert(ramp[0] > ramp[2] + 40);
+
+    /* Simulate nine 60 Hz blend steps and one still frame. Every alpha
+     * change, including the final one, must reach the sampled glass. */
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE_MINUS_DST_ALPHA, GL_ONE);
+    unsigned char previous[4] = {0};
+    for (int step = 1; step <= 10; ++step) {
+        unsigned char pixel[4];
+        uint64_t runs = g_stats.blurRuns, hits = g_stats.blurCacheHits;
+        test_now += 16666667;
+        float alpha = step <= 9 ? step / 9.f : 1.f;
+        assert(draw_tinted_frame(display, surface, "backdrop-fade", .9f, .1f, .1f, alpha, pixel));
+        assert(g_stats.blurRuns == runs + (step <= 9));
+        assert(g_stats.blurCacheHits == hits + (step == 10));
+        if (step <= 9) assert(pixel[0] > previous[0]);
+        else assert(!memcmp(previous, pixel, 4));
+        memcpy(previous, pixel, 4);
+    }
+    glDisable(GL_BLEND);
 
     if (requested == 3) {
         glGenFramebuffers(1, &separate_read);
