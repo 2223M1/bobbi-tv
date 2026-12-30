@@ -29,6 +29,16 @@ def request(url, method='HEAD', **headers):
 
 
 def test_same_host_issues_four_independent_tickets_on_one_lazy_port(tmp_path, monkeypatch):
+    from inspect import signature
+    from socketserver import BaseServer
+    original = BaseServer.serve_forever
+    polls = []
+    def observe(server, *args, **kwargs):
+        bound = signature(original).bind(server, *args, **kwargs)
+        bound.apply_defaults()
+        polls.append((server, bound.arguments['poll_interval']))
+        return original(server, *args, **kwargs)
+    monkeypatch.setattr(BaseServer, 'serve_forever', observe)
     calls = []
 
     class Session:
@@ -87,6 +97,7 @@ def test_same_host_issues_four_independent_tickets_on_one_lazy_port(tmp_path, mo
         assert {s.server for s in (host.streams, pans.streams, host.source_streams.vod,
                                    host.source_streams.transport)} == {server}
         assert [request(url)[0] for url in (pan, share, video, index)] == [200] * 4
+        assert [delay for active, delay in polls if active is server] == [.5]
         assert request(pan, Host='localhost')[0] == 404
         assert request(urljoin(pan, '/control'), 'POST')[0] == 501
         for bad in (urljoin(pan, 'video.m3u8'), urljoin(video, 'video.mkv'),

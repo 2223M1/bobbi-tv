@@ -96,11 +96,11 @@ def test_handoff_cannot_reuse_profile_check_after_building_item(tmp_path):
 
 
 def test_auxiliary_thread_poll_intervals_are_relaxed():
+    # ShareStream and VOD now share one listener. Its actual poll interval
+    # is checked when all four owners are running in test_media_gateway.
     for rel, needle in (
         ('addons/script.module.bobbi.platform/lib/bobbi_platform/runtime.py', "'poll_interval': .5"),
         ('addons/script.module.bobbi.core/lib/bobbi_core/image_cache.py', "'poll_interval':.5"),
-        ('addons/script.module.bobbi.core/lib/bobbi_core/share_stream.py', "'poll_interval': .5"),
-        ('addons/script.module.bobbi.platform/lib/bobbi_platform/vod_hls.py', "'poll_interval':.5"),
         ('addons/script.module.bobbi.platform/lib/bobbi_platform/emby_session_reporter.py', 'self._queue.get(timeout=1.0)'),
     ):
         text = (ROOT / rel).read_text(encoding='utf-8')
