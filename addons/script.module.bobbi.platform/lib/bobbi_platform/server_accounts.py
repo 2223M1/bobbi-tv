@@ -1,5 +1,6 @@
 """Registry-backed server authority. No extra credential/account persistence."""
 from copy import deepcopy
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -211,14 +212,17 @@ class Accounts:
     def run_if_current(self, expected, operation, authenticated=True):
         return self.run_in_registry(expected, lambda _store: operation(), authenticated, read_only=True)
 
-    def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False):
+    def run_in_registry(self, expected, operation, authenticated=True, *, read_only=False, timeout=0):
         """Give a local write the same connection that fences the server generation."""
-        expected = self.require_current(expected, authenticated)
+        expected = scope(expected, authenticated=authenticated)
         changes = {}
-        store = self._registry()
+        # For a read-only publication take the reservation before reading the
+        # source. There is no second open or gap between validation and use.
+        store = self._registry(timeout=timeout, authorize=read_only)
         try:
             source, revision = self._source(store, expected['provider'])
             if source is None or self._scope(source, revision) != expected:
+                changes[expected['provider']] = expected, self._snapshot(store, expected['provider'])
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
                 self._credentials(source)
@@ -227,7 +231,7 @@ class Accounts:
                     return operation(store)
                 finally:
                     del self._publishing.transaction
-            return store.run_if_current(source, revision, publish, read_only=read_only)
+            return publish() if read_only else store.run_if_current(source, revision, publish)
         except LibraryError as error:
             if str(error) == 'STORAGE_UNAVAILABLE':
                 raise OSError('Account storage temporarily unavailable') from None
@@ -276,63 +280,51 @@ class Accounts:
             raise PanError('PAN_ACCOUNT_CHANGED')
         return source
 
-    def is_session_current(self, expected):
-        if not self.current() or not self.path.is_file():
-            return False
-        store = None
+    def session_revoked(self, expected):
+        """A notification can retire an old stream, never authorize a read."""
         try:
-            store = self.registry.open(authorize=True, timeout=0)
-            source = self._session_source(store, expected)
-            self._credentials(source)
+            with closing(self.registry.open(read_only=True)) as store:
+                self._credentials(self._session_source(store, expected))
+        except (RegistryBusy, OSError, sqlite3.Error):
+            return False  # Unknown. The next Range check still needs a fresh grant.
+        except (LibraryError, PanError):
             return True
-        except (PanError, LibraryError, OSError, ValueError, sqlite3.Error):
+        return False
+
+    def _session(self, expected):
+        """Range reads and resolver probes share only the short Registry check."""
+        def verified(store):
+            source = self._session_source(store, expected)
+            return source, self._credentials(source)
+        try:
+            active = getattr(self._publishing, 'transaction', None)
+            if active:
+                return verified(active[0])
+            return self.registry.sample(verified, authorize=True)
+        except LibraryError:
+            raise PanError('PAN_ACCOUNT_CHANGED') from None
+
+    def is_session_current(self, expected):
+        try:
+            self._session(expected)
+            return True
+        except (OSError, ValueError, sqlite3.Error):
             return False
-        finally:
-            if store is not None:
-                store.close()
 
     def require_session_current(self, expected):
-        store = self._registry()
-        try:
-            source = self._session_source(store, expected)
-            self._credentials(source)
-            return dict(expected)
-        except LibraryError:
-            raise PanError('PAN_ACCOUNT_CHANGED') from None
-        finally:
-            store.close()
+        self._session(expected)
+        return dict(expected)
 
     def run_if_session_current(self, expected, operation):
-        store = self._registry()
-        try:
-            before = self._session_source(store, expected)
-            self._credentials(before)
-        except LibraryError:
-            raise PanError('PAN_ACCOUNT_CHANGED') from None
-        finally:
-            store.close()
+        before, _ = self._session(expected)
         result = operation()
-        store = self._registry()
-        try:
-            after = self._session_source(store, expected)
-            if after != before:
-                raise PanError('PAN_ACCOUNT_CHANGED')
-            self._credentials(after)
-            return result
-        except LibraryError:
-            raise PanError('PAN_ACCOUNT_CHANGED') from None
-        finally:
-            store.close()
+        after, _ = self._session(expected)
+        if after != before:
+            raise PanError('PAN_ACCOUNT_CHANGED')
+        return result
 
     def session_credentials(self, expected):
-        store = self._registry()
-        try:
-            source = self._session_source(store, expected)
-            return self._credentials(source)
-        except LibraryError:
-            raise PanError('PAN_ACCOUNT_CHANGED') from None
-        finally:
-            store.close()
+        return self._session(expected)[1]
 
     def subscribe(self, listener):
         with self.lock:
@@ -341,6 +333,8 @@ class Accounts:
             with self.lock:
                 if listener in self.listeners:
                     self.listeners.remove(listener)
+                if not self.listeners:
+                    self.registry.release_reader()
         return unsubscribe
 
     def poll(self, *, if_changed=False):

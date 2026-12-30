@@ -98,7 +98,7 @@ class _StreamAccounts:
             if type(previous) is dict and previous.get('provider') in SERVERS:
                 # Browse-only Emby switches do not revoke admitted Emby source streams;
                 # real credential edits, source removal, or logout will fail is_session_current.
-                if previous.get('authenticated') and not self.servers.is_session_current(previous):
+                if previous.get('authenticated') and self.servers.session_revoked(previous):
                     listener(previous, current)
                 return
             listener(previous, current)
@@ -155,7 +155,7 @@ class PanService:
                 state['cancelled_event'].set()
         if (type(previous) is dict and previous.get('provider') in SERVERS
                 and previous.get('authenticated') and self.streams is not None
-                and not self.servers.is_session_current(previous)):
+                and self.servers.session_revoked(previous)):
             with self.streams.lock:
                 stale = [
                     (key, entry)
@@ -163,7 +163,7 @@ class PanService:
                     if type(entry.scope) is dict
                     and entry.scope.get('kind') == 'emby_source'
                     and entry.scope.get('source_id') == previous.get('source_id')
-                    and not self.servers.is_session_current(entry.scope)
+                    and self.servers.session_revoked(entry.scope)
                 ]
                 for key, _ in stale:
                     self.streams.records.pop(key, None)
@@ -913,7 +913,7 @@ class PanService:
                 # Browse revisions change on A->B->A. Bind the file to the
                 # credential epoch instead; edits/removal rotate its local key.
                 stamp = self.servers.run_in_registry(expected, lambda db:
-                    db.emby_file_stamp(expected['source_id'], body['guid'], fingerprint), read_only=True)
+                    db.emby_file_stamp(expected['source_id'], body['guid'], fingerprint), read_only=True, timeout=.08)
                 if stamp:
                     result = dict(result, resume_stamp=stamp)
             return self._stream_accounts.run_if_current(stream_scope, lambda: dict(result, account=expected))

@@ -62,21 +62,32 @@ class ProfileRegistryGate:
         info = self.path.stat()
         return info.st_dev, info.st_ino
 
-    def sample(self, read):
-        """Reopen after atomic replacement and reject a swap during a read."""
+    def sample(self, read, *, authorize=False):
+        """Reuse a connection, never a transaction or a previous grant."""
         with self._lock:
             self._check()
-            identity = self._file()
+            identity = self._file(), authorize
             if identity != self._identity:
                 self._release()
-                self._reader = Registry(self.path, read_only=True, shared=True)
+                self._reader = Registry(self.path, read_only=True, shared=True,
+                                        authorize=authorize, timeout=.08 if authorize else 0)
                 self._identity = identity
-            value = read(self._reader)
+            elif authorize:
+                self._reader._authorize()
+            try:
+                value = read(self._reader)
+            finally:
+                if authorize:
+                    self._reader.db.rollback()
             self._check()
-            if identity != self._file():
+            if identity[0] != self._file():
                 self._release()
                 raise LibraryError('CATALOG_AUTHORITY_CHANGED')
             return value
+
+    def release_reader(self):
+        with self._lock:
+            self._release()
 
     def _release(self):
         if self._reader is not None:
@@ -128,10 +139,7 @@ class Registry:
                 self.db = sqlite3.connect(self.path.absolute().as_uri() + '?mode=' + mode,
                                           uri=True, timeout=eff_timeout, **options)
                 if authorize:
-                    # WAL readers see the last commit even during a pending
-                    # logout. Reserve the writer slot only for a fresh grant.
-                    self.db.execute('BEGIN IMMEDIATE')
-                    self.db.execute('PRAGMA query_only=ON')
+                    self._authorize()
             else:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 if not self.path.exists():
@@ -159,6 +167,17 @@ class Registry:
         except (OSError, sqlite3.Error) as error:
             if self.db is not None:
                 self.db.close()
+            raise self._storage_error(error) from None
+
+    def _authorize(self):
+        # A WAL snapshot alone can hide a pending logout. Take the writer
+        # reservation before every check, then expose only a read-only handle.
+        try:
+            self.db.execute('PRAGMA query_only=OFF')
+            self.db.execute('BEGIN IMMEDIATE')
+            self.db.execute('PRAGMA query_only=ON')
+        except sqlite3.Error as error:
+            self.db.rollback()
             raise self._storage_error(error) from None
 
     def _begin(self, write=True):

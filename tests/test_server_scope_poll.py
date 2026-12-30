@@ -263,6 +263,82 @@ def test_strong_scope_checks_fail_fast_without_authorizing_a_busy_source(account
     assert accounts.is_current(expected)
 
 
+@pytest.mark.parametrize('writer', ['unchanged', 'removed', 'held'])
+def test_overlapping_kodi_read_waits_for_a_real_source_proof(accounts, monkeypatch, writer):
+    from bobbi_platform.owned_playback import emby_source_scope
+    from bobbi_platform.pan_service import _StreamAccounts
+    store = Registry(accounts.path)
+    source = server_source()
+    store.save(source)
+    store.close()
+    selected = accounts.snapshot('emby')
+    scope = emby_source_scope(source_id=source.id, generation=selected['generation'],
+                             server_id='fixture-server', user_id='fixture-user')
+    stream = _StreamAccounts(None, accounts)
+    holder = sqlite3.connect(accounts.path)
+    holder.execute('BEGIN IMMEDIATE')
+    holder.execute('DELETE FROM sources')
+    started = Event()
+    connect = sqlite3.connect
+
+    def seen(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(lambda sql: started.set() if sql == 'BEGIN IMMEDIATE' else None)
+        return conn
+
+    monkeypatch.setattr(sqlite3, 'connect', seen)
+    result = []
+    reader = Thread(target=lambda: result.append(stream.is_current(scope)))
+    reader.start()
+    try:
+        assert started.wait(2)
+        if writer != 'held':
+            assert not result
+            if writer == 'unchanged':
+                holder.rollback()
+            else:
+                holder.commit()
+        reader.join(2)
+        assert result == [writer == 'unchanged']
+    finally:
+        holder.close()
+        reader.join(2)
+
+
+def test_stream_checks_share_a_handle_but_release_each_grant_and_honor_revocation(accounts, monkeypatch):
+    store = Registry(accounts.path)
+    source = server_source()
+    store.save(source)
+    selected = accounts.snapshot('emby')
+    unsubscribe = accounts.subscribe(lambda *_: None)
+    checks, opened = [], []
+    connect = sqlite3.connect
+
+    def observe(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.set_trace_callback(checks.append)
+        opened.append(db)
+        return db
+
+    monkeypatch.setattr(sqlite3, 'connect', observe)
+    try:
+        assert accounts.is_session_current(selected)
+        assert accounts.require_session_current(selected) == selected
+        assert len(opened) == 1 and checks.count('BEGIN IMMEDIATE') == 2
+        assert not opened[0].in_transaction
+        store.db.execute('BEGIN IMMEDIATE')
+        store.db.execute('DELETE FROM sources')
+        assert not accounts.session_revoked(selected)  # A pending logout is not committed.
+        assert not accounts.is_session_current(selected)  # Nor does an old snapshot authorize new bytes.
+        store.db.commit()
+        assert accounts.session_revoked(selected) and not accounts.is_session_current(selected)
+    finally:
+        unsubscribe()
+        store.close()
+    with pytest.raises(sqlite3.ProgrammingError):
+        opened[0].execute('SELECT 1')
+
+
 @pytest.mark.parametrize('journal', ['delete','wal'])
 def test_late_lock_after_schema_stays_unknown_and_cas_error_is_typed(accounts, monkeypatch, journal):
     store = Registry(accounts.path)
