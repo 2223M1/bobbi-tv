@@ -91,6 +91,7 @@ def case(module, monkeypatch, attempts=None, grant_delay=0, body_delay=.01,
     handler = module.Handler.__new__(module.Handler)
     handler.server = SimpleNamespace(owner=SimpleNamespace(
         stopping=SimpleNamespace(wait=wait), report=lambda _: None))
+    handler.owner = handler.server.owner
     handler.cancelled = lambda: stopped[0]
     handler.observe = lambda phase, **fields: observations.append(dict(phase=phase, **fields))
     handler.diagnostic_timings = None

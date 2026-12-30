@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlsplit
 
 from bobbi_core.library_contract import LibraryError, direct_url
 from bobbi_core.server_ref import PROVIDERS, identifier
-from bobbi_core.share_stream import ShareStream
+from bobbi_core.share_stream import MediaGateway, ShareStream
 from bobbi_core.t4 import ALLOWED_HEADERS
 from .libraries import ProfileRegistryGate
 from .pan_accounts import PanError
@@ -63,13 +63,14 @@ def local_media_url(result):
 
 
 class SourceStreams:
-    def __init__(self, root, current, session_factory=Session):
+    def __init__(self, root, current, session_factory=Session, *, gateway=None):
         self.root = root
         self.registry = ProfileRegistryGate(root, current)
         self.current = current
         self.token_db_path = root / 't4-tokens.sqlite3'
         self.sessions, self.lock = session_factory, Lock()
         self._active_policy = local()
+        self.gateway = gateway or MediaGateway()
         self.transport, self.vod, self.closed = None, None, False
 
     def _dispatch_origin_policy(self, target_url: str) -> None:
@@ -300,13 +301,15 @@ class SourceStreams:
         try:
             url, headers, filename, declared_size, play_session_id = self.resolve(request)
             origin_policy(url)
-            if request['selection'].get('kind')=='t4' and urlsplit(url).path.lower().endswith('.m3u8'):
+            if request['selection'].get('kind') == 't4' and urlsplit(url).path.lower().endswith('.m3u8'):
                 from .vod_hls import VodHls
                 with self.lock:
-                    if self.closed:raise LibraryError('SOURCE_STREAM_CHANGED')
-                    if self.vod is None:self.vod=VodHls(self.sessions)
-                    vod=self.vod
-                return vod.open(url,{'User-Agent':'BobbiTV',**headers},origin_policy)
+                    if self.closed:
+                        raise LibraryError('SOURCE_STREAM_CHANGED')
+                    if self.vod is None:
+                        self.vod = VodHls(self.sessions, gateway=self.gateway)
+                    vod = self.vod
+                return vod.open(url, {'User-Agent': 'BobbiTV', **headers}, origin_policy)
             probed = probe_stream(
                 url,
                 {'User-Agent': 'BobbiTV', **headers},
@@ -380,6 +383,7 @@ class SourceStreams:
                     observer=lambda _: None,
                     binding_check=self.check,
                     response_check=self.check_reply,
+                    gateway=self.gateway,
                 )
             result = self.transport.register(body)
         self.check(body)

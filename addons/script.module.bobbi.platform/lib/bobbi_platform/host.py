@@ -59,6 +59,7 @@ class Host:
         self.plex_binding, self.server_poll_due = plex_binding, 0
         self.profile_revoked = False
         self.stream_factory = stream_factory
+        self.media_gateway = None
         self.accounts = self.streams = self.engine = self.images = self.primary_art = None
         self.pans = None  # Optional native providers; never replaces the 115 owner.
         self.source_streams = None  # Optional STRM/T4; no listener or IO at startup.
@@ -142,6 +143,13 @@ class Host:
             client.read_cache = self.share_reads
         return client
 
+    def _media_gateway(self):
+        # Always under self.lock. Attaching the first stream starts the listener.
+        if self.media_gateway is None:
+            from bobbi_core.share_stream import MediaGateway
+            self.media_gateway = MediaGateway(lambda: not self.stopping.is_set() and self.check_profile())
+        return self.media_gateway
+
     def _shares(self):
         with self.lock:
             if self.stopping.is_set():
@@ -176,7 +184,8 @@ class Host:
                             self._selected_share(body)
                     self.streams = ShareStream(validate, resolve_selected, valid_cdn, body_check=registration,
                         report=self.report, observer=lambda row: self.report(observation_line(row)),
-                        account=self.accounts, progressive=progressive, origin_factory=installed_reader())
+                        account=self.accounts, progressive=progressive, origin_factory=installed_reader(),
+                        gateway=self._media_gateway())
             return self.streams
 
     def _selected_share(self, body):
@@ -191,9 +200,9 @@ class Host:
             if self.pans is None:
                 from .pan_service import PanService
                 from .server_accounts import Accounts as ServerAccounts
-                self.pans = PanService(self.root, self.accounts, servers=ServerAccounts(
-                    self.root, plex=self.plex_binding,
-                    current=lambda: not self.stopping.is_set() and self.check_profile()))
+                servers = ServerAccounts(self.root, plex=self.plex_binding,
+                    current=lambda: not self.stopping.is_set() and self.check_profile())
+                self.pans = PanService(self.root, self.accounts, servers=servers, gateway=self._media_gateway())
                 self.pans.offline_removed = self._offline_removed
                 self.pan_unsubscribe = self.pans.accounts.subscribe(self._account_changed)
             return self.pans
@@ -421,7 +430,7 @@ class Host:
                 if self.source_streams is None:
                     from .source_streams import SourceStreams
                     self.source_streams = SourceStreams(self.root,
-                        lambda: not self.stopping.is_set() and self.check_profile())
+                        lambda: not self.stopping.is_set() and self.check_profile(), gateway=self._media_gateway())
                 streams = self.source_streams
             return streams.open(body)
         if action == 'pan_prepare_history_play' and {'history_id', 'request_id'} <= set(body) <= {

@@ -13,7 +13,7 @@ def test_small_prefixes_share_only_the_peer_probe(monkeypatch):
     authorizations, probes = [], []
     h.entry=SimpleNamespace(diagnostic_expired=lambda:False,
         cancelled=lambda:authorizations.append(1) or revoked.is_set())
-    h.server=SimpleNamespace(owner=SimpleNamespace(stopping=stopped))
+    h.owner=SimpleNamespace(stopping=stopped)
     h._next_peer_check=0
     h.probe_socket=lambda:probes.append(1) or False
     for _ in range(32):
@@ -29,7 +29,7 @@ def test_small_prefixes_share_only_the_peer_probe(monkeypatch):
 
 def test_existing_socket_failure_is_never_delayed(monkeypatch):
     h=stream.Handler.__new__(stream.Handler)
-    h.server=SimpleNamespace(owner=SimpleNamespace(stopping=Event()))
+    h.owner=SimpleNamespace(stopping=Event())
     h._next_peer_check=float('inf')
     h.disconnected=True
     h.probe_socket=lambda: (_ for _ in ()).throw(AssertionError('known disconnect'))

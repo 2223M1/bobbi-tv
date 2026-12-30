@@ -142,7 +142,7 @@ def reader_fixture(monkeypatch, failures_at, window=64*1024):
     monkeypatch.setattr(stream,'MAX_SEGMENT_BYTES',window)
     owner=SimpleNamespace(stopping=SimpleNamespace(wait=lambda _:False),report=lambda _:None)
     handler=stream.Handler.__new__(stream.Handler)
-    handler.server=SimpleNamespace(owner=owner);handler.cancelled=lambda:False
+    handler.owner=owner;handler.cancelled=lambda:False
     handler.observe=lambda *args,**kwargs:None;handler.diagnostic_timings=None
     entry=SimpleNamespace(body={'size':window*3},grant=lambda **kwargs:'https://safe.test/file|User-Agent=test',
         io_lock=SimpleNamespace(contended=lambda:False,recently_yielded=lambda:False,note_yield=lambda:None))

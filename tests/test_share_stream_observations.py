@@ -60,7 +60,7 @@ def run_http(monkeypatch, size=256, segment=64, fetch_failure=0,
                                        request='3'*16, file='4'*64, gate=5),
         observer=observer, report=reports.append)
     handler = stream.Handler.__new__(stream.Handler)
-    handler.server, handler.path, handler.connection = SimpleNamespace(owner=owner), '/secret-token', object()
+    handler.owner, handler.path, handler.connection = owner, '/secret-token', object()
     handler.headers = {}
     handler.cancelled = lambda: False
     handler.send_error = errors.append
@@ -178,7 +178,7 @@ def test_observe_boundary_filters_before_custom_sink(monkeypatch):
     handler.observation_count = handler.observation_suppressed = 0
     handler.observation_stage, handler.observation_offset, handler.observation_delivered = 'body', 0, 0
     handler.observation_holds_gate, handler.observation_pending = False, []
-    handler.server = SimpleNamespace(owner=SimpleNamespace(observer=rows.append))
+    handler.owner = SimpleNamespace(observer=rows.append)
     handler.observe('fetch_end', len=8, url='https://secret.invalid')
     assert rows[0]['len'] == 8
     assert not {'path','token','url'} & rows[0].keys()
@@ -209,7 +209,7 @@ def test_pending_observations_remain_outside_the_read_gate():
     handler.observation_count = handler.observation_suppressed = 0
     handler.observation_stage, handler.observation_offset, handler.observation_delivered = 'body', 0, 0
     handler.observation_holds_gate, handler.observation_pending = True, []
-    handler.server = SimpleNamespace(owner=SimpleNamespace(observer=rows.append))
+    handler.owner = SimpleNamespace(observer=rows.append)
     handler.observe('retry', reason='read_resumed', retry=1, token='private')
     assert not rows and len(handler.observation_pending) == 1
     handler.observation_holds_gate = False

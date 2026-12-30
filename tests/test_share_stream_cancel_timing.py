@@ -43,6 +43,7 @@ def cancellation(module, monkeypatch, case, measured=False):
     handler.disconnected = case == 'disconnected'
     handler.server = SimpleNamespace(owner=SimpleNamespace(stopping=SimpleNamespace(
         is_set=lambda: calls.append(('stopping',)) or case == 'stopping')))
+    handler.owner = handler.server.owner
     class Connection:
         def getsockopt(self, *args):
             calls.append(('getsockopt', args))

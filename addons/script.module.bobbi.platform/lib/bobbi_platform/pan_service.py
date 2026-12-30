@@ -107,7 +107,7 @@ class _StreamAccounts:
 
 class PanService:
     def __init__(self, root, legacy, accounts=None, login_factory=None, client_factory=_client,
-                 clock=time.monotonic, servers=None):
+                 clock=time.monotonic, servers=None, *, gateway=None):
         validators = {key: value.validator for key, value in DESCRIPTORS.items() if value.validator is not None}
         native = accounts if accounts is not None else PanAccounts(root / 'pan-accounts-v1.json', validators)
         if servers is None:
@@ -128,7 +128,7 @@ class PanService:
         self.client_locks = {key: Lock() for key, _ in PROVIDERS + SERVER_PROVIDERS}
         self.directory_cache = OrderedDict()
         self.folder_revisions = OrderedDict()
-        self.streams = None
+        self.streams, self.gateway = None, gateway
         self.cancelled_streams = OrderedDict()
         self.play_tickets = OrderedDict()
         self.offline_tickets = OrderedDict()
@@ -888,7 +888,7 @@ class PanService:
             if self.streams is None:
                 self.streams = ShareStream(pan_stream.checked, self._resolve_stream, lambda url: True,
                     account=self._stream_accounts, body_check=pan_stream.checked, header_check=self._headers,
-                    observer=lambda row: None)
+                    observer=lambda row: None, gateway=self.gateway)
             result = self.streams.register(body, account=stream_scope)
             with self.streams.lock:
                 entry = self.streams.records[request]

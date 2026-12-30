@@ -44,7 +44,7 @@ def run_blocks(monkeypatch, blocks=100, block_bytes=MIB, fetch_seconds=.5,
         observation=lambda entry: dict(run='1'*16, http=3, transport='2'*64,
             request='3'*16, file='4'*64, gate=5), observer=observer, report=reports.append)
     handler = stream.Handler.__new__(stream.Handler)
-    handler.server, handler.path, handler.connection = SimpleNamespace(owner=owner), '/secret', object()
+    handler.owner, handler.path, handler.connection = owner, '/secret', object()
     handler.headers = {}
     handler.cancelled = lambda: cancel_after is not None and len(writes) >= cancel_after
     handler.send_error = errors.append

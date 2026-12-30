@@ -529,6 +529,10 @@ class Binding:
         self.revoked = Event()
         self.connections, self.connection_lock = set(), Lock()
         self.token = uuid4().hex
+        extension = body['title'].rsplit('.', 1)[-1].lower()
+        if extension not in ('mkv', 'mp4', 'm4v', 'avi', 'ts', 'm2ts', 'webm', 'iso'):
+            extension = 'bin'
+        self.path = f'/stream/{self.token}/video.{extension}'
         self.request_hash = hashlib.sha256(body['request_id'].encode('ascii')).hexdigest()[:16]
         self.transport_hash = ''
         canonical = json.dumps([body[key] for key in BINDING_IDENTITY],
@@ -663,37 +667,140 @@ class Binding:
             return self.outcome  # Replaced as a whole, never mutated after publication.
 
 
-class LimitedHTTPServer(ThreadingMixIn, HTTPServer):
+class MediaGateway:
+    """One lazy listener for the media tickets of a single Host, never a global registry."""
+
+    def __init__(self, current=lambda: True):
+        self.current = current
+        self.changed = Condition()
+        self.server = self.closing = None
+
+    def attach(self, owner, serve):
+        with self.changed:
+            if self.closing is not None:
+                raise RuntimeError('MEDIA_GATEWAY_CLOSING')
+            if self.server is None:
+                self.server = _MediaServer(self)
+            self.server.routes[owner] = (frozenset(), serve)
+            return self.server
+
+    def detach(self, owner):
+        with self.changed:
+            server = self.server
+            if server is None or (owner not in server.routes and self.closing is not owner):
+                return
+            server.routes.pop(owner, None)
+            for client, active in server.clients.items():
+                if not server.routes or active is owner:
+                    try:
+                        client.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+            if server.routes:
+                self.changed.wait_for(lambda: owner not in server.clients.values())
+                return
+            # Keep the last owner and descriptor available if any drain step
+            # fails. A retry must really close the server before releasing the Host.
+            self.closing = owner
+        server.shutdown()
+        server.server_close()
+        server.thread.join()
+        with self.changed:
+            self.server = self.closing = None
+
+
+class _MediaServer(ThreadingMixIn, HTTPServer):
     daemon_threads = False
     block_on_close = True
     allow_reuse_address = False
+    request_queue_size = 3 * 6 + 4  # Three Range owners and VOD, including partial headers.
 
-    def process_request(self, request, client_address):
-        if not self.owner.slots.acquire(blocking=False):
-            request.close()
-            return
+    def __init__(self, gateway):
+        self.changed, self.current = gateway.changed, gateway.current
+        self.clients, self.routes = {}, {}
+        super().__init__(('127.0.0.1', 0), Handler)
+        self.thread = Thread(target=self.serve_forever, daemon=True, name='bobbi-media')
         try:
-            super().process_request(request, client_address)
+            self.thread.start()
         except BaseException:
-            self.owner.slots.release()
+            self.server_close()
             raise
 
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self.owner.slots.release()
+    def publish(self, owner, tokens):
+        # Only an index, refreshed under the owner's registration lock. The
+        # owner rechecks the actual ticket and its live authority on every read.
+        tokens = frozenset(tokens)
+        with self.changed:
+            if any(tokens & known for other, (known, _) in self.routes.items() if other is not owner):
+                raise ValueError('MEDIA_TOKEN_CONFLICT')
+            self.routes[owner] = tokens, self.routes[owner][1]
 
-    def handle_error(self, request, client_address):
-        self.owner.report('REQUEST_FAILED')  # Never print signed URLs or tokens.
+    def route(self, handler, head):
+        parts = handler.path.split('/', 3)
+        if (len(parts) != 4 or parts[:2] != ['', 'stream']
+                or handler.headers.get_all('Host') != [f'127.0.0.1:{self.server_port}']
+                or not self.current()):
+            handler.send_error(404)
+            return
+        error = 404
+        with self.changed:
+            for owner, (tokens, serve) in self.routes.items():
+                if parts[2] in tokens:
+                    if sum(active is owner for active in self.clients.values()) >= owner.max_connections:
+                        error = 503
+                    else:
+                        handler.owner = self.clients[handler.connection] = owner
+                        error = None
+                    break
+        # No socket writes, account callbacks or origin IO under the routing lock.
+        if error:
+            handler.send_error(error)
+            return
+        handler.close_connection = True
+        handler.connection.settimeout(owner.write_timeout)
+        try:
+            serve(handler, head)
+        except Exception:
+            if hasattr(owner, 'report'):
+                owner.report('REQUEST_FAILED')
+            raise
+
+    def process_request(self, request, address):
+        with self.changed:
+            if not self.routes or len(self.clients) >= self.request_queue_size:
+                request.close()
+                return
+            self.clients[request] = None
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self._release(request)
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self._release(request)
+
+    def _release(self, request):
+        with self.changed:
+            self.clients.pop(request)
+            self.changed.notify_all()
+
+    def handle_error(self, request, address):
+        pass  # Never print signed URLs, tokens or authorization headers.
 
 
 class ShareStream:
+    max_connections = 6
+    write_timeout = 15
+
     def __init__(self, validate, resolve, validate_url, report=lambda phase: None,
                  session_factory=None, segment_bytes=MAX_SEGMENT_BYTES, observer=observation_json,
                  account=None, progressive=False, queue_bytes=PROGRESSIVE_QUEUE_BYTES,
                  body_check=None, header_check=None, origin_factory=None,
-                 binding_check=None, response_check=None):
+                 binding_check=None, response_check=None, gateway=None):
         if type(segment_bytes) is not int or not 0 < segment_bytes <= MAX_SEGMENT_BYTES:
             raise ValueError('SHARE_SEGMENT_BUDGET')
         self.validate, self.resolve, self.validate_url = validate, resolve, validate_url
@@ -713,15 +820,16 @@ class ShareStream:
         self.progressive, self.queue_bytes = progressive, queue_bytes
         self.account = account
         self.records, self.lock = {}, Lock()
-        self.stopping, self.slots = Event(), BoundedSemaphore(6)
-        self.producer_slots = BoundedSemaphore(6)
+        self.stopping = Event()
+        self.producer_slots = BoundedSemaphore(self.max_connections)
         self.producers = set()
-        self.server = LimitedHTTPServer(('127.0.0.1', 0), Handler)
-        self.server.owner = self
-        self.thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': .5}, daemon=True,
-                             name='share-stream-listener')
-        self.thread.start()
+        self.gateway = gateway or MediaGateway()
         self.unsubscribe = account.subscribe(self.revoke) if account is not None else lambda: None
+        try:
+            self.server = self.gateway.attach(self, Handler.serve)
+        except BaseException:
+            self.unsubscribe()
+            raise
 
     def report(self, phase):
         try:
@@ -833,10 +941,7 @@ class ShareStream:
                     entry.io_lock.diagnostic_id = self.gate_sequence
                 self.records[body['request_id']] = entry
             entry.touched = now
-            extension = body['title'].rsplit('.', 1)[-1].lower()
-            if extension not in ('mkv', 'mp4', 'm4v', 'avi', 'ts', 'm2ts', 'webm', 'iso'):
-                extension = 'bin'
-            url = 'http://127.0.0.1:{}/stream/{}/video.{}'.format(self.server.server_port, entry.token, extension)
+            url = f'http://127.0.0.1:{self.server.server_port}{entry.path}'
             # The reservation request is not necessarily the playback request.
             # Join to native URL SHA explicitly; never equate those two IDs.
             entry.transport_hash = hashlib.sha256(url.encode('utf-8')).hexdigest()
@@ -853,6 +958,7 @@ class ShareStream:
             if (self.records.get(body['request_id']) is not entry or entry.revoked.is_set()
                     or entry.diagnostic_expired()):
                 raise ValueError('SHARE_REQUEST_RETARGETED')
+            self.server.publish(self, (item.token for item in self.records.values()))
             return result
 
     def revoke(self, previous, current=None):
@@ -863,11 +969,10 @@ class ShareStream:
             entry.revoke()
 
     def acquire(self, path, connection=None):
-        match = re.fullmatch(r'/stream/([0-9a-f]{32})/video\.[a-z0-9]+', path)
-        if match is None or self.stopping.is_set():
+        if self.stopping.is_set():
             return None
         with self.lock:
-            entry = next((e for e in self.records.values() if e.token == match[1]), None)
+            entry = next((e for e in self.records.values() if e.path == path), None)
             if entry is not None:
                 # No manager lock while holding records: register/revoke acquire
                 # account -> records. The revoked flag is the local fast gate.
@@ -914,9 +1019,7 @@ class ShareStream:
             self.records.clear()
         for entry in entries:
             entry.revoke()
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join()
+        self.gateway.detach(self)
         # Handler joins are bounded; they are not the service ownership barrier.
         # A slow response header may outlive its handler. Never release the host
         # lease until every admitted producer has finished its upstream IO.
@@ -931,6 +1034,7 @@ class ShareStream:
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 3
     protocol_version = 'HTTP/1.1'
 
     def log_message(self, *args):
@@ -938,7 +1042,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(15)
         self.disconnected = False
 
     def cancelled(self):
@@ -950,7 +1053,7 @@ class Handler(BaseHTTPRequestHandler):
         if entry is not None and (entry.cancelled(measure) if measure is not None else entry.cancelled()):
             self.cancel_reason = 'account_revoked'
             return True
-        if self.server.owner.stopping.is_set():
+        if self.owner.stopping.is_set():
             self.cancel_reason = 'service_stop'
             return True
         if getattr(self, 'disconnected', False):
@@ -1007,7 +1110,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.observation_holds_gate:
                 self.observation_pending.append(row)
             else:
-                self.server.owner.observer(row)
+                self.owner.observer(row)
         except Exception:
             pass  # Observation is not an input to cancellation or retry policy.
 
@@ -1040,15 +1143,15 @@ class Handler(BaseHTTPRequestHandler):
         pending, self.observation_pending = self.observation_pending, []
         for row in pending:
             try:
-                self.server.owner.observer(row)
+                self.owner.observer(row)
             except Exception:
                 pass
 
     def do_HEAD(self):
-        self.serve(head=True)
+        self.server.route(self, True)
 
     def do_GET(self):
-        self.serve(head=False)
+        self.server.route(self, False)
 
     def response_headers(self, status, start, end, size):
         self.send_response(status)
@@ -1065,7 +1168,7 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def serve(self, head=False):
-        owner = self.server.owner
+        owner = self.owner
         entry = owner.acquire(self.path, self.connection)
         if entry is None:
             self.send_error(404)
@@ -1288,7 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
         belongs only to the producer, and only while an upstream response lives.
         New HTTP ranges do not revoke earlier reads or masquerade as player seek.
         """
-        owner = self.server.owner
+        owner = self.owner
         if not owner.producer_slots.acquire(blocking=False):
             raise OSError('SHARE_READ_UNAVAILABLE')
         pipe = ByteQueue(owner.queue_bytes, microbatch=entry.diagnostic is not None
@@ -1447,7 +1550,7 @@ class Handler(BaseHTTPRequestHandler):
             timings[key] += max(0, int((time.monotonic() - began) * 1000000))
 
     def read_block(self, session, entry, start, end, failures, consume=None, retry_window=None, *, open_tail=False):
-        owner, data = self.server.owner, bytearray()
+        owner, data = self.owner, bytearray()
         if retry_window is not None and consume is None:
             raise ValueError('SHARE_DIAGNOSTIC_INVALID')  # Never accumulate an extended range in memory.
         accepted = 0

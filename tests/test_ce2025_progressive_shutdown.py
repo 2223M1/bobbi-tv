@@ -227,6 +227,8 @@ def test_close_exception_keeps_retryable_service_state(monkeypatch):
         monkeypatch.setattr(service.server,'server_close',fail)
         with pytest.raises(OSError):service.close()
         assert not getattr(service,'_closed',False) and service.stopping.is_set()
+        assert service.gateway.server is service.server and service.server.fileno() >= 0
         monkeypatch.setattr(service.server,'server_close',close)
         service.close();service.close()
         assert service._closed and not service.producers
+        assert service.gateway.server is None and service.server.fileno() == -1

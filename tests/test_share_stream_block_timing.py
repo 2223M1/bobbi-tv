@@ -112,6 +112,7 @@ def simulated(module, monkeypatch, diagnostic=None, size=130*MIB, delay=0,
         release=lambda *args: None, session=lambda selected=None, *, cancelled=None: nullcontext(Session()),
         observation=lambda selected: dict(http=1), observer=observer, report=lambda _: None)
     handler.server, handler.path, handler.connection = SimpleNamespace(owner=owner), '/secret', Connection()
+    handler.owner = handler.server.owner
     handler.headers = {}
     handler.cancelled, handler.response_headers = cancelled, lambda *args: None
     handler.send_error = lambda status: pytest.fail('Unexpected response {}'.format(status))
