@@ -30,13 +30,22 @@ def seek_value(ms):
                      'seconds': total % 60, 'milliseconds': millis}}
 
 
+def video_queue(kodi):
+    return kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)')
+
+
+def step_queue(forward, kodi, require):
+    require()
+    kodi.executebuiltin('PlayerControl(Next)' if forward else 'PlayerControl(Previous)')
+
+
 def step_chapter(action, player, kodi, require, seek_current, rows=()):
     """Seek once. Return a target only when verified from the current local file."""
     from bobbi_platform.osd_media import chapter_marks
     forward = action == 'chapter_next'
     verified = ()
     points = [at for at, _, _ in rows]
-    if not points and not kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)'):
+    if not points and not video_queue(kodi):
         duration = player.getTotalTime()
         points = chapter_marks(kodi.getInfoLabel('Player.Chapters'),
                                kodi.getInfoLabel('Player.ChapterCount'), duration)
@@ -49,8 +58,7 @@ def step_chapter(action, player, kodi, require, seek_current, rows=()):
                 points = verified or points
     if not points:
         # Retain stock queue navigation and unchaptered file handling.
-        require()
-        kodi.executebuiltin('PlayerControl(Next)' if forward else 'PlayerControl(Previous)')
+        step_queue(forward, kodi, require)
         return
     now = player.getTime() * 1000
     if forward:

@@ -377,6 +377,7 @@ def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monk
     e.manual('c', tv_data=dict(season=1, episode=12))
     e.move(600)
     view, calls = e.view, []
+    view.notify('Player.OnAVStart', 'xbmc')
     monkeypatch.setattr(e.session, 'change_episode', lambda request, step: calls.append(step))
     view.active.add('videoosd')
     seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
@@ -394,6 +395,24 @@ def test_back_and_reopen_survive_a_burst_of_previous_episode_taps(episodes, monk
     assert len(view.osd.events) <= 12
     view.osd.process()
     assert calls == [1]
+
+
+def test_unbound_toolbar_tap_cannot_cross_a_replacement_before_monitor_av(episodes, monkeypatch):
+    e = episodes
+    e.manual('c', tv_data=dict(season=1, episode=12))
+    e.move(600)
+    e.view.notify('Player.OnAVStart', 'xbmc')
+    e.view.active.add('videoosd')
+    seed = e.props[K.TRANSPORT_SCOPE] = e.props[K.NEXT_SCOPE]
+    e.manual('d', tv_data=dict(season=1, episode=11))
+    e.move(10)
+    calls = []
+    monkeypatch.setattr(e.session, 'change_episode', lambda request, step: calls.append((request, step)))
+    e.view.osd.notify('bobbi.osd', 'Other.BobbiRefresh')
+    e.view.notify('Other.BobbiTap.transport_next.' + seed)
+    assert not calls and e.props[K.TRANSPORT_SCOPE] == e.props[K.TAP_SCOPE] != seed
+    e.view.tap('transport_previous')
+    assert calls == [(e.session.current.request_id, -1)]
 
 
 @pytest.mark.parametrize('direction', [-1, 1])

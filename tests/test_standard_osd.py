@@ -1042,7 +1042,8 @@ def test_skip_intro_preference_is_checked_before_display_and_again_at_tap(pad):
 
 
 @pytest.mark.parametrize('event', ['Player.OnAVStart', 'Player.OnStop', 'reopen'])
-def test_onload_and_refresh_can_be_separated_by_an_owner_turn(pad, event):
+def test_onload_and_refresh_can_be_separated_by_an_owner_turn(pad, monkeypatch, event):
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId', lambda: 12901, raising=False)
     pad.active.add('videoosd')
     seed = pad.props[K.TRANSPORT_SCOPE] = pad.props[K.NEXT_SCOPE]
     if event == 'reopen':
@@ -1074,6 +1075,23 @@ def test_open_and_first_tap_delivered_with_av_start_are_not_lost(pad):
     target = dict(hours=0, minutes=3, seconds=20, milliseconds=0)
     assert pad.actions == [('Player.Seek', dict(playerid=1, value={'time': target}))]
     assert pad.props[K.NEXT_SCOPE] not in (previous, first)
+
+
+@pytest.mark.parametrize('action', ['transport_previous', 'transport_next'])
+@pytest.mark.parametrize('state', ['queue', 'nonseekable', 'covered', 'closing', 'movie_covered'])
+def test_transport_retains_native_queue_and_respects_the_visible_window(pad, monkeypatch, action, state):
+    cond = pad.osd.kodi.getCondVisibility
+    monkeypatch.setattr(pad.osd.kodi, 'getCondVisibility', lambda key:
+                        state != 'movie_covered' if key == 'Integer.IsGreater(Playlist.Length(video),1)' else cond(key))
+    top = 11144 if state.endswith('covered') else 12901
+    monkeypatch.setattr(pad.osd.gui, 'getCurrentWindowDialogId', lambda: top, raising=False)
+    pad.seekable = state != 'nonseekable'
+    pad.open()
+    if state == 'closing':
+        pad.active.clear()
+    pad.tap(action)
+    command = 'PlayerControl(Next)' if action.endswith('next') else 'PlayerControl(Previous)'
+    assert pad.actions == ([command] if state in ('queue', 'nonseekable') else [])
 
 
 @pytest.mark.parametrize('kind,number', [('audio', 1145), ('subtitle', 1144)])

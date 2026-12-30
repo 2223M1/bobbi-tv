@@ -18,7 +18,8 @@ from bobbi_platform.standard_session import PlaybackRequest
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
-from lib.services.osd_playback import can_seek, confirm_stop, numeric_target, play_pause, seek_value, step_chapter
+from lib.services.osd_playback import (can_seek, confirm_stop, numeric_target, play_pause, seek_value,
+                                       step_chapter, step_queue, video_queue)
 from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
 from lib.services.osd_signal import FIELDS as SIGNAL_FIELDS, ProcessInfo
 
@@ -116,10 +117,14 @@ class StockOSD:
         self.window.setProperty(Keys.STOCK, self.lease)
         self.window.setProperty(Keys.RESIDENT, 'true')
 
-    def _seed(self):
+    def _reserve_visit(self):
         self.next_scope = uuid4().hex
-        self.next_panel = uuid4().hex
+        self.next_playback = self.owner.session.generation, self.owner.av_generation
         self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+
+    def _seed(self):
+        self._reserve_visit()
+        self.next_panel = uuid4().hex
         self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
 
     def _clear(self, *keys):
@@ -465,8 +470,7 @@ class StockOSD:
         self.kodi.executebuiltin('Dialog.Close(1126,true)')
         if self.worker:
             return
-        self.next_scope = uuid4().hex
-        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+        self._reserve_visit()
         ticket = self.next_scope
         video = Video.observe(self.owner, self.rpc, self.generation)
 
@@ -519,10 +523,9 @@ class StockOSD:
         claimed = self.window.getProperty(Keys.TRANSPORT_SCOPE)
         if self.video and self.scope and self.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
             return  # The same onload was already bound by AVStart.
-        token = self.next_scope
+        token, playback = self.next_scope, self.next_playback
         self.episode_actions.clear()
-        self.next_scope = uuid4().hex
-        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+        self._reserve_visit()
         self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
         self.video, self.scope = None, ''
         try:
@@ -537,6 +540,10 @@ class StockOSD:
         if (not self._ours() or not self._visible('videoosd')
                 or self.window.getProperty(Keys.TRANSPORT_SCOPE) != claimed):
             return
+        if playback != (video.selection, video.av_generation):
+            # The player may change before Monitor pumps OnAVStart. The new
+            # file can receive fresh input, never taps queued for the old one.
+            token = uuid4().hex
         self.video, self.scope = video, token
         self.decision_scope, self.next_seek = '', None
         self.window.setProperty(Keys.TAP_SCOPE, token)
@@ -570,7 +577,7 @@ class StockOSD:
         self.window.setProperty(Keys.AUDIO_BADGE, badge)
 
     def _episode(self, data):
-        return episode_ref(data) and not self.kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)')
+        return episode_ref(data) and not video_queue(self.kodi)
 
     def _cancel_episode(self, *, closing=False):
         if self.changing:
@@ -590,7 +597,7 @@ class StockOSD:
                 and self.kodi.getCondVisibility('Window.IsActive(videoosd)'))
 
     def _change_episode(self, direction):
-        if self.changing or self.worker or not self._transport_active():
+        if self.changing or self.worker:
             return
         action = self.episode_actions.get(direction, 'retry')
         if action != 'retry':
@@ -755,7 +762,12 @@ class StockOSD:
         data = require()
         player_id = video.player_id
         if action in _TRANSPORT:
-            if self._episode(data):
+            if not self._transport_active():
+                return
+            if video_queue(self.kodi):
+                step_queue(_TRANSPORT[action] > 0, self.kodi, require)
+                return
+            if episode_ref(data):
                 self._change_episode(_TRANSPORT[action])
                 return
             action = 'chapter_next' if _TRANSPORT[action] > 0 else 'chapter_previous'
