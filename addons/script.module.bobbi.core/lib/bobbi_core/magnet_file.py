@@ -2,7 +2,7 @@
 from .cloud_mapping import task_root
 from .preparation import scope_path
 from .prepared_transport import resolve_address
-from .source_intent import select_release_file
+from .source_intent import next_pack_file, select_release_file
 from .torrent_selection import select_exact_file
 
 
@@ -37,7 +37,7 @@ def _files(provider, root, cancelled):
     return files
 
 
-def resolve_file(provider, destination, observation, media, catalog, qualifier, cancelled):
+def resolve_file(provider, destination, observation, media, catalog, qualifier, cancelled, *, capture=None, expected=None):
     root = task_root(provider, destination, observation)
     files = _files(provider, root, cancelled)
     # These ordinals are private to one in-memory search. They never leave
@@ -48,6 +48,11 @@ def resolve_file(provider, destination, observation, media, catalog, qualifier, 
     metadata = dict(hash=source, title=root['name'], file_stats=stats)
     chosen = select_release_file(media, metadata, select_exact_file, catalog)
     item = files[chosen['id']]
+    def identities(rows):
+        return {(f['file_id'], f['path'], f['bytes']) for f in rows}
+    members = identities(files)
+    if expected and (members != expected['members'] or item['file_id'] != expected['next_id']):
+        raise ValueError('MAGNET_SUCCESSOR_CHANGED')
     if media['kind'] == 'movie':
         from .movie_identity import year_status
         from .movie_years import accepted_years
@@ -63,9 +68,32 @@ def resolve_file(provider, destination, observation, media, catalog, qualifier, 
     fresh = task_root(provider, destination, rows[0])
     if fresh['path'] != root['path'] or fresh['directory'] != root['directory']:
         raise ValueError('MAGNET_ROOT_CHANGED')
-    def identities(rows):
-        return {(f['file_id'], f['path'], f['bytes']) for f in rows}
     # A newly added competing cut invalidates an earlier unique selection.
-    if identities(_files(provider, fresh, cancelled)) != identities(files) or cancelled():
+    if identities(_files(provider, fresh, cancelled)) != members or cancelled():
         raise ValueError('MAGNET_FILE_CHANGED')
+    if capture is not None and root['directory'] and media['kind'] == 'tv':
+        # One in-memory pack on the account lease. No URL, provider session
+        # or temporary search ordinal is stored in history or sent to a plugin.
+        from .metadata_cache import LIMIT
+        if sum(len(f['path'].encode()) + len(f['file_id'].encode()) for f in files) <= LIMIT:
+            capture.update(metadata=metadata, catalog=catalog, observation=observation, members=members,
+                           ids=tuple(f['file_id'] for f in files))
     return dict(path=resolve_address(provider, item, qualifier), bytes=item['bytes'], filename=item['name'])
+
+
+def successor(pack, media, destination, request, provider_factory, qualifier, cancelled, *, final):
+    from contextlib import closing
+    candidate = next_pack_file(media, pack['metadata'], select_exact_file, pack['catalog'])
+    if not candidate or cancelled():
+        return None
+    target, item = candidate
+    result = dict(season=target['season'], episode=target['episode'], filename=item['path'].split('/')[-1],
+                  size=item['length'], info_hash=pack['metadata']['hash'], request_id=request)
+    if final:
+        provider = provider_factory()
+        with closing(provider.session):
+            expected = dict(members=pack['members'], next_id=pack['ids'][item['id']])
+            file = resolve_file(provider, destination, pack['observation'], target, pack['catalog'],
+                                qualifier, cancelled, expected=expected)
+        result['url'] = file['path']
+    return result

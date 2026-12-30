@@ -281,6 +281,25 @@ def select_release_file(media, metadata, selector, catalog):
     return _Source(media, metadata, source, selector, catalog).prove(media).file
 
 
+def next_pack_file(media, metadata, selector, catalog):
+    """A cloud-only pack may advance to its proved adjacent member, never skip a gap."""
+    from .episode_sequence import following
+    from .pack_selection import same_release_directory
+    source = _Source(media, metadata, metadata['hash'], selector, catalog)
+    current = source.prove(media)
+    order = following(media['season'], media['episode'], current.work)
+    if not order:
+        return None
+    season, episode = order[0]
+    candidate = dict(media, season=season, episode=episode)
+    successor = source.prove(candidate)
+    first, second = current.file, successor.file
+    if (first['id'] == second['id'] or not same_release_directory(first['path'], second['path'])
+            or current.family != successor.family or specifications(first['path']) != specifications(second['path'])):
+        return None
+    return candidate, second
+
+
 def _compatible(media, current, candidate, following, catalog, adjacent):
     first, original, _ = current
     item, release, _ = following

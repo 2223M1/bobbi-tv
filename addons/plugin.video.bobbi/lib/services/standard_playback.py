@@ -319,6 +319,18 @@ def next_data(current, cancelled, *, session=None, host=None):
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
     same_pack = current.get('_continuation_same_pack') is True
+    if current.get('resolved_backend') == 'cloud_magnet_115':
+        from lib.utils.player.direct_continuity import episode_data
+        from lib.utils.player.continuity import specials_visible
+        resolver = getattr(getattr(host, 'preparation', None), 'next_magnet', None)
+        target = resolver(current, uuid4().hex, cancelled) if resolver else None
+        if not target or cancelled() or (target['season'] == 0 and not specials_visible()):
+            return None
+        data = episode_data(current, target.pop('season'), target.pop('episode'))
+        data.update(target, transient_url=True, source_title=current['source_title'],
+                    direct_playback_handoff=True, resolved_backend='cloud_magnet_115',
+                    _next_recheck=not current.get('_continuation_final'))
+        return data
     if isinstance(current.get('_owned_next'), dict):
         if same_pack:
             return None
@@ -694,6 +706,8 @@ class StandardPlayback:
             self._subtitles()
             body = deepcopy(body)
             row = self.session.current
+            if body['data'].get('resolved_backend') == 'cloud_magnet_115':
+                return {'accepted': False}  # Only the resident may mark this transport.
             if (row and row.get('torrent_selection') and row.get('offline_115')
                     and '_torrent' not in body['data']):
                 # A magnet resolved entirely by 115 has no local BT file ID.
@@ -702,6 +716,7 @@ class StandardPlayback:
                 if (not claim or body['request_id'] != row['request_id']
                         or not claim(row, body['data'])):
                     return {'accepted': False}
+                body['data']['resolved_backend'] = 'cloud_magnet_115'
             elif row and row.get('torrent_selection'):
                 from bobbi_core.playback_request import torrent_file_identity
                 from bobbi_core.torrent_subtitles import checked_context
@@ -945,6 +960,9 @@ class StandardPlayback:
                     streams.revoke(request)
                 return
             self.clear_subtitle_state()
+            if (data.get('resolved_backend') == 'cloud_magnet_115'
+                    and not self.host.preparation.claim_next_magnet(self.session.current, data)):
+                return
             self.session.select_successor(data)
             self.prepared_request = request  # Carry the same account/Host binding to its child.
             receipt = self.session.register(request, data, expected_av=self.av_generation + 1)

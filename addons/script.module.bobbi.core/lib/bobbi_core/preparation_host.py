@@ -260,6 +260,19 @@ class PreparationHost:
         return bool(lease and lease.valid() and lease.magnet and lease.magnet.claim(row, data)
                     and lease.valid() and not self.stop.is_set())
 
+    def next_magnet(self, current, request, cancelled):
+        lease = self._playback_lease(current['_account'])
+        if not lease or not lease.magnet:
+            return None
+        stopped = lambda: self.stop.is_set() or cancelled() or not lease.valid()
+        return lease.magnet.next_file(current, request, lease.playback_subtitles, stopped)
+
+    def claim_next_magnet(self, parent, data):
+        lease = self._playback_lease(data['_account'])
+        return bool(lease and lease.valid() and lease.magnet and parent['account'] == lease.scope
+                    and parent['state'] == 'continued' and not parent['cancel'].is_set()
+                    and lease.magnet.claim_next(parent['data'], data) and lease.valid())
+
     def playback_subtitle(self, scope, key, deadline, cancelled):
         """Resident subtitle worker only. No URL or path comes from the caller."""
         from .runtime_paths import ProfilePath
@@ -1094,6 +1107,7 @@ class Session:
 
     def close(self):
         self.lease.revoked.set()
+        self.lease.magnet = None
         # ExitStack drains provider IO before SQLite closes. No completion,
         # subtitle activation, index publication or cloud retry runs here.
         self.resources.close()

@@ -65,6 +65,8 @@ def cold(scene):
     bridge = PreparationHost.__new__(PreparationHost)
     bridge.stop, bridge.lock, bridge.state, bridge.lease = Event(), Lock(), 'RUNNING', service.lease
     host.preparation.claim_magnet = bridge.claim_magnet
+    host.preparation.next_magnet = bridge.next_magnet
+    host.preparation.claim_next_magnet = bridge.claim_next_magnet
     scene.player.subtitle_worker = None
     service.torrent_session = None
     return state
@@ -580,3 +582,87 @@ def test_only_a_fresh_manual_click_can_reopen_an_explicitly_removed_transfer(sce
     assert cold.sent == ([(MAGNET, DEST)] if case == 'new' else [])
     old = queue.status('7' * 32)
     assert old['state'] == 'suppressed' and old['dedup_key'].startswith('removed:') == (case == 'new')
+
+
+@pytest.mark.parametrize('case', ['continue', 'no_prefetch', 'policy_off', 'manual_stop', 'early_end',
+                                  'gone', 'swapped', 'changed_edition', 'gap', 'lost_account'])
+def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_directory(
+        scene, picker, cold, monkeypatch, case):
+    from bobbi_platform import kodi
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                              selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    service, player = scene.service, scene.player
+    actor = player.session
+    closed = []
+    def factory():
+        return SimpleNamespace(**dict(vars(cold.provider), session=SimpleNamespace(close=lambda: closed.append(True))))
+    service.lease.playback_subtitles = SimpleNamespace(provider_factory=factory, qualifier=cold.qualifier)
+    if case == 'changed_edition':
+        name = 'Series S01E02 [Other].mkv'
+        cold.files[1].update(name=name, path=DEST + '/Series/' + name)
+    if case == 'gap':
+        cold.files.pop(1)
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    for _ in range(2):
+        step = service.magnet.take()
+        service._complete('magnet', step, service.magnet.perform(step))
+    result = scene.client.magnet(intent, status=True)
+    assert result['state'] == 'ready' and 'pack' not in result
+    data = dict(scene.media, url=result['path'], size=result['bytes'], filename=result['filename'], transient_url=True)
+    data.pop('is_torrent')
+    assert player.dispatch(dict(operation='register', data=data, request_id=RID))['accepted']
+    monkeypatch.setattr(kodi, 'standard_handoff', picker.module.standard_handoff)
+    player.player = SimpleNamespace(isPlaying=lambda: False)
+    player.av_generation = 0
+    actor.next_loader, actor.open_next, actor.clock = player.next_with_subtitle, player.open_next, cold.clock
+    actor.next_policy = lambda prefetch: (case != 'no_prefetch' if prefetch else case != 'policy_off')
+    def tick(playing):
+        actor.tick(playing)
+        if actor.worker:
+            actor.worker.join(2)
+            assert not actor.worker.is_alive()
+            actor.tick(playing)
+    def playing():
+        row = actor.current
+        row['av_reported'] = True
+        assert actor.observe(row['request_id'], row['data']['url'], 1955, 2000)
+        tick(True)
+        return row
+    def end(row):
+        request = row['request_id']
+        assert actor.observe(request, row['data']['url'], 1999, 2000)
+        assert actor.terminal(request, 'ENDED')
+        cold.clock.now += 1
+        tick(False)
+    row = playing()
+    assert not cold.sent and not closed and not picker.opened
+    if case in ('changed_edition', 'gap'):
+        assert not row['next_data']
+    else:
+        assert row['next_data'] and row['next_data']['tv_data']['episode'] == 2
+        assert row['next_data']['_next_recheck'] and 'url' not in row['next_data']
+    if case == 'gone':
+        cold.jobs.clear()
+    if case == 'swapped':
+        cold.files[1]['file_id'] = 'replacement'
+    if case == 'lost_account':
+        service.lease.revoked.set()
+    if case in ('manual_stop', 'early_end'):
+        assert not actor.terminal(RID, 'STOPPED' if case == 'manual_stop' else 'ENDED')
+        tick(False)
+    else:
+        end(row)
+    if case in ('continue', 'no_prefetch'):
+        assert len(picker.opened) == 1 and picker.opened[-1][1].endswith('/fixture/2')
+        child = playing()
+        assert child['data']['tv_data']['episode'] == 2 and '_torrent' not in child['data']
+        assert child['next_data']['tv_data']['episode'] == 3
+        end(child)
+        assert len(picker.opened) == 2 and picker.opened[-1][1].endswith('/fixture/3')
+        assert len(closed) == 2
+    else:
+        assert not picker.opened
+    assert not cold.sent and not service.queue.due()

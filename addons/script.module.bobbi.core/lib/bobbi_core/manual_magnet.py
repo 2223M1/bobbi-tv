@@ -1,5 +1,6 @@
 """One picker-owned cloud lookup. Only the transfer can outlive the picker."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 import re
 from threading import Lock
@@ -58,6 +59,7 @@ class ManualMagnet:
         self.lookup_end = 0
         self.submittable = False
         self._lock, self._grant = Lock(), None
+        self._pack = self._next = None
 
     def claim(self, row, data):
         """The resident consumes the exact result once, without a provider call."""
@@ -66,7 +68,7 @@ class ManualMagnet:
             grant = self._grant
             if not grant:
                 return False
-            intent, result, expires = grant
+            intent, result, expires, pack = grant
             if (self.clock() >= expires or not authorize(row, intent, status=True)
                     or row['cancel'].is_set() or data.get('request_id') != intent['request_id']
                     or data.get('_account') != row['account'] or data.get('selection_policy') != 'exact'
@@ -82,6 +84,42 @@ class ManualMagnet:
             except (KeyError, TypeError, ValueError):
                 return False
             self._grant = None
+            self._pack = (self._identity(data), pack) if pack else None
+            return True
+
+    @staticmethod
+    def _identity(data):
+        from .preparation_client import source_media
+        return (data['request_id'], data['info_hash'], source_media(data), data['filename'], data['size'],
+                sha256(data['url'].encode()).digest())
+
+    def next_file(self, current, request, subtitles, cancelled):
+        from .magnet_file import successor
+        with self._lock:
+            anchor = self._pack
+        if not anchor or anchor[0] != self._identity(current) or cancelled():
+            return None
+        identity, pack = anchor
+        final = current.get('_continuation_final') is True
+        result = successor(pack, identity[2], self.queue.destination, request, subtitles.provider_factory,
+                           subtitles.qualifier, cancelled, final=final)
+        if not result or cancelled():
+            return None
+        with self._lock:
+            if self._pack is not anchor:
+                return None
+            if final:
+                media = dict(identity[2], season=result['season'], episode=result['episode'])
+                self._next = (request, result['info_hash'], media, result['filename'], result['size'],
+                              sha256(result['url'].encode()).digest())
+            return result
+
+    def claim_next(self, current, data):
+        with self._lock:
+            if (not self._pack or self._pack[0] != self._identity(current)
+                    or not self._next or self._next != self._identity(data)):
+                return False
+            self._pack, self._next = (self._next, self._pack[1]), None
             return True
 
     def _transfer(self):
@@ -93,6 +131,9 @@ class ManualMagnet:
         return row
 
     def retire(self, source):
+        with self._lock:
+            if self._pack and self._pack[0][1] == source:
+                self._pack = self._next = None
         if self.intent and self.intent['source_info_hash'] == source:
             with self._lock:
                 self._grant = None
@@ -111,6 +152,7 @@ class ManualMagnet:
                 return dict(state='unavailable')
             with self._lock:
                 self._grant = None
+                self._pack = self._next = None
             self.intent = deepcopy(body)
             self.observation = None
             self.reply = dict(state='pending')
@@ -175,10 +217,12 @@ class ManualMagnet:
         if observation:
             media = body['media']
             catalog = self.catalog.lookup(media)
-            result = resolve_file(provider, destination, observation, media, catalog, self.worker.qualifier, cancelled)
+            pack = {}
+            result = resolve_file(provider, destination, observation, media, catalog, self.worker.qualifier,
+                                  cancelled, capture=pack)
             if cancelled() or not self.current(body) or provider.account_scope() != self.queue.account:
                 return dict(state='unavailable')
-            return dict(state='ready', **result)
+            return dict(state='ready', pack=pack, **result)
         rows = [r for r in provider.offline_tasks(destination) if r['info_hash'] == source]
         if not rows and may_submit and self.clock() < self.lookup_end:
             capacity = provider.space('/115open')
@@ -221,5 +265,6 @@ class ManualMagnet:
         elif result['state'] == 'ready':
             self.expires = min(self.expires, self.clock() + 10)
             with self._lock:
-                self._grant = (body, result, self.expires)
+                pack = result.pop('pack')
+                self._grant = (body, result, self.expires, pack)
         self.reply = result

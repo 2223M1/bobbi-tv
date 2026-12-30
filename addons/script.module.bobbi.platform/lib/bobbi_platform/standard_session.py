@@ -645,7 +645,7 @@ class StandardSession:
         if row['data'].get('_pan_file'):
             row['data']['_file_history_sequence'] = row['data'].get('_file_history_sequence', 0) + 1
         data = deepcopy(row['data'])
-        if row.get('offline_115') and data.get('transient_url') and '_torrent' not in data:
+        if data.get('resolved_backend') == 'cloud_magnet_115':
             # Reopen the work in the picker. CD2 addresses can contain credentials.
             data.pop('url', None)
         if 'torrent_origin' in row:
