@@ -7,6 +7,7 @@ import time
 
 from bobbi_platform.standard_session import StandardSession
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
+from bobbi_core.next_episode_summary import episode_ref
 
 
 class HistoryWriter:
@@ -781,8 +782,11 @@ class StandardPlayback:
         result = self.session.register(request, data)
         if result['accepted']:
             pending, row.preparation.pending_history = row.preparation.pending_history, ()
+            choices, row.tracks.replacement = row.tracks.replacement, None
             self._bind_prepared(row)
             if row.preparation.binding and row.rolling_episode and '_episode_bookmark' in body['data']:
+                if choices and choices[0] == episode_ref(row.data):
+                    row.tracks.precise = choices[1]
                 row.clock.expected_av = self.av_generation + 1
                 self._resume_selected(row, result, resume, pending)
             if data.get('_pan_file') is True and data.get('_file_history'):
@@ -837,6 +841,13 @@ class StandardPlayback:
             row = self.session.current
             row.preparation.pending_history = self.history.pending_episode({'_account': row.account})
         if replacing and selected:
+            # Preserve confirmed choices only across an explicit switch of the
+            # active episode. A new file must match its own fresh receipt.
+            if prior.preparation.binding and prior.tracks.precise:
+                episode = episode_ref(prior.data)
+                if episode:
+                    self.session.current.tracks.replacement = episode, prior.tracks.precise
+                    prior.tracks.precise = {}
             # Kodi can Stat the old URL synchronously while it handles Stop.
             # Close its listener here, before that call can block the owner
             # tick which normally reaps the retired gate.

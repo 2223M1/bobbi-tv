@@ -37,11 +37,16 @@ def chain(tracks, product, monkeypatch):
     p.osd.rpc = rpc
     monkeypatch.setattr(kodi, 'rpc', rpc)
 
-    def play(number, *, audio=0, subtitle=0, visible=True, fresh=False, cut='b', **changes):
+    def play(number, *, audio=0, subtitle=0, visible=True, fresh=False, replace=False, cut='b', **changes):
         p.audio, p.sub, p.visible = audio, subtitle, visible
         p.actions.clear()
         data = dict(episode(number, cut=cut), _account=product.account.copy(), request_id=uuid4().hex, **changes)
-        if fresh:
+        if replace:
+            data.update(autoplay=False, playnext_context=False, _episode_bookmark=None)
+            actor.dispatch(dict(operation='select', account=product.account, request_id=data['request_id'],
+                                replace_request=p.row.request_id))
+            handoff(product, data)
+        elif fresh:
             actor.session.select(data['request_id'], product.account)
             handoff(product, data)
         else:
@@ -71,6 +76,31 @@ def chain(tracks, product, monkeypatch):
     play(12, fresh=True)
     assert (p.audio, p.sub, p.visible) == (0, 1, True)
     return p
+
+
+@pytest.mark.parametrize('change', ['url', 'off', 'episode', 'account', 'epoch', 'fresh', 'qualification'])
+def test_selecting_original_edition_after_a_direct_source_change(chain, product, change):
+    p = chain
+    p.choose('audio', '1')
+    p.choose('subtitle', 'toggle' if change == 'off' else '0')
+    p.play(13 if change == 'episode' else 12, cut='c', replace=True,
+           prepared_resource_id='a' * 64, _resume_offset_seconds=2)
+    assert (p.audio, p.sub, p.visible) == (0, 1, True)
+    if change == 'account':
+        product.account['account_id'] = '115:' + 'e' * 64
+    elif change == 'epoch':
+        product.account['epoch'] += 1
+    elif change == 'qualification':
+        p.qualification = 'e' * 64
+    p.play(12, fresh=change == 'fresh', replace=change != 'fresh', _resume_offset_seconds=39,
+           url='http://127.0.0.1:24002/play/rotated')
+    assert p.row.tracks.replacement is None
+    if change in ('url', 'off'):
+        assert p.audio == 1 and p.visible == (change != 'off')
+        if p.visible:
+            assert p.sub == 0
+    else:
+        assert p.audio == 0 and p.visible and p.sub == 1
 
 
 @pytest.mark.parametrize('hidden', [False, True])

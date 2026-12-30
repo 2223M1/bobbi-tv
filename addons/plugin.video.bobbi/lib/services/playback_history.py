@@ -116,7 +116,7 @@ def _episode_key(row):
 
 
 def _remember(row, episode, kind, key):
-    # Only the verified successor inherits this bounded, in-memory selection.
+    # A verified handoff can retain these keys without persisting any stream indices.
     recent = row.tracks.precise
     recent[episode] = recent.pop(episode, {})
     recent[episode][kind] = key

@@ -254,6 +254,7 @@ class _Tracks:
     opening: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
     precise: dict = field(default_factory=dict)
+    replacement: tuple[str, dict] | None = None
     manual_audio: bool = False
     manual_subtitle: bool = False
 
@@ -516,6 +517,7 @@ class StandardSession:
         if row:
             self.cancel_change()
             row.preparation.pending_history = ()
+            row.tracks.replacement = None
             row.recovery.episode = None
             if reason != 'UNCONFIRMED_START':
                 row.recovery.picker = None
