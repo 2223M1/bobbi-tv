@@ -114,12 +114,20 @@ class PreparedProtection:
         db, now = self.ledger.db, self.ledger.now()
         with self.ledger.transaction():
             rows = db.execute('SELECT * FROM prepared_playback_protection').fetchall()
-            if not idle and not any(
-                    row['request'] == snapshot['request_id'] and row['resource'] == snapshot['resource_id']
-                    and json.loads(row['payload'])['url_sha256'] == snapshot['url_sha256'] for row in rows):
-                return  # External or unverified playback cannot release another request's lease.
+            current = None
+            if not idle:
+                current = next((row for row in rows if row['request'] == snapshot['request_id']
+                                and row['resource'] == snapshot['resource_id']), None)
+                if current is None:
+                    return
+                binding = json.loads(current['payload'])
+                if binding['url_sha256'] != snapshot['url_sha256']:
+                    return
+                if current['startup_until'] > now and not binding.get('observed'):
+                    db.execute('UPDATE prepared_playback_protection SET payload=? WHERE request=?',
+                               (encode(dict(binding, observed=True)), current['request']))
             for row in rows:
-                if not idle and row['request'] == snapshot['request_id']:
+                if row is current:
                     lease = db.execute('SELECT purpose,expires FROM leases WHERE resource=? AND owner=?',
                                        (row['resource'], self.owner(row['request']))).fetchone()
                     # The 90s durable lease remains protected between 5s Kodi
@@ -129,7 +137,12 @@ class PreparedProtection:
                         db.execute('INSERT INTO leases VALUES(?,?,?,?) ON CONFLICT(resource,owner) '
                                    'DO UPDATE SET purpose=excluded.purpose,expires=excluded.expires',
                                    (row['resource'], self.owner(row['request']), 'playback', now + 90))
-                elif row['startup_until'] <= now:
+                # A replay can cover a previous observation of the same file
+                # through its full startup window. Keep every pending request.
+                elif row['startup_until'] <= now or (
+                        current and row['resource'] == current['resource']
+                        and row['startup_until'] <= current['startup_until']
+                        and json.loads(row['payload']).get('observed') is True):
                     db.execute('DELETE FROM leases WHERE resource=? AND owner=?',
                                (row['resource'], self.owner(row['request'])))
                     db.execute('DELETE FROM prepared_playback_protection WHERE request=?', (row['request'],))
