@@ -13,6 +13,31 @@ from test_ce_install_recovery import installed
 from test_ce_general_installer import signing
 
 
+@pytest.mark.parametrize('outcome', ['kept', 'declined', 'exit', 'unchanged'])
+def test_rollback_result_never_covers_kodis_keep_prompt(monkeypatch, outcome):
+    events = []
+    host = ui.KodiHost.__new__(ui.KodiHost)
+    host.monitor = SimpleNamespace(abortRequested=lambda: outcome == 'exit' and bool(events))
+    host.xbmc = SimpleNamespace(Player=lambda: SimpleNamespace(isPlaying=lambda: False))
+    host.locale = lambda: 'resource.language.en_gb'
+    host.close = lambda: None
+    host.details = lambda _: None
+    host.restore_stock_font = lambda: events.append('font')
+    host.skin = lambda: 'skin.estuary'
+
+    def choose(target, current):
+        assert current() and target == 'skin.bobbi.cinema'
+        events.append('native')
+        return outcome == 'kept'
+
+    host.wait_for_skin = choose
+    monkeypatch.setattr(ui.kodi, 'rpc', lambda *a: True)
+    host.restore('skin.estuary' if outcome == 'unchanged' else 'skin.bobbi.cinema', [])
+    ui._restored(host, SimpleNamespace(ok=lambda *a: events.append('result')))
+    assert events == {'kept': ['native', 'result'], 'declined': ['native', 'font', 'result'],
+                      'exit': ['native'], 'unchanged': ['result']}[outcome]
+
+
 @pytest.mark.parametrize('choice', ['exit', 'retry_exit', 'rollback'])
 def test_real_main_keeps_recovery_choices_reachable(installed, monkeypatch, choice):
     actor = installed

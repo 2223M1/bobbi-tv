@@ -17,6 +17,17 @@ SOURCE = ADDONS/'script.module.bobbi.platform/resources/skins/Default/1080i/sour
 LEFT, TOP, RIGHT, BOTTOM = 80, 60, 1840, 1020
 
 
+def test_addon_action_list_reserves_the_opaque_white_pill_for_focus():
+    panel = ET.parse(SKIN/'DialogAddonInfo.xml')
+    controls = panel.findall(".//control[@id='9000']/control")
+    assert {c.get('id') for c in controls} == {'6', '7', '8', '9', '10', '11', '12', '13', '14'}
+    assert all(c.findtext('include') == 'AddonInfoAction' and c.findtext('label') for c in controls)
+    style = ET.parse(SKIN/'Includes_Dialogs.xml').find("include[@name='AddonInfoAction']")
+    assert style.find('texturenofocus').get('colordiffuse') == '1CFFFFFF'
+    assert style.findtext('textcolor') == 'FFF5F5F7' and style.findtext('focusedcolor') == 'FF1D1D1F'
+    assert style.findtext('texturefocus') == style.findtext('texturenofocus')
+
+
 def control(root, control_id):
     item = root.find(f".//control[@id='{control_id}']")
     assert item is not None, control_id

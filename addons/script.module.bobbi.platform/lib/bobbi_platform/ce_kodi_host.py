@@ -35,6 +35,7 @@ def check_host_crypto():
 
 class KodiHost:
     install_profile = None
+    _restored_skin = None
 
     def __init__(self, dialog=None, *, unattended=False):
         import xbmc
@@ -544,8 +545,25 @@ class KodiHost:
         if skin and skin != self.skin():
             self._require_profile()
             kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': skin})
+            self._restored_skin = skin
         if 'plugin.video.bobbi' in enabled:
             self.ensure_running()
+
+    def finish_skin_restore(self):
+        """Wait outside the install lock. Kodi owns the viewer's Keep Skin decision."""
+        target, self._restored_skin = self._restored_skin, None
+        if not target:
+            return True
+
+        def current():
+            return not self.monitor.abortRequested() and self._profile_current() and not self.xbmc.Player().isPlaying()
+
+        kept = self.wait_for_skin(target, current=current)
+        if not current():
+            return False
+        if not kept and self.skin() == 'skin.estuary':
+            self.restore_stock_font()
+        return True
 
     def close(self):
         lease = getattr(self, '_runtime_lease', None)

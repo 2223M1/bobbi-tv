@@ -497,6 +497,12 @@ def _switch_skin(host, state, expected, *, sound_profile=None):
                 pass  # Optional navigation sounds cannot fail the skin change.
 
 
+def _restored(host, dialog):
+    """Never cover Kodi's Keep Skin prompt with the result of a committed rollback."""
+    if host.finish_skin_restore():
+        dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
+
+
 def _remove_interactive(installer, host, dialog, state):
     from .ce_removal import remove
     binding = _StartProfileBinding()
@@ -671,11 +677,13 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                     tr('track_preview_confirm_body', host=host))):
                 selected_track(installer.preferences, TRACKS[selected])
             return
+        if choice in (2, 6) and cinema:
+            host.install_profile = cinema
         if choice == 6:
             stage = 'rollback'
             from .ce_recovery import show
             if show(installer, host, dialog):
-                dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
+                _restored(host, dialog)
             return
         if choice == 5:
             stage = 'storage'
@@ -732,7 +740,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                     tr('rollback_confirm_title', host=host), tr('rollback_confirm_body', host=host),
                     *button_labels(host, 'restore')):
                 installer.rollback()
-                dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
+                _restored(host, dialog)
             return
         elif choice == 3:
             if active:

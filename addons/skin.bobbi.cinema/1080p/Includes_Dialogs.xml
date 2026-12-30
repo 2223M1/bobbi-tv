@@ -146,6 +146,16 @@
     </definition>
   </include>
 
+  <!-- Native buttons and the update switch share the same resting tint. -->
+  <include name="AddonInfoAction">
+    <width>780</width><height>66</height>
+    <font>Label28</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
+    <disabledcolor>text_disabled</disabledcolor>
+    <textoffsetx>36</textoffsetx><align>left</align><aligny>center</aligny>
+    <texturefocus border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
+    <texturenofocus colordiffuse="1CFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>
+  </include>
+
   <!-- footer capsule button inside modal dialogs -->
   <include name="DialogButton">
     <param name="id" />
