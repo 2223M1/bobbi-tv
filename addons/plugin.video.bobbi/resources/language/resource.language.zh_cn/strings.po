@@ -6896,8 +6896,8 @@ msgid "Use The Subtitle DB as a fallback for Chinese subtitles"
 msgstr "用 The Subtitle DB 补查中文字幕"
 
 msgctxt "#92086"
-msgid "When integrated OpenSubtitles is enabled and finds no usable subtitle, search The Subtitle DB by public TMDb ID, season, episode and language. No filename or file hash is sent."
-msgstr "内置 OpenSubtitles 开启且未找到可用字幕时，用公开的 TMDb 编号、季集和语言向 The Subtitle DB 查询。不发送文件名或文件哈希。"
+msgid "When integrated OpenSubtitles is enabled, use The Subtitle DB if the IMDb ID is missing or no usable subtitle was found. Only the public TMDb ID, season, episode and language are sent."
+msgstr "开启内置 OpenSubtitles 后，缺少 IMDb 编号或未找到可用字幕时，向 The Subtitle DB 查询。只发送公开的 TMDb 编号、季集和语言。"
 
 msgctxt "#92087"
 msgid "Try one alternative if a source fails"

@@ -118,10 +118,41 @@ def test_tmdb_only_fallback_needs_neither_imdb_nor_personal_credentials(third, m
     path_on_disk = Path(p.kodi(item)['file'])
     assert path_on_disk.name.endswith('.zh.srt') and path_on_disk.read_bytes() == RAW
     assert p.requests[-2:] == [TSDB + 'v1/by-tmdb/' + path + '?lang=zh,ze,zt', TSDB_FILE]
-    assert len(p.requests) == 2 + (missing in ('external', 'outage'))
+    assert len(p.requests) == 2  # Do not spend the manual search budget converting IDs first.
     assert all(value not in json.dumps([item, p.logs, p.requests[-2:]])
                for value in (PROJECT, 'private-filename', 'private-cookie', 'A' * 32))
     assert TSDB not in json.dumps([item, p.logs])
+
+
+@pytest.mark.parametrize('known', ['supplied', 'cached', 'bridge'])
+def test_known_imdb_id_prefers_opensubtitles_and_unknown_id_keeps_the_bridge_as_backup(third, known):
+    p = third
+    p.provider.token_file.unlink()
+    hint = None
+    if known == 'supplied':
+        p.data['imdb'] = 'tt1234567'
+    elif known == 'cached':
+        hint = 'tt1234567'
+    else:
+        p.external['imdb_id'] = 'tt1234567'
+        p.tsdb['subtitles']['items'] = []
+    result = find_chinese(p.provider, p.data, p.end, p.cancelled, root=p.root, clock=p.clock, imdb_hint=hint)
+    assert result['origin'] == 'opensubtitles'
+    assert p.requests[-2:] == [INDEX + 'movie/tt1234567.json', FILE + '10']
+    if known == 'bridge':
+        assert p.requests[0].startswith(TSDB) and p.requests[1].startswith(TMDB)
+    else:
+        assert len(p.requests) == 2
+
+
+@pytest.mark.parametrize('stage', ['subtitledb_index', 'subtitledb_file'])
+def test_manual_cancellation_stops_the_whole_chain(third, stage):
+    p = third
+    p.settings['subtitle_automation'] = False
+    p.after = lambda mode: setattr(p, 'active', mode != stage)
+    with pytest.raises(subs.LookupStopped, match='CANCELLED_OR_DEADLINE'):
+        find_chinese(p.provider, p.data, p.end, p.cancelled, root=p.root, clock=p.clock)
+    assert not p.root.exists() and not any(url.startswith((TMDB, INDEX)) for url in p.requests)
 
 
 @pytest.mark.parametrize('fault', ['tmdb', 'imdb', 'year', 'kind', 'edition', 'forced', 'language', 'episode',

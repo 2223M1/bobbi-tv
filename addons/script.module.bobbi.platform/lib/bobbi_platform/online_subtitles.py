@@ -11,9 +11,10 @@ _FALLBACK = frozenset({
     'ASSRT_HTTP_509', 'ASSRT_HTTP_500', 'ASSRT_HTTP_502', 'ASSRT_HTTP_503', 'ASSRT_HTTP_504',
     'ASSRT_API_30002',
 })
-_TMDB_FALLBACK = frozenset({
+_PUBLIC_FALLBACK = frozenset({
     'NO_MATCHED_CHINESE_TEXT', 'MATCHED_SUBTITLE_UNAVAILABLE', 'TMDB_RATE_LIMIT', 'TMDB_ID_UNAVAILABLE',
     'OPENSUBTITLES_RATE_LIMIT', 'OPENSUBTITLES_UNAVAILABLE',
+    'SUBTITLEDB_RATE_LIMIT', 'SUBTITLEDB_UNAVAILABLE',
 })
 
 
@@ -66,13 +67,14 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
         stats = getattr(provider, 'traversal', None)
         if not isinstance(stats, dict):
             stats = {}
+        # A trusted cached or supplied IMDb ID keeps the existing fast path.
+        # Otherwise use TMDb directly before spending a request converting IDs.
+        number = context.get('tmdb')
+        sources = ['opensubtitles']
+        if type(number) is int and 0 < number < 10**9 and _enabled(settings, automatic, 'subtitledb'):
+            sources.insert(0 if not imdb else 1, 'subtitledb')
         failure = first
-        for name in ('opensubtitles', 'subtitledb'):
-            if name == 'subtitledb':
-                number = context.get('tmdb')
-                if (type(number) is not int or not 0 < number < 10**9
-                        or not _enabled(settings, automatic, name)):
-                    break
+        for name in sources:
 
             def stopped(source=name):
                 return cancelled() or current() is not True or not _enabled(settings, automatic, source)
@@ -85,7 +87,7 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
                 return result
             except LookupStopped as last:
                 stats[name + '_result'] = public_failure_reason(last)
-                if name == 'opensubtitles' and str(last) not in _TMDB_FALLBACK:
+                if str(last) not in _PUBLIC_FALLBACK:
                     raise
                 # A service without a match cannot erase an earlier outage.
                 if str(last) != 'NO_MATCHED_CHINESE_TEXT' or str(failure) == 'ASSRT_TOKEN_NOT_CONFIGURED':

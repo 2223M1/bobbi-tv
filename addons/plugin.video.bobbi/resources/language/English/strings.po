@@ -6900,7 +6900,7 @@ msgid "Use The Subtitle DB as a fallback for Chinese subtitles"
 msgstr ""
 
 msgctxt "#92086"
-msgid "When integrated OpenSubtitles is enabled and finds no usable subtitle, search The Subtitle DB by public TMDb ID, season, episode and language. No filename or file hash is sent."
+msgid "When integrated OpenSubtitles is enabled, use The Subtitle DB if the IMDb ID is missing or no usable subtitle was found. Only the public TMDb ID, season, episode and language are sent."
 msgstr ""
 
 msgctxt "#92087"
