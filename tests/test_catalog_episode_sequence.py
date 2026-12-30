@@ -342,3 +342,23 @@ def test_foreign_page_and_inconsistent_work_details_are_retryable():
     source.pages[1]['show_id'] = 84
     assert catalog_episode(source.lookup(1, 1), 1, 1)
     assert source.paths() == ['tv/84', 'search/tv', 'tv/84', 'search/tv', 'tv/84/season/1']
+
+
+@pytest.mark.parametrize('case', ['click', 'expired', 'different'])
+def test_picker_reuses_its_own_identity_once_even_with_missing_season_pages(case, monkeypatch):
+    source = Source(series(counts=(3,)), embedded=False)
+    source.unavailable.add('tv/84/season/1')
+    clock = [50.]
+    monkeypatch.setattr('bobbi_core.catalog_identity.time.monotonic', lambda: clock[0])
+    source.catalog.prefetch(dict(kind='tv', tmdb_id=84, season=1, episode=1, anime=False))
+    initial = source.paths()
+    assert initial == ['tv/84', 'search/tv', 'tv/84/season/1']
+    source.unavailable.clear()
+    if case == 'expired':
+        clock[0] += 31
+    clicked = source.lookup(1, 2 if case == 'different' else 1)
+    if case == 'click':
+        assert clicked['episode_sequence_pending'] and source.paths() == initial
+        clicked = source.lookup(1, 1)
+    assert not clicked['episode_sequence_pending']
+    assert len(source.paths()) > len(initial)

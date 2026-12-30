@@ -259,6 +259,7 @@ class Catalog:
             raise ValueError('Configured TMDb API key required')
         self.session, self.api_key = session, api_key
         self.cache = {}
+        self._picker = None
 
     def _get(self, path, params):
         values = dict(params, api_key=self.api_key)
@@ -400,10 +401,27 @@ class Catalog:
                 orders[order['digest']] = order
         return next(iter(orders.values())) if len(orders) == 1 else None
 
+    @staticmethod
+    def _target(media):
+        return tuple(media.get(k) for k in ('kind', 'tmdb_id', 'season', 'episode', 'anime'))
+
+    def prefetch(self, media):
+        """Keep one picker proof on this account's IO lane, including partial season pages."""
+        self._picker = None
+        proof = self.lookup(media)
+        self._picker = self._target(media), time.monotonic() + 30, proof
+
     def lookup(self, media):
         key = (media['kind'], media['tmdb_id'], bool(media.get('anime')), 1)
         if type(key[1]) is not int or key[1] <= 0:
             raise ValueError('Invalid catalog identity')
+        if self._picker and self._picker[0] == self._target(media):
+            _, expires, proof = self._picker
+            self._picker = None
+            if time.monotonic() < expires:
+                # A missing adjacent season cannot delay this click a second
+                # time. A later lookup can still retry the incomplete order.
+                return proof
         found = self.cache.get(key)
         if found and time.monotonic() - found[0] < 3600:
             return self._with_sequence(media, found[1], found[2])
