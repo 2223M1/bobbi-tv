@@ -5,7 +5,7 @@
       "addon.xml": "829de4572c4c51a71190d7610345cc8635a9127332517d74857d96c65d6e26e3",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "373f0ef27dd69963d4a9c4d75efaa96faba96c8549ee3abafa36b46573db82ae",
+      "CHANGELOG.md": "db31f3e398ec9fd0b7d6ed75e5fe82b8d78e0473fd70cb7868cd6111eb9264eb",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
