@@ -20,7 +20,7 @@ def test_real_entry_drains_consumers_before_replacement(product, track_table, mo
     path = Path(__file__).resolve().parents[1]/'addons/plugin.video.bobbi/lib/services/standard_playback.py'
     spec = importlib.util.spec_from_file_location('ce2015_history', path)
     module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
-    release = Event()
+    playback_started, release = Event(), Event()
     entered = {name: Event() for name in ('next', 'subtitle', 'history', 'catalog')}
     finished, errors, written = Event(), [], []
     def slow(name):
@@ -35,6 +35,7 @@ def test_real_entry_drains_consumers_before_replacement(product, track_table, mo
     actor.session.history = actor.history.save
     def factory(actual):
         assert actual is host
+        playback_started.set()
         actor.host, actor.session.accounts, host.playback = host, host.accounts, actor
         host.bind_owner(actor.dispatch)
         actor.session.next_loader = (lambda *args: slow('next')) if kind in ('next', 'all') else None
@@ -78,6 +79,9 @@ def test_real_entry_drains_consumers_before_replacement(product, track_table, mo
     try:
         required = ['history'] + (['next', 'subtitle'] if kind == 'all' else
                     [kind] if kind in ('next', 'subtitle') else ['catalog'] if kind == 'close_error' else [])
+        # Start the worker-admission budget after real Host startup (socket
+        # binding and profile fsync). The lease and drain checks stay live.
+        assert playback_started.wait(5), errors
         assert all(entered[name].wait(1) for name in required)
         assert not finished.wait(.4)
         with pytest.raises(OSError): claimant.acquire()
