@@ -385,6 +385,47 @@ def offline_addition(scene):
     return endpoint
 
 
+@pytest.mark.parametrize('event', ['push', 'idle', 'replacement', 'canceled'])
+def test_changed_browsing_default_does_not_forget_a_synced_library(scene, event):
+    endpoint = offline_addition(scene)
+    original, directory = scene.expected, scene.directory['id']
+    message = '10' if scene.provider == 'plex' else 'item2'
+    if event == 'canceled':
+        task = scene.index.start(directory, original)
+        scene.index.finish(task, 'canceled', 'CANCEL_CONFIRMED')
+    with closing(Registry(scene.pans.servers.path)) as store:
+        server = store.get(original['source_id'])
+        # Different server, same display name. Only switch the browsing default.
+        other = replace(server, id='c'*32, metadata=dict(server.metadata, server_id='server2'))
+        store.save(other, activate_server=store.server_binding(scene.provider)[1])
+        if event == 'replacement':
+            store.save(replace(server, name='Replaced'))
+            store.save(server)
+        _, revision = store.source_snapshot(server.id)
+    current = scene.accounts.activate_server(server.id, revision, scene.accounts.snapshot(scene.provider))
+    assert current != original and current == dict(original, generation=current['generation'])
+    assert scene.accounts.is_session_current(original) == (event != 'replacement')
+    scene.wire.calls.clear()
+    push(scene, message)  # An old WS listener never gets to publish.
+    drain(scene)
+    assert not scene.wire.calls
+    scene.expected = current
+    rows = scene.service.dispatch('catalog_sources', dict(expected=current))['items']
+    obs = next(row['observation'] for row in rows if row['id'] == directory)
+    allowed = event in ('push', 'idle')
+    assert (obs['coverage'] == 'complete') == allowed
+    prior = scene.index.jobs(current)
+    if event == 'idle':
+        for _ in range(4):
+            idle_turn(scene.service)
+    else:
+        push(scene, message)
+        drain(scene)
+    assert sum(path == endpoint for path, _ in scene.wire.calls) == int(allowed)
+    assert len(scene.service.dispatch('catalog_wall', {})['items']) == 1 + allowed
+    assert scene.index.jobs(current) == prior and not scene.pans.play_tickets
+
+
 def test_idle_reopen_finds_a_missed_notification_without_rescanning_or_refreshing_known_items(scene):
     endpoint = offline_addition(scene)
     jobs = scene.index.jobs(scene.expected)

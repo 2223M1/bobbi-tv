@@ -60,7 +60,12 @@ class CatalogService:
         self.registry = ProfileRegistryGate(root, lambda: not revoked.is_set())
         from .catalog_keywords import IdleTitles
         self.keywords = IdleTitles(self)
-        self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
+        # Only local metadata, including during the final publication check.
+        # Opening a second authorization transaction here would wait on our own writer.
+        registry = self.registry
+        def same_login(source, generation):
+            return registry.sample(lambda store: store.source_session_snapshot(source, generation)[1])
+        self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts, same_login=same_login)
         try:
             self.index.recover()
             directories = self._reconcile_sources()

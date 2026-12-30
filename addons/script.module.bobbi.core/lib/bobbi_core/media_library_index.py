@@ -19,6 +19,7 @@ from uuid import uuid4
 from .file_ref import validate
 from . import catalog_review as review
 from .job_snapshot import scan as scan_snapshot
+from .server_ref import PROVIDERS as SERVER_PROVIDERS
 from . import catalog_query
 
 TERMINAL = ('completed', 'failed', 'canceled', 'interrupted')
@@ -60,10 +61,11 @@ def identifier(value, length=32):
 
 
 class MediaIndex:
-    def __init__(self, path, now=time.time, file_facts=None):
+    def __init__(self, path, now=time.time, file_facts=None, *, same_login=None):
         if file_facts is not None and not callable(file_facts):
             raise ValueError('FILE_MEDIA_FACTS_ADAPTER_INVALID')
         self.file_facts = file_facts  # Optional bound local read; never an ambient history lookup.
+        self.same_login = same_login
         self.path, self.now, self.lock = Path(path), now, RLock()
         self.migration_backup_path = None
         if (any(p.is_symlink() for p in (self.path, *self.path.parents))
@@ -731,13 +733,28 @@ class MediaIndex:
             if row:
                 return row['id'], row['source'], json.loads(row['scope'])
 
+    def _owns_scan_result(self, expected, saved, *, terminal=True):
+        """Only past observations survive a change of browsing default.
+
+        Never use this for a live worker, an incoming event or a playback grant.
+        The registry can confirm the old revision under the same login without
+        rewriting the original scan, starting another traversal or trusting a name.
+        """
+        if saved == expected:
+            return True
+        generation = saved.get('generation')
+        return (terminal and self.same_login is not None and expected.get('provider') in SERVER_PROVIDERS
+                and expected.keys() == saved.keys() and isinstance(generation, str)
+                and dict(expected, generation=generation) == saved
+                and self.same_login(expected['source_id'], generation))
+
     def needs_server_scan(self, expected, source):
         """Only an independent complete pass can turn a resumed traversal into coverage."""
         with self.lock:
             row = self.db.execute('SELECT scope,reason FROM scan_results WHERE source=?', (source,)).fetchone()
             if row:
                 return (row['reason'] in ('SCAN_RECHECK_REQUIRED', 'SCAN_RESUMED_PARTIAL')
-                        and json.loads(row['scope']) == expected)
+                        and self._owns_scan_result(expected, json.loads(row['scope'])))
             return self.db.execute('SELECT 1 FROM memberships m JOIN objects o ON o.id=m.file '
                 'WHERE m.source=? AND m.available=1 AND o.provider=? AND o.account=? LIMIT 1',
                 (source, expected['provider'], expected['account_id'])).fetchone() is not None
@@ -1128,8 +1145,17 @@ class MediaIndex:
                 'SELECT j.source,j.id,j.scope FROM current_scans j '
                 'JOIN catalog_sources s ON s.source=j.source AND s.active=1 '
                 "WHERE j.state='completed'")
-            return {source: task for source, task, saved in rows
-                    if source in sources and json.loads(saved) == expected}
+            # Many folders share one login. Check each distinct saved scope once
+            # per read, never across a network request or another transaction.
+            scopes, result = {}, {}
+            for source, task, saved in rows:
+                if source not in sources:
+                    continue
+                if saved not in scopes:
+                    scopes[saved] = self._owns_scan_result(expected, json.loads(saved))
+                if scopes[saved]:
+                    result[source] = task
+            return result
 
     def continue_recent(self, source, task, page, added, more):
         """A restart can leave a known first page in front of an unseen second page.
@@ -1208,7 +1234,8 @@ class MediaIndex:
             changed = False
             members = {}
             if admitted and server_id:
-                members = {key: task for key, task in self.completed_server_scans(expected, sources).items()
+                candidates = set(admitted).intersection(sources)
+                members = {key: task for key, task in self.completed_server_scans(expected, candidates).items()
                            if admitted.get(key) == task}
             for row in rows:
                 if row.get('reference') is None or 'description' not in row:
@@ -1251,7 +1278,6 @@ class MediaIndex:
             ref_validate = validate
         refs = [ref_validate(ref) for ref in refs]
         from .server_description import checked
-        from .server_ref import PROVIDERS as SERVER_PROVIDERS
         descriptions = {} if descriptions is None else descriptions
         if (type(descriptions) is not dict or set(descriptions) - {ref['id'] for ref in refs}
                 or descriptions and (mounted or any(ref['provider'] not in SERVER_PROVIDERS for ref in refs))):
@@ -1527,7 +1553,8 @@ class MediaIndex:
             latest = None
             if row:
                 saved = json.loads(row['scope'])
-                if saved == expected or mounted and catalog_query.scope_key(saved)[:3] == (provider, account, namespace):
+                if (self._owns_scan_result(expected, saved, terminal=row['state'] in TERMINAL)
+                        or mounted and catalog_query.scope_key(saved)[:3] == (provider, account, namespace)):
                     latest = dict(row, scope=saved)
             job = scan_snapshot(latest) if latest else None
             clauses, args = ['p.provider=?', 'p.account=?', 'm.source=?'], [provider, account, source_id]
