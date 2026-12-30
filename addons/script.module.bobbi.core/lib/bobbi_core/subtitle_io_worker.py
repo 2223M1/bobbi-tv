@@ -56,6 +56,9 @@ PUBLIC_SUBTITLES = {
     'opensubtitles_file': re.compile(
         r'https://subs5\.strem\.io/en/download/subencoding-stremio-utf8/src-api/file/[1-9][0-9]{0,17}'),
 }
+_TMDB_ID = re.compile(r'https://api\.themoviedb\.org/3/(?:movie|tv)/[1-9][0-9]{0,8}/external_ids'
+                      r'\?api_key=[a-f0-9]{32}')
+_STRICT_GET = dict(PUBLIC_SUBTITLES, tmdb_external_ids=_TMDB_ID)
 
 
 def command_guard(command):
@@ -86,8 +89,8 @@ def opensubtitles_url(url, mode):
     """The same exact HTTPS origins apply to direct and trusted tunnel IO."""
     if not isinstance(url, str) or len(url) > 8192:
         raise ValueError('SUBTITLE_IO_ORIGIN')
-    if mode in PUBLIC_SUBTITLES:
-        if not PUBLIC_SUBTITLES[mode].fullmatch(url):
+    if mode in _STRICT_GET:
+        if not _STRICT_GET[mode].fullmatch(url):
             raise ValueError('SUBTITLE_IO_ORIGIN')
         return urlsplit(url)
     parts = urlsplit(url)
@@ -216,7 +219,7 @@ def fetch_opensubtitles(command):
     if command.get('auth') or method not in ('GET', 'POST'):
         raise ValueError('SUBTITLE_IO_ORIGIN')
     headers = command.get('headers') or {}
-    if mode in PUBLIC_SUBTITLES and headers:
+    if mode in _STRICT_GET and headers:
         raise ValueError('SUBTITLE_IO_ORIGIN')
     allowed_headers = ({'api-key', 'user-agent', 'accept'} if mode == 'opensubtitles_api'
                        else {'user-agent', 'accept'})
@@ -260,7 +263,7 @@ def fetch_opensubtitles(command):
             connection.request(method, target, body=raw_body, headers=headers)
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308):
-                if mode in PUBLIC_SUBTITLES:
+                if mode in _STRICT_GET:
                     raise ValueError('SUBTITLE_IO_ORIGIN')
                 next_url = urljoin(url, response.getheader('Location') or '')
                 following = urlsplit(next_url)
@@ -327,7 +330,7 @@ def fetch(command):
     if command.get('trusted_proxy') is not None and command.get('mode') not in (
             'opensubtitles_api', 'opensubtitles_download'):
         raise ValueError('SUBTITLE_IO_ORIGIN')
-    if command.get('mode') in PUBLIC_SUBTITLES or command.get('mode') in ('opensubtitles_api', 'opensubtitles_download'):
+    if command.get('mode') in _STRICT_GET or command.get('mode') in ('opensubtitles_api', 'opensubtitles_download'):
         return fetch_opensubtitles(command)
     url, mode, limit = command['url'], command['mode'], command['limit']
     if type(limit) is not int or not 0 < limit <= 8 * 1024 * 1024:
@@ -366,6 +369,8 @@ def fetch(command):
                 url = urljoin(url, response.headers.get('Location', ''))
                 headers = {'Accept-Encoding': 'identity'}
                 continue  # Credential never follows a redirect, even same host.
+            if mode == 'assrt' and response.code == 429:
+                raise ValueError('ASSRT_HTTP_429_RETRY_' + str(opensubtitles_retry_after(response.headers.get('Retry-After'))))
             if response.code not in ((200,) if mode == 'assrt' else (200, 206)):
                 raise ValueError(('ASSRT_HTTP_' + str(response.code)) if mode == 'assrt' else 'TORRENT_SUBTITLE_HTTP')
             if response.headers.get('Content-Encoding', 'identity').lower() != 'identity':

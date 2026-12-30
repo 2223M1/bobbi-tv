@@ -7,6 +7,7 @@ from bobbi_core.subtitle_candidates import LookupStopped, public_failure_reason
 
 _FALLBACK = frozenset({
     'NO_MATCHED_CHINESE_TEXT', 'MATCHED_SUBTITLE_UNAVAILABLE', 'ASSRT_TOKEN_NOT_CONFIGURED',
+    'ASSRT_RATE_LIMIT', 'ASSRT_HTTP_429', 'ASSRT_HTTP_403',
     'ASSRT_HTTP_509', 'ASSRT_HTTP_500', 'ASSRT_HTTP_502', 'ASSRT_HTTP_503', 'ASSRT_HTTP_504',
     'ASSRT_API_30002',
 })
@@ -39,9 +40,11 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
     except LookupStopped as first:
         if str(first) not in _FALLBACK or root is None:
             raise
-        imdb = context.get('imdb') or imdb_hint
-        if (not isinstance(imdb, str) or not re.fullmatch(r'tt[0-9]{5,12}', imdb)
-                or (imdb_hint and imdb != imdb_hint)):
+        imdb = context.get('imdb')
+        if imdb in (None, ''):
+            imdb = imdb_hint
+        if imdb is not None and (not isinstance(imdb, str) or not re.fullmatch(r'tt[0-9]{5,12}', imdb)
+                                 or (imdb_hint and imdb != imdb_hint)):
             raise
         if cancelled() or clock() >= deadline:
             raise LookupStopped('CANCELLED_OR_DEADLINE') from first
@@ -51,8 +54,10 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
 
         from bobbi_core.public_subtitles import fetch
 
+        current = getattr(provider, 'current', lambda: True)
+
         def stopped():
-            return cancelled() or not _enabled(settings, automatic)
+            return cancelled() or current() is not True or not _enabled(settings, automatic)
 
         # The caller already publishes bounded traversal counters. Only
         # constant status names belong there, never IDs or HTTP arguments.
@@ -62,7 +67,7 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
         stats['opensubtitles_after'] = str(first)
         try:
             result = fetch(dict(context, imdb=imdb), deadline, stopped, root=root, clock=clock,
-                           aliases=public_aliases)
+                           aliases=public_aliases, limits=getattr(provider, 'retry_limits', None))
             stats['opensubtitles_result'] = 'candidate'
             return result
         except LookupStopped as last:

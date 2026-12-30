@@ -58,6 +58,7 @@ def installed(environment, signing, monkeypatch):
     e.host.check_dependants = lambda: None
     e.host.prepare_install_skin = lambda: e.calls.append('switch')
     e.host.remove_sound_theme = lambda current: None
+    e.host.remove_subtitle_defaults = lambda current: None
     e.host.disable_programs = lambda: e.host.restore(None, [])
     e.host.close = lambda: e.calls.append('close')
     e.host.monitor = NS(abortRequested=lambda: False)
@@ -341,6 +342,57 @@ def test_signed_removal_releases_only_confirmed_sounds_before_disabling_the_reso
     assert not theme.file.path.exists() and settings[sound.GAIN] == 43 and settings[sound.MODE] == 1
     assert writes == ([sound.BOBBI] if action == 'changed' else [sound.BOBBI, sound.KODI])
     assert settings[sound.THEME] == ('resource.uisounds.custom' if action == 'changed' else sound.KODI)
+    unchanged(e)
+
+
+@pytest.mark.parametrize('mode', ['native', 'full', 'failed'])
+def test_confirmed_subtitle_default_is_restored_before_signed_or_native_removal(installed, monkeypatch, mode):
+    from bobbi_platform import ce_installer, paths, subtitle_defaults as defaults
+    e = installed
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', NS(translatePath=lambda path:
+        str(e.root / 'userdata/addon_data' / path.rsplit('/', 1)[-1])))
+    monkeypatch.setattr(defaults, 'installation_root', lambda: e.work)
+    settings = {'lookandfeel.skin': defaults.CINEMA, 'subtitles.movie': '', 'subtitles.tv': 'service.custom'}
+    writes = []
+    def rpc(method, params):
+        key = params['setting']
+        if method == 'Settings.GetSettingValue':
+            return {'value': settings[key]}
+        assert method == 'Settings.SetSettingValue' and key in defaults.SETTINGS
+        assert (e.addons / defaults.SERVICE).is_dir() and defaults.SERVICE in e.host.enabled()
+        writes.append((key, params['value']))
+        if mode == 'failed' and params['value'] == 'service.custom':
+            return False
+        settings[key] = params['value']
+        return True
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
+    e.host.xbmc.getSkinDir = e.host.skin = lambda: settings['lookandfeel.skin']
+    e.host.xbmc.getCondVisibility = lambda _: False
+    e.host.xbmc.Player = lambda: NS(isPlaying=lambda: False)
+    e.host.details = lambda key: {'enabled': True} if key != defaults.CINEMA else None
+    e.host.remove_subtitle_defaults = ui.KodiHost.remove_subtitle_defaults.__get__(e.host)
+    owner = defaults.SubtitleDefaults(e.host)
+    owner.choose(NS(yesno=lambda *_: True), lambda _, zh, en: zh)
+    assert writes == [(key, defaults.SERVICE) for key in defaults.SETTINGS]
+    settings['subtitles.movie'] = 'service.user'
+    settings['lookandfeel.skin'] = 'skin.estuary'
+    if mode == 'failed':
+        with pytest.raises(UpdateError, match='REMOVAL_SUBTITLES_UNCONFIRMED') as error:
+            e.remove()
+        assert e.installer._read() == e.state and (e.addons / defaults.SERVICE).is_dir()
+        assert '字幕' in ui.failure_message(error.value, locale='zh_cn')
+        assert 'subtitle' in ui.failure_message(error.value, locale='en_gb')
+        return
+    if mode == 'native':
+        monkeypatch.setattr(paths, 'installation_root', lambda: e.work)
+        monkeypatch.setattr(ce_installer, 'Installer', lambda *a: e.installer)
+        monkeypatch.setattr(ui, 'KodiHost', lambda: e.host)
+        (e.addons / defaults.CINEMA).rename(e.root / 'removed-by-kodi')
+        assert removal.detached(e.addons)
+    else:
+        assert e.remove()['phase'] == 'removed'
+    assert writes[2:] == [('subtitles.tv', 'service.custom')] and not owner.file.path.exists()
+    assert settings['subtitles.movie'] == 'service.user'
     unchanged(e)
 
 

@@ -26,7 +26,7 @@ _CE2262_EXTENSIONS = ('ce_glass_units.py', 'sound_theme.py')
 ENTRY_EXTENSIONS = (
     'direct_http.py', 'ce_removal.py', 'profile_files.py', 'remote_presets.py',
     'ce_entry.py', 'ce_install_language.py', 'ce_install_errors.py', 'ce_kodi_host.py',
-    *_CE2262_EXTENSIONS,
+    *_CE2262_EXTENSIONS, 'subtitle_defaults.py',
 )
 _ENTRY_BOOTSTRAP_FILES = _LEGACY_BOOTSTRAP + ENTRY_EXTENSIONS
 
@@ -59,6 +59,9 @@ def _extract_expected_entry_tree(entry_bytes, entry_row, plat_bytes, plat_row):
             target = ('bootstrap', 'bobbi_platform', fname)
             # Earlier launchers had neither the shared unit table nor the sound receipt reader.
             if (fname in _CE2262_EXTENSIONS and compare_versions(entry_row['version'], '0.2.181') <= 0
+                    and target not in expected and member not in names):
+                continue
+            if (fname == 'subtitle_defaults.py' and compare_versions(entry_row['version'], '0.2.202') <= 0
                     and target not in expected and member not in names):
                 continue
             if member not in names:

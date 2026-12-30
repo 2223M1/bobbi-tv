@@ -503,6 +503,13 @@ class KodiHost:
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
             raise UpdateError('REMOVAL_SOUND_UNCONFIRMED') from error
 
+    def remove_subtitle_defaults(self, current):
+        from .subtitle_defaults import SubtitleDefaults
+        try:
+            SubtitleDefaults(self, current=current).remove()
+        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
+            raise UpdateError('REMOVAL_SUBTITLES_UNCONFIRMED') from error
+
     def restore(self, skin, enabled):
         self.close()
         for name in sorted(MANAGED, key=lambda n: n == 'plugin.video.bobbi'):

@@ -48,7 +48,7 @@ _STOP_REASONS = frozenset({
     'ASSRT_QUOTA_STATE_INVALID', 'ASSRT_RATE_LIMIT', 'ASSRT_TOKEN_NOT_CONFIGURED',
     'ASSRT_RESPONSE_INVALID', 'MATCHED_SUBTITLE_UNAVAILABLE', 'NO_MATCHED_CHINESE_TEXT',
     'ASSRT_API_20900', 'ASSRT_API_30002',
-    'OPENSUBTITLES_UNAVAILABLE', 'OPENSUBTITLES_RATE_LIMIT',
+    'OPENSUBTITLES_UNAVAILABLE', 'OPENSUBTITLES_RATE_LIMIT', 'TMDB_RATE_LIMIT', 'TMDB_ID_UNAVAILABLE',
 # Preserve any bounded HTTP error status, including nonstandard provider/CDN
 # responses. This records evidence only; it does not widen candidate retries.
 } | {'ASSRT_HTTP_' + str(code) for code in range(400, 600)})
@@ -470,7 +470,22 @@ class AssrtCandidates:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
+    def retry_limits(self, source, seconds=None):
+        """Share only a provider's next allowed time across this profile's subtitle jobs."""
+        if source not in ('assrt', 'opensubtitles', 'tmdb'):
+            raise ValueError('Unknown subtitle source')
+        name = source + '-retry.json'
+        now = self.wall()
+        until = self.load(name, 0)
+        if type(until) not in (int, float):
+            raise LookupStopped('SUBTITLE_IO_FAILED')
+        if seconds is not None:
+            self.save(name, max(until, now + max(1, min(86400, seconds))))
+        return until > now
+
     def quota(self):
+        if self.retry_limits('assrt'):
+            raise LookupStopped('ASSRT_RATE_LIMIT')
         now = self.wall()
         old = self.load('quota.json', [])
         if not isinstance(old, list):
@@ -488,6 +503,10 @@ class AssrtCandidates:
                 headers=headers, mode='assrt', clock=self.clock)
         except SubtitleIOStopped as error:
             reason = str(error)
+            rate = re.fullmatch(r'ASSRT_HTTP_429(?:_RETRY_([0-9]{1,5}))?', reason)
+            if rate:
+                self.retry_limits('assrt', int(rate[1] or 60))
+                raise LookupStopped('ASSRT_HTTP_429') from error
             # A damaged/oversized/unreachable individual file is a failed
             # candidate, not cancellation of the complete search. Keep auth,
             # quota and supervisor lifetime failures on the stop path.

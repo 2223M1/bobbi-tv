@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from bobbi_core import subtitle_io
+from bobbi_core import project_metadata, subtitle_io
 from bobbi_core.movie_years import MovieYears
 from bobbi_core.subtitle_candidates import AssrtCandidates, publish
 from bobbi_platform import kodi, paths, runtime
@@ -176,8 +176,8 @@ def test_stock_english_default_does_not_relabel_chinese_or_hide_the_specialized_
     native.search('?action=search&languages=English&preferredlanguage=English')
 
 
-@pytest.mark.parametrize('source', ['player', 'catalog'])
-def test_localized_title_reuses_verified_english_alias_and_public_id_without_more_queries(native, monkeypatch, source):
+@pytest.mark.parametrize('source', ['player', 'catalog', 'tmdb'])
+def test_localized_title_reuses_verified_alias_and_resolves_missing_id_once(native, monkeypatch, source):
     from lib.services import subtitle_fallback
 
     rpc = kodi.rpc
@@ -185,12 +185,29 @@ def test_localized_title_reuses_verified_english_alias_and_public_id_without_mor
         result = rpc(method, params)
         if method == 'Player.GetItem':
             result['item']['title'] = '测试影片'
-            if source == 'catalog':
+            if source != 'player':
                 result['item']['uniqueid'].pop('imdb')
         return result
     monkeypatch.setattr(kodi, 'rpc', localized)
     hint = dict(tmdb_id=1234, imdb_id='tt1234567', aliases=['测试影片', 'Series'],
                 evidence=MovieYears(1234, 2024, (2024,)))
+    expected = ['assrt', 'opensubtitles_index', 'opensubtitles_file']
+    if source == 'tmdb':
+        hint['imdb_id'] = None
+        expected.insert(1, 'tmdb_external_ids')
+        request = subtitle_io.read_http
+        def lookup(url, deadline, cancelled, limit, *, mode, **options):
+            if mode == 'tmdb_external_ids':
+                assert not cancelled()
+                assert url == 'https://api.themoviedb.org/3/movie/1234/external_ids?api_key=' + 'a' * 32
+                native.requests.append((mode, url))
+                return json.dumps(dict(id=1234, imdb_id='tt1234567')).encode()
+            if mode == 'assrt':
+                native.requests.append((mode, url))
+                raise subtitle_io.SubtitleIOStopped('ASSRT_HTTP_403')
+            return request(url, deadline, cancelled, limit, mode=mode, **options)
+        monkeypatch.setattr(project_metadata, 'tmdb_key', lambda: 'a' * 32)
+        monkeypatch.setattr(subtitle_io, 'read_http', lookup)
     reads = []
     monkeypatch.setitem(sys.modules, 'lib.clients.tmdb.movie_years',
                         SimpleNamespace(cached_movie_identity=lambda tmdb: reads.append(tmdb) or hint))
@@ -207,7 +224,7 @@ def test_localized_title_reuses_verified_english_alias_and_public_id_without_mor
     native.requests.clear()
     query = native.search()
     assert reads == [1234, 1234] and native.requests == auto
-    assert [kind for kind, _ in auto] == ['assrt', 'opensubtitles_index', 'opensubtitles_file']
+    assert [kind for kind, _ in auto] == expected
     assert 'Series' not in auto[0][1]
     assert native.invoke(query) and len(native.claims) == 1 and native.requests == auto
     downloaded = Path(native.results[0][0])

@@ -521,3 +521,23 @@ msgstr "无法确认播放偏好。请在波比插件设置中检查音轨和字
 msgctxt "#32128"
 msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
 msgstr "Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。"
+
+msgctxt "#32129"
+msgid "Default Kodi subtitle service"
+msgstr "Kodi 默认字幕服务"
+
+msgctxt "#32130"
+msgid "Use Bobbi for movies and TV shows? Leaving Cinema or disabling the service restores your defaults. Auto-download stays unchanged."
+msgstr "将电影和剧集的默认字幕服务改为波比？退出影院或停用服务后恢复原设置。自动下载开关保持不变。"
+
+msgctxt "#32131"
+msgid "Restore previous subtitle services? Your later changes will be kept."
+msgstr "恢复波比接管前的默认字幕服务？你后来改过的设置会保留。"
+
+msgctxt "#32132"
+msgid "Kodi already uses Bobbi. Change this in Kodi subtitle settings."
+msgstr "Kodi 已选用波比。请在 Kodi 的字幕设置中更改。"
+
+msgctxt "#32133"
+msgid "Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on."
+msgstr "无法确认默认服务。请检查 Kodi 字幕设置和波比字幕插件。"

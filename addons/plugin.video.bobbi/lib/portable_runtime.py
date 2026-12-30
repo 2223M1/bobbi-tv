@@ -187,6 +187,8 @@ def _run(host, player, xbmc, report, monitor):
     while not host.stopping.is_set() and not monitor.abortRequested():
         selected_skin = skin_dir()
         active = selected_skin == 'skin.bobbi.cinema'
+        # Allow Kodi's keep-skin prompt and rollback to settle before restoring defaults.
+        check_subtitles_at = time.monotonic() + 12
         sound_visit = None
         try:
             from bobbi_platform.sound_theme import visit as observe_sounds
@@ -228,6 +230,13 @@ def _run(host, player, xbmc, report, monitor):
                 if skin_dir() != selected_skin:
                     restore_at = time.monotonic() + 1 if active else None
                     break
+                if time.monotonic() >= check_subtitles_at:
+                    check_subtitles_at = time.monotonic() + 5
+                    try:
+                        from bobbi_platform.subtitle_defaults import observe
+                        observe(host.root, sound_current, selected_skin)
+                    except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+                        report('SUBTITLE_DEFAULTS_UNCONFIRMED')
                 if sound_visit:
                     try:
                         if not sound_visit():

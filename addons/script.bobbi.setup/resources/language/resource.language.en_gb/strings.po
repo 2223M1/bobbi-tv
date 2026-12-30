@@ -521,3 +521,23 @@ msgstr ""
 msgctxt "#32128"
 msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
 msgstr ""
+
+msgctxt "#32129"
+msgid "Default Kodi subtitle service"
+msgstr ""
+
+msgctxt "#32130"
+msgid "Use Bobbi for movies and TV shows? Leaving Cinema or disabling the service restores your defaults. Auto-download stays unchanged."
+msgstr ""
+
+msgctxt "#32131"
+msgid "Restore previous subtitle services? Your later changes will be kept."
+msgstr ""
+
+msgctxt "#32132"
+msgid "Kodi already uses Bobbi. Change this in Kodi subtitle settings."
+msgstr ""
+
+msgctxt "#32133"
+msgid "Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on."
+msgstr ""

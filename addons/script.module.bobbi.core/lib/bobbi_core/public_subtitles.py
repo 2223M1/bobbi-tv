@@ -50,16 +50,30 @@ def _ranked(rows, context, guard, aliases):
     return sorted(choices, key=lambda choice: choice[0], reverse=True)[:3]
 
 
-def fetch(context, deadline, cancelled, *, root, clock=time.monotonic, aliases=()):
-    """Inspect up to three text bodies under one absolute budget. No retries or API keys."""
+def _external_id(context, read):
+    """Resolve only a public movie or parent series ID. Never issue a title search."""
+    from .project_metadata import tmdb_key
+    number = context.get('tmdb')
+    if type(number) is not int or not 0 < number < 10**9:
+        return None
+    key = tmdb_key()
+    if not key:
+        return None
+    kind = 'tv' if context['mode'] == 'series' else 'movie'
+    url = f'https://api.themoviedb.org/3/{kind}/{number}/external_ids?api_key={key}'
+    try:
+        row = json.loads(read(url, 'tmdb_external_ids', 65536))
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(row, dict) and type(row.get('id')) is int and row['id'] == number:
+        return row.get('imdb_id')
+
+
+def fetch(context, deadline, cancelled, *, root, clock=time.monotonic, aliases=(), limits=None):
+    """Inspect up to three text bodies under one budget. No personal key or retries."""
     from .subtitle_io import read_http, SubtitleIOStopped
 
     key = identity(context)
-    imdb = context.get('imdb')
-    if not isinstance(imdb, str) or not re.fullmatch(r'tt[0-9]{5,12}', imdb):
-        raise LookupStopped('NO_MATCHED_CHINESE_TEXT')
-    path = ('series/{}:{}:{}'.format(imdb, context['season'], context['episode'])
-            if context['mode'] == 'series' else 'movie/' + imdb)
     deadline = min(deadline, clock() + 10)
 
     def guard():
@@ -67,23 +81,41 @@ def fetch(context, deadline, cancelled, *, root, clock=time.monotonic, aliases=(
             raise LookupStopped('CANCELLED_OR_DEADLINE')
         return True
 
-    def read(url, mode):
+    def read(url, mode, maximum=MAX_BYTES):
         guard()
+        source = 'tmdb' if mode == 'tmdb_external_ids' else 'opensubtitles'
+        if limits and limits(source):
+            raise LookupStopped('TMDB_RATE_LIMIT' if source == 'tmdb' else 'OPENSUBTITLES_RATE_LIMIT')
         try:
-            raw = read_http(url, deadline, cancelled, MAX_BYTES, mode=mode, clock=clock)
+            raw = read_http(url, deadline, cancelled, maximum, mode=mode, clock=clock)
         except SubtitleIOStopped as error:
             guard()
-            if str(error).startswith('OPENSUBTITLES_RATE_LIMIT_RETRY_'):
-                raise LookupStopped('OPENSUBTITLES_RATE_LIMIT') from error
+            retry = re.fullmatch(r'OPENSUBTITLES_RATE_LIMIT_RETRY_([0-9]{1,5})', str(error))
+            if retry:
+                if limits:
+                    limits(source, int(retry[1]))
+                raise LookupStopped('TMDB_RATE_LIMIT' if source == 'tmdb' else 'OPENSUBTITLES_RATE_LIMIT') from error
+            if source == 'tmdb':
+                raise LookupStopped('TMDB_ID_UNAVAILABLE') from error
             if mode == 'opensubtitles_file' and str(error) in (
                     'OPENSUBTITLES_HTTP_404', 'OPENSUBTITLES_HTTP_410'):
                 raise ValueError('MISSING_FILE') from error
             raise LookupStopped('OPENSUBTITLES_UNAVAILABLE') from error
         guard()
-        if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_BYTES:
+        if not isinstance(raw, bytes) or not 0 < len(raw) <= maximum:
             raise ValueError('INVALID_RESPONSE')
         return raw
 
+    guard()
+    imdb = context.get('imdb')
+    if imdb is None:
+        if limits and limits('opensubtitles'):
+            raise LookupStopped('OPENSUBTITLES_RATE_LIMIT')
+        imdb = _external_id(context, read)
+    if not isinstance(imdb, str) or not re.fullmatch(r'tt[0-9]{5,12}', imdb):
+        raise LookupStopped('NO_MATCHED_CHINESE_TEXT')
+    path = ('series/{}:{}:{}'.format(imdb, context['season'], context['episode'])
+            if context['mode'] == 'series' else 'movie/' + imdb)
     try:
         raw = read('https://opensubtitles-v3.strem.io/subtitles/' + path + '.json', 'opensubtitles_index')
         response = json.loads(raw)

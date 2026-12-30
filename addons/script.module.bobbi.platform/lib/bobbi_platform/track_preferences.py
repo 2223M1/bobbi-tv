@@ -1,4 +1,4 @@
-"""Edit only Bobbi's per-profile playback preferences, never Kodi's locale."""
+"""Per-profile playback choices and optional subtitle service, never Kodi's locale."""
 from . import kodi
 from .ce_installer import read_installation
 from .i18n import tr
@@ -91,11 +91,22 @@ def show(dialog, binding=None):
             subtitle = _text(32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles')
             rows = [f'{audio} · {_label(values[2], 92083)} · {state[values[0]]}',
                     f'{subtitle} · {_label(values[3], 92084)} · {state[values[1]]}',
-                    _text(32126, '更换首选语言 · 波比插件设置', 'Change languages in Bobbi settings')]
+                    _text(32126, '更换首选语言 · 波比插件设置', 'Change languages in Bobbi settings'),
+                    _text(32129, 'Kodi 默认字幕服务', 'Default Kodi subtitle service')]
             if not current():
                 return
             selected = dialog.select(title, rows, preselect=selected)
-            if not current() or selected not in (0, 1, 2):
+            if not current() or selected not in (0, 1, 2, 3):
+                return
+            if selected == 3:
+                from .ce_kodi_host import KodiHost
+                from .subtitle_defaults import SubtitleDefaults
+                try:
+                    SubtitleDefaults(KodiHost(), binding, current).choose(dialog, _text)
+                except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
+                    if current():
+                        dialog.ok(title, _text(32133, '无法确认默认服务。请检查 Kodi 字幕设置和波比字幕插件。',
+                                               'Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on.'))
                 return
             if selected == 2:
                 addon.openSettings()

@@ -197,6 +197,7 @@ def detached(addons, *, current=lambda: True):
                 or host.details(skin) is not None or _safe_path(installer.addons / skin).exists()):
             return False
         host.remove_sound_theme(current)
+        host.remove_subtitle_defaults(current)
         if not current():
             return False
         plan = installer._plan_glass_opt_in_revert(None)
@@ -232,6 +233,7 @@ def remove(installer, expected, current, *, progress=None):
         # Restore before the resource is disabled. Afterwards Kodi can reset
         # the setting itself, so the original write could no longer be proved.
         host.remove_sound_theme(current)
+        host.remove_subtitle_defaults(current)
         if not current():
             raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
         state.update(high_watermark=installed_watermark(state), phase='removing', removal=receipt)

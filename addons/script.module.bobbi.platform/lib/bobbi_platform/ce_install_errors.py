@@ -22,6 +22,9 @@ def failure_message(error, stage=None, *, locale=None, host=None):
     if code == 'REMOVAL_SOUND_UNCONFIRMED':
         return ('Could not confirm the sound theme. Check GUI sounds under System → Audio in Kodi, then retry.'
                 if en else '未能确认音效包。请在 Kodi 的“系统 → 音频”中检查界面音效，然后重试卸载。')
+    if code == 'REMOVAL_SUBTITLES_UNCONFIRMED':
+        return ('Check the default movie and TV services in Kodi subtitle settings, then retry removal.'
+                if en else '未能确认默认字幕服务。请在 Kodi 字幕设置中检查电影和剧集的默认服务，然后重试卸载。')
     if code.startswith('REMOVAL_'):
         if code.startswith('REMOVAL_DEPENDANT:'):
             return ('Another Kodi add-on requires Bobbi. Remove that dependency first.' if en else
@@ -230,6 +233,7 @@ def diagnosis(stage, error):
     reason, _, detail = str(error).partition(':')
     known = {'REMOVAL_MASTER_REQUIRED', 'REMOVAL_CUSTOM_FILES', 'REMOVAL_DEPENDANT', 'REMOVAL_DIRECTORY_CHANGED',
              'REMOVAL_DEPENDENCY_UNKNOWN', 'REMOVAL_PROOF_REQUIRED', 'REMOVAL_SOUND_UNCONFIRMED',
+             'REMOVAL_SUBTITLES_UNCONFIRMED',
              'DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_ENABLE_FAILED', 'DEPENDENCY_GRAPH_INVALID',
              'DEPENDENCY_NEEDS_UPGRADE', 'DEPENDENCY_HANDOFF_OPENED', 'DEPENDENCY_DIRECTORY_CONFLICT', 'DEPENDENCY_PREPARATION_CANCELLED',
              'COMPONENT_REGISTRATION_FAILED', 'COMPONENT_ENABLE_FAILED', 'HOST_ACTIVATION_NOT_CONFIRMED',
