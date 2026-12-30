@@ -341,7 +341,8 @@ def fetch(url, deadline, cancelled=lambda: False, method='GET', body=None, heade
                 raise MetadataError(last) from None
             _forget_success(parts.hostname, address, alternate)
             if (api_get and address is None and stage == 'CONNECT' and not alternate
-                    and isinstance(error, (socket.timeout, TimeoutError)) and getattr(connection, 'sock', None) is None):
+                    and isinstance(error, (socket.timeout, TimeoutError, ConnectionRefusedError))
+                    and getattr(connection, 'sock', None) is None):
                 addresses = official_hints()
                 if addresses:
                     resolved = True

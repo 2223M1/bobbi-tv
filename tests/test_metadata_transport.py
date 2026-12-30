@@ -146,7 +146,8 @@ def test_dns_fallback_keeps_original_tls_hostname():
     assert seen == [('api.themoviedb.org', None), ('api.themoviedb.org', '8.8.8.8')]
 
 
-def test_api_connect_timeout_tries_official_hint_before_doh_and_keeps_original_request(monkeypatch):
+@pytest.mark.parametrize('failure', [socket.timeout, ConnectionRefusedError])
+def test_api_connect_failure_tries_official_hint_before_doh_and_keeps_original_request(monkeypatch, failure):
     monkeypatch.setattr(transport, '_SUCCESS_ROUTE', {})
     calls, hints, clock = [], [], [100.]
     monkeypatch.setattr(transport, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
@@ -158,7 +159,7 @@ def test_api_connect_timeout_tries_official_hint_before_doh_and_keeps_original_r
             assert method == 'GET' and path == '/3/movie/1?language=zh-CN' and body is None
             if not self.ip:
                 clock[0] += self.timeout
-                raise socket.timeout()
+                raise failure()
             clock[0] += .33
     def addresses(deadline, cancelled):
         hints.append(deadline)
@@ -359,15 +360,16 @@ def test_api_no_budget_or_already_cancelled_never_starts_io(cancelled):
     ('api.themoviedb.org', 'GET', None, 'headers'),
     ('api.themoviedb.org', 'GET', None, 'write'),
 ])
-def test_timeout_address_hint_is_only_for_unsent_api_get(host, method, body, phase):
+@pytest.mark.parametrize('failure', [socket.timeout, ConnectionRefusedError])
+def test_address_hint_is_only_for_unsent_api_get(host, method, body, phase, failure):
     class Fail(Connection):
         def request(self, *args, **kwargs):
             if phase == 'write':
                 self.sock = object()
             if phase != 'headers':
-                raise socket.timeout()
+                raise failure()
         def getresponse(self):
-            raise socket.timeout()
+            raise failure()
     with pytest.raises(transport.MetadataError, match='HEADERS' if phase == 'headers' else 'CONNECT'):
         transport.fetch('https://'+host+'/x', time.monotonic()+4, method=method, body=body,
                         connect=lambda *a, **kw: Fail(), resolver=lambda *a: [],
