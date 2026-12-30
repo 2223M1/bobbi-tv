@@ -135,9 +135,9 @@ def test_preview_cannot_survive_loss_of_current_bt_binding(playback, change):
     assert playback.start('reserved')
     row = playback.actor.session.current
     if change == 'ticket':
-        row.pop('torrent_selection')
+        row.source.ticket = ''
     else:
-        row['data']['file_id'] += 1
+        row.data['file_id'] += 1
     playback.finish()
     assert len(playback.state.opened) == 1
 
@@ -161,4 +161,4 @@ def test_exact_local_bt_requires_a_unique_cloud_path_again_at_eof(playback, rig,
         assert len(p.state.opened) == 1 and len(p.addresses) == before
     else:
         assert len(p.state.opened) == 2 and verified_playback(p.actor.session.current)
-        assert p.actor.session.current['data']['video_context']['selected']['torrent_file_id'] == 42
+        assert p.actor.session.current.data['video_context']['selected']['torrent_file_id'] == 42

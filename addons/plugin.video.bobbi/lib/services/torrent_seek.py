@@ -68,7 +68,7 @@ class _Redirect(BaseHTTPRequestHandler):
         # VideoPlayer closes its Range on Stop, then Kodi probes the URL again
         # without a Range. Never restart a full transfer during that cleanup.
         # FFmpeg seeks to the start with an explicit bytes=0-.
-        if not ranges and gate.row['state'] == 'playing':
+        if not ranges and gate.row.state == 'playing':
             self.send_response(204)
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
@@ -89,7 +89,7 @@ class _Redirect(BaseHTTPRequestHandler):
         # Leave opening, container probes and the initial resume entirely to Kodi.
         # Reserve HTTP capacity for Stop probes and seeks to zero. When both
         # probes are busy, let Kodi try this exact origin once without queuing.
-        if start and gate.row['state'] == 'playing' and gate.probes.acquire(False):
+        if start and gate.row.state == 'playing' and gate.probes.acquire(False):
             try:
                 if self.wait_for_range(start, min(end, start + SEEK_BYTES - 1)) == 'cancelled':
                     return
@@ -183,14 +183,14 @@ class SeekGate(ThreadingMixIn, HTTPServer):
         self.origin = parts.geturl()
         self.backend, self.port = parts.netloc, parts.port
         self.path = parts.path + '?' + parts.query
-        self.size = row['data']['_torrent']['file']['length']
+        self.size = row.data['_torrent']['file']['length']
         super().__init__(('127.0.0.1', 0), _Redirect)
         self.host = f'127.0.0.1:{self.server_port}'
         self.worker = Thread(target=self.run, name='bobbi-bt-seek')
 
     def current(self):
-        return (not self.stopped and not self.row['cancel'].is_set()
-                and self.row['state'] in ('submitted', 'playing'))
+        return (not self.stopped and not self.row.cancel.is_set()
+                and self.row.state in ('submitted', 'playing'))
 
     def process_request(self, request, client_address):
         with self.lock:
@@ -239,7 +239,7 @@ class SeekGate(ThreadingMixIn, HTTPServer):
 
     @classmethod
     def attach(cls, row, receipt):
-        data = row['data']
+        data = row.data
         if data.get('resolved_backend') != 'local_torrserver' or data.get('prepared_resource_id'):
             return None
         parts = torrent_input(data['url'], data.get('_torrent'))
@@ -255,6 +255,6 @@ class SeekGate(ThreadingMixIn, HTTPServer):
         except (RuntimeError, ValueError):
             gate.server_close()
             return None
-        row['torrent_origin'], data['url'] = data['url'], url
+        row.source.origin, data['url'] = data['url'], url
         receipt['seek_port'] = gate.server_port
         return gate

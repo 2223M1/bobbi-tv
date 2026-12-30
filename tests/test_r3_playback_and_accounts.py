@@ -129,7 +129,7 @@ def test_r3_pb01_indexed_emby_stream_and_authority_survive_switches_and_revoke_o
             session.tick(playing=True)
             assert session.current_request(ticket)
             assert session.observe(ticket, ready['url'], idx + 2., 3600.)
-            assert session.current['account'] == a
+            assert session.current.account == a
             status, _, body = read(ready['url'])
             assert status == 206 and body == b'cdef'
 

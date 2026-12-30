@@ -17,7 +17,7 @@ def test_start_budget_retires_only_the_unconfirmed_request(actor, playing):
     actor.clock[0] += .02
     actor.owner.tick(playing)
     assert not actor.owner.current_request(data['request_id'])
-    assert actor.owner.current['startup_expired'] is not playing
+    assert actor.owner.current.recovery.expired is not playing
     assert not actor.owner.observe(data['request_id'], data['url'], 100, 100)
     assert not actor.saved and not actor.opened
 
@@ -38,7 +38,7 @@ def test_before_start_stale_work_never_claims_a_new_playback_or_offers_old_ui(ac
         actor.owner.dispatch(dict(operation='cancel', request_id=data['request_id']))
     actor.clock[0] += 1
     actor.owner.tick(playing=change in ('av', 'other_item'))
-    assert not actor.owner.current.get('startup_expired')
+    assert not actor.owner.current.recovery.expired
     assert actor.owner.current_request(data['request_id']) is (change == 'av')
     assert actor.owner.current_request('b'*32) is (change == 'new_request')
     assert len(actor.saved) == int(change == 'av') and not actor.opened
@@ -81,7 +81,7 @@ def test_off_after_prefetch_prevents_the_prepared_item_from_opening(actor):
     assert actor.owner.handoff_pending
     actor.clock[0] += .4
     actor.owner.tick(False)
-    assert actor.opened == [] and actor.owner.current['state'] == 'retired'
+    assert actor.opened == [] and actor.owner.current.state == 'retired'
 
 
 def test_service_reads_both_distinct_preferences(product, monkeypatch):

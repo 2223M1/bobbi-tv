@@ -96,7 +96,7 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
                 assert state.intake.finish(RID, result, True)
             handoff(product, playback)
         state.row = actor.session.current
-        assert state.row['state'] == 'playing'
+        assert state.row.state == 'playing'
         assert not actor.prepare_worker and not state.calls
 
     def sample(step=1.25, *, position=None):
@@ -132,14 +132,14 @@ def test_real_start_advances_once_with_a_distinct_resident_id(rolling, route):
     for _ in range(5):
         p.sample()
     (method, message), = p.calls
-    assert method == 'advance' and message['request_id'] == p.row['advance_request_id']
+    assert method == 'advance' and message['request_id'] == p.row.preparation.advance_request
     assert message['request_id'] not in (RID, 'e' * 32, 'f' * 32)
-    assert message['qualification'] == p.row['prepared_binding'].qualification
+    assert message['qualification'] == p.row.preparation.binding.qualification
     assert 'url' not in message and 'selected' not in message
-    assert p.row['request_id'] == p.row['data']['request_id'] == RID
+    assert p.row.request_id == p.row.data['request_id'] == RID
     assert p.actor.session.admitted_rolling(p.row) == message
     assert not p.actor.dispatch(dict(operation='preparation_current', method='advance',
-                                     account=p.row['account'], intent=message))
+                                     account=p.row.account, intent=message))
     assert p.intake.status(message['request_id'])['result'] == {}
     intent = p.intake.take()
     assert intent['purpose'] == 'current' and intent['selected'] == p.playback['video_context']['selected']
@@ -155,14 +155,14 @@ def test_ordinary_playback_id_and_client_fields_cannot_spend_the_resident_grant(
     p.start('manual')
     p.av()
     p.sample()
-    grant = deepcopy(p.row['rolling_intent'])
-    assert preparation_client.playback_intent(p.row['data']) is None
-    assert preparation_client.advance_intent(p.row['data']) is None
-    assert preparation_client.advance_intent(p.row['data'], request_id=RID, qualification=grant['qualification']) is None
+    grant = deepcopy(p.row.preparation.intent)
+    assert preparation_client.playback_intent(p.row.data) is None
+    assert preparation_client.advance_intent(p.row.data) is None
+    assert preparation_client.advance_intent(p.row.data, request_id=RID, qualification=grant['qualification']) is None
     for delta in (dict(request_id=RID), dict(qualification='0' * 64), dict(media_id='tmdb:tv:1:s1:e2'),
                   dict(resource_id='0' * 64), dict(url=p.playback['url'])):
         assert not p.actor.dispatch(dict(operation='preparation_current', method='advance',
-                                         account=p.row['account'], intent=dict(grant, **delta)))
+                                         account=p.row.account, intent=dict(grant, **delta)))
     p.drain()
     assert p.calls == [('advance', grant)]
 
@@ -204,7 +204,7 @@ def test_no_background_authority_from_a_click_or_unconfirmed_playback(rolling, r
     elif fault in ('off', 'manual_off', 'cached_off'):
         p.enabled, p.continuity = False, True
     p.sample(position={'stalled': p.product.state.position, 'seek': 600.}.get(fault))
-    assert not p.actor.prepare_worker and not p.calls and 'advance_request_id' not in p.row
+    assert not p.actor.prepare_worker and not p.calls and p.row.preparation.advance_request is None
     assert p.intake.take() is None
 
 
@@ -240,12 +240,30 @@ def test_a_busy_first_clock_does_not_spend_the_only_admission(rolling, monkeypat
     busy = True
     monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: busy and condition in key)
     p.sample()
-    assert p.row['clock'].confirmed and not p.actor.prepare_worker
+    assert p.row.clock.confirmed and not p.actor.prepare_worker
     busy = False
     p.sample()
     p.drain()
     p.sample()
     assert len(p.calls) == 1 and p.calls[0][0] == 'advance'
+
+
+def test_failed_final_check_spends_grant_even_if_playback_recovers(rolling):
+    p = rolling
+    p.start()
+    p.av()
+    p.sample()
+    assert p.bridge._owner_wake.wait(1)
+    request = dict(operation='preparation_current', method='advance', account=p.row.account,
+                   intent=deepcopy(p.row.preparation.intent))
+    assert request['intent'] and p.row.preparation.state == 'reserved'
+    p.product.state.paused = True
+    p.drain()
+    p.product.state.paused = False
+    p.sample()
+    assert not p.actor.dispatch(request)
+    assert not p.actor.session.reserve_preparation(p.row)
+    assert not p.calls and p.intake.take() is None
 
 
 @pytest.mark.parametrize('change', ['policy', 'selection', 'account', 'file', 'stop', 'profile', 'pause',
@@ -264,7 +282,7 @@ def test_resident_rechecks_while_the_advance_waits_for_admission(rolling, ready,
     elif change == 'account':
         ready.accounts.install(credentials('456'), ready.account)
     elif change == 'file':
-        p.row['data']['video_context']['selected']['torrent_file_bytes'] += 1
+        p.row.data['video_context']['selected']['torrent_file_bytes'] += 1
     elif change == 'profile':
         p.actor.host.check_profile = lambda: False
     elif change == 'pause':
@@ -315,7 +333,7 @@ def test_rolling_from_local_bt_needs_separate_opt_in_and_verified_playback(rolli
     if route != 'no_av':
         p.av()
     p.sample()
-    assert p.row['state'] == 'playing' and len(p.product.state.opened) == 1
+    assert p.row.state == 'playing' and len(p.product.state.opened) == 1
     if route in ('bt', 'successor'):
         p.drain()
         p.sample()

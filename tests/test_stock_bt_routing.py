@@ -69,5 +69,5 @@ def test_foreground_bt_keeps_source_options_out_of_stock_resolver(scene, picker,
     assert calls == [window.item_information['request_id']]
     assert len(picker.opened) == 1 and picker.opened[0][:2] == ('play', opened_url)
     row = scene.player.session.current
-    assert row['state'] == 'submitted' and row['data']['_torrent'] == dict(info_hash=HASH, file=FILE)
-    assert row.get('local_bt', False) is local and row.get('offline_115', False) is offline
+    assert row.state == 'submitted' and row.data['_torrent'] == dict(info_hash=HASH, file=FILE)
+    assert (row.source.mode == 'local_bt') is local and (row.source.mode == 'offline_115') is offline

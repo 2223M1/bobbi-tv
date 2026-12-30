@@ -68,8 +68,8 @@ def scene(tmp_path, monkeypatch):
 def test_successful_resolver_closes_without_claiming_playback_started(scene):
     assert scene.window.doModal()
     assert scene.dialogs == ['open', 'close']
-    assert scene.opened == [scene.owner.current['request_id']]
-    assert scene.owner.current['state'] == 'submitted'
+    assert scene.opened == [scene.owner.current.request_id]
+    assert scene.owner.current.state == 'submitted'
     assert not scene.notices
     assert [op for op, _ in scene.calls].count('select') == 1
     assert [op for op, _ in scene.calls].count('register') == 1

@@ -69,7 +69,7 @@ class ProcessInfo:
             if (not row or not verified_playback(row) or not _need_file(osd.kodi)
                     or not osd._ours() or not osd._visible('playerprocessinfo')):
                 return
-            if not video.request or video.require(osd.owner, osd.generation) is not row['data']:
+            if not video.request or video.require(osd.owner, osd.generation) is not row.data:
                 return
             self.visit = ticket = object()
             if self.worker:
@@ -105,7 +105,7 @@ class ProcessInfo:
             if ticket is not self.visit:
                 self.show(osd)
                 return
-            if (signal is None or video.require(osd.owner, osd.generation) is not row['data']
+            if (signal is None or video.require(osd.owner, osd.generation) is not row.data
                     or osd.owner.session.current is not row or not verified_playback(row)):
                 return
             if signal.profile:

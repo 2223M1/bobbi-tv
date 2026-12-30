@@ -369,11 +369,11 @@ def test_paste_magnet_selects_once_and_cannot_open_for_a_newer_request(keyboard,
     assert 'private' not in repr((keyboard.logs, keyboard.played, keyboard.calls, owner.current))
     if case == 'play':
         assert len(keyboard.played) == 1 and keyboard.played[0][1].label == 'two.mkv'
-        assert owner.current['state'] == 'submitted'
+        assert owner.current.state == 'submitted'
     else:
         assert not keyboard.played
         if case == 'takeover':
-            assert owner.current['request_id'] == 'c' * 32 and owner.current['state'] == 'selected'
+            assert owner.current.request_id == 'c' * 32 and owner.current.state == 'selected'
 
 
 @pytest.mark.parametrize('case', ['play', 'cancel', 'changed_file', 'changed_account', 'changed_profile'])
@@ -505,7 +505,7 @@ def test_115_sign_in_is_explicit_and_only_the_new_authenticated_account_can_read
     keyboard.dialog.choices = [0]
     assert keyboard.run(SHARE)
     assert logins == ['115']
-    assert owner.current['account'] == host.accounts.snapshot()
+    assert owner.current.account == host.accounts.snapshot()
 
 
 def test_public_share_registration_cannot_forge_a_paste_selection(keyboard, resident):

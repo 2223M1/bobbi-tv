@@ -45,7 +45,7 @@ def test_stale_callback_overflow_never_retires_newly_selected_session():
 
     session.select(old, {'account': 'user-A'})
     actor = _make_actor(module, session)
-    actor.bound, actor.bound_epoch = old, session.current['generation']
+    actor.bound, actor.bound_epoch = old, session.current.generation
 
     for _ in range(64):
         actor.events.put_nowait((old, 1, 'ENDED'))
@@ -56,15 +56,15 @@ def test_stale_callback_overflow_never_retires_newly_selected_session():
     # Callback arrives while bound still holds old A and the 64-item queue is saturated.
     actor.event('STOPPED')
     assert session.current_request(new)
-    assert session.current['state'] == 'selected'
-    assert not session.current['cancel'].is_set()
+    assert session.current.state == 'selected'
+    assert not session.current.cancel.is_set()
     assert actor.reports == ['STANDARD_EVENT_OVERFLOW']
 
     # Serial resident tick drains stale A events and stale A overflow without touching B.
     actor.tick()
     assert session.current_request(new)
-    assert session.current['state'] == 'selected'
-    assert not session.current['cancel'].is_set()
+    assert session.current.state == 'selected'
+    assert not session.current.cancel.is_set()
 
 
 def test_current_session_self_overflow_fails_closed_on_serial_tick_without_fake_eof():
@@ -80,18 +80,18 @@ def test_current_session_self_overflow_fails_closed_on_serial_tick_without_fake_
     assert session.observe(req, 'https://media.example/video.mkv', 120.0, 3600.0)
 
     actor = _make_actor(module, session, playing=False)
-    actor.bound, actor.bound_epoch = req, session.current['generation']
+    actor.bound, actor.bound_epoch = req, session.current.generation
     for _ in range(64):
         actor.events.put_nowait(('d' * 32, 0, 'STOPPED'))
 
     # Callback itself must NOT mutate session state on the callback thread.
     actor.event('STOPPED')
-    assert session.current['state'] == 'playing'
+    assert session.current.state == 'playing'
 
     # Resident tick retires the current session as EVENT_OVERFLOW (never NATURAL_EOF).
     actor.tick()
     assert not session.current_request(req)
-    assert session.current['state'] == 'retired'
+    assert session.current.state == 'retired'
     assert saved[-1]['terminal_reason'] == 'EVENT_OVERFLOW'
     assert saved[-1]['completed'] is False
 
@@ -112,14 +112,14 @@ def test_late_old_overflow_does_not_overwrite_current_overflow_latch():
     for _ in range(64):
         actor.events.put_nowait(('9' * 32, 0, 'ENDED'))
 
-    actor.bound, actor.bound_epoch = cur, session.current['generation']
+    actor.bound, actor.bound_epoch = cur, session.current.generation
     actor.event('STOPPED')
     # A late callback from an older generation arrives before tick.
     actor.bound, actor.bound_epoch = old, 1
     actor.event('ENDED')
 
     actor.tick()
-    assert session.current['state'] == 'retired'
+    assert session.current.state == 'retired'
     assert saved[-1]['terminal_reason'] == 'EVENT_OVERFLOW'
 
 
@@ -132,7 +132,7 @@ def test_overflow_invalidates_queued_eof_before_any_history_write():
     session.register(req, dict(request_id=req, _account={}, url=url))
     assert session.observe(req, url, 99, 100)
     actor = _make_actor(_load_standard_playback(), session)
-    actor.bound, actor.bound_epoch = req, session.current['generation']
+    actor.bound, actor.bound_epoch = req, session.current.generation
     for _ in range(64):
         actor.event('ENDED')
     actor.event('STOPPED')
@@ -154,11 +154,11 @@ def test_normal_under_limit_events_and_close_race_stay_bounded():
     assert session.observe(req, 'https://media.example/ep1.mkv', 45.0, 900.0)
 
     actor = _make_actor(module, session, playing=False)
-    actor.bound, actor.bound_epoch = req, session.current['generation']
+    actor.bound, actor.bound_epoch = req, session.current.generation
     actor.event('STOPPED')
     actor.event('STOPPED')  # Repeated terminal ignored cleanly after first retirement.
     actor.tick()
-    assert session.current['state'] == 'retired'
+    assert session.current.state == 'retired'
     assert [row['terminal_reason'] for row in saved] == ['STARTED', 'STOP']
 
     # Closed actor ignores further overflow latches.

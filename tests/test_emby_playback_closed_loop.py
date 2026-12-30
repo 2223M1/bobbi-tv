@@ -896,8 +896,8 @@ def test_stock_host_handoff_reports_only_the_observed_file_and_clock(plugin, emb
     assert not env.dialogs and len(plugin.resolved) == 1 and plugin.resolved[0][:2] == (17, True)
     item = plugin.resolved[0][2]
     assert item.properties['StartOffset'] == '900.0'
-    assert actor.session.current['data']['_osd']['versions'] == 1
-    assert actor.session.current['data']['_osd']['chapters'] == [[0, 'First']]
+    assert actor.session.current.data['_osd']['versions'] == 1
+    assert actor.session.current.data['_osd']['chapters'] == [[0, 'First']]
     assert '/stream/' in item.path and 'token-' not in item.path and '|' not in item.path
     assert not env.host.owned_tracks  # The cold-start path did not admit this request.
 
@@ -907,14 +907,14 @@ def test_stock_host_handoff_reports_only_the_observed_file_and_clock(plugin, emb
     active.request = item.properties['bobbi.standard.request']
     active.path, active.playing = item.path + '-foreign', True
     actor.tick()
-    assert actor.session.current['state'] == 'submitted'
+    assert actor.session.current.state == 'submitted'
     active.path, active.request = item.path, 'f' * 32
     actor.tick()
-    assert actor.session.current['state'] == 'submitted'
+    assert actor.session.current.state == 'submitted'
     active.request = item.properties['bobbi.standard.request']
     actor.player.onAVStarted()
     actor.tick()
-    assert actor.session.current['state'] == 'playing' and not history and not reports()
+    assert actor.session.current.state == 'playing' and not history and not reports()
     # Kodi did not apply the requested resume offset. Record its actual clock.
     active.position, active.duration = .5, 3600.
     actor.tick()

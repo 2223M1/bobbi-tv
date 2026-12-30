@@ -100,7 +100,7 @@ def _reordered_caption(row, table, supplied):
             or table['current'] != len(rows) - 1 or any(r['index'] != i for i, r in enumerate(rows))
             or not any(r.get('isdefault') is True for r in rows[1:-1])):
         return False
-    paths = row['data'].get('subtitles_path') or []
+    paths = row.data.get('subtitles_path') or []
     if len(paths) != 1 or not isinstance(paths[0], str):
         return False
     filename = paths[0].replace('\\', '/').rsplit('/', 1)[-1].casefold()
@@ -144,21 +144,21 @@ class PlaybackSubtitleController:
             return
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
-            self.resuming = any(resume_position(row['data']))
+            self.resuming = any(resume_position(row.data))
         now = owner.session.clock()
         age = now - self.started
-        if self.resuming or age > _AUDIO_WINDOW or row.get('manual_audio'):
+        if self.resuming or age > _AUDIO_WINDOW or row.tracks.manual_audio:
             self.audio_checked = True
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
         pending = self.waiting_for_worker or (self.searched and (
-            owner.subtitle_worker is not None or row.get('subtitle')))
+            owner.subtitle_worker is not None or row.tracks.candidate))
         if age > (32 if pending else 8):
             self.finish()
             return
         # Wake once for a ready file. An index that lags its table should
         # not turn a cached result into an RPC poll on every playback tick.
-        ready = age >= _EMBEDDED_GRACE and row.get('subtitle') and not self.stop.is_set()
+        ready = age >= _EMBEDDED_GRACE and row.tracks.candidate and not self.stop.is_set()
         if self.revision == owner.stream_revision and now < self.due and (self.candidate_seen or not ready):
             return
         self.candidate_seen = bool(ready)
@@ -227,21 +227,21 @@ class PlaybackSubtitleController:
         from bobbi_platform.kodi import rpc
         from bobbi_platform.standard_subtitle_ui import request_id
 
-        data = row['data']
+        data = row.data
         projection = None
 
         def current():
-            if (owner.session.current is not row or row['data'] is not data or owner.closed
-                    or owner.bound != row['request_id'] or owner.bound_epoch != row['generation']
+            if (owner.session.current is not row or row.data is not data or owner.closed
+                    or owner.bound != row.request_id or owner.bound_epoch != row.generation
                     or owner.host.stopping.is_set() or not owner.host.check_profile()
                     or not owner.player.isPlayingVideo()):
                 return False
             if projection is None:
                 same = (matches_path(data, owner.player.getPlayingFile())
-                        and request_id(owner.player) == row['request_id'])
+                        and request_id(owner.player) == row.request_id)
             else:
                 same = projection.current(owner, row)
-            return (same and owner.session.current is row and owner.session.current_request(row['request_id'])
+            return (same and owner.session.current is row and owner.session.current_request(row.request_id)
                     and owner.stream_revision == self.revision and owner.host.check_profile())
 
         def path_matches(path):
@@ -266,7 +266,7 @@ class PlaybackSubtitleController:
             return
         if not self.audio_checked:
             try:
-                self._choose_audio(read, rpc, lambda: not row.get('manual_audio') and current()
+                self._choose_audio(read, rpc, lambda: not row.tracks.manual_audio and current()
                                    and owner.session.clock() - self.started <= _AUDIO_WINDOW)
             except _OBSERVATION_ERRORS as error:
                 self.audio_checked = True  # No replay after an uncertain setter.
@@ -278,7 +278,7 @@ class PlaybackSubtitleController:
         def permitted(language):
             if (not language or self.subtitle_language not in (None, language) or self.stop.is_set()
                     or (self.resuming and language.casefold() not in CHINESE_CODES)
-                    or row.get('manual_subtitle') or data.get('_manual_subtitles')
+                    or row.tracks.manual_subtitle or data.get('_manual_subtitles')
                     or (data.get('subtitles_path') and data.get('_auto_subtitles') is not True)):
                 self.finish()
                 return False
@@ -302,7 +302,7 @@ class PlaybackSubtitleController:
         current_index = before['current'] if before['visible'] or self.resuming else None
         choice = (chinese_track(rows, current=current_index, upgrade_traditional=before['visible'])
                   if chinese else _choice('subtitle', rows, language))
-        candidate = row.get('subtitle')
+        candidate = row.tracks.candidate
         if choice:
             # An unverified pair cannot justify switching in either direction.
             if current_index == choice['index'] or (
@@ -331,7 +331,7 @@ class PlaybackSubtitleController:
             from bobbi_core.manual_subtitle import matches
             if not permitted(preferred_subtitle()) or not current():
                 return
-            if (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)
+            if (row.tracks.candidate is not candidate or not owner._candidate_current(candidate)
                     or not matches(candidate['file'], candidate)):
                 self.finish()
                 owner.host.report('SUBTITLE_CANDIDATE_CHANGED')
@@ -344,7 +344,7 @@ class PlaybackSubtitleController:
         if scripts and scripts != mounted_ass_scripts(row, after['rows'], marker):
             self.finish()
             return
-        if not choice and (row.get('subtitle') is not candidate or not owner._candidate_current(candidate)):
+        if not choice and (row.tracks.candidate is not candidate or not owner._candidate_current(candidate)):
             self.finish()
             return
         if not permitted(preferred_subtitle()) or not current():

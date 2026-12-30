@@ -61,7 +61,7 @@ def test_slow_scan_leaves_owner_queue_account_guard_and_projection_responsive(tm
         request(dict(operation='register', request_id=data['request_id'], data=data))
         assert actor.observe(data['request_id'], data['url'], 1, 100)
         assert actor.observe(data['request_id'], data['url'], 60, 100)
-        assert actor.current['clock'].position == 60  # Observed seek/progress update remains local.
+        assert actor.current.clock.position == 60  # Observed seek/progress update remains local.
         pending = svc.dispatch('catalog_cancel', dict(expected=expected, task_id=task))
         assert pending['cancel_requested'] and pending['state'] == 'running'
         release.set()

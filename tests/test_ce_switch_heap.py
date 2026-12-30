@@ -41,7 +41,7 @@ def test_switch_needs_the_old_stop_and_rechecks_the_gap_after_io(product, track_
     if change == 'submitted':
         assert actor.dispatch(dict(operation='register', request_id=new['request_id'], data=new))['accepted']
     elif change == 'cancel':
-        actor.session.current['cancel'].set()
+        actor.session.current.cancel.set()
     elif change == 'new_selection':
         selected(product, 'c')
     elif change == 'new_av':

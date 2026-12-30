@@ -29,7 +29,7 @@ def test_external_audio_finishes_before_eof_budget_never_resumes_old_video(produ
     product.actor.player.getPlayingItem = lambda: pytest.fail('audio request property is not needed')
     product.state.url = 'https://audio.example/song.flac'
     product.actor.tick()
-    assert product.actor.session.current['state'] == 'retired'
+    assert product.actor.session.current.state == 'retired'
     product.clock[0] += 5
     product.state.playing = False
     product.actor.player.onPlayBackEnded()

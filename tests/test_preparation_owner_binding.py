@@ -128,7 +128,7 @@ def test_account_scoped_font_guard_succeeds_through_real_queue_without_outer_acc
     assert p.session.font_preflight.worker.allowed(p.body) is True
     assert p.cas_entered.is_set() and p.cas_completed.is_set()
     assert p.guard_results == [dict(allowed=True)]
-    assert p.playback.session.current["account"] == p.session.lease.scope
+    assert p.playback.session.current.account == p.session.lease.scope
     assert p.actor_ident != get_ident()
     assert p.host.calls.jobs[-1].value['operation'] == 'font_preflight_guard'
     assert not p.playing
@@ -489,7 +489,7 @@ def test_font_activation_requires_this_completed_file_probe_and_idle_selection(p
     elif change == 'already_playing':
         p.playing = True
     elif change == 'submitted':
-        p.playback.session.current['state'] = 'submitted'
+        p.playback.session.current.state = 'submitted'
     elif change == 'different_session':
         p.playback.session.select('e' * 32, p.session.lease.scope)
     assert not p.session.font_preflight.worker.allowed(body)

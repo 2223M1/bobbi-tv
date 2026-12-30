@@ -183,20 +183,20 @@ def test_r08_04_05_late_a_cannot_preempt_b_and_source_revocation_is_scoped(tmp_p
                 play_fn=lambda *a: None,
             )
         assert [tag for tag, *_ in resolved] == ['B']
-        assert session.current['request_id'] == res_b.request_id and session.current['state'] == 'playing'
+        assert session.current.request_id == res_b.request_id and session.current.state == 'playing'
 
         # Removing source A does NOT stop B; removing source B retires ONLY B with ACCOUNT_CHANGED!
         s = Registry(tmp_path / 'libraries.sqlite3')
         s.remove(src_a.id)
         s.close()
         session.tick(playing=True)
-        assert session.current['state'] == 'playing'
+        assert session.current.state == 'playing'
 
         s = Registry(tmp_path / 'libraries.sqlite3')
         s.remove(src_b.id)
         s.close()
         session.tick(playing=True)
-        assert session.current['state'] == 'retired'
+        assert session.current.state == 'retired'
         assert events[-1]['event'] == 'TERMINAL' and events[-1]['reason'] == 'ACCOUNT_CHANGED'
     finally:
         host.close()

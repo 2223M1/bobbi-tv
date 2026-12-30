@@ -136,7 +136,7 @@ def test_prepared_receipt_without_sidecars_supports_both_panels(episode, replay,
     p.pick('1')
     expected = ('Player.SetAudioStream', dict(playerid=1, stream=1)) if kind == 'audio' else (
         'Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))
-    assert p.changes() == [expected] and p.row['manual_' + kind]
+    assert p.changes() == [expected] and getattr(p.row.tracks, 'manual_' + kind)
     assert replay.read(replay.key(data)) is None and not replay.http
 
 
@@ -230,7 +230,7 @@ def test_a_preloaded_caption_cannot_displace_a_choice_or_an_unproven_track(episo
                     if case == 'off_during_read':
                         p.visible = False
                     elif case == 'replace_caption':
-                        p.actor.session.current['data']['subtitles_path'] = ['/profile/' + 'b' * 32 + '.zh.ass']
+                        p.actor.session.current.data['subtitles_path'] = ['/profile/' + 'b' * 32 + '.zh.ass']
                     else:
                         p.sub = 2 if case == 'pick_last' else 1
             return original(method, params)
@@ -302,7 +302,7 @@ def test_registration_cannot_copy_a_receipt_to_a_later_generation(episode, repla
     data = replay.resolve()
     p.play(data)
     assert verified_playback(p.row)
-    copied = deepcopy(p.row['prepared_binding'])
+    copied = deepcopy(p.row.preparation.binding)
     data.update(prepared_binding=copied, file_evidence='AUTO_VERIFIED_FILE')
     p.actions.clear()
     p.play(data)
@@ -343,11 +343,11 @@ def test_controls_and_manual_subtitles_recheck_live_file_evidence(episode, repla
     elif fault == 'profile':
         p.profile = False
     elif fault == 'generation':
-        p.row['generation'] += 1
+        p.row.generation += 1
     elif fault == 'binding':
-        p.row['prepared_binding'] = tuple(p.row['prepared_binding'])
+        p.row.preparation.binding = tuple(p.row.preparation.binding)
     elif fault == 'file':
-        p.row['data']['_torrent']['file']['length'] += 1
+        p.row.data['_torrent']['file']['length'] += 1
     p.pick('1')
     assert not p.changes() and not visit.load('late.ass') and not p.state.subtitles
 
@@ -383,13 +383,13 @@ def test_qualified_binding_survives_natural_end_only_for_this_file(episode, repl
     p.state.playing = False
     p.actor.player.onPlayBackEnded()
     p.actor.tick()
-    assert p.row['state'] == 'ended' and verified_playback(p.row)
+    assert p.row.state == 'ended' and verified_playback(p.row)
     with pytest.raises(ValueError):
         p.context()
-    p.row['data']['url'] += 'other'
+    p.row.data['url'] += 'other'
     assert not verified_playback(p.row)
-    p.row['data']['url'] = data['url']
-    p.row['cancel'].set()
+    p.row.data['url'] = data['url']
+    p.row.cancel.set()
     assert not verified_playback(p.row)
 
 
@@ -461,7 +461,7 @@ def test_mounted_ass_pair_requires_the_same_receipt_at_the_automatic_switch(moun
         if method == 'Player.GetProperties' and 'subtitles' in params['properties']:
             reads.append(method)
             if len(reads) == 2:
-                p.actor.session.current.pop('prepared_binding')
+                p.actor.session.current.preparation.binding = None
         return result
 
     monkeypatch.setattr(kodi, 'rpc', revoke)
@@ -472,7 +472,7 @@ def test_mounted_ass_pair_requires_the_same_receipt_at_the_automatic_switch(moun
 def test_mounted_ass_pair_rechecks_evidence_before_osd_pick_but_allows_off(mounted_pair):
     p = mounted_pair
     tracks = p.start_pair()
-    p.row.pop('prepared_binding')
+    p.row.preparation.binding = None
     p.pick('1')
     assert not p.changes() and tracks.visible[0].language == '1   srd'
     p.pick('toggle')

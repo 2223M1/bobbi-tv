@@ -34,18 +34,16 @@ def authorize(row, intent, *, status):
         checked(intent)
     except (TypeError, ValueError):
         return False
-    if (row['state'] != 'selected' or row.get('offline_115') is not True
-            or row['request_id'] != intent['request_id'] or row['generation'] != intent['generation']
-            or row.get('torrent_selection') != 'bt:' + intent['source_info_hash']):
+    if (row.state != 'selected' or row.source.mode != 'offline_115'
+            or row.request_id != intent['request_id'] or row.generation != intent['generation']
+            or row.source.ticket != 'bt:' + intent['source_info_hash']):
         return False
     # A lookup without an entire release size cannot spend the write grant.
     if not intent['release_bytes']:
-        return 'offline_intent' not in row
-    if (row.get('offline_target') or {}).get('release_bytes') != intent['release_bytes']:
+        return row.source.intent is None
+    if (row.source.target or {}).get('release_bytes') != intent['release_bytes']:
         return False
-    if not status:
-        row.setdefault('offline_intent', deepcopy(intent))
-    return row.get('offline_intent') == intent
+    return row.source.intent == intent if status else row.source.pin(intent)
 
 
 class ManualMagnet:
@@ -70,8 +68,8 @@ class ManualMagnet:
                 return False
             intent, result, expires, capture = grant
             if (self.clock() >= expires or not authorize(row, intent, status=True)
-                    or row['cancel'].is_set() or data.get('request_id') != intent['request_id']
-                    or data.get('_account') != row['account'] or data.get('selection_policy') != 'exact'
+                    or row.cancel.is_set() or data.get('request_id') != intent['request_id']
+                    or data.get('_account') != row.account or data.get('selection_policy') != 'exact'
                     or data.get('info_hash') != intent['source_info_hash'] or data.get('transient_url') is not True
                     or any(k in data for k in ('_torrent', 'prepared_resource_id', 'resolved_backend', 'file_evidence',
                                                 'file_id', 'torrent_path', '_pan_file', '_owned_source', '_share'))

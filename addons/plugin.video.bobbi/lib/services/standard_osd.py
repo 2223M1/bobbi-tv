@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
 from bobbi_platform.i18n import is_english
+from bobbi_platform.standard_session import PlaybackRequest
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
 from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
@@ -36,7 +37,7 @@ _LABELS = {'intro': ('片头', 'Intro'), 'after_intro': ('跳过片头', 'Skip i
 
 
 class _OpeningDialog(NamedTuple):
-    row: dict
+    row: PlaybackRequest
     top: int
     panel: str
     opened: str
@@ -177,9 +178,9 @@ class StockOSD:
                 pass  # A changing player or window cannot renew a decision.
         opening = self.start_dialog
         if opening:
-            if opening.row is not self.owner.session.current or opening.row['state'] not in ('submitted', 'playing'):
+            if opening.row is not self.owner.session.current or opening.row.state not in ('submitted', 'playing'):
                 self.start_dialog = None
-            elif opening.row['clock'].av_started:
+            elif opening.row.clock.av_started:
                 self.start_dialog = None
                 if self._ours() and self.owner.host.check_profile():
                     self._restore_dialog(opening.panel, expected=opening.top)
@@ -278,11 +279,11 @@ class StockOSD:
             else:
                 return
             row = self.owner.session.current
-            if closed in self.events or not row or row['state'] not in ('submitted', 'playing'):
+            if closed in self.events or not row or row.state not in ('submitted', 'playing'):
                 return
             # Monitor and Player callbacks can be pumped on separate turns.
             # Await the owner's matched AV sample without a timer or RPC poll.
-            if not row['clock'].av_started:
+            if not row.clock.av_started:
                 self.start_dialog = _OpeningDialog(row, top, panel, opened, closed)
                 return
             if opened in self.events or not self.kodi.getCondVisibility('Window.IsActive(' + window + ')'):
@@ -725,11 +726,9 @@ class StockOSD:
             def manual_choice():
                 require()
                 row = self.owner.session.current
-                if row and self.video.request == row['request_id']:
+                if row and self.video.request == row.request_id:
                     # A verified manual pick can precede the first AV sample.
-                    row['manual_' + tracks.kind] = True
-                    if tracks.kind == 'subtitle' and row.get('tracks'):
-                        row['tracks'].finish()
+                    row.tracks.manual_choice(tracks.kind)
                 # Retire the view before the setter. A lost reply must not
                 # let queued OK presses dispatch the same command again.
                 self.tracks = None

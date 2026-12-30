@@ -187,8 +187,8 @@ def test_manual_115_picker_login_keeps_card_and_request(picker, monkeypatch, tmp
     p.module.queue_selected(window, original)
     if case == 'confirm':
         assert window._pending_selection == original and p.begins == 1
-        assert actor.current['request_id'] == window.item_information['request_id']
-        assert actor.current['account'] == account.snapshot() and account.snapshot()['authenticated']
+        assert actor.current.request_id == window.item_information['request_id']
+        assert actor.current.account == account.snapshot() and account.snapshot()['authenticated']
         assert not window._picker_account['authenticated']
     elif case == 'automatic':
         assert p.begins == 0 and not account.snapshot()['authenticated']
@@ -196,7 +196,7 @@ def test_manual_115_picker_login_keeps_card_and_request(picker, monkeypatch, tmp
         assert not window._selection_locked and not window._pending_selection
         assert not account.snapshot()['authenticated']
         if case == 'takeover':
-            assert actor.current['request_id'] == 'c' * 32
+            assert actor.current.request_id == 'c' * 32
         else:
             assert not actor.current
 
@@ -219,4 +219,4 @@ def test_login_cannot_displace_a_newer_request_even_if_it_has_stopped(picker, ca
         if case == 'new_owner_cancelled':
             actor.retire()
     assert not owner.dispatch(dict(operation='select', request_id='a' * 32, account={}, after_login=checkpoint))
-    assert not actor.current or actor.current['request_id'] == 'b' * 32
+    assert not actor.current or actor.current.request_id == 'b' * 32

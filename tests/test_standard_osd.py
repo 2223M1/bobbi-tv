@@ -355,7 +355,7 @@ def test_blocking_modal_never_blocks_progress_or_rebases_late_choice(pad, action
     try:
         pad.state.position = 81.
         pad.actor.tick()
-        assert pad.actor.session.current['clock'].position == 81.
+        assert pad.actor.session.current.clock.position == 81.
         if change == 'profile':
             pad.profile = False
         if change == 'file':
@@ -723,12 +723,12 @@ def test_switch_opens_only_chosen_server_file_once_with_explicit_offset(versions
     assert len(pad.state.opened) == 2
     assert pad.state.opened[-1][0] == pad.opened['url']
     row = pad.actor.session.current
-    assert row['state'] == 'submitted' and row['request_id'] == request['request_id']
-    assert row['data']['_owned_source']['play_session_id'] == 'session-new'
-    assert row['data']['_owned_source']['content_fingerprint'] == '8' * 64
-    assert row['data']['_resume_offset_seconds'] == offset
-    assert row['data']['_osd']['chapters'] == []
-    assert 'subtitles_path' not in row['data']
+    assert row.state == 'submitted' and row.request_id == request['request_id']
+    assert row.data['_owned_source']['play_session_id'] == 'session-new'
+    assert row.data['_owned_source']['content_fingerprint'] == '8' * 64
+    assert row.data['_resume_offset_seconds'] == offset
+    assert row.data['_osd']['chapters'] == []
+    assert 'subtitles_path' not in row.data
     assert not pad.revoked
     assert not pad.actions
     pad.tap('versions')
@@ -762,8 +762,8 @@ def test_switch_leaves_old_selection_and_progress_alone_on_cancel_failure_or_sta
         pad.pending = True
     pad.drain()
     assert len(pad.state.opened) == 1 and pad.state.saved == before
-    assert pad.actor.session.current['state'] == 'playing'
-    assert pad.actor.session.current['request_id'] == pad.data['request_id']
+    assert pad.actor.session.current.state == 'playing'
+    assert pad.actor.session.current.request_id == pad.data['request_id']
     assert not pad.actions
     assert pad.revoked == [row['request_id'] for row in pad.gateway_calls]
 
@@ -777,7 +777,7 @@ def test_unknown_player_result_is_not_replayed_or_revoked(versions, monkeypatch)
     pad.tap('versions')
     pad.drain()
     assert len(pad.state.opened) == 2 and not pad.revoked
-    assert pad.actor.session.current['state'] == 'submitted'
+    assert pad.actor.session.current.state == 'submitted'
     assert 'OSD_VERSION_SUBMISSION_UNKNOWN' in pad.state.reports
     pad.tap('versions')
     assert len(pad.state.opened) == 2
@@ -799,7 +799,7 @@ def test_no_ready_stream_leaks_after_user_returns(versions, stage):
         pad.actor.host.dispatch = close_during_read
     pad.tap('versions')
     pad.drain()
-    assert len(pad.state.opened) == 1 and pad.actor.session.current['state'] == 'playing'
+    assert len(pad.state.opened) == 1 and pad.actor.session.current.state == 'playing'
     assert pad.revoked == [row['request_id'] for row in pad.gateway_calls]
 
 
@@ -963,10 +963,10 @@ def test_native_sliders_and_settings_do_not_wait_for_modal_close_animation(pad, 
 def test_switch_does_not_inherit_missing_server_baseline(versions):
     pad = versions
     pad.detail.pop('UserData')
-    pad.actor.session.current['data']['_owned_source'].update(initial_ticks='8900', initial_played='1')
+    pad.actor.session.current.data['_owned_source'].update(initial_ticks='8900', initial_played='1')
     pad.tap('versions')
     pad.drain()
-    meta = pad.actor.session.current['data']['_owned_source']
+    meta = pad.actor.session.current.data['_owned_source']
     assert meta['media_source_id'] == 'cutB'
     assert 'initial_ticks' not in meta and 'initial_played' not in meta
 
@@ -1248,7 +1248,7 @@ def test_stock_audio_caption_compacts_only_matching_kodi_evidence(pad, name, cod
     ('chapter_next',9.983,None), ('chapter_next',15.,None),
 ])
 def test_native_chapter_uses_current_video_clock_even_if_demuxer_is_ahead(pad,monkeypatch,action,position,expected):
-    pad.actor.session.current['data'].pop('_osd',None)
+    pad.actor.session.current.data.pop('_osd',None)
     pad.state.total, pad.state.position = 24.021, position
     pad.open()
     labels = {'Player.Chapters':'0.00000,41.63024','Player.ChapterCount':'02'}
@@ -1259,7 +1259,7 @@ def test_native_chapter_uses_current_video_clock_even_if_demuxer_is_ahead(pad,mo
 
 
 def test_clock_mark_read_cannot_cross_a_late_video_change(pad,monkeypatch):
-    pad.actor.session.current['data'].pop('_osd',None)
+    pad.actor.session.current.data.pop('_osd',None)
     pad.open()
     def moved(key):
         pad.state.url='/another-item.mkv'
@@ -1275,7 +1275,7 @@ def paused_local(pad, monkeypatch):
     from lib.services import standard_osd
     clock = [100.]
     monkeypatch.setattr(standard_osd, 'time', SimpleNamespace(monotonic=lambda: clock[0]))
-    data = pad.actor.session.current['data']
+    data = pad.actor.session.current.data
     data.pop('_osd', None)
     data['url'] = pad.state.url = '/storage/test.mkv'
     pad.state.total, pad.state.position, pad.state.paused = 24.021, 2.5, True

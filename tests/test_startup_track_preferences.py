@@ -15,8 +15,8 @@ from test_standard_product import handoff, selected
 def tracks(pad, monkeypatch):
     p = pad
     p.row = p.actor.session.current
-    p.row.pop('tracks', None)
-    p.row['data'].pop('subtitles_path', None)
+    p.row.tracks.controller = None
+    p.row.data.pop('subtitles_path', None)
     p.settings = dict(auto_audio=True, auto_audio_language='None',
                       subtitle_automation=True, subtitle_language='None')
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', NS(get_setting=p.settings.get))
@@ -54,7 +54,7 @@ def test_empty_table_starts_one_lookup_but_only_commits_after_embedded_grace(
     start = product.clock[0]
     p.start()
     product.actor.subtitle_worker.join(1)
-    assert lookups == [p.row['account']]
+    assert lookups == [p.row.account]
     product.clock[0] = start + 1.4
     p.actor.tick()
     assert not p.state.subtitles and not p.changes()
@@ -115,7 +115,7 @@ def test_a_late_embedded_table_or_osd_pick_cancels_the_inflight_lookup(tracks, p
         release.set()
         worker.join(1)
     p.actor.tick()
-    assert not p.row.get('subtitle') and not p.state.subtitles
+    assert not p.row.tracks.candidate and not p.state.subtitles
     assert (SUBTITLE in p.changes()) == (winner == 'embedded')
 
 
@@ -128,15 +128,15 @@ def test_finished_empty_table_lookup_is_rechecked_before_the_owner_publishes_it(
     p.actor.subtitle_worker.join(1)
     assert p.actor.subtitle_job['result']
     if change == 'manual':
-        p.row['tracks'].finish()
+        p.row.tracks.controller.finish()
     elif change == 'profile':
         p.profile = False
     elif change == 'shutdown':
         p.actor.host.stopping.set()
     else:
-        p.actor.session.select(p.row['request_id'], p.row['account'])
+        p.actor.session.select(p.row.request_id, p.row.account)
     p.actor.tick()
-    assert not p.actor.session.current.get('subtitle') and not p.state.subtitles
+    assert not p.actor.session.current.tracks.candidate and not p.state.subtitles
 
 
 @pytest.mark.parametrize('elapsed,outcome', [
@@ -148,7 +148,7 @@ def test_a_slow_previous_episode_lookup_cannot_supply_or_starve_the_next_episode
     from bobbi_core.subtitle_candidates import publish
     p = tracks
     p.settings['auto_audio'] = False
-    p.row['data'].update(mode='tv', tv_data=dict(season=1, episode=1))
+    p.row.data.update(mode='tv', tv_data=dict(season=1, episode=1))
     p.sub_rows, p.sub, p.visible = [], None, False
     p.dialog.notification = lambda *a, **kw: None
     files = {i: publish(str(i).encode(), '.ass', tmp_path) for i in (1, 2)}
@@ -178,7 +178,7 @@ def test_a_slow_previous_episode_lookup_cannot_supply_or_starve_the_next_episode
         release.set()
         old_worker.join(1)
     if outcome == 'manual':
-        p.actor.session.current['manual_subtitle'] = True
+        p.actor.session.current.tracks.manual_subtitle = True
     if outcome == 'phone':
         p.sub_rows, p.sub, p.visible = [dict(index=0, language='eng', isdefault=True),
                                       dict(index=1, language='jpn')], 1, True
@@ -198,18 +198,18 @@ def repeated_bt(tracks, monkeypatch):
     from urllib.parse import quote
     p = tracks
     p.settings['auto_audio'] = False
-    p.row['data'].pop('_owned_source')
+    p.row.data.pop('_owned_source')
     file = dict(id=7, path='Season 1/第01集.mkv', length=655703121)
     digest = 'a' * 40
     p.bare = 'http://127.0.0.1:18762/stream/' + quote(file['path'])
     p.state.url = p.bare + '?link=' + digest + '&index=7&play'
-    p.row.update(torrent_selection='bt:' + digest)
-    p.row['data'].update(url=p.state.url, resolved_backend='local_torrserver', info_hash=digest, file_id=7,
+    p.row.source.ticket = 'bt:' + digest
+    p.row.data.update(url=p.state.url, resolved_backend='local_torrserver', info_hash=digest, file_id=7,
                          torrent_path=file['path'], _torrent=dict(info_hash=digest, file=file))
     p.state.item.getPath = lambda: p.state.url
     p.projected = p.bare
     p.lookups = []
-    p.actor.start_discovery = lambda row, stop: p.lookups.append(row['request_id']) or True
+    p.actor.start_discovery = lambda row, stop: p.lookups.append(row.request_id) or True
     p.sub_rows = [dict(index=0, language='jpn', isdefault=True), dict(index=1, language='eng')]
     rpc = kodi.rpc
     def read(method, params):
@@ -231,9 +231,9 @@ def test_a_replayed_local_bt_can_discover_and_attach_one_verified_sidecar(repeat
     from bobbi_core.torrent_subtitles import fetch_candidate
     p = repeated_bt
     if transport:
-        p.row['torrent_selection'] = 'transport:' + 'e' * 64
+        p.row.source.ticket = 'transport:' + 'e' * 64
     if state != 'fresh':
-        p.row['data']['_bobbi_resume_percent'] = 25
+        p.row.data['_bobbi_resume_percent'] = 25
         p.visible = False
     if state == 'forced':
         p.sub_rows.extend(dict(index=i, language='eng') for i in range(2, 46))
@@ -245,10 +245,10 @@ def test_a_replayed_local_bt_can_discover_and_attach_one_verified_sidecar(repeat
     assert bool(p.lookups) == (state == 'empty')
     p.advance(1.8)
     p.actor.tick()
-    assert p.lookups == [p.row['request_id']]
+    assert p.lookups == [p.row.request_id]
     text = '[Script Info]\n[Events]\nFormat: Start, End, Text\nDialogue: 0:00:02.00,0:00:05.00,字幕对白\n'
     raw = b'\xff\xfe' + text.ljust(42900).encode('utf-16-le')
-    data = p.row['data']
+    data = p.row.data
     meta = data['_torrent']
     def request(url, *_args, **kw):
         if kw['method'] == 'POST':
@@ -260,7 +260,7 @@ def test_a_replayed_local_bt_can_discover_and_attach_one_verified_sidecar(repeat
                             dict(file_identity=history_torrent_identity(data)), dict(duration=None),
                             time.monotonic() + 8, lambda: False, tmp_path, transport=request)['file']
     assert saved['bytes'] == len(raw) == 85802
-    p.row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+    p.row.tracks.candidate = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
     p.dialog.notification = lambda *a, **kw: None
     p.actor.tick()
     p.start()
@@ -286,7 +286,7 @@ def test_replayed_bt_rechecks_both_player_paths_after_the_rpc_table(repeated_bt,
                                     'server', 'missing_metadata', 'manual', 'profile', 'revision', 'resumed_pick'])
 def test_bare_rpc_file_never_authorizes_ambiguous_or_stale_startup(repeated_bt, monkeypatch, change):
     p = repeated_bt
-    data = p.row['data']
+    data = p.row.data
     if change == 'title':
         p.projected = '第01集.mkv'
     if change == 'origin':
@@ -303,9 +303,9 @@ def test_bare_rpc_file_never_authorizes_ambiguous_or_stale_startup(repeated_bt, 
     if change == 'missing_request':
         p.state.item.setProperty('bobbi.standard.request', '')  # Tag fallback is insufficient here.
     if change == 'missing_reservation':
-        p.row.pop('torrent_selection')
+        p.row.source.ticket = ''
     if change == 'different_hash':
-        p.row['torrent_selection'] = 'bt:' + 'b' * 40
+        p.row.source.ticket = 'bt:' + 'b' * 40
     if change == 'wrong_id':
         data['file_id'] = 2
     if change == 'changed_size':
@@ -315,7 +315,7 @@ def test_bare_rpc_file_never_authorizes_ambiguous_or_stale_startup(repeated_bt, 
     if change == 'missing_metadata':
         data.pop('_torrent')
     if change == 'manual':
-        p.row['manual_subtitle'] = True
+        p.row.tracks.manual_subtitle = True
     if change == 'profile':
         p.profile = False
     if change == 'revision':
@@ -375,7 +375,7 @@ def test_waiting_for_a_subtitle_index_never_revives_a_revoked_choice(tracks, cha
     p.sub, p.visible = None, False
     p.start()
     if change == 'off':
-        p.row['manual_subtitle'] = True
+        p.row.tracks.manual_subtitle = True
     elif change == 'manual':
         p.visible = True
     elif change == 'profile':
@@ -476,9 +476,9 @@ def test_two_explicit_language_preferences_override_the_defaults(tracks, audio, 
 def test_manual_or_external_subtitles_and_no_matching_embedded_track_keep_their_choice(tracks, case):
     p = tracks
     if case == 'manual':
-        p.row['data']['_manual_subtitles'] = True
+        p.row.data['_manual_subtitles'] = True
     if case == 'attached':
-        p.row['data']['subtitles_path'] = ['/fixture/manual.ass']
+        p.row.data['subtitles_path'] = ['/fixture/manual.ass']
     if case == 'non_default':
         p.sub = 3
     if case == 'no_chinese':
@@ -493,7 +493,7 @@ def test_an_osd_pick_before_the_first_populated_table_wins_for_its_own_track(tra
     p.open()
     p.panel(case)
     p.pick('0' if case == 'audio' else 'toggle')
-    assert p.row.get('manual_' + case) is True
+    assert getattr(p.row.tracks, 'manual_' + case) is True
     p.actions.clear()
     p.start()
     assert p.changes() == ([SUBTITLE] if case == 'audio' else [AUDIO])
@@ -505,7 +505,7 @@ def test_an_obsolete_panel_cannot_claim_a_manual_pick_for_the_current_request(tr
     p.panel(case)
     (p.audio_rows if case == 'audio' else p.sub_rows)[1]['name'] = 'replacement'
     p.pick('1')
-    assert not p.changes() and not p.row.get('manual_' + case)
+    assert not p.changes() and not getattr(p.row.tracks, 'manual_' + case)
 
 
 def test_a_host_without_a_profile_check_never_changes_tracks_or_reports_a_failure(tracks):
@@ -563,7 +563,7 @@ def test_audio_table_can_precede_its_cached_current_index(tracks, product, monke
     if case == 'phone':
         p.audio = 3
     if case == 'osd':
-        p.row['manual_audio'] = True
+        p.row.tracks.manual_audio = True
     if case == 'settings':
         p.settings['auto_audio'] = False
     product.clock[0] = start + 1.2
@@ -631,7 +631,7 @@ def test_a_failed_audio_probe_or_a_late_subtitle_decision_are_checked_separately
                     if case == 'language_change':
                         p.settings['subtitle_language'] = 'Japanese'
                     if case == 'external':
-                        p.row['data']['subtitles_path'] = ['/fixture/saved.srt']
+                        p.row.data['subtitles_path'] = ['/fixture/saved.srt']
         return original(method, params)
     monkeypatch.setattr(kodi, 'rpc', rpc)
     p.start()
@@ -652,7 +652,7 @@ def test_a_failed_audio_probe_or_a_late_subtitle_decision_are_checked_separately
 ])
 def test_only_a_real_submitted_resume_preserves_kodis_remembered_tracks_and_off(tracks, values, continuing):
     p = tracks
-    data = p.row['data']
+    data = p.row.data
     data.pop('_owned_source', None)
     data.update(values)
     p.sub, p.visible = 10, False
@@ -677,7 +677,7 @@ def test_large_table_recovers_chinese_over_foreign_defaults_and_forced_tracks(
     p.sub_rows.extend(dict(index=i, language='eng') for i in range(len(p.sub_rows), 46))
     p.sub, p.visible = (11 if forced else 0), visible
     if resume:
-        p.row['data']['_resume_offset_seconds'] = 92
+        p.row.data['_resume_offset_seconds'] = 92
     p.start()
     assert p.changes() == ([] if resume else [AUDIO]) + [SUBTITLE]
     p.sub, p.visible = 3, False
@@ -741,22 +741,22 @@ def test_an_automatic_listitem_attachment_is_confirmed_against_the_actual_table(
     p.settings['auto_audio'] = False
     name = 'a' * 32
     path = '/profile/Series.sc.ass' if case == 'sc' else '/profile/' + name + '.ass'
-    p.row['data'].update(_auto_subtitles=True, subtitles_path=[path])
+    p.row.data.update(_auto_subtitles=True, subtitles_path=[path])
     if case in ('missing', 'manual'):
-        p.row['data'].update(_resume_offset_seconds=271, _manual_subtitles=case == 'manual')
+        p.row.data.update(_resume_offset_seconds=271, _manual_subtitles=case == 'manual')
         p.sub_rows, p.sub, p.visible = [], None, False
     elif case == 'sc':
         p.sub_rows[10].update(name='(External)', language='srd')
     elif case == 'gb':
-        p.row['data']['subtitles_path'] = ['/profile/Series.GB.ass']
+        p.row.data['subtitles_path'] = ['/profile/Series.GB.ass']
         p.sub_rows[10].update(name='GB (External)', language='')
         p.sub, p.visible = 10, False
     elif case in ('hidden', 'remembered_off', 'other'):
-        p.row['data']['subtitles_path'] = ['/profile/' + name + '.zh.srt']
+        p.row.data['subtitles_path'] = ['/profile/' + name + '.zh.srt']
         p.sub_rows[10].update(name=name + ' (External)', language='chi')
         p.sub, p.visible = (3 if case == 'other' else 10), False
         if case == 'remembered_off':
-            p.row['data']['_resume_offset_seconds'] = 200
+            p.row.data['_resume_offset_seconds'] = 200
     else:
         p.sub_rows[10].update(name=name + ' (External)', language='und')
     p.start()
@@ -783,8 +783,8 @@ def test_observed_phone_change_during_external_file_verification_wins(repeated_b
     p.start()
     p.advance(1.6)
     p.actor.tick()
-    assert p.lookups == [p.row['request_id']]
-    p.row['subtitle'] = dict(file='fresh.ass')
+    assert p.lookups == [p.row.request_id]
+    p.row.tracks.candidate = dict(file='fresh.ass')
 
     def verify(*args):
         if pick == 'off':
@@ -797,7 +797,7 @@ def test_observed_phone_change_during_external_file_verification_wins(repeated_b
     p.actor.tick()
     p.sub, p.visible = (1 if pick == 'default' else 0), True
     p.start()
-    assert not p.state.subtitles and not p.changes() and p.row['tracks'].stop.is_set()
+    assert not p.state.subtitles and not p.changes() and p.row.tracks.controller.stop.is_set()
 
 
 @pytest.mark.parametrize('populated', [False, True])
@@ -806,16 +806,16 @@ def test_phone_off_during_an_empty_table_lookup_cancels_the_ready_attachment(rep
     p = repeated_bt
     p.sub_rows, p.sub, p.visible = [], None, True
     p.start()
-    assert p.lookups == [p.row['request_id']]
+    assert p.lookups == [p.row.request_id]
     saved = publish(b'fixture', '.ass', tmp_path)
-    p.row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+    p.row.tracks.candidate = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
     p.visible = False
     if populated:
         p.sub_rows = [dict(index=0, language='eng', isdefault=True), dict(index=1, language='zho')]
         p.sub = 0
     p.advance(2)
     p.actor.tick()
-    assert not p.changes() and not p.state.subtitles and p.row['tracks'].stop.is_set()
+    assert not p.changes() and not p.state.subtitles and p.row.tracks.controller.stop.is_set()
 
 
 @pytest.mark.parametrize('fault', ['account', 'candidate'])
@@ -826,7 +826,7 @@ def test_a_candidate_revoked_during_the_final_phone_check_cannot_attach(repeated
     p.advance(2)
     p.actor.tick()
     saved = publish(b'fixture', '.ass', tmp_path)
-    p.row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+    p.row.tracks.candidate = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
     reads = []
     original = kodi.rpc
 
@@ -837,7 +837,7 @@ def test_a_candidate_revoked_during_the_final_phone_check_cannot_attach(repeated
                 if fault == 'account':
                     p.actor._candidate_current = lambda _: False
                 else:
-                    p.row.pop('subtitle')
+                    p.row.tracks.candidate = None
         return original(method, params)
 
     monkeypatch.setattr(kodi, 'rpc', change)
@@ -848,12 +848,12 @@ def test_a_candidate_revoked_during_the_final_phone_check_cannot_attach(repeated
 @pytest.mark.parametrize('evidence', ['episode', 'digest'])
 def test_a_previous_episode_attachment_cannot_block_or_win_on_replay(tracks, evidence):
     p = tracks
-    p.row['data'].update(mode='tv', tv_data=dict(season=1, episode=2), _resume_offset_seconds=45)
+    p.row.data.update(mode='tv', tv_data=dict(season=1, episode=2), _resume_offset_seconds=45)
     if evidence == 'episode':
         p.sub_rows[0].update(name='Series S01E01 GB (External)', language='und')
         p.sub_rows[10].update(name='Series S01E02 TC (External)', language='und')
     else:
-        p.row['data'].update(_auto_subtitles=True, subtitles_path=['/profile/' + 'b' * 32 + '.zh.ass'])
+        p.row.data.update(_auto_subtitles=True, subtitles_path=['/profile/' + 'b' * 32 + '.zh.ass'])
         p.sub_rows[0].update(name='a' * 32 + ' (External)', language='chi')
         p.sub_rows[10].update(name='b' * 32 + ' (External)', language='chi')
     p.start()

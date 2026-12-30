@@ -95,7 +95,7 @@ def test_exact_plugin_request_uses_real_owner_and_attaches_once(surface, monkeyp
     monkeypatch.setattr(sys.modules['xbmcgui'].ListItem, 'setPath',
                         lambda self, url: setattr(self, 'path', url), raising=False)
     Selection(request(), state.call, prepare=True)
-    state.product.actor.session.current['subtitle'] = dict(file='/profile/verified.srt')
+    state.product.actor.session.current.tracks.candidate = dict(file='/profile/verified.srt')
     entry.main(argv())
     assert state.captures == state.backend_config == [True]
     assert sorted(state.closed) == ['backend', 'download']
@@ -106,13 +106,13 @@ def test_exact_plugin_request_uses_real_owner_and_attaches_once(surface, monkeyp
     assert item.subs == ['/profile/verified.srt']
     assert state.operations.count('register') == 1 and 'select' not in state.operations
     row = state.product.actor.session.current
-    assert row['state'] == 'submitted' and row['data']['_torrent'] == dict(info_hash=HASH, file=FILE)
-    assert row['torrent_origin'] == state.url and item.path == row['data']['url'] != state.url
+    assert row.state == 'submitted' and row.data['_torrent'] == dict(info_hash=HASH, file=FILE)
+    assert row.source.origin == state.url and item.path == row.data['url'] != state.url
     state.product.state.url = item.path
     state.product.state.item = item
     state.product.state.playing = True
     state.product.actor.tick()
-    assert row['state'] == 'playing'
+    assert row.state == 'playing'
 
 
 @pytest.mark.parametrize('reason', ['unreserved', 'other_source', 'account', 'profile', 'request', 'cancelled', 'already_sent'])
@@ -190,7 +190,7 @@ def test_real_stock_player_runs_controlled_bt_and_preserves_the_manual_file(surf
     assert surface.opened[0][2].subs == [str(raw)]
     assert 'subtitle_start' not in surface.operations
     assert surface.operations.count('register') == 1
-    assert surface.product.actor.session.current['data']['url'] == surface.url
+    assert surface.product.actor.session.current.data['url'] == surface.url
     assert 'manual.srt' not in plugin + query
     assert sorted(surface.closed) == ['backend', 'download']
 
@@ -255,7 +255,7 @@ def test_history_position_follows_only_the_reselected_torrent_file(surface, monk
     assert ok and not item.subs and item.getProperty('bobbi.standard.request') == RID
     assert item.getProperty('StartPercent') == ('62.5' if matching else '')
     assert item.getProperty('StartOffset') == ('' if matching else '0')
-    current = surface.product.actor.session.current['data']
+    current = surface.product.actor.session.current.data
     assert not stale.keys() & current.keys()
     assert current['_torrent'] == dict(info_hash=HASH, file=FILE)
     if not matching:
@@ -330,7 +330,7 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
         assert reads[0][0] == reads[1][0] and reads[0][1] == 3 and 0 < reads[1][1] < 3
     if not interrupt:
         assert surface.opened[0][2].path == surface.url
-        assert surface.product.actor.session.current['data']['_torrent']==dict(info_hash=HASH,file=FILE)
+        assert surface.product.actor.session.current.data['_torrent']==dict(info_hash=HASH,file=FILE)
 
 
 @pytest.mark.parametrize('case, expected, attempts', [

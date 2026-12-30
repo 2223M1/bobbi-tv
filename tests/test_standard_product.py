@@ -96,7 +96,7 @@ def test_picker_cannot_retire_a_newer_video_that_won_during_the_click(product):
     assert not actor.dispatch(dict(operation='select', request_id='b'*32,
                                    account=product.account, replace_request='a'*32))
     assert actor.session.current_request('c'*32)
-    assert actor.session.current['state'] == 'playing'
+    assert actor.session.current.state == 'playing'
 
 
 @pytest.mark.parametrize('case', ['replace', 'background', 'changed_item', 'changed_path',
@@ -115,7 +115,7 @@ def test_picker_stops_only_the_attached_video_once_before_resolving(product, mon
                         SimpleNamespace(row={}, stop=lambda: stopped.append('other'))]
 
     def send(method, params):
-        assert stopped == ['old'] and original['cancel'].is_set()
+        assert stopped == ['old'] and original.cancel.is_set()
         commands.append((method, params))
         if case == 'lost_reply':
             raise RuntimeError('lost')
@@ -138,7 +138,7 @@ def test_picker_stops_only_the_attached_video_once_before_resolving(product, mon
     if case == 'late_stop':
         state.playing = False
     assert actor.dispatch(select)['request_id'] == select['request_id']
-    assert actor.session.current['state'] == 'selected'
+    assert actor.session.current.state == 'selected'
     expected = [('Player.Stop', {'playerid': 1})] if case in ('replace', 'lost_reply') else []
     assert commands == expected
     assert stopped == ([] if case == 'background' else ['old'])
@@ -224,8 +224,8 @@ def test_history_disk_failure_cannot_stop_observation(product):
     product.actor.session.history = failed
     product.actor.session.next_loader = None
     handoff(product, selected(product))
-    assert product.actor.session.current['state'] == 'playing'
-    assert product.actor.session.current['history_error']
+    assert product.actor.session.current.state == 'playing'
+    assert product.actor.session.current.history_error
 
 
 @pytest.mark.parametrize('gap', ['seek', 'av_change', 'missing_token', 'clock', 'unknown_duration', 'pause'])
@@ -367,7 +367,7 @@ def test_foreign_video_then_stop_never_resurrects_old_episode(product):
     product.state.url = 'https://media.example/external.mkv'
     product.state.playing = True
     product.actor.tick()
-    assert product.actor.session.current['state'] == 'retired'
+    assert product.actor.session.current.state == 'retired'
     assert not product.actor.session.handoff_pending
     product.clock[0] += 60
     product.state.playing = False
@@ -390,7 +390,7 @@ def test_seek_observation_gap_is_not_foreign_takeover(product, monkeypatch, gap)
         product.state.item.tag.ids.clear()
     product.actor.tick()
     assert product.actor.session.current_request(data['request_id'])
-    assert product.actor.session.current['state'] == 'playing'
+    assert product.actor.session.current.state == 'playing'
 
 
 @pytest.mark.parametrize('boundary,status', [('item', 'before_submission_failed'),
@@ -447,11 +447,11 @@ def test_callback_just_before_player_turns_idle_is_settled_once(product, kind, r
     actor.tick()
     getattr(actor.player, kind)()
     actor.tick()  # Kodi can deliver the callback before isPlaying changes.
-    assert actor.session.current['state'] == 'playing'
+    assert actor.session.current.state == 'playing'
     product.state.playing = False
     product.clock[0] += .1
     actor.tick()
-    assert actor.session.current['state'] == 'retired'
+    assert actor.session.current.state == 'retired'
     actor.tick()
     assert [r['terminal_reason'] for r in product.state.saved] == ['STARTED', reason]
     assert not product.state.saved[-1]['completed']
@@ -466,8 +466,8 @@ def test_late_stop_does_not_affect_successor_or_future_idle(product):
     handoff(product, selected(product, 'b'))
     product.state.playing = False
     actor.tick()
-    assert actor.session.current['state'] == 'playing'
-    assert actor.session.current['request_id'] == 'b' * 32
+    assert actor.session.current.state == 'playing'
+    assert actor.session.current.request_id == 'b' * 32
     assert all(v['terminal_reason'] != 'STOP' for v in product.state.saved)
 
 
@@ -478,7 +478,7 @@ def test_retired_session_no_longer_probes_the_account_on_idle_ticks(product):
     product.state.playing = False
     actor.player.onPlayBackStopped()
     actor.tick()
-    assert actor.session.current['state'] == 'retired'
+    assert actor.session.current.state == 'retired'
     calls = []
     actor.session.accounts.is_current = lambda account: calls.append(account) or True
     for _ in range(10):
@@ -506,7 +506,7 @@ def test_next_item_profile_change_revokes_handoff_and_subtitle_work(product, mon
     actor.open_next(data)
     assert actor.last_handoff['status'] == 'cancelled'
     assert not product.state.opened
-    assert actor.session.current['state'] == 'retired'
+    assert actor.session.current.state == 'retired'
     assert actor.subtitle_worker is None
 
 def test_stable_video_observation_never_polls_swig_item(product, monkeypatch):

@@ -14,8 +14,8 @@ from bobbi_platform import kodi
 @pytest.fixture
 def enabled(pad, monkeypatch):
     row = pad.actor.session.current
-    row.pop('tracks', None)
-    row['data'].pop('subtitles_path', None)
+    row.tracks.controller = None
+    row.data.pop('subtitles_path', None)
     pad.settings = dict(subtitle_language='Chinese', auto_audio=False, auto_audio_language='None')
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=pad.settings.get))
     monkeypatch.setitem(sys.modules, 'lib.utils.kodi.settings', SimpleNamespace(subtitle_automation_enabled=lambda: True))
@@ -50,7 +50,7 @@ def test_no_auto_override_or_guess_after_user_choice_or_uncertain_observation(en
     if reason == 'manual_track':
         pad.sub = 1
     if reason == 'uploaded':
-        pad.actor.session.current['data']['_manual_subtitles'] = True
+        pad.actor.session.current.data['_manual_subtitles'] = True
     if reason == 'profile':
         pad.profile = False
     if reason == 'file':
@@ -80,7 +80,7 @@ def test_no_auto_override_or_guess_after_user_choice_or_uncertain_observation(en
 @pytest.mark.parametrize('track,language', [('original','None'), ('jpn','Japanese')])
 def test_confirmed_unique_audio_preference_uses_the_observed_index(enabled, track, language):
     pad = enabled
-    pad.actor.session.current['data']['_manual_subtitles'] = True
+    pad.actor.session.current.data['_manual_subtitles'] = True
     pad.settings.update(auto_audio=True, auto_audio_language=language)
     pad.visible = False
     if track == 'original':
@@ -94,7 +94,7 @@ def test_confirmed_unique_audio_preference_uses_the_observed_index(enabled, trac
 
 def test_no_auto_switch_when_more_than_one_track_qualifies(enabled):
     pad = enabled
-    pad.actor.session.current['data']['_manual_subtitles'] = True
+    pad.actor.session.current.data['_manual_subtitles'] = True
     pad.settings.update(auto_audio=True, auto_audio_language='English')
     pad.visible = False
     pad.actor.player.onAVStarted()
@@ -114,9 +114,9 @@ def test_cached_prepared_subtitle_is_rechecked_at_offer(pad, tmp_path):
     descriptor = publish(b'fixture', '.srt', tmp_path)
     scope = {'account_id': 'fixture', 'epoch': 3}
     row = pad.actor.session.current
-    row['subtitle'] = dict(file=descriptor['path'], bytes=descriptor['bytes'],
+    row.tracks.candidate = dict(file=descriptor['path'], bytes=descriptor['bytes'],
                            sha256=descriptor['sha256'], account_scope=scope)
-    message = dict(operation='subtitle_candidate', request_id=row['request_id'])
+    message = dict(operation='subtitle_candidate', request_id=row.request_id)
     assert pad.actor.dispatch(message) == {}
 
 

@@ -37,7 +37,7 @@ def change(scene, what):
     elif what == 'source':
         scene.live = False
     elif what == 'generation':
-        scene.row['generation'] += 1
+        scene.row.generation += 1
     elif what == 'new_session':
         scene.owner.session.current = deepcopy(scene.row)
     elif what == 'stream':

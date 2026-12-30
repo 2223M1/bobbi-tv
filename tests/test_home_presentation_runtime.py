@@ -56,7 +56,7 @@ def test_terminal_write_during_stock_handoff_does_not_restart_the_home_rail(prod
         product.clock[0] += .3
         actor.tick()
     if switch == 'episode':
-        assert actor.session.current['state'] == 'submitted'
+        assert actor.session.current.state == 'submitted'
         refresh.tick()
         assert prop not in state.props
         state.url, state.item = state.opened[-1]
@@ -65,7 +65,7 @@ def test_terminal_write_during_stock_handoff_does_not_restart_the_home_rail(prod
         actor.session.history = actor.history.save
         actor.player.onAVStarted()
         actor.tick()
-        assert actor.session.current['state'] == 'playing'
+        assert actor.session.current.state == 'playing'
         with monkeypatch.context() as patch:
             patch.setattr(widget_refresh.xbmc, 'getCondVisibility',
                           lambda key: key == 'Window.IsActive(home) + Player.HasVideo')

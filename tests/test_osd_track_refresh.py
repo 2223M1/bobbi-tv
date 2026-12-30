@@ -124,11 +124,11 @@ def test_kodi_external_cache_label_uses_only_a_matching_attachment_format(pad, m
     digest = 'e' * 32
     row = pad.actor.session.current
     if source in ('listitem', 'ambiguous'):
-        row['data']['subtitles_path'] = ['/private/subtitles/' + digest + '.zh.ass']
+        row.data['subtitles_path'] = ['/private/subtitles/' + digest + '.zh.ass']
     if source in ('candidate', 'ambiguous'):
-        row['subtitle'] = dict(file='C:\\private\\' + digest + '.srt')
+        row.tracks.candidate = dict(file='C:\\private\\' + digest + '.srt')
     if source == 'other':
-        row['data']['subtitles_path'] = ['/private/' + 'f' * 32 + '.zh.ass']
+        row.data['subtitles_path'] = ['/private/' + 'f' * 32 + '.zh.ass']
     pad.sub_rows = [dict(index=43, language='chi', name=digest + ' （外部）')]
     pad.sub = 43
     pad.panel('subtitle')
@@ -337,7 +337,7 @@ def test_a_pick_racing_a_silent_phone_change_repaints_and_never_overrides_it(pad
     pad.sub = 2
     presses(pad, '1', '1', '1')
     assert pad.props[K.STREAM_VIEW] != old and pad.props[K.STREAM_ROWS + '2.Current'] == 'true'
-    assert not pad.actions and not pad.actor.session.current.get('manual_subtitle')
+    assert not pad.actions and not pad.actor.session.current.tracks.manual_subtitle
     assert pad.notices == ['changed']
     pad.pick('1')
     assert pad.actions[0] == ('Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))
@@ -464,14 +464,14 @@ def test_unconfirmed_setter_never_replays_or_announces_success(pad, fault):
 def test_process_audio_without_videoosd_uses_the_bound_bt_file(repeated_bt, transport):
     p = repeated_bt
     p.osd.rpc = kodi.rpc
-    p.row['data'].pop('_osd', None)
+    p.row.data.pop('_osd', None)
     if transport:
-        p.row['torrent_selection'] = 'transport:' + 'b' * 64
+        p.row.source.ticket = 'transport:' + 'b' * 64
     p.audio_rows = [dict(index=0, codec='flac', channels=2), dict(index=1, codec='ac3', channels=6)]
     p.active.add('playerprocessinfo')
     p.notify('Other.BobbiProcessInfo')
     assert p.props[K.SOURCE_AUDIO] == 'FLAC 2ch · AC-3 6ch' and not p.props.get(K.TAP_SCOPE)
-    p.row['data']['file_id'] += 1
+    p.row.data['file_id'] += 1
     p.notify('Player.OnAVChange', 'xbmc')
     assert K.SOURCE_AUDIO not in p.props and not p.notices and not p.actions
 
@@ -481,7 +481,7 @@ def test_queryless_local_bt_rpc_allows_the_exact_replay_only(repeated_bt, transp
     p = repeated_bt
     p.osd.rpc = kodi.rpc
     if transport:
-        p.row['torrent_selection'] = 'transport:' + 'b' * 64
+        p.row.source.ticket = 'transport:' + 'b' * 64
     p.open()
     p.panel('subtitle')
     context = p.actor.dispatch(dict(operation='subtitle_context'))
@@ -497,7 +497,7 @@ def test_a_bare_rpc_key_cannot_keep_a_changed_bt_selection_alive(repeated_bt, ch
     p.panel('audio')
     proof = p.actor.dispatch(dict(operation='video_context'))['proof']
     if change == 'reservation':
-        p.row['torrent_selection'] = 'transport:' + 'f' * 64
+        p.row.source.ticket = 'transport:' + 'f' * 64
     if change == 'item':
         p.state.item.getPath = lambda: p.bare
     if change == 'request':
@@ -505,7 +505,7 @@ def test_a_bare_rpc_key_cannot_keep_a_changed_bt_selection_alive(repeated_bt, ch
     if change == 'origin':
         p.projected = p.projected.replace('18762', '18763')
     if change == 'metadata':
-        p.row['data']['file_id'] = 8
+        p.row.data['file_id'] = 8
     if change == 'query':
         p.state.url = p.bare
     p.pick('1')

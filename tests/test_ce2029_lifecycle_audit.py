@@ -148,7 +148,7 @@ def test_recheck_before_preparation_requires_the_original_current_file(stock_pre
     if field == 'file':
         intent['selected']['torrent_path'] = 'other.mkv'
     if field == 'evidence':
-        p.actor.current['data']['file_evidence'] = 'USER_CONFIRMED_FILE'
+        p.actor.current.data['file_evidence'] = 'USER_CONFIRMED_FILE'
     if field == 'cancelled':
         p.actor.retire('CANCELLED')
     if field == 'stale_account':

@@ -57,12 +57,12 @@ def _text(value):
 def _attachment_formats(session, request):
     # Stock GetProperties reports a name and flags but no subtitle codec.
     # Only associate a cache stem with formats from this exact playback.
-    if not session or not request or session.get('request_id') != request:
+    if not session or not request or session.request_id != request:
         return {}
-    paths = (session.get('data') or {}).get('subtitles_path')
+    paths = session.data.get('subtitles_path')
     paths = list(paths) if isinstance(paths, (list, tuple)) else []
-    if isinstance(session.get('subtitle'), dict):
-        paths.append(session['subtitle'].get('file'))
+    if isinstance(session.tracks.candidate, dict):
+        paths.append(session.tracks.candidate.get('file'))
     formats = {}
     for path in paths:
         if isinstance(path, str):
@@ -170,8 +170,8 @@ class Tracks:
         self.en = is_english()
         self.marker = external_marker() if kind == 'subtitle' else ''
         self.session = (session if kind == 'subtitle' and video.request and session
-                        and session.get('request_id') == video.request
-                        and (session.get('data') or {}).get('url') == video.file_key[-1] else None)
+                        and session.request_id == video.request
+                        and session.data.get('url') == video.file_key[-1] else None)
         self.formats = _attachment_formats(session, video.request) if kind == 'subtitle' else {}
         self.words = ()
         self.page = 0

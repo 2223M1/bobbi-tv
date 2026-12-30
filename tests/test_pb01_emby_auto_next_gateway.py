@@ -396,8 +396,8 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         actor.session.worker.join(3)
         actor.session.tick(playing=True)
         assert [c for c in env.srv.calls if c[1] == '/Items/ep4/PlaybackInfo'] == pb_before
-        assert actor.session._next.candidate is not None
-        assert actor.session._next.candidate['_next_recheck'] is True
+        assert actor.session.current.next_episode.candidate is not None
+        assert actor.session.current.next_episode.candidate['_next_recheck'] is True
 
         # 2. Reach NATURAL_EOF -> final scan opens Host gateway & submits /stream/ URL!
         clock[0] += 49.5
@@ -415,9 +415,9 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         assert item.offscreen and item.path == std_url
         assert '/stream/' in std_url and '/Videos/' not in std_url and '|' not in std_url
         child_row = actor.session.current
-        assert child_row['data']['_owned_source']['identity_mode'] == 'strong_etag'
-        assert len(child_row['data']['_owned_source']['content_fingerprint']) == 64
-        assert child_row['data']['_owned_source']['play_session_id'] == 'ps-ua-ep4-ms4'
+        assert child_row.data['_owned_source']['identity_mode'] == 'strong_etag'
+        assert len(child_row.data['_owned_source']['content_fingerprint']) == 64
+        assert child_row.data['_owned_source']['play_session_id'] == 'ps-ua-ep4-ms4'
 
         # ETag swap on standard submitted URL is rejected by Host gateway!
         with urlopen(Request(std_url, headers={'Range': 'bytes=0-0'}), timeout=2) as reply:
@@ -441,11 +441,11 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         clock[0] += 0.5
         actor.session.tick(playing=False)
         assert opened_urls == []
-        assert actor.session.current['request_id'] == other_req
+        assert actor.session.current.request_id == other_req
 
         # 4. Defense in depth: open_next rejects raw upstream /Videos/ URL.
         actor.open_next(dict(
-            child_row['data'],
+            child_row.data,
             request_id='8' * 32,
             url=env.srv.base + '/Videos/ep4/stream?Static=true&MediaSourceId=ms4',
         ))

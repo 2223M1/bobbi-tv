@@ -40,7 +40,7 @@ def scene(database):
     url = 'http://127.0.0.1:1234/stream/' + 'd' * 32 + '/video.mkv'
     data = dict(playback(context), selection_policy='exact', request_id='b' * 32, _account=scope(),
                 _pan_locator=locator(file), size=file['size'], url=url)
-    row = dict(request_id=data['request_id'], account=scope(), generation=1, state='submitted', data=data)
+    row = SimpleNamespace(request_id=data['request_id'], account=scope(), generation=1, state='submitted', data=data)
     index = MediaIndex(root / 'index.sqlite3', file_facts=files.media_facts)
     insert(index, [file])
     state = SimpleNamespace(storage=storage, root=root, db=db, files=files, file=file, context=context,
@@ -48,7 +48,7 @@ def scene(database):
         playing=True, active_request=data['request_id'], path=url, live=True, before=lambda method: None)
     state.owner = SimpleNamespace(closed=False, av_generation=1, stream_revision=1,
         host=SimpleNamespace(check_profile=lambda: state.binding.is_current(), stopping=Event()),
-        session=SimpleNamespace(current=row, current_request=lambda request: state.live and request == row['request_id']),
+        session=SimpleNamespace(current=row, current_request=lambda request: state.live and request == row.request_id),
         player=SimpleNamespace(isPlayingVideo=lambda: state.playing, getPlayingFile=lambda: state.path,
             getPlayingItem=lambda: SimpleNamespace(getProperty=lambda _: state.active_request)))
 
@@ -65,7 +65,7 @@ def scene(database):
 
 
 def capture(scene, **kwargs):
-    scene.row['facts_av'] = 1
+    scene.row.facts_av = 1
     return submission.capture_start(scene.owner, scene.row, rpc=scene.rpc, clock=lambda: 1700000000, **kwargs)
 
 
@@ -195,7 +195,7 @@ def test_replacement_reservation_retains_old_evidence_but_new_report_never_inher
         scene.context = scene.files.begin(scene.file)
         scene.data['_file_history'] = scene.context
         scene.data.update(_account=scope(provider='115'), _pan_locator=locator(scene.file))
-        scene.row['account'] = scope(provider='115')
+        scene.row.account = scope(provider='115')
     assert capture(scene) and scene.files.save(scene.data)
     old = scene.files.get(scene.file['id'])
     old_facts = stored_facts(scene)

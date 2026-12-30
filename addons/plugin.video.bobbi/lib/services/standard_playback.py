@@ -547,8 +547,8 @@ class StandardPlayback:
         """Recheck Kodi on the resident after a worker crossed the owner queue."""
         import xbmc
         try:
-            return bool(not self.closed and row and row['state'] == 'playing'
-                and row['clock'].revision == (self.stream_revision, self.last_seek[0])
+            return bool(not self.closed and row and row.state == 'playing'
+                and row.clock.revision == (self.stream_revision, self.last_seek[0])
                 and self.host.check_profile() is True and not self.session.paused() and self.player.isPlaying()
                 and not xbmc.getCondVisibility('Player.Caching | Player.Seeking | Player.Forwarding | Player.Rewinding')
                 and self._bound_url(row))
@@ -557,10 +557,10 @@ class StandardPlayback:
 
     def _prepare_after_start(self, row):
         """Only a configured, account-bound preparation owner can accept work."""
-        if row.get('prepare_checked') or not row['clock'].has_progress:
+        if row.preparation.state != 'open' or not row.clock.has_progress:
             return
-        rolling = self.session.rolling_episode(row)
-        if rolling and not self.session.rolling_started(row):
+        rolling = row.rolling_episode
+        if rolling and not row.rolling_started:
             return
         if self.prepare_worker and self.prepare_worker.is_alive():
             return
@@ -568,27 +568,23 @@ class StandardPlayback:
         # the grant. Once a worker starts, its write still cannot be replayed.
         if rolling and not self._rolling_player_current(row):
             return
-        row['prepare_checked'] = True
         prepared = self.prepared_session
-        if (prepared is None or self.prepared_request != row['request_id']
-                or not getattr(self.host, 'preparation', None) or not row['account'].get('authenticated')):
+        if (prepared is None or self.prepared_request != row.request_id
+                or not getattr(self.host, 'preparation', None) or not row.account.get('authenticated')
+                or rolling and getattr(prepared, 'account', None) != row.account):
+            row.preparation.state = 'closed'
             return
-        from bobbi_core.preparation_client import playback_intent, submit_verified
-        if rolling:
-            if getattr(prepared, 'account', None) != row['account']:
-                return
-            intent = self.session.reserve_rolling(row)
-        else:
-            intent = playback_intent(row['data'])
+        from bobbi_core.preparation_client import submit_verified
+        intent = self.session.reserve_preparation(row)
         if intent is None:
             return
 
         def work():
             try:
-                confirmed = submit_verified(prepared, intent, row['cancel'])
+                confirmed = submit_verified(prepared, intent, row.cancel)
             except Exception:
                 confirmed = False  # Optional work must not stop the player.
-            if not confirmed and not row['cancel'].is_set():
+            if not confirmed and not row.cancel.is_set():
                 self.host.report('PREPARATION_NOT_CONFIRMED')
         worker = Thread(target=work, name='BobbiPreparation', daemon=True)
         worker.start()
@@ -597,13 +593,13 @@ class StandardPlayback:
     def _bound_url(self, row):
         """Recheck the Kodi item and generation on both sides of the path read."""
         from bobbi_platform.standard_subtitle_ui import request_id
-        if not row or row['state'] != 'playing' or not self.player.isPlayingVideo():
+        if not row or row.state != 'playing' or not self.player.isPlayingVideo():
             return None
-        request = row['request_id']
-        if self.bound != request or self.bound_epoch != row['generation'] or request_id(self.player) != request:
+        request = row.request_id
+        if self.bound != request or self.bound_epoch != row.generation or request_id(self.player) != request:
             return None
         url = self.player.getPlayingFile()
-        if (url and url == row['data']['url'].partition('|')[0] and request_id(self.player) == request
+        if (url and url == row.data['url'].partition('|')[0] and request_id(self.player) == request
                 and self.session.current_request(request) and self.session.current is row):
             return url
 
@@ -628,14 +624,14 @@ class StandardPlayback:
             if not self.player.isPlaying():
                 # A submitted handoff may still be opening, or Kodi may be
                 # seeking while the playback clock is temporarily unavailable.
-                if row and row['state'] in ('submitted', 'playing'):
+                if row and row.state in ('submitted', 'playing'):
                     return unknown
                 return {'state': 'idle'}
-            resource = (row.get('data') or {}).get('prepared_resource_id') if row else None
+            resource = row.data.get('prepared_resource_id') if row else None
             url = self._bound_url(row) if resource else None
             if not url:
                 return unknown
-            return dict(state='playing', request_id=row['request_id'], resource_id=resource,
+            return dict(state='playing', request_id=row.request_id, resource_id=resource,
                         url_sha256=sha256(url.encode('utf-8')).hexdigest())
         except (RuntimeError, AttributeError, TypeError, OSError, ValueError):
             return unknown
@@ -652,13 +648,13 @@ class StandardPlayback:
             return {'allowed': self._discovery_allowed(body)}
         if operation == 'font_preflight_guard':
             row = self.session.current
-            if (not row or row['state'] != 'selected' or row['request_id'] != body.get('request_id')
-                    or row['account'] != body.get('account') or not self.host.check_profile()):
+            if (not row or row.state != 'selected' or row.request_id != body.get('request_id')
+                    or row.account != body.get('account') or not self.host.check_profile()):
                 return {'allowed': False}
             def idle():
-                return (not self.closed and not row['cancel'].is_set() and self.session.current is row
+                return (not self.closed and not row.cancel.is_set() and self.session.current is row
                         and not self.player.isPlaying() and self.host.check_profile())
-            return {'allowed': self.host.accounts.run_if_current(row['account'], idle) is True}
+            return {'allowed': self.host.accounts.run_if_current(row.account, idle) is True}
         if operation in ('torrent_reserve', 'torrent_current', 'torrent_bind'):
             return self.session.torrent_ticket(body, self.host.check_profile)
         if operation == 'select':
@@ -683,78 +679,64 @@ class StandardPlayback:
                 return {}
             # Consume the exact menu observation before the script loads its
             # inspected file. No filename or player command crosses this IPC.
-            row['manual_subtitle'] = True
-            if row.get('tracks'):
-                row['tracks'].finish()
+            row.tracks.manual_choice('subtitle')
             self.stream_revision += 1
             return {'accepted': True, 'proof': proof}
         if operation == 'subtitle_candidate':
             request = body['request_id']
-            if self.session.current_request(request) and self.session.current['state'] == 'playing':
-                row = self.session.current
-                if row.get('subtitle') and self._candidate_current(row['subtitle']):
-                    return dict(row['subtitle'], request_id=request)
+            row = self.session.current
+            if self.session.current_request(request) and row.state == 'playing':
+                candidate = row.tracks.candidate
+                if candidate and self._candidate_current(candidate):
+                    return dict(candidate, request_id=request)
             return {}
         if operation == 'subtitle_start':
             request, data = body['request_id'], body['data']
-            if (not self.session.current_request(request) or data.get('_account') != self.session.current['account']
-                    or (self.session.current.get('data') or {}).get('_manual_subtitles')):
+            row = self.session.current
+            if (not self.session.current_request(request) or data.get('_account') != row.account
+                    or row.data.get('_manual_subtitles')):
                 return {'state': 'stale'}
-            self.session.current['subtitle_context'] = deepcopy(data)
+            row.tracks.context = deepcopy(data)
             return {'state': 'pending'}
         if operation == 'register':
-            self._subtitles()
-            body = deepcopy(body)
-            row = self.session.current
-            if body['data'].get('resolved_backend') == 'cloud_magnet_115':
-                return {'accepted': False}  # Only the resident may mark this transport.
-            if (row and row.get('torrent_selection') and row.get('offline_115')
-                    and '_torrent' not in body['data']):
+            return self._register(body)
+        if operation == 'preparation_current':
+            result = self.session.preparation_current(body, self._rolling_player_current)
+        else:
+            result = self.session.dispatch(body)
+        self._publish_next_summary()
+        return result
+
+    def _register(self, body):
+        self._subtitles()
+        row = self.session.current
+        request, data = body['request_id'], deepcopy(body['data'])
+        if data.get('resolved_backend') == 'cloud_magnet_115':
+            return {'accepted': False}  # Only the resident may mark this transport.
+        if row and row.source.ticket:
+            if row.source.mode == 'offline_115' and '_torrent' not in data:
                 # A magnet resolved entirely by 115 has no local BT file ID.
                 # Only this Host's single-use cloud grant may replace it.
                 claim = getattr(self.host.preparation, 'claim_magnet', None)
-                if (not claim or body['request_id'] != row['request_id']
-                        or not claim(row, body['data'])):
+                if not claim or request != row.request_id or not claim(row, data):
                     return {'accepted': False}
-                body['data']['resolved_backend'] = 'cloud_magnet_115'
-            elif row and row.get('torrent_selection'):
-                from bobbi_core.playback_request import torrent_file_identity
-                from bobbi_core.torrent_subtitles import checked_context
-                data = body['data']
-                selected = row['torrent_selection']
-                metadata = data.get('_torrent') or {}
-                file = metadata.get('file') or {}
-                info_hash = metadata.get('info_hash')
-                identity = torrent_file_identity(info_hash, file.get('id'), file.get('path'), file.get('length'))
-                checked_context(metadata, identity)
-                if (selected.startswith('bt:') and selected != 'bt:' + info_hash
-                        or row.get('source_info_hash', info_hash) != info_hash):
-                    return {'accepted': False}
-            if row and body['request_id'] == row['request_id'] and body['data'].get('_manual_subtitles'):
-                row.pop('subtitle', None)
-            if (row and body['request_id'] == row['request_id'] and row.get('subtitle')
-                    and self._candidate_current(row['subtitle'])):
-                if not body['data'].get('subtitles_path') and not body['data'].get('_manual_subtitles'):
-                    body['data']['subtitles_path'] = [row['subtitle']['file']]
-            result = self.session.dispatch(body)
-            if result.get('accepted'):
-                self._bind_prepared()
-                if row and body['data'].get('_pan_file') is True and body['data'].get('_file_history'):
-                    row['facts_av'] = self.av_generation + 1
-                result['subtitles_path'] = body['data'].get('subtitles_path', [])
-                if row and row.get('torrent_selection') and body['data'].get('_torrent'):
-                    self._attach_seek_gate(row, result)
-            return result
-        if operation == 'preparation_current' and body.get('method') in ('prepare', 'advance'):
-            row = self.session.current
-            if row and self.session.rolling_episode(row):
-                if not row.get('rolling_intent') or body.get('intent') != row['rolling_intent']:
-                    return False
-                if not self._rolling_player_current(row):
-                    row['rolling_intent'] = None
-                    return False
-        result = self.session.dispatch(body)
-        self._publish_next_summary()
+                data['resolved_backend'] = 'cloud_magnet_115'
+            elif not row.source.accepts_file(data):
+                return {'accepted': False}
+        if row and request == row.request_id:
+            candidate = row.tracks.candidate
+            if data.get('_manual_subtitles'):
+                row.tracks.candidate = None
+            elif candidate and not data.get('subtitles_path') and self._candidate_current(candidate):
+                data['subtitles_path'] = [candidate['file']]
+        result = self.session.register(request, data)
+        if result['accepted']:
+            self._bind_prepared()
+            if data.get('_pan_file') is True and data.get('_file_history'):
+                row.facts_av = self.av_generation + 1
+            result['subtitles_path'] = data.get('subtitles_path', [])
+            if row.source.ticket and data.get('_torrent'):
+                self._attach_seek_gate(row, result)
         return result
 
     def _select(self, body):
@@ -763,11 +745,11 @@ class StandardPlayback:
                 return {}  # Superseded during QR. Leave the newer subtitles and preparation alone.
         prior = self.session.current
         target = body.get('replace_request')
-        if (target and prior and prior['state'] in ('selected', 'submitted', 'playing')
-                and target != prior['request_id']):
+        if (target and prior and prior.state in ('selected', 'submitted', 'playing')
+                and target != prior.request_id):
             return {}  # Another selection won while the picker was closing.
-        replacing = (prior and prior['state'] == 'playing' and target == prior['request_id']
-                     and body['request_id'] != target and prior['account'] == body['account'])
+        replacing = (prior and prior.state == 'playing' and target == prior.request_id
+                     and body['request_id'] != target and prior.account == body['account'])
         self.clear_subtitle_state()
         from bobbi_platform.prepared_sessions import from_host
         self.prepared_request = body.get('request_id')
@@ -790,20 +772,20 @@ class StandardPlayback:
         from bobbi_platform.standard_session import matches_path
         from bobbi_platform.standard_subtitle_ui import request_id
         try:
-            if (self.bound == prior['request_id'] and self.bound_epoch == prior['generation']
+            if (self.bound == prior.request_id and self.bound_epoch == prior.generation
                     and self.session.current_request(request) and self.player.isPlayingVideo()
-                    and matches_path(prior['data'], self.player.getPlayingFile())
+                    and matches_path(prior.data, self.player.getPlayingFile())
                     and request_id(self.player) == self.bound and self.host.check_profile()):
                 # Kodi 21 queues this RPC. Player.stop() blocks the
                 # selection call while Kodi drains the decoder and audio sink.
                 if rpc('Player.Stop', {'playerid': 1}) == 'OK':
-                    self.session.current['replacing_video'] = (self.bound, self.bound_epoch, self.av_generation)
+                    self.session.current.replacing_video = (self.bound, self.bound_epoch, self.av_generation)
         except (AttributeError, RuntimeError, ValueError, OSError):
             self.host.report('REPLACED_VIDEO_STOP_UNCONFIRMED')  # Never resend a late stop.
 
     def _switch_idle(self, row):
-        generation = row.pop('switch_stopped')
-        if row['state'] != 'selected':
+        generation, row.switch_stopped = row.switch_stopped, None
+        if row.state != 'selected':
             return
 
         def idle():
@@ -811,7 +793,7 @@ class StandardPlayback:
             # after reading procfs and before touching the process allocator.
             return (not self.closed and not self.host.stopping.is_set() and self.host.check_profile()
                     and not self.player.isPlaying() and self.av_generation == generation
-                    and self.session.current is row and not row['cancel'].is_set() and row['state'] == 'selected')
+                    and self.session.current is row and not row.cancel.is_set() and row.state == 'selected')
 
         self.history.trim_after_switch(idle)
 
@@ -826,12 +808,12 @@ class StandardPlayback:
 
     def _bind_prepared(self):
         row = self.session.current
-        if row and row['data'].get('prepared_resource_id'):
+        if row and row.data.get('prepared_resource_id'):
             from bobbi_core.prepared_transport import bind_playback
             bind_playback(row, getattr(self.host, 'preparation', None))
 
     def _attach_seek_gate(self, row, receipt):
-        if row['data'].get('selection_policy') == 'exact':
+        if row.data.get('selection_policy') == 'exact':
             from lib.services.torrent_seek import SeekGate
             gate = SeekGate.attach(row, receipt)
             if gate:
@@ -843,7 +825,7 @@ class StandardPlayback:
             return
         import xbmcgui
         window = xbmcgui.Window(10000)
-        if window.getProperty('AM6B.SubtitleStateOwner') == row['request_id']:
+        if window.getProperty('AM6B.SubtitleStateOwner') == row.request_id:
             for key in ('AM6B.SubtitleStateOwner', 'AM6B.SubtitleState', 'bobbi.standard.subtitle'):
                 window.clearProperty(key)
 
@@ -857,7 +839,7 @@ class StandardPlayback:
 
     def decide_next(self, request, choice):
         row = self.session.current
-        if (not row or self.bound != request or self.bound_epoch != row['generation']
+        if (not row or self.bound != request or self.bound_epoch != row.generation
                 or not self.session.decide_next(request, choice, (self.stream_revision, self.last_seek[0]))):
             raise ValueError('NEXT_DECISION_STALE')
         self._publish_next_summary()
@@ -874,29 +856,29 @@ class StandardPlayback:
             # A manual pick or an embedded track may have won after the
             # worker's final cancellation check, before this owner tick.
             if (job.get('result') and not job['stop'].is_set() and not self.host.stopping.is_set()
-                    and self.session.current_request(job['request_id']) and row['cancel'] is job['cancel']
-                    and not row.get('manual_subtitle') and not row['data'].get('_manual_subtitles')
+                    and self.session.current_request(job['request_id']) and row.cancel is job['cancel']
+                    and not row.tracks.manual_subtitle and not row.data.get('_manual_subtitles')
                     and self.host.check_profile() and self._candidate_current(job['result'])
                     and time.monotonic() < job['deadline']):
-                row['subtitle'] = job['result']
+                row.tracks.candidate = job['result']
 
     def start_discovery(self, row, stop):
         from bobbi_platform.playback import compact_subtitle_data
         if self.subtitle_worker is not None:
             return False
-        data = dict(row.get('subtitle_context', {}), **compact_subtitle_data(row['data']))
+        data = dict(row.tracks.context, **compact_subtitle_data(row.data))
         # A subtitle_start hint cannot redirect an authenticated cloud read.
         # Bind only to this registered player's request, source and transport.
         data.pop('_cd2_lookup', None)
-        if row['data'].get('resolved_backend') == 'cloud_magnet_115':
+        if row.data.get('resolved_backend') == 'cloud_magnet_115':
             from bobbi_core.prepared_subtitles import magnet_lookup
-            data['_cd2_lookup'] = magnet_lookup(row['data'])
-        elif row['data'].get('prepared_resource_id'):
+            data['_cd2_lookup'] = magnet_lookup(row.data)
+        elif row.data.get('prepared_resource_id'):
             from bobbi_platform.playback import selected_identity
-            data['_cd2_lookup'] = (row['request_id'], row['data']['prepared_resource_id'],
-                                   selected_identity(row['data']['url']))
-        job = self.subtitle_job = dict(request_id=row['request_id'], data=deepcopy(data),
-            cancel=row['cancel'], stop=stop, deadline=time.monotonic() + 30)
+            data['_cd2_lookup'] = (row.request_id, row.data['prepared_resource_id'],
+                                   selected_identity(row.data['url']))
+        job = self.subtitle_job = dict(request_id=row.request_id, data=deepcopy(data),
+            cancel=row.cancel, stop=stop, deadline=time.monotonic() + 30)
         def work():
             try:
                 accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
@@ -974,7 +956,7 @@ class StandardPlayback:
             self._bind_prepared()
             if _verified_bt_next(data):
                 self._attach_seek_gate(self.session.current, receipt)
-                self.session.current['verified_bt_successor'] = True
+                self.session.current.source.verified_successor = True
                 data = dict(data)
                 apply_registration(data, receipt)
             identity = selected_identity(data['url'])
@@ -986,7 +968,7 @@ class StandardPlayback:
             result = handoff.submit(identity, data)
             self.last_handoff = dict(request_id=request, status=result['status'])
             if not result['opened']:
-                if self.session.current and self.session.current['request_id'] == request:
+                if self.session.current and self.session.current.request_id == request:
                     self.session.retire('CANCELLED')
                 streams = getattr(self.host, 'source_streams', None)
                 if streams is not None and hasattr(streams, 'revoke'):
@@ -1020,7 +1002,7 @@ class StandardPlayback:
             overflowed.clear()
         for request, epoch in pending:
             if (request and self.session.current_request(request)
-                    and (not epoch or self.session.current['generation'] == epoch)):
+                    and (not epoch or self.session.current.generation == epoch)):
                 self.session.retire('EVENT_OVERFLOW')
 
     def _playing_request(self, url):
@@ -1048,25 +1030,24 @@ class StandardPlayback:
                 request, kind = queued
                 epoch = 0
             row = self.session.current
-            if (kind == 'STOPPED' and row and 'replacing_video' in row
-                    and row['replacing_video'] == (request, epoch, self.av_generation)):
-                del row['replacing_video']
-                row['switch_stopped'] = self.av_generation
+            if (kind == 'STOPPED' and row and row.replacing_video is not None
+                    and row.replacing_video == (request, epoch, self.av_generation)):
+                row.replacing_video = None
+                row.switch_stopped = self.av_generation
             if kind == 'STOPPED' and row and not request:
                 # Before the first matched sample there is no bound request.
                 # A possible user stop can suppress a prompt, never start one.
-                row.pop('picker', None)
-                row['picker_blocked'] = True
-            if (not request or not row or row['request_id'] != request
-                    or (epoch and row['generation'] != epoch)):
+                row.recovery.block()
+            if (not request or not row or row.request_id != request
+                    or (epoch and row.generation != epoch)):
                 continue
             if kind == 'ENDED':
                 ended = row
             else:
                 self.session.terminal(request, kind, playing)
         self._consume_overflows()
-        if ended and ended is self.session.current and ended['state'] == 'playing':
-            self.session.terminal(ended['request_id'], 'ENDED', playing,
+        if ended and ended is self.session.current and ended.state == 'playing':
+            self.session.terminal(ended.request_id, 'ENDED', playing,
                                   revision=(self.stream_revision, self.last_seek[0]))
 
     def tick(self):
@@ -1082,8 +1063,8 @@ class StandardPlayback:
                     self.seek_gates.remove(gate)
         if playing:
             row = self.session.current
-            if row and row['state'] == 'playing':
-                row['clock'].gap()  # Restored only by another matched clock sample.
+            if row and row.state == 'playing':
+                row.clock.gap()  # Restored only by another matched clock sample.
             try:
                 revision = self.stream_revision, self.last_seek[0]
                 url = self.player.getPlayingFile()
@@ -1099,43 +1080,43 @@ class StandardPlayback:
                 elif video:
                     position, duration = self.player.getTime(), self.player.getTotalTime()
                     row = self.session.current
-                    if (row and 'facts_av' in row and self.av_generation >= row['facts_av']
-                            and request == row['request_id'] and url == row['data'].get('url')
-                            and row['clock'].valid(position, duration)):
+                    if (row and row.facts_av is not None and self.av_generation >= row.facts_av
+                            and request == row.request_id and url == row.data.get('url')
+                            and row.clock.valid(position, duration)):
                         from lib.services.playback_history import capture_start
                         capture_start(self, row)
                     if self.session.observe(request, url, position, duration, revision=revision,
                                             av_started_at=self.av_started_at, av_generation=self.av_generation):
                         self.bound = request
-                        self.bound_epoch = self.session.current['generation']
+                        self.bound_epoch = self.session.current.generation
                         self._prepare_after_start(self.session.current)
                         from lib.services.startup_tracks import PlaybackSubtitleController
-                        if 'tracks' not in row:
-                            row['tracks'] = PlaybackSubtitleController(self.session.clock())
-                        row['tracks'].observe(self, row)
+                        if row.tracks.controller is None:
+                            row.tracks.controller = PlaybackSubtitleController(self.session.clock())
+                        row.tracks.controller.observe(self, row)
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
         playing = self.player.isPlaying()
         row = self.session.current
         if not playing:
             self._item_key = None
-        if not playing and row and row['state'] == 'submitted' and row.get('picker'):
+        if not playing and row and row.state == 'submitted' and row.recovery.picker:
             streams = getattr(self.host, 'streams', None)
-            selection = row['data'].get('_share_selection')
+            selection = row.data.get('_share_selection')
             if streams and selection:
-                row['start_failure'] = streams.failed_start(row['account'], selection, row['data']['url'])
+                row.recovery.failure = streams.failed_start(row.account, selection, row.data['url'])
         self.session.tick(playing=playing)
         row = self.session.current
-        if not playing and row and 'switch_stopped' in row:
+        if not playing and row and row.switch_stopped is not None:
             self._switch_idle(row)
-        if row and row.get('picker') and row['state'] in ('ended', 'retired'):
+        if row and row.recovery.picker and row.state in ('ended', 'retired'):
             from lib.utils.player.next_source_picker import offer
             try:
                 offer(self, row)
             except (AttributeError, OSError, ValueError, TypeError, RuntimeError):
-                row.pop('picker', None)  # Optional UI cannot interrupt monitoring.
+                row.recovery.picker = None  # Optional UI cannot interrupt monitoring.
         self._publish_next_summary()
-        if self.session.current and self.session.current['cancel'].is_set():
+        if self.session.current and self.session.current.cancel.is_set():
             self.clear_subtitle_state()
 
     def close(self):

@@ -177,7 +177,7 @@ def test_no_automatic_popup_without_verified_eligible_eof(scene, metadata, chang
         scene.allow_next = False
     elif change == 'unverified':
         from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
-        scene.owner.session.current['data']['file_evidence'] = next(iter(PLAY_ONCE_EVIDENCE))
+        scene.owner.session.current.data['file_evidence'] = next(iter(PLAY_ONCE_EVIDENCE))
     elif change == 'stopped':
         scene.owner.event('STOPPED')
         scene.owner.tick()
@@ -206,7 +206,7 @@ def test_queued_offer_expires_without_a_new_request_or_worker(scene):
 @pytest.mark.parametrize('code', ['share_revoked', 'identity_changed'])
 def test_confirmed_local_share_failure_immediately_offers_a_fresh_manual_search(scene, code):
     row = scene.owner.session.current
-    row['data']['_share_selection'] = 'e' * 64
+    row.data['_share_selection'] = 'e' * 64
     seen = []
     def failed(scope, key, url):
         seen.append((scope, key, url))
@@ -230,10 +230,10 @@ def test_confirmed_local_share_failure_immediately_offers_a_fresh_manual_search(
 
 
 def test_transient_or_unrelated_share_failure_never_opens_a_picker_early(scene):
-    scene.owner.session.current['data']['_share_selection'] = 'e' * 64
+    scene.owner.session.current.data['_share_selection'] = 'e' * 64
     scene.owner.host.streams = NS(failed_start=lambda *args: None)
     scene.owner.tick()
-    assert not scene.commands and scene.owner.session.current['state'] == 'submitted'
+    assert not scene.commands and scene.owner.session.current.state == 'submitted'
 
 
 @pytest.mark.parametrize('decision', ['accept', 'hidden', 'end', 'foreign', 'invalidated'])
@@ -241,13 +241,13 @@ def test_only_resident_order_can_route_an_eof_offer_to_a_special(scene, metadata
     row = scene.owner.session.current
     metadata.rows[0] = [NS(episode_number=1, name='Special', air_date='2010-01-01')]
     metadata.rows[1].pop()
-    row['data'].update(following=[[1, 2]], _continuation_order=[[1, 2]])
+    row.data.update(following=[[1, 2]], _continuation_order=[[1, 2]])
     def resolve(current, cancelled):
         assert current['_continuation_final'] and not cancelled()
         current['_continuation_order'] = [] if decision == 'end' else [[0, 1]]
     scene.owner.session.next_loader = resolve
     if decision == 'foreign':
-        row['data']['tv_data']['season'] = 2
+        row.data['tv_data']['season'] = 2
     if decision == 'hidden':
         monkeypatch.setattr(utils, 'get_setting', lambda key, *_: key != 'include_tvshow_specials')
     finish_episode(scene)

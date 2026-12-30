@@ -107,8 +107,8 @@ def test_real_17_sessions_keep_terminal_when_32_queue_slots_are_full(full, actio
             assert callback() is None and actor.tick() is None
         assert accepted == [True] and writer.accepted == 34 and writer.completed == 0
         assert writer.queue.qsize() == 32 and len(writer._jobs) == 33
-        assert not actor.session.current.get('history_error')
-        assert actor.session.current['state'] == ('ended' if action == 'EOF' else 'retired')
+        assert not actor.session.current.history_error
+        assert actor.session.current.state == ('ended' if action == 'EOF' else 'retired')
         full.release.set()
         if closer:
             closer.join(3)
@@ -166,11 +166,11 @@ def test_full_other_identity_or_stale_report_is_rejected_without_replacement(ful
 def test_real_terminal_refusal_marks_history_error_not_a_new_control_or_fake_eof(full, kind, position, natural):
     actor = full.actor
     full.disk.observe(position)
-    actor.session.current['data']['_file_history']['session_id'] = 'b' * 32
-    request = actor.session.current['request_id']
+    actor.session.current.data['_file_history']['session_id'] = 'b' * 32
+    request = actor.session.current.request_id
     assert actor.session.terminal(request, kind, playing=False) is natural
-    assert actor.session.current['history_error'] is True
-    assert actor.session.current['state'] == ('ended' if natural else 'retired')
+    assert actor.session.current.history_error is True
+    assert actor.session.current.state == ('ended' if natural else 'retired')
     assert not actor.session.terminal(request, kind, playing=False)
     assert full.writer.accepted == 33
     drain(full)
@@ -188,7 +188,7 @@ def test_history_callback_none_remains_compatible_but_false_is_explicit_failure(
         return result
     actor.session.history = callback
     actor.session._save(actor.session.current, 'STOP')
-    assert bool(actor.session.current.get('history_error')) is (result is False or result == 'exception')
+    assert bool(actor.session.current.history_error) is (result is False or result == 'exception')
 
 
 def test_close_rejects_late_report_without_holding_admission_during_disk_join(full):
@@ -206,7 +206,7 @@ def test_close_rejects_late_report_without_holding_admission_during_disk_join(fu
         full.writer.admission.release()
         assert full.writer.save(report(full.latest, 3, 17)) is False
         full.actor.session._save(full.actor.session.current, 'SERVICE_CLOSED')
-        assert full.actor.session.current['history_error']
+        assert full.actor.session.current.history_error
         full.release.set()
         assert finished.wait(3)
         assert not errors and full.writer.accepted == full.writer.completed == 34
@@ -549,10 +549,10 @@ def test_deepcopy_failure_has_no_admission_and_close_wins_copy_race(lane):
 
 def test_full_service_close_refusal_keeps_classification_and_single_control(full):
     full.disk.observe(42)
-    full.actor.session.current['data']['_file_history']['session_id'] = 'b' * 32
+    full.actor.session.current.data['_file_history']['session_id'] = 'b' * 32
     full.actor.session.close()
-    assert full.actor.session.current['history_error']
-    assert full.actor.session.current['state'] == 'retired'
+    assert full.actor.session.current.history_error
+    assert full.actor.session.current.state == 'retired'
     assert full.writer.accepted == 33
     drain(full)
     assert full.disk.read(full.latest)['sequence'] == 1

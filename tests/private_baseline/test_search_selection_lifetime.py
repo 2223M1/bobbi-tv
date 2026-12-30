@@ -122,7 +122,7 @@ def test_standard_picker_stays_with_original_profile_and_window(monkeypatch, tmp
         assert portable.manual_modal(win, lambda: None) is accepted
         assert opened == ([('A', src.url)] if accepted else [])
         if switch == 'window_submitted':
-            assert actor.current['state'] == 'submitted' and not actor.current['cancel'].is_set()
+            assert actor.current.state == 'submitted' and not actor.current.cancel.is_set()
         if switch in ('window_before', 'back'):
             assert not calls and session.cancelled
         assert all(owner == 'A' for owner, _ in calls)

@@ -24,7 +24,7 @@ def test_actual_terminal_consumer_rejects_early_or_unproved_eof(position, durati
         assert session.observe(request, url, position, duration)
         now[0] += age
         assert session.terminal(request, 'ENDED') is natural
-        assert session.current['cancel'].is_set() is (not natural)
+        assert session.current.cancel.is_set() is (not natural)
     finally:
         session.close()
 

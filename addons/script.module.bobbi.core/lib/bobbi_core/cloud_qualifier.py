@@ -130,15 +130,15 @@ class CloudQualifier:
         from .prepared_index import MOUNT_ROOT
         from .prepared_transport import checked_url, resolve_address, verified_playback
 
-        receipt = row.get('prepared_binding')
+        receipt = row.preparation.binding
 
         def current():
-            return (not cancelled() and row.get('prepared_binding') is receipt
-                    and row['state'] in ('submitted', 'playing') and verified_playback(row))
+            return (not cancelled() and row.preparation.binding is receipt
+                    and row.state in ('submitted', 'playing') and verified_playback(row))
 
         if not current():
             return None
-        data = row['data']
+        data = row.data
         resource, origin = data['prepared_resource_id'], data['url']
         path = scope_path(origin[len(MOUNT_ROOT):]) if origin.startswith(MOUNT_ROOT + '/115open/') else None
         if path is None:

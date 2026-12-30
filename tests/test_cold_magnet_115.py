@@ -145,15 +145,15 @@ def test_cloud_grant_consumed_only_by_real_stock_registration(scene, picker, col
     if success:
         assert len(picker.opened) == 1 and picker.opened[0][-1][0] == 'http://127.0.0.1:19798/fixture/2'
         assert scene.player.dispatch(body) == dict(accepted=False)
-        assert scene.player.session.current['state'] == 'submitted'
+        assert scene.player.session.current.state == 'submitted'
         history = []
         scene.player.session.history = history.append
         row = scene.player.session.current
-        assert scene.player.session.observe(row['request_id'], row['data']['url'], 25, 2000)
+        assert scene.player.session.observe(row.request_id, row.data['url'], 25, 2000)
         scene.player.session._save(row, 'STOP')
         assert [item['terminal_reason'] for item in history] == ['STARTED', 'STOP']
         assert all('url' not in item and item['transient_url'] and item['current_time'] == 25 for item in history)
-        assert row['data']['url'].startswith('http://127.0.0.1:')
+        assert row.data['url'].startswith('http://127.0.0.1:')
     else:
         assert not picker.opened
 
@@ -261,7 +261,7 @@ def test_no_retarget_or_write_grant_from_an_ordinary_reservation(scene, picker, 
         choose(scene, picker, card())
         scene.player.dispatch(dict(operation='torrent_reserve', request_id=RID, selection_identity='bt:' + HASH))
     intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
-                  generation=scene.player.session.current['generation'], release_bytes=TOTAL)
+                  generation=scene.player.session.current.generation, release_bytes=TOTAL)
     if change == 'other_hash':
         intent['source_info_hash'] = 'a' * 40
     elif change == 'other_epoch':
@@ -657,20 +657,20 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     def playing():
         row = actor.current
         player.av_generation += 1
-        assert actor.observe(row['request_id'], row['data']['url'], 1955, 2000,
+        assert actor.observe(row.request_id, row.data['url'], 1955, 2000,
                              av_started_at=cold.clock(), av_generation=player.av_generation)
-        assert row['clock'].av_started
+        assert row.clock.av_started
         tick(True)
         return row
     def end(row):
-        request = row['request_id']
-        assert actor.observe(request, row['data']['url'], 1999, 2000)
+        request = row.request_id
+        assert actor.observe(request, row.data['url'], 1999, 2000)
         assert actor.terminal(request, 'ENDED')
         cold.clock.now += 1
         tick(False)
     row = playing()
     assert not cold.sent and not closed and not picker.opened
-    preview = actor._next.candidate
+    preview = actor.current.next_episode.candidate
     if case in ('changed_edition', 'gap'):
         assert not preview
     else:
@@ -690,8 +690,8 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     if case in ('continue', 'no_prefetch'):
         assert len(picker.opened) == 1 and picker.opened[-1][1].endswith('/fixture/2')
         child = playing()
-        assert child['data']['tv_data']['episode'] == 2 and '_torrent' not in child['data']
-        assert actor._next.candidate['tv_data']['episode'] == 3
+        assert child.data['tv_data']['episode'] == 2 and '_torrent' not in child.data
+        assert actor.current.next_episode.candidate['tv_data']['episode'] == 3
         end(child)
         assert len(picker.opened) == 2 and picker.opened[-1][1].endswith('/fixture/3')
         assert len(closed) == 2
@@ -769,7 +769,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
 
     for episode in (2, 3):
         row = actor.current
-        request, data = row['request_id'], row['data']
+        request, data = row.request_id, row.data
         assert data['tv_data']['episode'] == episode and data['resolved_backend'] == 'cloud_magnet_115'
         assert not {'_torrent', 'prepared_resource_id', 'siblings', '_cd2_lookup'}.intersection(data)
         assert not reads and list(reader.pending) == [magnet_lookup(data)]
@@ -778,7 +778,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
                              av_generation=player.av_generation)
         player.dispatch(dict(operation='subtitle_start', request_id=request,
                              data=dict(_account=scene.scope, _cd2_lookup=('wrong',))))
-        player.bound, player.bound_epoch = request, row['generation']
+        player.bound, player.bound_epoch = request, row.generation
         tracks = startup_tracks.PlaybackSubtitleController(cold.clock())
         tracks.observe(player, row)
         player.subtitle_worker.join(2)
@@ -789,7 +789,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         chosen, thread = reads.pop()
         assert chosen == key and thread != get_ident() and not reads and not online and not reader.pending
         local = Path(attached.pop())
-        assert not attached and str(local) == row['subtitle']['file']
+        assert not attached and str(local) == row.tracks.candidate['file']
         assert local.parent == player.host.subtitle_root and local.name.endswith('.zh.ass')
         assert local.read_bytes() == bodies[key].decode('utf-16').encode()
         if episode == 2:

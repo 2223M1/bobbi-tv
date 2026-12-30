@@ -59,6 +59,28 @@ def test_submission_is_not_av_start_and_wrong_file_cannot_attach(actor):
     assert 'native_instance' not in actor.saved[-1]
 
 
+def test_reused_id_cannot_inherit_previous_request_state(actor):
+    session = actor.owner
+    first = begin(actor)
+    old = session.current
+    assert session.observe(first['request_id'], first['url'], 95, 100)
+    session.terminal(first['request_id'], 'STOPPED', playing=True)
+    old.tracks.manual_choice('subtitle')
+    old.source.origin = 'http://127.0.0.1:12980/old'
+    old.next_episode.choice = 'stop'
+    assert old.pending_stop and old.recovery.blocked
+
+    second = begin(actor, first['request_id'], 'https://media.example/second')
+    current = session.current
+    assert old.cancel.is_set() and not current.cancel.is_set()
+    assert current.generation == old.generation + 1
+    assert not current.tracks.manual_subtitle and not current.recovery.blocked
+    assert not current.clock.has_progress and current.next_episode.choice is None
+    assert session.observe(second['request_id'], second['url'], 99, 100)
+    assert session.terminal(second['request_id'], 'ENDED')
+    assert actor.saved[-1]['completed'] and actor.saved[-1]['url'] == second['url']
+
+
 def test_selection_b_retires_late_a_and_cancel_cannot_reopen(actor):
     a = begin(actor)
     b = begin(actor, 'b' * 32, 'https://media.example/b')
@@ -126,7 +148,7 @@ def test_unassociated_terminal_while_new_video_is_playing_is_ignored(actor):
     data = begin(actor)
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
     assert not actor.owner.terminal(data['request_id'], 'ENDED', playing=True)
-    assert actor.owner.current['state'] == 'playing'
+    assert actor.owner.current.state == 'playing'
 
 
 def test_same_account_refresh_is_not_retirement(actor):
@@ -156,17 +178,17 @@ def test_busy_registry_defers_prefetch_until_source_is_rechecked(actor, tmp_path
             owner.tick(playing=playing)
             assert owner.current is row
             if playing:
-                assert row['state'] == 'playing' and not row['cancel'].is_set()
+                assert row.state == 'playing' and not row.cancel.is_set()
                 assert [event['terminal_reason'] for event in actor.saved] == ['STARTED']
             else:
-                assert row['state'] == 'retired' and row['cancel'].is_set()
+                assert row.state == 'retired' and row.cancel.is_set()
             assert owner.worker is None and not calls
             if revoke:
                 store.db.execute('DELETE FROM sources WHERE id=?', (source.id,))
 
         owner.tick(playing=playing)
         if revoke or not playing:
-            assert row['state'] == 'retired' and row['cancel'].is_set()
+            assert row.state == 'retired' and row.cancel.is_set()
             assert actor.saved[-1]['terminal_reason'] == 'ACCOUNT_CHANGED'
             assert owner.worker is None and not calls
         else:
@@ -224,8 +246,8 @@ def test_final_eof_discovery_is_bounded_and_single_worker(actor):
     assert len(calls) == 6
     actor.clock[0] += 20
     actor.owner.tick()
-    assert actor.owner.current['cancel'].is_set()
-    assert actor.owner.current['state'] == 'retired'
+    assert actor.owner.current.cancel.is_set()
+    assert actor.owner.current.state == 'retired'
 
 
 @pytest.mark.parametrize('playing', [False, True])
@@ -237,7 +259,7 @@ def test_deadline_does_not_depend_on_ready_candidate_or_player(actor, playing):
     actor.clock[0] += 21
     actor.owner.tick(playing)
     actor.owner.tick()
-    assert actor.owner.current['state'] == 'retired'
+    assert actor.owner.current.state == 'retired'
     assert not actor.owner.handoff_pending
     assert actor.opened == []
 
@@ -289,9 +311,9 @@ def test_start_notification_that_replaces_the_request_cannot_mark_the_child_as_s
     session.observer = None
     assert session.current_request(child['request_id'])
     assert session.observe(child['request_id'], child['url'], 1, 100, av_started_at=100., av_generation=1)
-    assert not session.current['clock'].av_started
+    assert not session.current.clock.av_started
     assert session.observe(child['request_id'], child['url'], 2, 100, av_started_at=100., av_generation=2)
-    assert session.current['clock'].av_started and session._next.auto_count == 1
+    assert session.current.clock.av_started and session.current.next_episode.auto_count == 1
 
 
 @pytest.mark.parametrize('first_valid', [True, False])

@@ -168,7 +168,7 @@ def test_unsafe_source_never_pings_or_later_auto_prepares(scene, picker, changes
     picker.module.call = lambda name, body: scene.scope if name == 'account_status' else scene.player.dispatch(body)
     assert not picker.module.offline_115_available(window, card)
     picker.module.queue_selected(window, card)
-    assert window._standard_options['local_bt'] and scene.player.session.current['prepare_checked']
+    assert window._standard_options['local_bt'] and scene.player.session.current.preparation.state == 'closed'
 
 
 def test_autoplay_without_a_prepared_session_cannot_prepare_an_unchecked_url(scene, picker):
@@ -176,7 +176,7 @@ def test_autoplay_without_a_prepared_session_cannot_prepare_an_unchecked_url(sce
     picker.module.call = lambda name, body: scene.scope if name == 'account_status' else scene.player.dispatch(body)
     picker.module.queue_selected(window, source(type='Torrent', url=DIRECT, infoHash='e' * 40))
     row = scene.player.session.current
-    assert row['local_bt'] and row['prepare_checked'] and 'offline_115' not in row
+    assert row.source.mode == 'local_bt' and row.preparation.state == 'closed' and row.source.mode != 'offline_115'
 
 
 def test_known_hash_numbering_is_also_bound_to_the_original_url(monkeypatch):
@@ -227,7 +227,7 @@ def test_unverified_transport_cannot_be_promoted_to_an_offline_hash(scene, case)
         scene.accounts.logout(scene.scope)
     assert _ownership_request('standard_playback', claim) == (case not in ('extra', 'coercion'))
     assert player.dispatch(claim) == {}
-    assert 'source_info_hash' not in player.session.current and scene.service.intake.take() is None
+    assert player.session.current.source.info_hash is None and scene.service.intake.take() is None
 
 
 def finish_transfer(scene, info_hash, sent):
@@ -355,7 +355,7 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
     assert requests_made == ([address, DIRECT] if case == 'relay_redirect' else [address])
     assert actions.count('torrent_reserve') == 1
     row = scene.player.session.current
-    assert row['torrent_selection'] == selected_source(address) and row['prepare_checked']
+    assert row.source.ticket == selected_source(address) and row.preparation.state == 'closed'
     if case in ('private', 'rejected', 'magnet_redirect'):
         added = (actual, redirect, None) if case == 'magnet_redirect' else (actual, '', body)
         assert not sent and local == [added, 'preload']
@@ -367,8 +367,8 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
     else:
         assert local == [(actual, '', body)] + (['preload'] if case == 'late' else [])
         assert actions.count('torrent_bind') == 1
-        assert result['prepared_source_info_hash'] == row['source_info_hash'] == actual
+        assert result['prepared_source_info_hash'] == row.source.info_hash == actual
         assert sent == [('magnet:?xt=urn:btih:' + actual, DEST)]
-        changed = dict(operation='torrent_bind', request_id=RID, generation=row['generation'],
+        changed = dict(operation='torrent_bind', request_id=RID, generation=row.generation,
                        selection_identity=selected_source(address), info_hash='e' * 40)
-        assert scene.player.dispatch(changed) == {} and row['source_info_hash'] == actual
+        assert scene.player.dispatch(changed) == {} and row.source.info_hash == actual

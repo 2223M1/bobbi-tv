@@ -65,13 +65,13 @@ def owner_allows(job, read, scope):
 
 def matches_current(row, intent, guard):
     """Called only by the resident owner, after it observes the actual item."""
-    if (not intent or row['account'] != guard.get('account')
+    if (not intent or row.account != guard.get('account')
             or intent['request_id'] != guard.get('request_id')):
         return False
     if 'resource_id' in intent:
         if any(intent[k] != guard.get(k) for k in ('media_id', 'version_key', 'source_info_hash')):
             return False
-        selected = row['data']['video_context']['selected']
+        selected = row.data['video_context']['selected']
     else:
         if episode_id(intent['media']) != guard.get('media_id'):
             return False

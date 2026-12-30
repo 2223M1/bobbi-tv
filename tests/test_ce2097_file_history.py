@@ -203,7 +203,7 @@ def test_rejected_history_write_never_falls_back_to_synchronous_file_io(monkeypa
     actor.select(data['request_id'], ACCOUNT)
     actor.register(data['request_id'], data)
     actor.observe(data['request_id'], data['url'], 42, 100)
-    assert actor.current['history_error'] is True
+    assert actor.current.history_error is True
 
 
 def test_history_revalidation_budget_and_cancel_during_listing_publish_no_ticket(service):

@@ -33,8 +33,8 @@ def test_late_local_back_cancels_both_stock_handoff_forms(entry, monkeypatch, di
     entry.invoke(dict(selection_policy='exact', type='Direct', direct_playback_handoff=direct,
                       url='https://fixture.invalid/sample.mkv'))
     assert cancelled.is_set() and not entry.opened
-    assert entry.session.current['cancel'].is_set()
-    clock = entry.session.current.get('clock')
+    assert entry.session.current.cancel.is_set()
+    clock = entry.session.current.clock
     assert clock is None or not clock.has_progress
 
 

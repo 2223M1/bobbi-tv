@@ -31,7 +31,7 @@ def ass_script_hint(row, marker):
 
 def mounted_ass_scripts(session, rows, marker):
     """Match the two stock Kodi labels to an exact, verified .sc.ass/.tc.ass pair."""
-    if not session or not getattr(session.get('prepared_binding'), 'mounted_ass_pair', False):
+    if not session or not getattr(session.preparation.binding, 'mounted_ass_pair', False):
         return {}
     from bobbi_core.prepared_transport import verified_playback
     if not verified_playback(session):
@@ -59,19 +59,19 @@ class LocalProjection(NamedTuple):
     @classmethod
     def capture(cls, row, label):
         from bobbi_core.prepared_transport import exact_local_request, verified_playback
-        data = row['data']
+        data = row.data
         url = data['url']
         base, _, query = url.partition('?')
         if not query or label != base:
             return None
         if data.get('prepared_resource_id'):
-            proof = row.get('prepared_binding')
+            proof = row.preparation.binding
             if not re.match(r'http://127\.0\.0\.1:[0-9]+/static/http/', base) or not verified_playback(row):
                 return None
         elif data.get('resolved_backend') == 'local_torrserver' and exact_local_request(row):
             from lib.cinema.frontend_contract import history_torrent_identity, local_stream_path
             identity = history_torrent_identity(data)
-            selected = row.get('torrent_selection')
+            selected = row.source.ticket
             if (not identity or local_stream_path(data) != label or not isinstance(selected, str)
                     or (selected != 'bt:' + data['info_hash']
                         and not re.fullmatch('transport:[0-9a-f]{64}', selected))):
@@ -79,7 +79,7 @@ class LocalProjection(NamedTuple):
             proof = identity, selected
         else:
             return None
-        return cls(label, url, row['request_id'], row['generation'], proof)
+        return cls(label, url, row.request_id, row.generation, proof)
 
     def current(self, owner, row):
         if (owner.bound != self.request or owner.bound_epoch != self.generation
@@ -89,7 +89,7 @@ class LocalProjection(NamedTuple):
         item = player.getPlayingItem()
         if item.getProperty('bobbi.standard.request') != self.request or item.getPath() != self.path:
             return False
-        if row.get('prepared_binding') and (
+        if row.preparation.binding and (
                 item.getVideoInfoTag().getUniqueID('bobbi_request') != self.request
                 or player.getVideoInfoTag().getUniqueID('bobbi_request') != self.request):
             return False

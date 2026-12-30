@@ -5,14 +5,16 @@ commands. A ListItem request property AND the observed file associate AV start;
 an unassociated event only retires this request. No global stop/fullscreen loop.
 """
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 from threading import Event, Thread
 import time
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from bobbi_core.next_episode_summary import NextPrompt, NextResolution, media, same_series
 from bobbi_core.playback_completion import FileProgressCheckpoint, PlaybackClock
+from bobbi_core.prepared_transport import PlaybackBinding
 from .playback import check_media
 
 
@@ -73,34 +75,36 @@ class _Continuation:
             return self.choice
         return 'ask' if prompt.threshold and (self.auto_count or 0) >= prompt.threshold else 'auto'
 
-    def allows(self, data, av_started, next_prompt):
-        current, target = media(data), media(self.candidate)
+    def allows(self, row, next_prompt):
+        current, target = media(row.data), media(self.candidate)
         if current and target and not same_series(current, target):
             return False
         # Submitting a child is not proof that it started. A missing AV
         # callback must not let an unattended chain run without counting.
         if self.auto_count is not None:
             prompt = next_prompt()
-            if not av_started or (prompt.threshold and not current):
+            if not row.clock.av_started or (prompt.threshold and not current):
                 return False
             if self.offered(prompt) == 'ask':
                 self.choice = 'expired'
                 return False
         return True
 
-    def preview(self, row, now, policy, next_prompt, chapters):
-        clock, data = row['clock'], row['data']
+    def preview(self, row, session):
+        now, policy = session.clock(), session.next_policy
+        clock, data = row.clock, row.data
         remaining = clock.duration - clock.position
         if now >= self.settings_due or (self.prefetch is None and remaining <= 120):
             from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
             eligible = (data.get('selection_policy') == 'exact' and not data.get('_pan_file')
                         and data.get('file_evidence') not in PLAY_ONCE_EVIDENCE and media(data))
-            self.prompt = next_prompt() if eligible and policy(False) else None
+            self.prompt = session.next_prompt() if eligible and policy(False) else None
             if remaining <= 120 or self.prefetch is not None:
                 self.prefetch = policy(True)
             self.settings_due = now + (5 if remaining <= 180 else 60)
         lead = self.prompt.lead(clock.duration) if self.prompt else 0
-        if self.candidate and clock.av_started and 0 < remaining <= lead and (not chapters or chapters(row)):
+        if (self.candidate and clock.av_started and 0 < remaining <= lead
+                and (not session.next_chapters or session.next_chapters(row))):
             # A lookup can finish late, or a seek can land inside the window.
             if self.notice_at is None or clock.position < self.notice_at:
                 self.notice_at = clock.position
@@ -123,9 +127,9 @@ class _Continuation:
     def lookup_input(self, row, final):
         # Only this lifecycle can mint final-scan state. Never inherit it
         # from a ListItem or a previous handoff.
-        data = deepcopy({k: v for k, v in row['data'].items() if not k.startswith('_continuation_')})
-        if row.get('advance_request_id'):
-            data['_continuation_request_id'] = row['advance_request_id']
+        data = deepcopy({k: v for k, v in row.data.items() if not k.startswith('_continuation_')})
+        if row.preparation.advance_request:
+            data['_continuation_request_id'] = row.preparation.advance_request
         if final:
             data['_continuation_final'] = True
             candidate = self.candidate or {}
@@ -155,6 +159,146 @@ class _Continuation:
         return bool(self.candidate and (self.final == 'checked' or not self.needs_lookup(True)))
 
 
+@dataclass(slots=True, eq=False, repr=False)
+class _SourceSelection:
+    """The picker owns the transfer choice. Only inspection can bind a URL to a hash."""
+
+    mode: Literal['default', 'local_bt', 'offline_115'] = 'default'
+    target: dict | None = None
+    ticket: str = ''
+    info_hash: str | None = None
+    intent: dict | None = None
+    origin: str | None = None
+    verified_successor: bool = False
+
+    def matches(self, digest):
+        return (self.ticket == 'bt:' + digest
+                or self.ticket.startswith('transport:') and self.info_hash == digest)
+
+    def accepts_file(self, data):
+        from bobbi_core.playback_request import torrent_file_identity
+        from bobbi_core.torrent_subtitles import checked_context
+        metadata = data.get('_torrent') or {}
+        file = metadata.get('file') or {}
+        digest = metadata.get('info_hash')
+        identity = torrent_file_identity(digest, file.get('id'), file.get('path'), file.get('length'))
+        checked_context(metadata, identity)
+        return (not self.ticket.startswith('bt:') or self.ticket == 'bt:' + digest) and self.info_hash in (None, digest)
+
+    def pin(self, intent):
+        if self.intent is None:
+            self.intent = deepcopy(intent)
+        return self.intent == intent
+
+
+@dataclass(slots=True, eq=False, repr=False)
+class _Preparation:
+    """Each request has at most one background preparation attempt."""
+
+    binding: PlaybackBinding | None = None
+    state: Literal['open', 'closed', 'reserved', 'admitted'] = 'open'
+    advance_request: str | None = None
+    intent: dict | None = None
+
+    def reserve(self, intent):
+        self.intent = deepcopy(intent)
+        if intent:
+            self.state = 'reserved'
+            if 'resource_id' in intent:
+                self.advance_request = intent['request_id']
+
+    def consume(self, body):
+        if self.state != 'reserved' or not self.intent or self.intent != body.get('intent'):
+            return False
+        if body.get('method') != ('advance' if 'resource_id' in self.intent else 'prepare'):
+            return False
+        self.state = 'closed'  # Even a failed final check spends the grant.
+        return True
+
+
+class _TrackController(Protocol):
+    def finish(self) -> None: ...
+    def observe(self, owner, row) -> None: ...
+
+
+@dataclass(slots=True, eq=False, repr=False)
+class _Tracks:
+    context: dict = field(default_factory=dict)
+    candidate: dict | None = None
+    controller: _TrackController | None = None
+    manual_audio: bool = False
+    manual_subtitle: bool = False
+
+    def manual_choice(self, kind):
+        if kind == 'audio':
+            self.manual_audio = True
+        elif kind == 'subtitle':
+            self.manual_subtitle = True
+            if self.controller:
+                self.controller.finish()
+
+
+@dataclass(slots=True, eq=False, repr=False)
+class _Recovery:
+    picker: dict | None = None
+    blocked: bool = False
+    expired: bool = False
+    failure: str | None = None
+
+    def block(self):
+        self.picker = None
+        self.blocked = True
+
+
+@dataclass(slots=True, eq=False, repr=False, kw_only=True)
+class PlaybackRequest:
+    """Private to the resident, one instance per generation. Only data crosses the media boundary."""
+
+    request_id: str
+    account: dict
+    generation: int
+    selected_at: float
+    cancel: Event = field(default_factory=Event)
+    state: Literal['selected', 'submitted', 'playing', 'ended', 'continued', 'retired'] = 'selected'
+    data: dict = field(default_factory=dict)
+    clock: PlaybackClock | None = None
+    pending_stop: tuple[str, float] | None = None
+    inactive: bool = False
+    history_error: bool = False
+    facts_av: int | None = None
+    replacing_video: tuple[str, int, int] | None = None
+    switch_stopped: int | None = None
+    source: _SourceSelection = field(default_factory=_SourceSelection)
+    preparation: _Preparation = field(default_factory=_Preparation)
+    tracks: _Tracks = field(default_factory=_Tracks)
+    recovery: _Recovery = field(default_factory=_Recovery)
+    next_episode: _Continuation = field(default_factory=_Continuation)
+
+    def submit(self, data, now, *, expected_av, trace):
+        self.data = deepcopy(data)
+        # Only the resident's onAVStarted + checked player read can add facts.
+        self.data.pop('_file_start_observation', None)
+        self.data.pop('_file_history_sequence', None)
+        if self.source.mode == 'offline_115' and data.get('prepared_resource_id'):
+            # The picker owns just the manual transfer. A prepared video may
+            # qualify separately after its own matched, advancing AV samples.
+            self.preparation.state = 'open'
+        exact_file = data.get('_pan_file') and data.get('_file_history') and data.get('selection_policy') == 'exact'
+        self.clock = PlaybackClock(submitted_at=now, expected_av=expected_av,
+            rolling=self.rolling_episode, trace=trace, checkpoint=FileProgressCheckpoint() if exact_file else None)
+        self.state = 'submitted'
+
+    @property
+    def rolling_episode(self):
+        return (self.data.get('mode') in ('tv', 'anime', 'episode')
+                and bool(self.data.get('prepared_resource_id') or self.data.get('resolved_backend') == 'local_torrserver'))
+
+    @property
+    def rolling_started(self):
+        return (self.state == 'playing' and self.clock.av_started and self.clock.confirmed
+                and self.clock.live and not self.pending_stop)
+
+
 class StandardSession:
     START_TIMEOUT = 20
 
@@ -170,16 +314,16 @@ class StandardSession:
         self.next_policy = next_policy
         self.next_prompt = next_prompt
         self.next_chapters = next_chapters
-        self.current = None
+        self.current: PlaybackRequest | None = None
         self.generation = 0
-        self.worker = self._next = None
+        self.worker: _NextLookup | None = None
         self.closed = False
 
     def trace_event(self, row, event, at=None):
-        if self.trace and (row.get('data') or {}).get('_torrent'):
+        if self.trace and row.data.get('_torrent'):
             try:
-                elapsed = (self.clock() if at is None else at) - row['selected_at']
-                self.trace(row['request_id'], event, round(1000 * elapsed))
+                elapsed = (self.clock() if at is None else at) - row.selected_at
+                self.trace(row.request_id, event, round(1000 * elapsed))
             except Exception:
                 pass  # Local diagnostic output can never control playback.
 
@@ -188,14 +332,14 @@ class StandardSession:
             return
         payload = dict(
             event=event,
-            request_id=row['request_id'],
-            generation=row['generation'],
-            account=deepcopy(row['account']),
-            position=row['clock'].position,
-            duration=row['clock'].duration,
-            observed_clock=row['clock'].has_progress,
-            paused=row['clock'].paused,
-            data=deepcopy(row.get('data') or {}),
+            request_id=row.request_id,
+            generation=row.generation,
+            account=deepcopy(row.account),
+            position=row.clock.position,
+            duration=row.clock.duration,
+            observed_clock=row.clock.has_progress,
+            paused=row.clock.paused,
+            data=deepcopy(row.data),
         )
         payload.update(extra)
         try:
@@ -205,34 +349,34 @@ class StandardSession:
 
     def current_request(self, request):
         row = self.current
-        return bool(not self.closed and row and row['request_id'] == request
-                    and not row['cancel'].is_set() and self.accounts.is_current(row['account']))
+        return bool(not self.closed and row and row.request_id == request
+                    and not row.cancel.is_set() and self.accounts.is_current(row.account))
 
     @property
     def handoff_pending(self):
         """Owner-side presentation hint. Never probe accounts or start a lookup."""
         row = self.current
-        if not row or self.closed or row['cancel'].is_set():
+        if not row or self.closed or row.cancel.is_set():
             return False
-        if row['state'] == 'ended':
+        if row.state == 'ended':
             # EOF can outlive a negative final lookup until NEXT_DEADLINE.
-            return bool(self._next.candidate or self.worker and self.worker.owner is self._next)
-        return row['state'] in ('selected', 'submitted')
+            return bool(row.next_episode.candidate or self.worker and self.worker.owner is row.next_episode)
+        return row.state in ('selected', 'submitted')
 
     def next_summary(self):
         from bobbi_core.next_episode_summary import project, envelope
         row = self.current
-        if (not row or row['state'] != 'playing' or row.get('inactive')
-                or not self.current_request(row['request_id'])):
+        if (not row or row.state != 'playing' or row.inactive
+                or not self.current_request(row.request_id)):
             return None
-        episode, clock = self._next, row['clock']
+        episode, clock = row.next_episode, row.clock
         complete = episode.order == []
-        summary = project(row['data'] or {}, episode.candidate, preparing=bool(
+        summary = project(row.data, episode.candidate, preparing=bool(
             self.worker and self.worker.owner is episode), failed=episode.failed,
             resolution=NextResolution('confirmed_end') if complete else None)
-        result = envelope(summary, 'standard', dict(request_id=row['request_id'],
-            generation=row['generation']), row['account'], row['generation'])
-        if episode.prompt and not complete and summary['current_media_ref'] and not row.get('pending_stop'):
+        result = envelope(summary, 'standard', dict(request_id=row.request_id,
+            generation=row.generation), row.account, row.generation)
+        if episode.prompt and not complete and summary['current_media_ref'] and not row.pending_stop:
             result['choice'] = episode.offered(episode.prompt)
             if (result['choice'] != 'stop' and episode.notice_at is not None and clock.av_started and clock.live
                     and summary['reason_code'] in ('FINAL_CHECK_REQUIRED', 'SAME_RELEASE_PREPARED')):
@@ -243,10 +387,10 @@ class StandardSession:
 
     def can_decide_next(self, request, revision, *, stop=False):
         row = self.current
-        return bool(row and row['state'] == 'playing' and request == row['request_id']
-                    and not row.get('inactive') and not row.get('pending_stop')
-                    and (stop or row['clock'].live) and row['clock'].revision == revision
-                    and self._next.prompt and self._next.order != [])
+        return bool(row and row.state == 'playing' and request == row.request_id
+                    and not row.inactive and not row.pending_stop
+                    and (stop or row.clock.live) and row.clock.revision == revision
+                    and row.next_episode.prompt and row.next_episode.order != [])
 
     def decide_next(self, request, choice, revision):
         """One explicit OSD decision. No stop, seek or handoff on this path."""
@@ -254,16 +398,16 @@ class StandardSession:
         if (not self.can_decide_next(request, revision, stop=choice == 'stop')
                 or not self.current_request(request) or not self.next_policy(False)):
             return False
-        episode = self._next
+        row = self.current
+        episode = row.next_episode
         offered = episode.offered(episode.prompt)
         if choice in ('stop', 'confirmed') and offered == choice:
             return True  # A repeated OK from this visit cannot change the decision.
         if choice == 'stop':
             episode.candidate = None
-            self.current.pop('picker', None)
-            self.current['picker_blocked'] = True
+            row.recovery.block()
         elif choice == 'confirmed' and offered == 'ask':
-            if not self.current['clock'].av_started or self.paused():
+            if not row.clock.av_started or self.paused():
                 return False
         else:
             return False
@@ -271,13 +415,14 @@ class StandardSession:
         return True
 
     def _allows_next(self, row):
-        return (self._next.choice not in ('stop', 'expired') and self.next_policy(False)
-                and self._next.allows(row['data'], row['clock'].av_started, self.next_prompt))
+        episode = row.next_episode
+        return (episode.choice not in ('stop', 'expired') and self.next_policy(False)
+                and episode.allows(row, self.next_prompt))
 
     def recovery_order(self, row):
         """Only a completed, empty final lookup can lead to a manual picker."""
-        episode = self._next
-        if (row is self.current and row['state'] == 'ended' and episode.final == 'checked'
+        episode = row.next_episode
+        if (row is self.current and row.state == 'ended' and episode.final == 'checked'
                 and not episode.candidate and self.clock() - episode.ended_at >= .25):
             return {} if episode.order is None else {'following': deepcopy(episode.order)}
 
@@ -285,15 +430,15 @@ class StandardSession:
         row = self.current
         if row:
             if reason != 'UNCONFIRMED_START':
-                row.pop('picker', None)
-            row['cancel'].set()
-            self._next.candidate = None
-            if row['state'] in ('submitted', 'playing'):
+                row.recovery.picker = None
+            row.cancel.set()
+            row.next_episode.candidate = None
+            if row.state in ('submitted', 'playing'):
                 self.trace_event(row, reason)
-            if row['state'] == 'playing':
+            if row.state == 'playing':
                 self._save(row, reason)
                 self._emit_observation('TERMINAL', row, reason=reason)
-            row['state'] = 'retired'
+            row.state = 'retired'
 
     def select(self, request, account):
         if self.closed:
@@ -303,50 +448,37 @@ class StandardSession:
         self.accounts.require_current(account, authenticated=False)
         self.retire()
         self.generation += 1
-        self.current = dict(request_id=request, account=deepcopy(account),
-            generation=self.generation, state='selected', cancel=Event(), data=None,
-            selected_at=self.clock())
-        self._next = _Continuation()
+        self.current = PlaybackRequest(request_id=request, account=deepcopy(account),
+            generation=self.generation, selected_at=self.clock())
         return dict(request_id=request, generation=self.generation)
 
     def select_successor(self, data):
         """Only the resident's EOF handoff can inherit an automatic run."""
         parent = self.current
         count = 0
-        if (parent and parent['state'] == 'continued' and parent['account'] == data['_account']
-                and self._next.choice != 'confirmed'
-                and same_series(media(parent['data']), media(data))):
-            count = self._next.auto_count or 0
+        if (parent and parent.state == 'continued' and parent.account == data['_account']
+                and parent.next_episode.choice != 'confirmed'
+                and same_series(media(parent.data), media(data))):
+            count = parent.next_episode.auto_count or 0
         self.select(data['request_id'], data['_account'])
-        self._next.auto_count = count
+        self.current.next_episode.auto_count = count
 
     def register(self, request, data, *, expected_av=0):
         check_media(data)
-        if not self.current_request(request) or self.current['state'] != 'selected':
+        row = self.current
+        if not self.current_request(request) or row.state != 'selected':
             return {'accepted': False}
-        if data.get('request_id') != request or data.get('_account') != self.current['account']:
+        if data.get('request_id') != request or data.get('_account') != row.account:
             raise ValueError('STANDARD_SELECTION_CHANGED')
-        self.current.update(data=deepcopy(data), state='submitted')
-        exact_file = data.get('_pan_file') and data.get('_file_history') and data.get('selection_policy') == 'exact'
-        self.current['clock'] = PlaybackClock(
-            submitted_at=self.clock(), expected_av=expected_av,
-            rolling=self.rolling_episode(self.current), trace=bool(self.trace and data.get('_torrent')),
-            checkpoint=FileProgressCheckpoint() if exact_file else None)
-        self.trace_event(self.current, 'REGISTERED', self.current['clock'].submitted_at)
-        # Only the resident's onAVStarted + checked player read can add facts.
-        self.current['data'].pop('_file_start_observation', None)
-        self.current['data'].pop('_file_history_sequence', None)
-        if self.current.get('offline_115') and data.get('prepared_resource_id'):
-            # The picker owns just the manual transfer. A prepared video may
-            # qualify separately after its own matched, advancing AV samples.
-            self.current['prepare_checked'] = False
+        row.submit(data, self.clock(), expected_av=expected_av, trace=bool(self.trace and data.get('_torrent')))
+        self.trace_event(row, 'REGISTERED', row.clock.submitted_at)
         return {'accepted': True}
 
     def can_select_after_login(self, generation):
         # A completed or cancelled newer selection also invalidates the old
         # QR window. Never retire another request to resume the older one.
         return (type(generation) is int and generation == self.generation and not self.closed
-                and (self.current is None or self.current['state'] == 'retired'))
+                and (self.current is None or self.current.state == 'retired'))
 
     @staticmethod
     def _allow_offline_selection(row, body):
@@ -356,46 +488,33 @@ class StandardSession:
         if body.get('method') in ('manual_magnet', 'magnet_status'):
             from bobbi_core.manual_magnet import authorize
             return authorize(row, intent, status=body['method'] == 'magnet_status')
-        if (row['state'] != 'selected' or body.get('method') != 'prepare_selected'
+        if (row.state != 'selected' or body.get('method') != 'prepare_selected'
                 or not isinstance(intent, dict) or intent.get('purpose') != 'manual'
-                or intent.get('request_id') != row['request_id']):
+                or intent.get('request_id') != row.request_id):
             return False
         try:
             _, selected, source = checked_body(intent)
         except (ValueError, TypeError):
             return False
-        chosen = row.get('torrent_selection', '')
-        if (selected['torrent_file_id'] < 1 or not (chosen == 'bt:' + source
-                or chosen.startswith('transport:') and row.get('source_info_hash') == source)):
+        if selected['torrent_file_id'] < 1 or not row.source.matches(source):
             return False
-        original = row.get('offline_intent')
+        original = row.source.intent
         if (original and original.get('source_info_hash') == source
                 and original['media'] == intent['media'] and 'selected' not in original):
             # A retired BT mapping needs stronger evidence. Pin the exact
             # file and close the previous cloud-only grant before validation.
-            row['offline_intent'] = deepcopy(intent)
-        return row.setdefault('offline_intent', deepcopy(intent)) == intent
-
-    @staticmethod
-    def rolling_episode(row):
-        data = row.get('data') or {}
-        return (data.get('mode') in ('tv', 'anime', 'episode')
-                and bool(data.get('prepared_resource_id') or data.get('resolved_backend') == 'local_torrserver'))
-
-    @staticmethod
-    def rolling_started(row):
-        return (row['state'] == 'playing' and row['clock'].av_started and row['clock'].confirmed
-                and row['clock'].live and not row.get('pending_stop'))
+            row.source.intent = None
+        return row.source.pin(intent)
 
     def _rolling_intent(self, row, request):
         """Recheck the resident's resolved file and current opt-in at admission."""
         from bobbi_core.preparation_client import advance_intent, playback_intent
-        if (not self.rolling_started(row) or row.get('local_bt') or not row['account'].get('authenticated')
+        if (not row.rolling_started or row.source.mode == 'local_bt' or not row.account.get('authenticated')
                 or self.next_policy(True) is not True):
             return None
-        data = row['data']
+        data = row.data
         if not data.get('prepared_resource_id'):
-            if row.get('offline_115') or not self._verified_local_torrent(row):
+            if row.source.mode == 'offline_115' or not self._verified_local_torrent(row):
                 return None
             return playback_intent(data)
         from bobbi_core.prepared_transport import verified_playback
@@ -403,16 +522,14 @@ class StandardSession:
             return None
         # Echo only the qualification claimed from this host's resolve lane.
         # The ledger recomputes it before accepting a new window.
-        intent = advance_intent(data, request_id=request, qualification=row['prepared_binding'].qualification)
-        if not intent or not row.get('offline_115'):
+        intent = advance_intent(data, request_id=request, qualification=row.preparation.binding.qualification)
+        if not intent or row.source.mode != 'offline_115':
             return intent
-        chosen, source = row.get('torrent_selection', ''), intent['source_info_hash']
-        if not (chosen == 'bt:' + source
-                or chosen.startswith('transport:') and row.get('source_info_hash') == source):
+        if not row.source.matches(intent['source_info_hash']):
             return None
         # A cached exact hit need not have sent a transfer. If the picker did
         # pin one, a later resolve cannot silently switch files or episodes.
-        original = row.get('offline_intent')
+        original = row.source.intent
         if original:
             media = original['media']
             if (original.get('selected') != data['video_context']['selected'] or media['kind'] != 'tv'
@@ -421,26 +538,50 @@ class StandardSession:
                 return None
         return intent
 
-    def reserve_rolling(self, row):
-        """Keep the original playback ID (and any manual receipt) immutable."""
-        if (row is not self.current or not self.current_request(row['request_id'])
-                or 'rolling_intent' in row or not self.rolling_episode(row)):
+    def reserve_preparation(self, row):
+        """One attempt per playback. A prepared episode needs its own request ID."""
+        if row is not self.current or row.preparation.state != 'open':
             return None
-        request = uuid4().hex if row['data'].get('prepared_resource_id') else row['request_id']
+        row.preparation.state = 'closed'
+        if not self.current_request(row.request_id):
+            return None
+        if not row.rolling_episode:
+            from bobbi_core.preparation_client import playback_intent
+            return playback_intent(row.data)
+        request = uuid4().hex if row.data.get('prepared_resource_id') else row.request_id
         intent = self._rolling_intent(row, request)
-        row['rolling_intent'] = deepcopy(intent)
-        if intent and 'resource_id' in intent:
-            row['advance_request_id'] = intent['request_id']
+        row.preparation.reserve(intent)
         return intent
 
     def admitted_rolling(self, row):
         """Discovery may only read back the still-current, already spent grant."""
-        if (not row or row is not self.current or not row.get('rolling_submitted')
-                or not self.current_request(row['request_id']) or not self.rolling_episode(row)):
+        if (not row or row is not self.current or row.preparation.state != 'admitted'
+                or not self.current_request(row.request_id) or not row.rolling_episode):
             return None
-        request = row.get('advance_request_id') or row['request_id']
+        request = row.preparation.advance_request or row.request_id
         intent = self._rolling_intent(row, request)
-        return intent if intent == row['rolling_submitted'] else None
+        return intent if intent == row.preparation.intent else None
+
+    def preparation_current(self, body, player_current=None):
+        from bobbi_core.preparation_client import playback_intent
+        row = self.current
+        if not row or row.account != body.get('account') or not self.current_request(row.request_id):
+            return False
+        if body.get('method') in ('prepare', 'advance') and row.rolling_episode:
+            grant = row.preparation
+            if not grant.consume(body) or (player_current and not player_current(row)):
+                return False
+            if self._rolling_intent(row, grant.intent['request_id']) != grant.intent:
+                return False
+            grant.state = 'admitted'
+            return True
+        if row.source.mode == 'offline_115':
+            return self._allow_offline_selection(row, body)
+        if (body.get('method') != 'prepare' or row.source.mode == 'local_bt' or row.state != 'playing'
+                or not row.clock.has_progress or row.data.get('prepared_resource_id')):
+            return False
+        target = playback_intent(row.data)
+        return bool(target and target == body.get('intent'))
 
     def torrent_ticket(self, body, check_profile):
         """Bind one selection to a torrent. A download gains a hash only after inspection."""
@@ -450,28 +591,30 @@ class StandardSession:
                 or not re.fullmatch('bt:[0-9a-f]{40}|transport:[0-9a-f]{64}', chosen)):
             return {}
         row = self.current
-        target = row.get('offline_target')
+        target = row.source.target
         if target and target['selection_identity'] != chosen:
             return {}
-        if operation == 'torrent_reserve' and row['state'] == 'selected':
-            if row.setdefault('torrent_selection', chosen) != chosen:
+        if operation == 'torrent_reserve' and row.state == 'selected':
+            if row.source.ticket and row.source.ticket != chosen:
                 return {}
-            if chosen.startswith('transport:') and not row.get('offline_115'):
+            row.source.ticket = chosen
+            if chosen.startswith('transport:') and row.source.mode != 'offline_115':
                 # Local URL playback grants no later right to share the swarm.
-                row.update(local_bt=True, prepare_checked=True)
-        if row.get('torrent_selection') != chosen or row['state'] not in ('selected', 'submitted'):
+                row.source.mode = 'local_bt'
+                row.preparation.state = 'closed'
+        if row.source.ticket != chosen or row.state not in ('selected', 'submitted'):
             return {}
         if operation == 'torrent_bind':
             from bobbi_core.public_torrent import valid_binding
-            if (not valid_binding(body) or not row.get('offline_115') or not target
+            if (not valid_binding(body) or row.source.mode != 'offline_115' or not target
                     or target['info_hash'] and target['info_hash'] != body['info_hash']
-                    or row['state'] != 'selected' or row['generation'] != body['generation']
-                    or not check_profile()
-                    or row.setdefault('source_info_hash', body['info_hash']) != body['info_hash']):
+                    or row.state != 'selected' or row.generation != body['generation']
+                    or not check_profile() or row.source.info_hash not in (None, body['info_hash'])):
                 return {}
-        proof = {'source_info_hash': row['source_info_hash']} if 'source_info_hash' in row else {}
-        return dict(request_id=request, generation=row['generation'], state=row['state'],
-                    selection_identity=chosen, account=deepcopy(row['account']), **proof)
+            row.source.info_hash = body['info_hash']
+        proof = {'source_info_hash': row.source.info_hash} if row.source.info_hash is not None else {}
+        return dict(request_id=request, generation=row.generation, state=row.state,
+                    selection_identity=chosen, account=deepcopy(row.account), **proof)
 
     def dispatch(self, body):
         operation = body.get('operation')
@@ -489,52 +632,31 @@ class StandardSession:
                 from bobbi_core.account_scope import validate_snapshot
                 validate_snapshot(body['account'], authenticated=True)
             result = self.select(body['request_id'], body['account'])
-            if offline:
+            if offline or body.get('local_bt') is True:
                 # Never reuse the pre-play transfer grant for background work.
-                self.current.update(offline_115=True, prepare_checked=True)
-                if 'offline_target' in body:
-                    self.current['offline_target'] = deepcopy(body['offline_target'])
-            elif body.get('local_bt') is True:
-                self.current.update(local_bt=True, prepare_checked=True)
+                row = self.current
+                row.source.mode = 'offline_115' if offline else 'local_bt'
+                row.source.target = deepcopy(body.get('offline_target'))
+                row.preparation.state = 'closed'
             return result
         if operation == 'register':
             return self.register(body['request_id'], body['data'])
         if operation == 'current':
             return {'current': self.current_request(body['request_id'])}
         if operation == 'cancel':
-            if self.current and self.current['request_id'] == body['request_id']:
-                self.current.pop('picker', None)
+            if self.current and self.current.request_id == body['request_id']:
+                self.current.recovery.picker = None
             if not self.current_request(body['request_id']):
                 return {'cancelled': False}
             self.retire('CANCELLED')
             return {'cancelled': True}
         if operation == 'preparation_current':
-            from bobbi_core.preparation_client import playback_intent
-            row = self.current
-            if not row or row['account'] != body.get('account') or not self.current_request(row['request_id']):
-                return False
-            if body.get('method') in ('prepare', 'advance') and self.rolling_episode(row):
-                target = row.get('rolling_intent')
-                if (not target or target != body.get('intent')
-                        or body['method'] != ('advance' if 'resource_id' in target else 'prepare')):
-                    return False
-                row['rolling_intent'] = None  # A late reply cannot reopen this grant.
-                if self._rolling_intent(row, target['request_id']) != target:
-                    return False
-                row['rolling_submitted'] = target
-                return True
-            if row.get('offline_115'):
-                return self._allow_offline_selection(row, body)
-            if (body.get('method') != 'prepare' or row.get('local_bt') or row['state'] != 'playing'
-                    or not row['clock'].has_progress or row['data'].get('prepared_resource_id')):
-                return False
-            target = playback_intent(row['data'])
-            return bool(target and target == body.get('intent'))
+            return self.preparation_current(body)
         if operation == 'snapshot':
             row = self.current
-            data = row.get('data') or {} if row else {}
-            return {'adapter': 'standard', 'desired': (dict(request_id=row['request_id'],
-                cancelled=not self.current_request(row['request_id']),
+            data = row.data if row else {}
+            return {'adapter': 'standard', 'desired': (dict(request_id=row.request_id,
+                cancelled=not self.current_request(row.request_id),
                 file_evidence=data.get('file_evidence', 'UNVERIFIED')) if row else None)}
         raise ValueError('STANDARD_OPERATION_UNKNOWN')
 
@@ -542,17 +664,17 @@ class StandardSession:
         if not self.current_request(request):
             return False
         row = self.current
-        data = row['data'] or {}
+        data = row.data
         # Kodi may remove transport options from getPlayingFile, not the path.
         if not url or not matches_path(data, url):
             return False
-        if row['state'] not in ('submitted', 'playing'):
+        if row.state not in ('submitted', 'playing'):
             return False
-        first = row['state'] == 'submitted'
+        first = row.state == 'submitted'
         now = self.clock()
-        clock = row['clock']
+        clock = row.clock
         was_confirmed, had_progress = clock.confirmed, clock.has_progress
-        row['state'] = 'playing'
+        row.state = 'playing'
         observed, trigger, checkpoint = clock.sample(
             now, position, duration, paused=bool(self.paused()), revision=revision, first=first)
         if clock.confirmed and not was_confirmed:
@@ -565,13 +687,13 @@ class StandardSession:
             self._emit_observation('AV_START', row, observed_clock=observed)
         elif trigger:
             self._emit_observation('PROGRESS', row, trigger=trigger, observed_clock=observed)
-        if row is not self.current or row['cancel'].is_set():
+        if row is not self.current or row.cancel.is_set():
             return False  # A callback retired this generation while publishing.
         if checkpoint:
             self._save(row, 'PROGRESS')  # Keep file sequence advancement after observer delivery.
         if clock.match_av(av_started_at, av_generation):
-            if self._next.auto_count is not None:
-                self._next.auto_count += 1
+            if row.next_episode.auto_count is not None:
+                row.next_episode.auto_count += 1
             self.trace_event(row, 'AV_STARTED', av_started_at)
         return True
 
@@ -582,16 +704,15 @@ class StandardSession:
         selections can also still see the old video while resolution finishes.
         """
         row = self.current
-        if not row or row['state'] not in ('submitted', 'playing', 'ended') or not url:
+        if not row or row.state not in ('submitted', 'playing', 'ended') or not url:
             return False
-        if not matches_path(row['data'] or {}, url) or (request and request != row['request_id']):
-            if row['state'] == 'submitted':
+        if not matches_path(row.data, url) or (request and request != row.request_id):
+            if row.state == 'submitted':
                 # The old video may still be closing. It cannot cancel this
                 # submission, but an ambiguous transition cannot open a dialog.
-                row.pop('picker', None)
-                row['picker_blocked'] = True
+                row.recovery.block()
                 return False
-            if not self.current_request(row['request_id']):
+            if not self.current_request(row.request_id):
                 return False
             self.retire('EXTERNAL_PLAYBACK')
             return True
@@ -602,54 +723,53 @@ class StandardSession:
             return False
         row = self.current
         if kind == 'STOPPED':
-            row.pop('picker', None)
-            row['picker_blocked'] = True
+            row.recovery.block()
         if playing:
             # Kodi sometimes delivers STOP/ERROR just before isPlaying falls.
             # Keep it on this generation only. Never infer EOF from an idle poll.
-            if kind in ('STOPPED', 'ERROR') and row['state'] == 'playing':
-                row['pending_stop'] = kind, self.clock() + .5
+            if kind in ('STOPPED', 'ERROR') and row.state == 'playing':
+                row.pending_stop = kind, self.clock() + .5
             return False
-        pending = row.pop('pending_stop', None)
+        pending, row.pending_stop = row.pending_stop, None
         if pending and kind == 'ENDED' and self.clock() <= pending[1]:
             kind = pending[0]
-        if row['state'] == 'ended' and kind in ('STOPPED', 'ERROR'):
+        if row.state == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
             self._save(row, term_reason)
             return False
-        if row['state'] != 'playing':
+        if row.state != 'playing':
             return False
         # Standard Ended can also mean an early read failure. A recent observed
         # end position is required; a percent threshold alone is not EOF.
-        natural = kind == 'ENDED' and row['clock'].at_end(self.clock(), revision)
+        natural = kind == 'ENDED' and row.clock.at_end(self.clock(), revision)
         reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' else 'ERROR')
         self.trace_event(row, 'EARLY_END' if kind == 'ENDED' and not natural else reason)
-        row['state'] = 'ended' if natural else 'retired'
+        row.state = 'ended' if natural else 'retired'
         if natural:
-            self._next.ended_at = self.clock()
+            row.next_episode.ended_at = self.clock()
         else:
-            self._next.candidate = None
+            row.next_episode.candidate = None
         self._save(row, reason)
         self._emit_observation('TERMINAL', row, reason=reason)
         if not natural:
-            row['cancel'].set()
+            row.cancel.set()
         return natural
 
     def _save(self, row, reason):
-        clock = row['clock']
+        clock = row.clock
         if not clock.has_progress:
             return  # A matched item without a clock is not position zero.
-        if row['data'].get('_mounted_path'):
+        if row.data.get('_mounted_path'):
             return  # A directory observation cannot authorize title history or resume.
-        if row['data'].get('_pan_file'):
-            row['data']['_file_history_sequence'] = row['data'].get('_file_history_sequence', 0) + 1
-        data = deepcopy(row['data'])
+        if row.data.get('_pan_file'):
+            row.data['_file_history_sequence'] = row.data.get('_file_history_sequence', 0) + 1
+        data = deepcopy(row.data)
         if data.get('resolved_backend') == 'cloud_magnet_115':
             # Reopen the work in the picker. CD2 addresses can contain credentials.
             data.pop('url', None)
-        if 'torrent_origin' in row:
-            data['url'] = row['torrent_origin']  # The seek port dies with this playback.
+        if row.source.origin is not None:
+            data['url'] = row.source.origin  # The seek port dies with this playback.
         data.pop('_share_selection', None)
         data.update(current_time=clock.position, total_time=clock.duration,
             progress=100 * clock.position / clock.duration,
@@ -657,24 +777,24 @@ class StandardSession:
             lifecycle_evidence='standard-kodi-observation')
         try:
             if self.history(data) is False:
-                row['history_error'] = True
+                row.history_error = True
         except Exception:
             # Persistence failure cannot kill the resident player observer.
-            row['history_error'] = True
+            row.history_error = True
 
     @staticmethod
     def _verified_local_torrent(row):
         """The observed URL and file must belong to this resident's selection."""
         from bobbi_core.playback_request import local_stream_path, selected_torrent_identity
         from bobbi_core.prepared_transport import exact_local_request
-        data = row['data']
+        data = row.data
         if (not exact_local_request(row) or data.get('file_evidence') != 'AUTO_VERIFIED_FILE'
                 or not selected_torrent_identity(data)):
             return False
-        source, ticket = data['info_hash'], row.get('torrent_selection', '')
+        source, ticket = data['info_hash'], row.source.ticket
         transport = (isinstance(ticket, str) and ticket.startswith('transport:')
-                     and (row.get('local_bt') or row.get('source_info_hash') == source))
-        if not (row.get('verified_bt_successor') is True or ticket == 'bt:' + source or transport):
+                     and (row.source.mode == 'local_bt' or row.source.info_hash == source))
+        if not (row.source.verified_successor is True or ticket == 'bt:' + source or transport):
             return False
         if local_stream_path(data):
             return True
@@ -684,7 +804,7 @@ class StandardSession:
         return data.get('url') == f'{ENDPOINT}/stream?link={source}&index={data["file_id"]}&play'
 
     def _verified_for_next(self, row):
-        data = row['data']
+        data = row.data
         if data.get('prepared_resource_id'):
             from bobbi_core.prepared_transport import verified_playback
             return verified_playback(row)
@@ -693,7 +813,7 @@ class StandardSession:
         return True
 
     def _start_lookup(self, row, final):
-        episode, stop, account = self._next, row['cancel'], row['account']
+        episode, stop, account = row.next_episode, row.cancel, row.account
         data = episode.lookup_input(row, final)
 
         def cancelled():
@@ -709,57 +829,57 @@ class StandardSession:
             return
         worker.join()
         self.worker = None
-        if (worker.owner is self._next and self._next.choice != 'stop'
-                and self.current_request(row['request_id']) and row is self.current):
+        if (row and worker.owner is row.next_episode and row.next_episode.choice != 'stop'
+                and self.current_request(row.request_id) and row is self.current):
             worker.owner.accept(worker, self.clock())
 
     def tick(self, playing=None):
         row = self.current
-        if playing is not None and row and row['state'] == 'playing':
+        if playing is not None and row and row.state == 'playing':
             # An idle poll hides the notice. A late EOF still needs its evidence.
-            row['inactive'] = not playing
-        if row and 'pending_stop' in row:
-            kind, deadline = row['pending_stop']
+            row.inactive = not playing
+        if row and row.pending_stop is not None:
+            kind, deadline = row.pending_stop
             if self.clock() > deadline:
-                del row['pending_stop']
+                row.pending_stop = None
             elif not playing:
-                self.terminal(row['request_id'], kind)
-        if row and not row['cancel'].is_set() and not self.closed:
+                self.terminal(row.request_id, kind)
+        if row and not row.cancel.is_set() and not self.closed:
             probe = getattr(self.accounts, 'probe_current', self.accounts.is_current)
-            current = probe(row['account'])
+            current = probe(row.account)
             # An AV_START bookmark can briefly lock the source registry. Do
             # nothing until a fresh check; never defer a stop or EOF decision.
-            if current is None and playing and row['state'] == 'playing':
+            if current is None and playing and row.state == 'playing':
                 return
             if not current:
                 self.retire('ACCOUNT_CHANGED')
         self._finish_lookup(row)
-        if not row or self.closed or row['cancel'].is_set() or self.current is not row:
+        if not row or self.closed or row.cancel.is_set() or self.current is not row:
             return
-        if row['state'] == 'submitted' and (row.get('start_failure')
-                or self.clock() - row['clock'].submitted_at >= self.START_TIMEOUT):
+        if row.state == 'submitted' and (row.recovery.failure
+                or self.clock() - row.clock.submitted_at >= self.START_TIMEOUT):
             # A successful Kodi submission is not evidence of an AV start.
             # Never stop a player or save an invented position on timeout.
-            row['startup_expired'] = not playing
+            row.recovery.expired = not playing
             self.retire('UNCONFIRMED_START')
             return
         self._continue(row, playing)
 
     def _continue(self, row, playing):
-        episode = self._next
-        ended = row['state'] == 'ended'
+        episode = row.next_episode
+        ended = row.state == 'ended'
         if ended and episode.expired(self.clock()):
             self.retire('NEXT_DEADLINE')
             return
-        if (row.get('data') or {}).get('_mounted_path'):
+        if row.data.get('_mounted_path'):
             return  # Opening a specific path does not select any other file.
         if episode.order == [] or episode.unverified:
             if ended:
                 self.retire('CONTINUITY_UNAVAILABLE')
             return
-        near_end = (row['state'] == 'playing' and not row.get('inactive') and row['clock'].live
-                    and not row.get('pending_stop') and episode.choice != 'stop'
-                    and episode.preview(row, self.clock(), self.next_policy, self.next_prompt, self.next_chapters))
+        near_end = (row.state == 'playing' and not row.inactive and row.clock.live
+                    and not row.pending_stop and episode.choice != 'stop'
+                    and episode.preview(row, self))
         final = ended and episode.final is None
         if final and not self._allows_next(row):
             self.retire('CONTINUITY_DISABLED')
@@ -775,9 +895,9 @@ class StandardSession:
         if not self._allows_next(row) or not self._verified_for_next(row):
             self.retire('CONTINUITY_DISABLED')
             return
-        if self.current_request(row['request_id']) and row is self.current:
+        if self.current_request(row.request_id) and row is self.current:
             data, episode.candidate = episode.candidate, None
-            row['state'] = 'continued'  # Claim once before sending anything.
+            row.state = 'continued'  # Claim once before sending anything.
             self.open_next(data)
 
     def close(self):

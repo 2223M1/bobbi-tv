@@ -26,15 +26,15 @@ class LastChapter:
         self.key = None
 
     def __call__(self, row):
-        clock = row['clock']
-        key = row['generation'], clock.revision, clock.duration
+        clock = row.clock
+        key = row.generation, clock.revision, clock.duration
         if key != self.key:
             from bobbi_platform.osd_media import chapter_marks, timeline
             count = _chapter_label('Player.ChapterCount')
             marks = chapter_marks(_chapter_label('Player.Chapters'), count, clock.duration)
             # Credits can precede a separate scene. Respect the later boundary
             # from Kodi or the selected edit, without guessing from a title.
-            rows, _, _ = timeline(row['data'].get('_osd'), clock.duration)
+            rows, _, _ = timeline(row.data.get('_osd'), clock.duration)
             self.start_ms = max((at for at, kind, _ in rows if kind in ('chapter', 'credits')),
                                 default=0)
             if marks:

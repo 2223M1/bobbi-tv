@@ -130,7 +130,7 @@ def test_only_confirmed_current_hash_is_admitted(scene, case):
     elif case == 'newer':
         s.select(request='f' * 32)
     elif case == 'submitted':
-        s.player.session.current['state'] = 'submitted'
+        s.player.session.current.state = 'submitted'
     with pytest.raises(ValueError, match='PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED'):
         s.client.call('prepare_selected', s.intent)
     assert s.service.intake.take() is None
@@ -151,7 +151,7 @@ def test_guest_and_changed_account_never_adopt_offline_consent(scene):
 def test_manual_admission_does_not_bypass_automatic_gate_or_queue_when_cd2_is_unavailable(scene):
     s = scene
     s.select()
-    assert s.player.session.current['prepare_checked'] is True
+    assert s.player.session.current.preparation.state == 'closed'
     for method in ('prepare', 'advance'):
         with pytest.raises(ValueError, match='PREPARATION_CURRENT_VERIFIED_SELECTION_REQUIRED'):
             s.client.call(method, dict(s.intent, purpose='current'))

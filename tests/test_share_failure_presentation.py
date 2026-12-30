@@ -56,7 +56,7 @@ def test_resolver_failure_never_starts_playback_or_revives_a_stale_selection(pic
         if change == 'cancel':
             session.cancel()
         elif change == 'replacement':
-            picker.actor.select('b'*32, picker.actor.current['account'])
+            picker.actor.select('b'*32, picker.actor.current.account)
         elif change == 'stale_window':
             picker.window_props[picker.module.SELECTION] = 'b' * 32
         elif change == 'untyped':

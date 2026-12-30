@@ -21,10 +21,10 @@ def capture_start(owner, row, *, rpc=None, clock=time, timer=monotonic):
     from bobbi_core.server_ref import PROVIDERS
     if rpc is None:
         from bobbi_platform.kodi import rpc
-    expected_av = row.pop('facts_av', None)
+    expected_av, row.facts_av = row.facts_av, None
     if expected_av is None:
         return False
-    data = row['data']
+    data = row.data
     data.pop('_file_start_observation', None)
     try:
         context = deepcopy(data['_file_history'])
@@ -39,17 +39,17 @@ def capture_start(owner, row, *, rpc=None, clock=time, timer=monotonic):
         scope = identity(data, ref)
         request, path = scope['request_id'], data['url']
         account = deepcopy(data['_account'])
-        generation, revision = row['generation'], owner.stream_revision
+        generation, revision = row.generation, owner.stream_revision
         player = owner.player
         deadline = timer() + .3
 
         def current():
             return (not owner.closed and not owner.host.stopping.is_set() and owner.host.check_profile()
-                    and owner.session.current is row and type(row['generation']) is int
-                    and row['generation'] == generation and generation > 0
-                    and row['state'] in ('submitted', 'playing') and row['data'] is data
-                    and owner.session.current_request(request) and row['account'] == account == data['_account']
-                    and row['request_id'] == request and data['_file_history'] == context
+                    and owner.session.current is row and type(row.generation) is int
+                    and row.generation == generation and generation > 0
+                    and row.state in ('submitted', 'playing') and row.data is data
+                    and owner.session.current_request(request) and row.account == account == data['_account']
+                    and row.request_id == request and data['_file_history'] == context
                     and type(data['_file_history']['generation']) is int
                     and validate(data['_file_history']['file_ref']) == ref
                     and data['url'] == path and identity(data, ref) == scope

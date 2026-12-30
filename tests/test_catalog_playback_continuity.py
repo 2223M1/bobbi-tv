@@ -86,7 +86,7 @@ def test_standard_keeps_only_original_next_file_across_pause_until_eof(product, 
         actor.session.worker.join(2)
     # The fixture episode lasts 100 seconds, so discovery starts at its first tick.
     actor.tick()
-    assert actor.session._next.candidate['direct_source']['guid'] == fields['guid']
+    assert actor.session.current.next_episode.candidate['direct_source']['guid'] == fields['guid']
     assert resolutions == [] and len(state.opened) == 1
     product.clock[0] += 1800
     state.position = 99

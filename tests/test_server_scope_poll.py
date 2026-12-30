@@ -203,7 +203,7 @@ def test_busy_poll_preserves_real_selected_server_authority_and_strong_cas(accou
         assert job.done.is_set() and not job.error and job.result == {'current': False}
         session.tick(playing=True)
         assert not host.account_changes.is_set()
-        assert session.current['state'] == 'playing'
+        assert session.current.state == 'playing'
         assert [event['event'] for event in events] == ['AV_START']
         assert accounts.observed['emby'] == expected
         with pytest.raises(OSError, match='temporarily unavailable'):

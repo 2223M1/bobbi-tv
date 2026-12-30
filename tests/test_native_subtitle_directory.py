@@ -157,7 +157,7 @@ def test_native_two_jobs_issue_opaque_choice_and_hand_kodi_one_real_file(native,
     assert native.invoke(options)
     [(path, item)] = native.results
     assert Path(path).parent == native.root and Path(path).read_bytes() == RAW
-    assert len(native.claims) == 1 and visit.actor.session.current['manual_subtitle']
+    assert len(native.claims) == 1 and visit.actor.session.current.tracks.manual_subtitle
     assert native.db.is_file()
     contents = native.db.read_bytes()
     for private in (KEY, 'A' * 32, 'NotStored', visit.state.url, visit.visit.key, options.split('choice=')[1]):
@@ -343,7 +343,7 @@ def test_old_native_result_cannot_reach_another_playback(native, visit, change):
     before = native.requests[:]
     assert not native.invoke(query) and not native.results
     assert native.requests == before and not native.claims
-    assert not visit.actor.session.current.get('manual_subtitle')
+    assert not visit.actor.session.current.tracks.manual_subtitle
 
 
 @pytest.mark.parametrize('cause', ['rejected', 'lost'])
@@ -390,10 +390,10 @@ def test_prepared_sibling_is_rechecked_with_the_playback_owner(native, visit, st
     descriptor = publish(RAW, '.srt', native.root)
     path = Path(descriptor['path'])
     path = path.rename(path.with_suffix('.zh.srt'))
-    visit.actor.session.current['subtitle'] = dict(file=str(path), bytes=len(RAW), sha256=descriptor['sha256'])
+    visit.actor.session.current.tracks.candidate = dict(file=str(path), bytes=len(RAW), sha256=descriptor['sha256'])
     query = native.search()
     if state == 'revoked':
-        visit.actor.session.current.pop('subtitle')
+        visit.actor.session.current.tracks.candidate = None
     if state == 'deleted':
         path.chmod(0o600)
         path.unlink()
@@ -404,7 +404,7 @@ def test_prepared_sibling_is_rechecked_with_the_playback_owner(native, visit, st
 
 def test_missing_prepared_copy_falls_through_to_online_search_for_current_visit(native, visit):
     path = native.root / ('4' * 32 + '.zh.ass')
-    visit.actor.session.current['subtitle'] = dict(file=str(path), bytes=200, sha256='4' * 64)
+    visit.actor.session.current.tracks.candidate = dict(file=str(path), bytes=200, sha256='4' * 64)
     query = native.search()
     assert [mode for mode, _ in native.requests] == ['assrt', 'opensubtitles_index', 'opensubtitles_file']
     assert native.invoke(query) and native.results[0][0] != str(path)

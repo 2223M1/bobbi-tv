@@ -206,7 +206,7 @@ def test_verified_mount_reads_only_the_same_cd2_prefix_off_thread(process, repla
     import os
 
     p = process
-    mounted = p.row['data']['url']
+    mounted = p.row.data['url']
     path = replay.rows[0]['path']
     p.source.qualifier.capability = capability
     signed = []
@@ -241,7 +241,7 @@ def test_verified_mount_reads_only_the_same_cd2_prefix_off_thread(process, repla
     p.drain_info()
     assert p.props[K.DV_CONFIG] == CONFIG and p.props[K.STATIC_LIGHT] == VALUE
     assert K.HDMI_SIGNAL not in p.props
-    assert p.state.url == mounted == p.row['data']['url'] and verified_playback(p.row)
+    assert p.state.url == mounted == p.row.data['url'] and verified_playback(p.row)
     [(url, options, worker)] = p.calls
     assert worker is not p.gui and not accessed
     assert options['headers']['Range'] == 'bytes=0-131071' and not options['allow_redirects']
@@ -281,11 +281,11 @@ def test_mount_rechecks_lease_receipt_and_loopback_after_address_lookup(process,
     def resolve(provider, item):
         calls.append(item)
         if change == 'path':
-            p.row['data']['url'] += '.other'
+            p.row.data['url'] += '.other'
         elif change == 'account':
             replay.lease.revoked.set()
         elif change == 'approval':
-            p.row.pop('prepared_binding')
+            p.row.preparation.binding = None
         elif change == 'host':
             return p.base.replace('127.0.0.1', '192.0.2.1')
         elif change == 'port':
@@ -333,7 +333,7 @@ def test_new_registered_http_signature_reuses_the_file_but_a_mutated_signature_d
     p.show_info()
     p.drain_info()
     assert len(p.calls) == 1 and p.props[K.STATIC_LIGHT] == VALUE
-    p.row['data']['url'] += '-unverified'
+    p.row.data['url'] += '-unverified'
     p.show_info()
     p.drain_info()
     assert len(p.calls) == 1 and K.DV_CONFIG not in p.props and K.STATIC_LIGHT not in p.props
@@ -428,7 +428,7 @@ def test_qualified_cache_uses_the_115_account_and_file_not_a_temporary_signature
     from bobbi_core import cloud_qualifier
 
     p = process
-    data = p.row['data']
+    data = p.row.data
     torrent = data['_torrent']
     qualifier = p.source.qualifier
     # Cloud qualification and replay can have different signatures, and a
@@ -497,11 +497,11 @@ def test_close_cancels_late_result_without_occupying_the_playback_command_worker
 def test_no_read_for_unverified_or_stale_files(process, replay, fault):
     p = process
     if fault == 'no_receipt':
-        p.row.pop('prepared_binding')
+        p.row.preparation.binding = None
     elif fault == 'episode':
-        p.row['data']['tv_data']['episode'] = 1
+        p.row.data['tv_data']['episode'] = 1
     elif fault == 'changed_address':
-        p.row['data']['url'] = 'http://127.0.0.1:19798/unverified'
+        p.row.data['url'] = 'http://127.0.0.1:19798/unverified'
     elif fault == 'origin':
         if p.state.url.startswith(MOUNT_ROOT):
             p.source.qualifier.download_url = lambda *_: 'http://127.0.0.1:19799/elsewhere'
@@ -510,7 +510,7 @@ def test_no_read_for_unverified_or_stale_files(process, replay, fault):
     elif fault == 'revoked':
         replay.lease.revoked.set()
     else:
-        p.row['cancel'].set()
+        p.row.cancel.set()
     p.show_info()
     p.drain_info()
     assert not p.calls and not p.actions and not p.notices
@@ -528,7 +528,7 @@ def test_incomplete_or_retired_read_never_leaks_to_another_visit(process, fault)
     elif fault == 'bad_range':
         p.response.headers = {}
     elif fault == 'cancelled':
-        p.after = p.row['cancel'].set
+        p.after = p.row.cancel.set
     p.show_info()
     if fault == 'stop':
         p.notify('Player.OnStop', 'xbmc')

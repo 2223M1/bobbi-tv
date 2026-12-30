@@ -403,8 +403,8 @@ def test_only_selected_playback_reads_segments_using_the_captured_account(plugin
                                dict(action='emby_play', id=item, source=env.src_a.id, revision=env.rev_a))
     _, ok, li = plugin.resolved[-1]
     assert ok and not env.dialogs
-    assert session.current['request_id'] == li.properties['bobbi.standard.request']
-    data = session.current['data']
+    assert session.current.request_id == li.properties['bobbi.standard.request']
+    data = session.current.data
     expected = dict(intro=0, after_intro=10500, credits=1000000, after_credits=1100000)
     assert data['_osd']['markers'] == (expected if enabled else {})
     assert [r for r in env.srv.calls if r[1].startswith('/MediaSegments/')] == [

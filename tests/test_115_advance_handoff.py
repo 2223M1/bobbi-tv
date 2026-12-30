@@ -116,7 +116,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
             pump(lambda: not actor.prepare_worker.is_alive())
     assert actor.prepare_worker
     rig.drain()
-    advance = row['advance_request_id']
+    advance = row.preparation.advance_request
     assert advance not in (selected, '0' * 32)
     assert len(session.intake.status(selected)['result']['tasks']) == 1
     assert session.intake.status(advance)['state'] == 'accepted'
@@ -146,7 +146,7 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert proof['next']['video_context']['selected']['torrent_file_id'] == file_id == (7 if pending else 42)
     assert not rig.cloud.adds and not rig.reports and len(product.state.opened) == 1
     # Automatic preparation is active. A preview still owns no playback lease.
-    preview = actor.session._next.candidate
+    preview = actor.session.current.next_episode.candidate
     assert preview['_next_recheck'] and preview['video_context'] == proof['next']['video_context']
     assert not preview.get('direct_playback_handoff') and not preview.get('_next_cloud_verified')
     assert actor.session.next_summary()['reason_code'] == 'FINAL_CHECK_REQUIRED'
@@ -163,15 +163,15 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     product.clock[0] += .3
     actor.tick()
     child = actor.session.current
-    assert len(product.state.opened) == 2 and child['state'] == 'submitted' and verified_playback(child)
-    assert child['data']['video_context'] == preview['video_context']
-    assert child['request_id'] != preview['request_id'] and protected() == {selected, child['request_id']}
+    assert len(product.state.opened) == 2 and child.state == 'submitted' and verified_playback(child)
+    assert child.data['video_context'] == preview['video_context']
+    assert child.request_id != preview['request_id'] and protected() == {selected, child.request_id}
     assert issued == ([] if mounted else [entry['prepared_file_id'], source + '-' + str(file_id)])
     product.state.url, product.state.item = product.state.opened[-1]
     product.state.playing, product.state.position = True, .5
     actor.player.onAVStarted()
     actor.tick()
-    assert child['state'] == 'playing' and actor.session._next.auto_count == 1
+    assert child.state == 'playing' and actor.session.current.next_episode.auto_count == 1
 
 
 @pytest.mark.parametrize('late', ['delete', 'changed_binding', 'wrong_origin', 'withdrawn'])

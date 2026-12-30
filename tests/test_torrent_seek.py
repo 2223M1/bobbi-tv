@@ -77,18 +77,18 @@ def endpoint(product, monkeypatch, mode='normal'):
         url = f'http://127.0.0.1:{origin.server_port}' + path
         data = dict(resolved_backend='local_torrserver', url=url, _torrent=dict(
             info_hash='a' * 40, file=dict(path='test.mkv', id=1, length=100)))
-        row = dict(state='submitted', cancel=Event(), data=dict(data))
+        row = SimpleNamespace(state='submitted', cancel=Event(), data=dict(data), source=SimpleNamespace())
         receipt = {}
         gate = torrent_seek.SeekGate.attach(row, receipt)
-        row['gate'] = gate
+        row.gate = gate
         try:
             apply_registration(data, receipt)
-            assert row['data']['url'] == data['url'] != url
+            assert row.data['url'] == data['url'] != url
             assert urlsplit(data['url']).port == gate.server_port
             with closing(HTTPConnection('127.0.0.1', gate.server_port, timeout=3)) as client:
                 yield row, client, path, requests, waiting, release
         finally:
-            row['cancel'].set()
+            row.cancel.set()
             if gate:
                 gate.stop()
             release.set()
@@ -112,7 +112,7 @@ def test_existing_file_only_and_no_warmup_during_open(product, monkeypatch):
             with client.getresponse() as reply:
                 assert reply.status == status
                 if status == 307:
-                    assert reply.getheader('Location') == row['torrent_origin']
+                    assert reply.getheader('Location') == row.source.origin
                     assert reply.getheader('Cache-Control') == 'no-store'
                     assert not reply.read()
         assert not requests
@@ -121,7 +121,7 @@ def test_existing_file_only_and_no_warmup_during_open(product, monkeypatch):
 @pytest.mark.parametrize('mode', ['normal', 'short', 'wrong', 'empty', 'duplicate'])
 def test_redirect_waits_for_complete_matching_range(product, monkeypatch, mode):
     with endpoint(product, monkeypatch, mode) as (row, client, path, requests, waiting, release):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-', 'Authorization': 'private'})
         if mode in ('normal', 'short'):
             assert waiting.wait(1)
@@ -135,7 +135,7 @@ def test_redirect_waits_for_complete_matching_range(product, monkeypatch, mode):
 @pytest.mark.parametrize('mode', ['normal', 'headers'])
 def test_stop_releases_a_blocked_seek_without_waiting_for_backend(product, monkeypatch, mode):
     with endpoint(product, monkeypatch, mode) as (row, client, path, requests, waiting, release):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
         client.sock.shutdown(socket.SHUT_RDWR)
@@ -147,10 +147,10 @@ def test_stop_releases_a_blocked_seek_without_waiting_for_backend(product, monke
 
 def test_cancelled_selection_never_receives_a_redirect(product, monkeypatch):
     with endpoint(product, monkeypatch, 'headers') as (row, client, path, _, waiting, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
-        row['cancel'].set()
+        row.cancel.set()
         assert client.sock.recv(1) == b''
 
 
@@ -159,10 +159,10 @@ def test_wait_budget_hands_back_to_native_input_once(product, monkeypatch, mode)
     from lib.services import torrent_seek
     monkeypatch.setattr(torrent_seek, 'MAX_WAIT', .25)
     with endpoint(product, monkeypatch, mode) as (row, client, path, requests, _, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         with client.getresponse() as reply:
-            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+            assert reply.status == 307 and reply.getheader('Location') == row.source.origin
             assert len(requests) == 1
 
 
@@ -172,12 +172,12 @@ def test_first_body_byte_budget_includes_headers(product, monkeypatch, mode):
     assert 0 < torrent_seek.FIRST_BYTE_WAIT < 18
     monkeypatch.setattr(torrent_seek, 'FIRST_BYTE_WAIT', .15)
     with endpoint(product, monkeypatch, mode) as (row, client, path, requests, waiting, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
         assert select([client.sock], [], [], 1)[0]
         with client.getresponse() as reply:
-            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+            assert reply.status == 307 and reply.getheader('Location') == row.source.origin
         assert len(requests) == 1
 
 
@@ -186,50 +186,50 @@ def test_partial_body_keeps_cold_piece_protection_past_first_byte_budget(product
     assert torrent_seek.MAX_WAIT > 31.44  # CE2273, including 28 s suspended after partial data.
     monkeypatch.setattr(torrent_seek, 'FIRST_BYTE_WAIT', .15)
     with endpoint(product, monkeypatch, 'combined') as (row, client, path, requests, waiting, release):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
         assert not select([client.sock], [], [], .3)[0]
         release.set()
         with client.getresponse() as reply:
-            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+            assert reply.status == 307 and reply.getheader('Location') == row.source.origin
         assert len(requests) == 1
 
 
 @pytest.mark.parametrize('mode', ['disconnect', 408, 429, 500, 502, 503, 504, 200, 302, 403, 404, 416])
 def test_only_transient_probe_failure_hands_back_to_registered_origin(product, monkeypatch, mode):
     with endpoint(product, monkeypatch, mode) as (row, client, path, requests, _, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         with client.getresponse() as reply:
             if mode in (200, 302, 403, 404, 416):
                 assert reply.status == 502 and not reply.getheader('Location')
             else:
-                assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+                assert reply.status == 307 and reply.getheader('Location') == row.source.origin
         assert requests == [(path, 'bytes=21-28', None)]
 
 
 def test_backend_connect_failure_can_only_redirect_to_the_same_file(product, monkeypatch):
     with endpoint(product, monkeypatch) as (row, client, path, requests, _, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         connect = socket.create_connection
 
         def refuse(address, *args, **kwargs):
-            if address == ('127.0.0.1', row['gate'].port):
+            if address == ('127.0.0.1', row.gate.port):
                 raise ConnectionRefusedError()
             return connect(address, *args, **kwargs)
 
         monkeypatch.setattr(socket, 'create_connection', refuse)
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         with client.getresponse() as reply:
-            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+            assert reply.status == 307 and reply.getheader('Location') == row.source.origin
         assert not requests
 
 
 def test_parallel_probes_are_bounded_and_do_not_block_stop_or_cleanup(product, monkeypatch):
     with endpoint(product, monkeypatch, 'headers') as (row, first, path, requests, waiting, _):
-        row['state'] = 'playing'
-        gate = row['gate']
+        row.state = 'playing'
+        gate = row.gate
         first.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
         waiting.clear()
@@ -247,7 +247,7 @@ def test_parallel_probes_are_bounded_and_do_not_block_stop_or_cleanup(product, m
                     with control.getresponse() as reply:
                         assert reply.status == status
                         if status == 307:
-                            assert reply.getheader('Location') == row['torrent_origin']
+                            assert reply.getheader('Location') == row.source.origin
             assert len(requests) == 2
             gate.stop()
             gate.worker.join(1)
@@ -264,10 +264,10 @@ def test_invalid_port_rejected_without_rewriting_target(port):
 
 def test_service_close_interrupts_partial_response_headers(product, monkeypatch):
     with endpoint(product, monkeypatch, 'partial') as (row, client, path, _, waiting, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('GET', path, headers={'Range': 'bytes=21-'})
         assert waiting.wait(1)
-        gate = row['gate']
+        gate = row.gate
         gate.stop()
         gate.worker.join(.8)
         assert not gate.worker.is_alive()
@@ -278,10 +278,10 @@ def test_replacement_stops_accepting_stat_even_before_the_worker_gets_another_ti
     from lib.services.torrent_seek import SeekGate
     # Model the UI entering native Player.Stop before the interpreter can
     # service a new request. No gate worker participates in this assertion.
-    row = dict(state='playing', cancel=Event(), data={'_torrent': {'file': {'length': 100}}})
+    row = SimpleNamespace(state='playing', cancel=Event(), data={'_torrent': {'file': {'length': 100}}})
     with SeekGate(row, urlsplit('http://127.0.0.1:8090/stream/file.mkv?play')) as gate:
         assert gate.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
-        row['cancel'].set()
+        row.cancel.set()
         gate.stop()
         assert not gate.socket.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
         with socket.socket() as client:
@@ -292,7 +292,7 @@ def test_replacement_stops_accepting_stat_even_before_the_worker_gets_another_ti
 
 def test_post_stop_probes_do_not_reopen_stream_but_seek_to_zero_still_works(product, monkeypatch):
     with endpoint(product, monkeypatch) as (row, client, path, requests, _, _):
-        row['state'] = 'playing'
+        row.state = 'playing'
         client.request('HEAD', path)
         with client.getresponse() as reply:
             assert reply.status == 200 and reply.getheader('Content-Length') == '100'
@@ -301,7 +301,7 @@ def test_post_stop_probes_do_not_reopen_stream_but_seek_to_zero_still_works(prod
             assert reply.status == 204 and reply.getheader('Location') is None
         client.request('GET', path, headers={'Range': 'bytes=0-'})
         with client.getresponse() as reply:
-            assert reply.status == 307 and reply.getheader('Location') == row['torrent_origin']
+            assert reply.status == 307 and reply.getheader('Location') == row.source.origin
         assert not requests
 
 
@@ -332,9 +332,9 @@ def test_verified_next_bt_uses_gate_for_handoff_but_original_for_history(product
     row = actor.session.current
     (url, item), = product.state.opened
     gate, = actor.seek_gates
-    assert url == item.path == row['data']['url'] != data['url']
+    assert url == item.path == row.data['url'] != data['url']
     assert urlsplit(url).port == gate.server_port
-    assert row['torrent_origin'] == gate.origin == data['url']
+    assert row.source.origin == gate.origin == data['url']
     assert item.getProperty('inputstream') == 'inputstream.ffmpeg'
     assert actor.session.observe(data['request_id'], url, 150, 1200)
     actor.session.retire('STOP')
@@ -366,4 +366,4 @@ def test_next_gate_never_infers_a_selection_from_localhost_alone(product, change
         data['selection_policy'] = 'auto'
     product.actor.open_next(data)
     assert not product.actor.seek_gates
-    assert 'torrent_origin' not in product.actor.session.current
+    assert product.actor.session.current.source.origin is None

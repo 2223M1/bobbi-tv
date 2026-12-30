@@ -25,7 +25,7 @@ class Video:
         player_id, key = current_video(rpc)
         request, row = request_id(player), owner.session.current
         projection = None
-        if request and row and row.get('data') and not matches_path(row['data'], key[-1]):
+        if request and row and row.data and not matches_path(row.data, key[-1]):
             projection = LocalProjection.capture(row, key[-1])
             if projection is None:
                 raise ValueError('OSD_CHANGED')
@@ -44,21 +44,21 @@ class Video:
             raise ValueError('OSD_CHANGED')
         row = session.current
         if self.request:
-            if (not session.current_request(self.request) or row['state'] not in ('submitted', 'playing')
-                    or row['generation'] != self.selection
-                    or not matches_path(row['data'], self.path)):
+            if (not session.current_request(self.request) or row.state not in ('submitted', 'playing')
+                    or row.generation != self.selection
+                    or not matches_path(row.data, self.path)):
                 raise ValueError('OSD_CHANGED')
             if self.projection is not None:
                 if self.path != self.projection.path or not self.projection.current(owner, row):
                     raise ValueError('OSD_CHANGED')
-        elif row and row['state'] in ('selected', 'submitted', 'playing'):
+        elif row and row.state in ('selected', 'submitted', 'playing'):
             # A missing ListItem tag during takeover isn't a foreign player.
             raise ValueError('OSD_TRANSITION')
         if self.projection is None and (request_id(player) != self.request or player.getPlayingFile() != self.path):
             raise ValueError('OSD_CHANGED')
         if not host.check_profile() or session.current is not row:
             raise ValueError('OSD_CHANGED')
-        return row['data'] if self.request else {}
+        return row.data if self.request else {}
 
 
 def cast_portraits(owner, limit):
@@ -206,7 +206,7 @@ def submit_version(owner, data, require_current):
             # in place to observe AV start, never retry or revoke the stream.
             host.report('OSD_VERSION_SUBMISSION_UNKNOWN')
         else:
-            if session.current and session.current['request_id'] == request:
+            if session.current and session.current.request_id == request:
                 session.retire('CANCELLED')
             if host.source_streams is not None:
                 host.source_streams.revoke(request)

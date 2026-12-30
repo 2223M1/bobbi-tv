@@ -152,47 +152,47 @@ def picker_request(owner, body):
     """Called only on the resident's serialized control lane."""
     session = owner.session
     row = session.current
-    if not row or session.closed or row.get('picker_blocked'):
+    if not row or session.closed or row.recovery.blocked:
         return {}
     if body.get('operation') == 'watch_picker':
         media = _media(body.get('media'))
-        observed = _media(row.get('data'))
+        observed = _media(row.data)
         if observed and media and any(observed[k] != media[k] for k in ('mode', 'ids', 'tv_data')):
             return {}
         view = body.get('view')
         if (media and isinstance(view, str) and re.fullmatch('[0-9a-f]{64}', view)
-                and row['state'] in ('submitted', 'playing') and not row.get('picker')
+                and row.state in ('submitted', 'playing') and not row.recovery.picker
                 and session.current_request(body.get('request_id'))):
-            row['picker'] = dict(media=observed or media, view=view)
+            row.recovery.picker = dict(media=observed or media, view=view)
         return {}
 
-    picker = row.get('picker')
+    picker = row.recovery.picker
     if not picker or not picker.get('ticket') or picker['ticket'] != body.get('ticket'):
         return {}
     if (session.clock() >= picker['expires'] or not _visible(owner, row, picker)
             or picker['step'] != body.get('step')):
-        row.pop('picker', None)
+        row.recovery.picker = None
         return {}
     if picker['step'] == 'read':
         picker['step'] = 'show'
         reply = dict(media=picker['media'], reason=picker['reason'])
         if picker['reason'] == 'next' and 'following' in picker:
             reply['following'] = picker['following']
-        if row.get('start_failure'):
-            reply['failure'] = row['start_failure']
+        if row.recovery.failure:
+            reply['failure'] = row.recovery.failure
             if reply['failure'] == 'share_revoked':
                 from bobbi_core.share_failure import recovery_hint
-                reply['revoked_hint'] = recovery_hint(row['account'], row['data'].get('_share_selection'))
+                reply['revoked_hint'] = recovery_hint(row.account, row.data.get('_share_selection'))
         return reply
     if picker['step'] == 'show':
         picker['step'] = 'confirm'
     else:
-        row.pop('picker')
+        row.recovery.picker = None
     return {'allowed': True}
 
 
 def _visible(owner, row, picker):
-    return (owner.host.check_profile() and owner.session.accounts.is_current(row['account'])
+    return (owner.host.check_profile() and owner.session.accounts.is_current(row.account)
             and not owner.player.isPlaying() and current_view() == picker['view'])
 
 
@@ -201,38 +201,38 @@ def offer(owner, row):
     from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
     import xbmc
 
-    picker = row['picker']
+    picker = row.recovery.picker
     if picker.get('ticket'):
         if owner.session.clock() >= picker['expires']:
-            row.pop('picker', None)
+            row.recovery.picker = None
         return
-    if row.get('startup_expired'):
+    if row.recovery.expired:
         reason = 'start'
     elif (picker['media']['mode'] == 'tv'
-          and (row.get('data') or {}).get('file_evidence') not in PLAY_ONCE_EVIDENCE):
+          and row.data.get('file_evidence') not in PLAY_ONCE_EVIDENCE):
         order = owner.session.recovery_order(row)
         if order is None:
             return
         position = _position(picker['media'])
-        if not position or position != _position(row.get('data') or {}):
-            row.pop('picker', None)
+        if not position or position != _position(row.data):
+            row.recovery.picker = None
             return
         if order:
             from bobbi_core.episode_sequence import following
             picker['following'] = following(*position[1:], order)
         if picker.get('following') == [] or (position[1] == 0 and 'following' not in picker):
-            row.pop('picker', None)
+            row.recovery.picker = None
             return
         if picker.get('following') and picker['following'][0][0] == 0:
             from .continuity import specials_visible
             if not specials_visible():
-                row.pop('picker', None)
+                row.recovery.picker = None
                 return
         reason = 'next'
     else:
         return
     if not _visible(owner, row, picker):
-        row.pop('picker')
+        row.recovery.picker = None
         return
     picker.update(reason=reason, ticket=uuid4().hex, step='read', expires=owner.session.clock() + 15)
     xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_retry_sources&ticket='

@@ -127,7 +127,7 @@ def test_failure_rebinds_the_exact_card_and_allows_one_fresh_manual_choice(scene
     assert scene.open([a, b], [choose(1), choose(1)])
     assert scene.picks == [b.guid, a.guid]
     assert scene.retries[1][1:] == (2, ['fixture:0', a.guid, b.guid])
-    assert scene.opens == [(a.url, scene.owner.current['request_id'])]
+    assert scene.opens == [(a.url, scene.owner.current.request_id)]
     assert scene.owner.generation == 2 and len(scene.notices) == 1
     assert 'secret' not in str(scene.notices)
 

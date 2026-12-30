@@ -69,7 +69,7 @@ def test_actual_standard_handoff_survives_legacy_json_ids(product):
     data = selected(product)
     data['ids'] = '{"tmdb_id":123}'
     handoff(product, data)
-    assert product.actor.session.current['state'] == 'playing'
+    assert product.actor.session.current.state == 'playing'
     assert product.state.saved[-1]['terminal_reason'] == 'STARTED'
     assert product.state.props['Bobbi.Next.State'] == 'unavailable'
     assert len(product.state.opened) == 1
@@ -89,7 +89,7 @@ def test_projection_exception_clears_caption_and_preserves_real_session(product,
     monkeypatch.setattr(product.actor.session, 'next_summary', fail)
     product.state.position = 12
     product.actor.tick()
-    assert product.actor.session.current['state'] == 'playing'
+    assert product.actor.session.current.state == 'playing'
     assert not any(key.startswith('Bobbi.Next.') for key in product.state.props)
     assert len(product.state.opened) == 1
     assert product.actor.dispatch(dict(operation='current', request_id=data['request_id'])) == {'current': True}
@@ -104,7 +104,7 @@ def test_projection_exception_clears_caption_and_preserves_real_session(product,
 def test_real_standard_session_clears_summary_without_consuming_next(actor, invalidate):
     data = begin(actor)
     data.update(episode())
-    actor.owner.current['data'] = deepcopy(data)
+    actor.owner.current.data = deepcopy(data)
     actor.owner.observe(data['request_id'], data['url'], 10, 100)
     preview(actor.owner, episode(2, _next_transport='bt', prepared_version_key='a'*64))
     value = actor.owner.next_summary()
@@ -148,7 +148,7 @@ def test_optional_display_failure_does_not_break_player_and_retries(product, mon
         raise RuntimeError('Window temporarily unavailable')
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Window', fail)
     product.actor.tick()
-    assert len(product.state.opened) == 1 and product.actor.session.current['state'] == 'playing'
+    assert len(product.state.opened) == 1 and product.actor.session.current.state == 'playing'
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Window', window)
     product.actor.tick()
     assert product.state.props['Bobbi.Next.State'] == 'preparing'

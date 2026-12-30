@@ -56,20 +56,20 @@ def test_prepared_guard_needs_the_resident_advance_and_its_exact_resolved_file(r
     p.sample()
     p.drain()
     job = job_for(p.intake.take(), p.playback['prepared_version_key'])
-    assert discovery_playback.owner_allows(job, p.actor.dispatch, p.row['account'])
+    assert discovery_playback.owner_allows(job, p.actor.dispatch, p.row.account)
     if change == 'no_advance':
-        p.row.pop('advance_request_id')
+        p.row.preparation.advance_request = None
     elif change == 'not_submitted':
-        p.row.pop('rolling_submitted')
+        p.row.preparation.intent = None
     elif change == 'version':
         job['version_key'] = '0' * 64
     elif change == 'file':
         job['payload']['anchor']['selected']['torrent_file_bytes'] += 1
     elif change == 'binding':
-        p.row.pop('prepared_binding')
+        p.row.preparation.binding = None
     else:
         p.enabled = False
-    assert not discovery_playback.owner_allows(job, p.actor.dispatch, p.row['account'])
+    assert not discovery_playback.owner_allows(job, p.actor.dispatch, p.row.account)
     assert len(p.calls) == 1 and len(p.product.state.opened) == 1
 
 
@@ -101,7 +101,7 @@ def test_stale_or_unhealthy_playback_cannot_authorize_a_discovery(product, torre
     elif change == 'new_item':
         product.state.item.setProperty('bobbi.standard.request', '1' * 32)
     elif change == 'unobserved':
-        row['clock'].gap()
+        row.clock.gap()
     elif change == 'account':
         product.account['epoch'] += 1
     elif change == 'profile':
@@ -111,9 +111,9 @@ def test_stale_or_unhealthy_playback_cannot_authorize_a_discovery(product, torre
     elif change == 'other_source':
         anchor['selected']['source_info_hash'] = '2' * 40
     elif change == 'unreserved':
-        row.pop('torrent_selection')
+        row.source.ticket = ''
     elif change == 'no_av':
-        row['clock'].av_started = False
+        row.clock.av_started = False
     elif change == 'seek':
         actor.player.onPlayBackSeek(500000, 490000)
     else:

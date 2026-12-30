@@ -169,9 +169,9 @@ def test_exact_standard_uses_real_select_once_and_needs_no_prepared_session(entr
     assert not entry.notifications and len(entry.opened) == 1
     assert not any(action == 'playback' for action, _ in entry.calls)
     selected = entry.session.current
-    assert selected['state'] == 'submitted'  # Not a fabricated AV-start receipt.
-    assert selected['data']['_account'] == ACCOUNT and selected['data']['request_id'] == selected['request_id']
-    assert not {'boot_id', 'epoch', '_selection_context'} & selected['data'].keys()
+    assert selected.state == 'submitted'  # Not a fabricated AV-start receipt.
+    assert selected.data['_account'] == ACCOUNT and selected.data['request_id'] == selected.request_id
+    assert not {'boot_id', 'epoch', '_selection_context'} & selected.data.keys()
     assert entry.handoffs[0].state == 'submitted'
     assert entry.resolutions[0][1].host_call is entry.captures[0][2]
 
@@ -187,7 +187,7 @@ def test_only_positive_bound_host_adapter_can_choose_player(entry, adapter):
 def test_standard_plain_entry_can_play_with_logged_out_account(entry):
     entry.invoke({key: value for key, value in DATA.items() if key != 'selection_policy'})
     assert len(entry.opened) == 1 and operations(entry).count('select') == 1
-    assert entry.session.current['account']['authenticated'] is False
+    assert entry.session.current.account['authenticated'] is False
 
 
 def test_stale_account_cannot_be_adopted_from_new_host_scope(entry):
@@ -204,9 +204,9 @@ def test_lost_reply_cancels_only_original_request_without_reselection(entry, sta
     entry.invoke()
     assert operations(entry).count('select') == 1 and operations(entry).count('cancel') == 1
     assert not entry.opened and len(entry.captures) == 1 and len(entry.notifications) == 1
-    assert entry.session.current['cancel'].is_set()
+    assert entry.session.current.cancel.is_set()
     requests = {body['request_id'] for action, body in entry.calls if action == 'standard_playback'}
-    assert requests == {entry.session.current['request_id']}
+    assert requests == {entry.session.current.request_id}
 
 
 def test_lost_select_and_cleanup_replies_do_not_retry_mutations(entry):
@@ -285,9 +285,9 @@ def test_unknown_kodi_submission_is_single_shot_without_native_commands(entry):
     assert len(entry.opened) == 1 and entry.handoffs[0].state == 'submission_unknown'
     assert operations(entry).count('select') == 1 and 'cancel' not in operations(entry)
     row = entry.session.current
-    assert row['state'] == 'submitted'
-    assert entry.session.observe(row['request_id'], DATA['url'], 1, 100)
-    assert row['state'] == 'playing'
+    assert row.state == 'submitted'
+    assert entry.session.observe(row.request_id, DATA['url'], 1, 100)
+    assert row.state == 'playing'
     assert not any(action == 'playback' for action, body in entry.calls)
     assert len(entry.notifications) == 1
 

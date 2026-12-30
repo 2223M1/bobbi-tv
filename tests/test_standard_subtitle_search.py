@@ -80,7 +80,7 @@ def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change)
         visit.dialogs.onyes = replace
     assert run(visit, tmp_path) == 'cancelled'
     assert not visit.state.subtitles and not visit.actions
-    assert not visit.actor.session.current.get('manual_subtitle')
+    assert not visit.actor.session.current.tracks.manual_subtitle
     if stage in ('search', 'pick'):
         assert visit.provider.downloads == 0
 
@@ -100,7 +100,7 @@ def test_confirmed_alias_is_reverified_and_download_only_does_not_load(visit, tm
 
 
 def test_off_during_late_candidate_confirmation_wins(visit):
-    visit.actor.session.current['subtitle'] = dict(file='/safe/subtitle.srt')
+    visit.actor.session.current.tracks.candidate = dict(file='/safe/subtitle.srt')
     visit.dialogs.onselect = lambda: setattr(visit, 'visible', False)
     assert offer(visit.actor.player, visit.dialogs, visit.call, visit.visit.current)
     assert not visit.state.subtitles
@@ -112,8 +112,8 @@ def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_pat
     from lib.services import startup_tracks
     p = visit
     row = p.actor.session.current
-    row.pop('tracks', None)
-    row['data'].pop('subtitles_path', None)
+    row.tracks.controller = None
+    row.data.pop('subtitles_path', None)
     monkeypatch.setattr(startup_tracks, '_audio', lambda: None)
     monkeypatch.setattr(startup_tracks, 'preferred_subtitle', lambda: 'zho')
     p.sub, p.visible = None, False
@@ -123,10 +123,10 @@ def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_pat
     if initial != 'before_observer':
         p.actor.tick()
     p.visit = SubtitleVisit(p.actor.player, p.call)
-    assert p.visit.current() and not row.get('manual_subtitle')
+    assert p.visit.current() and not row.tracks.manual_subtitle
     if choice in ('cached', 'cached_cancel'):
         saved = artifact(tmp_path)
-        row['subtitle'] = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
+        row.tracks.candidate = dict(file=saved['path'], bytes=saved['bytes'], sha256=saved['sha256'])
         p.dialogs.selection = 0 if choice == 'cached' else -1
         assert offer(p.actor.player, p.dialogs, p.call, p.visit.current)
     else:
@@ -134,7 +134,7 @@ def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_pat
         p.dialogs.browse = choice != 'downloaded'
         assert run(p, tmp_path) == choice
     manual = choice in ('loaded', 'cached')
-    assert bool(row.get('manual_subtitle')) == manual
+    assert bool(row.tracks.manual_subtitle) == manual
     assert len(p.state.subtitles) == int(manual)
     p.sub_rows = embedded
     if manual:
@@ -167,7 +167,7 @@ def test_manual_subtitle_claim_is_local_single_use_and_bound_to_this_observation
         return result
     p.visit.call = claim
     assert not p.visit.load(file) and len(attempts) == 1 and not p.state.subtitles
-    assert bool(p.actor.session.current.get('manual_subtitle')) == (fault in ('lost_reply', 'changed_after'))
+    assert bool(p.actor.session.current.tracks.manual_subtitle) == (fault in ('lost_reply', 'changed_after'))
     if fault == 'lost_reply':
         assert p.call('standard_playback', attempts[0]) == {}
 

@@ -50,7 +50,7 @@ def test_pre_frame_and_unclocked_samples_do_not_query_tracks_or_import_input_fac
     s = started
     s.actor.tick()
     assert not s.calls
-    assert '_file_start_observation' not in s.actor.session.current['data']
+    assert '_file_start_observation' not in s.actor.session.current.data
     s.state.total = 0
     s.actor.player.onAVStarted()
     s.actor.tick()
@@ -76,7 +76,7 @@ def test_mid_read_changes_never_become_stored_file_metadata(started, mutation):
         elif mutation == 'version':
             s.actor.player.onAVStarted()
         elif mutation == 'owner':
-            s.actor.session.current['generation'] += 1
+            s.actor.session.current.generation += 1
         elif mutation == 'path':
             s.state.url += '?replacement'
         elif mutation == 'request':

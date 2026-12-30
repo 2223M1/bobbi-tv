@@ -293,8 +293,8 @@ def test_kodi_directory_to_pinned_library_and_hub_resume_uses_only_local_routes(
         played = plugin.resolved[-1][2]
         assert '/stream/' in played.path and 'fixture-' not in played.path and '|' not in played.path
         assert float(played.properties['StartOffset']) == 42
-        assert session.current['request_id'] == played.properties['bobbi.standard.request']
-        data = session.current['data']
+        assert session.current.request_id == played.properties['bobbi.standard.request']
+        data = session.current.data
         assert data['_owned_source']['provider'] == 'plex' and data['_owned_source']['media_source_id'] == '84'
         assert data['_osd']['chapters'] == [[0, 'Chapter 1']]
         markers = data['_osd']['markers']
