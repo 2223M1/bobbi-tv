@@ -50,6 +50,7 @@ _SUFFIX_GROUP = re.compile(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|
 # Only a complete WEB specification may end in these short group forms.
 # WEB-DL itself never identifies a group or a common edition.
 _WEB_GROUP = re.compile(r'(?i)(?<![a-z0-9])(web(?!-dl$)|hdr10\+)-([a-z]{2,16})$')
+_SITE_TAG = re.compile(r'(?i)\[([a-z]{2,32}\.[a-z]{2,4})\]$')
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
                             r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
                             r'remake|remastered|repack|proper|cut|preview|featurette|interview|multi|vff)\b')
@@ -198,6 +199,13 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
         text = text.rsplit('.', 1)[0] if '.' in text else text
     else:
         text = _VIDEO_EXTENSION.sub('', text)
+    # Some indexes append [site.tld] to the actual filename only. The tag
+    # must immediately follow a release group, never a bare work name.
+    site = _SITE_TAG.search(text)
+    if site and not _BONUS.search(site[1]) and not _WEB_QUALIFIER.search(site[1]):
+        stem = text[:site.start()]
+        if _SUFFIX_GROUP.search(stem) or _WEB_GROUP.search(stem):
+            text = stem
     # A single conventional leading release group is not work evidence. Do not
     # discard a block containing a catalogue name plus an unknown qualifier.
     group = re.match(r'^\[([^\[\]]{1,100})\][ ._-]*', text)

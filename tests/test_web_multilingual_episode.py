@@ -90,6 +90,26 @@ def test_web_labels_do_not_hide_an_unbound_work_or_an_episode_conflict(old, new)
         prepare(DETAILS, 2, NAME, info, info['file_stats'][0])
 
 
+@pytest.mark.parametrize('technical', ['1080p WEB H264-CAKES', '1080p HEVC x265-MeGusta'])
+def test_release_group_can_carry_a_final_site_tag_without_changing_the_real_file(technical):
+    label = 'Harry Potter and the Philosophers Stone S01E02 ' + technical
+    query, info, protocol = case(label)
+    actual = label.lower().replace(' ', '.') + '[EZTVx.to].mkv'
+    info['name'] = info['file_stats'][0]['path'] = actual
+    assert select_file(info, query, HASH, {}, protocol)['path'] == actual
+    assert prepare(DETAILS, 2, label, info, info['file_stats'][0])[0][1]['file']['path'] == actual
+
+
+@pytest.mark.parametrize('tag', ['S01E03.to', 'E03.group', 'Movie.tv', 'cut.tv', 'sample.to',
+                                 'other cut', 'example.com][S02E02', 'other', '2021.to'])
+def test_site_suffix_cannot_hide_a_second_episode_or_edition(tag):
+    label = 'Harry Potter and the Philosophers Stone S01E02 1080p WEB H264-CAKES'
+    query, info, protocol = case(label)
+    info['file_stats'][0]['path'] = label.replace(' ', '.') + '[' + tag + '].mkv'
+    with pytest.raises(BackendError):
+        select_file(info, query, HASH, {}, protocol)
+
+
 def test_release_or_season_title_alone_cannot_supply_a_missing_work_alias():
     details = dict(DETAILS, alternative_titles={})
     query, info, protocol = case(details=details)
