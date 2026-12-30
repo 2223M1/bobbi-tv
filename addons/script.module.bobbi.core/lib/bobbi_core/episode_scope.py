@@ -38,7 +38,7 @@ _WEB_SEASON = re.compile(_WEB_SPEC, re.I)
 _CLOCK_TITLE = r"(?:0?[1-9]|1[0-2])[: .][0-5][0-9][ .]+[ap][ .]?m[ .]+"
 _WEB_EPISODE = re.compile(
     r"(?i)(?:[ .]*[-–—][ .]*|[ .]+)(?P<name>"
-    r"(?:[a-z][a-z'’-]{0,31}[ .]+(?:[-–—][ .]+)?){0,16}|" + _CLOCK_TITLE + r")"
+    r"(?:[a-z][a-z'’]{0,31}(?:[ .]*[-–—][ .]*|[ .]+)){0,16}|" + _CLOCK_TITLE + r")"
     r"(?P<spec>" + _WEB_SPEC + r")(?:\[(?P<group>[a-z]{1,16}(?: [a-z]{1,16}){0,3})\])?")
 # Language and accessibility tags can precede quality and a WEB group.
 # Keep these tokens out of episode prose and edition comparison.
@@ -50,7 +50,7 @@ _SUFFIX_GROUP = re.compile(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|
 # Only a complete WEB specification may end in these short group forms.
 # WEB-DL itself never identifies a group or a common edition.
 _WEB_GROUP = re.compile(r'(?i)(?<![a-z0-9])(web(?!-dl$)|hdr10\+)-([a-z]{2,16})$')
-_SITE_TAG = re.compile(r'(?i)\[([a-z]{2,32}\.[a-z]{2,4})\]$')
+_SITE_TAG = re.compile(r'(?i)\[(tgx|1337x\.to|[a-z]{2,32}\.[a-z]{2,4})\]$')
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
                             r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
                             r'remake|remastered|repack|proper|cut|preview|featurette|interview|multi|vff)\b')

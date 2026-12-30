@@ -90,11 +90,12 @@ def test_web_labels_do_not_hide_an_unbound_work_or_an_episode_conflict(old, new)
         prepare(DETAILS, 2, NAME, info, info['file_stats'][0])
 
 
+@pytest.mark.parametrize('suffix', ['[EZTVx.to]', '[TGx]', '[1337x.to]'])
 @pytest.mark.parametrize('technical', ['1080p WEB H264-CAKES', '1080p HEVC x265-MeGusta'])
-def test_release_group_can_carry_a_final_site_tag_without_changing_the_real_file(technical):
+def test_release_group_can_carry_a_final_site_tag_without_changing_the_real_file(technical, suffix):
     label = 'Harry Potter and the Philosophers Stone S01E02 ' + technical
     query, info, protocol = case(label)
-    actual = label.lower().replace(' ', '.') + '[EZTVx.to].mkv'
+    actual = label.lower().replace(' ', '.') + suffix + '.mkv'
     info['name'] = info['file_stats'][0]['path'] = actual
     assert select_file(info, query, HASH, {}, protocol)['path'] == actual
     assert prepare(DETAILS, 2, label, info, info['file_stats'][0])[0][1]['file']['path'] == actual
@@ -188,3 +189,19 @@ def test_conflicting_single_episode_cannot_override_the_file(location):
     with pytest.raises(BackendError):
         select_file(info, query, HASH, {}, protocol)
     assert manual_candidates(info, query, HASH, {}, protocol) == []
+
+
+@pytest.mark.parametrize('episode', ['-The-Long-Road-', ' - The Long Road - ', '—The Long Road—', '-'])
+def test_dash_delimited_episode_prose_ends_at_a_real_web_spec(episode):
+    label = 'Harry Potter and the Philosophers Stone S01E02 1080p WEB H264-CAKES'
+    query, info, protocol = case(label)
+    actual = 'Harry.Potter.And.The.Philosophers.Stone.S01E02' + episode + '1080p.WEB.H264-CAKES[TGx].mkv'
+    info['name'] = info['file_stats'][0]['path'] = actual
+    assert select_file(info, query, HASH, {}, protocol)['path'] == actual
+    assert prepare(DETAILS, 2, label, info, info['file_stats'][0])[0][1]['file']['path'] == actual
+
+
+@pytest.mark.parametrize('tail', ['-Episode-03-', '-Special-', '-S02E02-', '-E03-', '-Part-Two-', '-Movie-', '-Trailer-', '-Cut-'])
+def test_dashes_cannot_hide_another_episode_or_edition(tail):
+    name = 'Harry.Potter.S01E02' + tail + '1080p.WEB.H264-CAKES[TGx].mkv'
+    assert release_scope(name, ['Harry Potter'], 1, 2026, allow_pack=False, filename=True) != 'matched'
