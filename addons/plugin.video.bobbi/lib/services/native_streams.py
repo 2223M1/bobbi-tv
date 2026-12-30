@@ -25,13 +25,16 @@ def ass_script_hint(row, marker):
     language = str(row.get('language') or '').casefold()
     if language == 'srd' and name == marker.casefold():
         return 'sc'
-    if language in ('', 'und', 'unknown') and name == 'tc ' + marker.casefold():
-        return 'tc'
+    if language in ('', 'und', 'unknown'):
+        for tag in ('tc', 'gb', 'big5'):
+            if name == tag + ' ' + marker.casefold():
+                return tag
 
 
 def mounted_ass_scripts(session, rows, marker):
-    """Match the two stock Kodi labels to an exact, verified .sc.ass/.tc.ass pair."""
-    if not session or not getattr(session.preparation.binding, 'mounted_ass_pair', False):
+    """Match two stock Kodi labels to the exact script tags on the verified mount."""
+    pair = session and getattr(session.preparation.binding, 'mounted_ass_pair', None)
+    if not pair:
         return {}
     from bobbi_core.prepared_transport import verified_playback
     if not verified_playback(session):
@@ -39,13 +42,15 @@ def mounted_ass_scripts(session, rows, marker):
     matches = {}
     for row in rows:
         script = ass_script_hint(row, marker)
-        if not script:
+        if script not in pair:
             continue
         if (script in matches or row.get('isforced') is True
                 or str(row.get('codec') or '').casefold() not in ('', 'ass')):
             return {}
         matches[script] = row['index']
-    return {index: script for script, index in matches.items()} if len(matches) == 2 else {}
+    if len(matches) == 2:
+        return {matches[pair[0]]: 'sc', matches[pair[1]]: 'tc'}
+    return {}
 
 
 class LocalProjection(NamedTuple):

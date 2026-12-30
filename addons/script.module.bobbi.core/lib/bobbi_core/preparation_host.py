@@ -699,6 +699,12 @@ class Session:
         if method == 'font_preflight':
             return (self.font_preflight.request(body) if self.font_cache else
                     dict(state='unavailable', reason='FONT_CACHE_DISABLED'))
+        if method == 'subtitle_preflight':
+            if (not self.readiness.ready or not self.resolve_lane.confirms(body)):
+                return dict(state='unavailable')
+            record = self.resolve_lane.records[body['verification_id']]
+            return self.lease.playback_subtitles.preflight(
+                record, self.snapshot_path.parent, self.lease.valid, self.font_preflight.executor.submit)
         raise ValueError('PREPARATION_METHOD')
 
     def _submit(self, kind, value, operation, *args):

@@ -421,6 +421,93 @@ def mounted_pair(episode, replay, ready, monkeypatch):
     return p
 
 
+@pytest.fixture
+def preflight(mounted_pair, replay, ready):
+    from concurrent.futures import ThreadPoolExecutor
+    from bobbi_core.preparation_host import Session
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        runtime = SimpleNamespace(resolve_lane=ready.lane, lease=replay.lease,
+            font_preflight=SimpleNamespace(executor=executor), snapshot_path=replay.profile / 'index',
+            readiness=SimpleNamespace(ready=True))
+        calls = []
+        def request(method, body, timeout):
+            assert set(body) == {'verification_id', 'resource_id', 'request_id', 'source_info_hash'}
+            assert method == 'subtitle_preflight' and 0 < timeout <= .3
+            calls.append(body)
+            reply = Session.dispatch(runtime, method, body)
+            assert 'path' not in reply and 'file_id' not in reply
+            return reply
+        replay.session.call = request
+        yield calls
+
+
+@pytest.mark.parametrize('tags', [('sc', 'tc'), ('GB', 'BIG5')])
+@pytest.mark.parametrize('case', ['simplified_first', 'traditional_first', 'resume_off', 'phone', 'disabled'])
+def test_mounted_playback_stages_normalized_simplified_track_and_selects_its_actual_hash(
+        mounted_pair, replay, preflight, tags, case):
+    p = mounted_pair
+    raw = ASS.encode('utf-16')
+    stem = replay.rows[0]['name'][:-4]
+    sc = file_row(stem + '.' + tags[0] + '.ass', raw)
+    replay.rows[1:] = [sc, file_row(stem + '.' + tags[1] + '.ass')]
+    replay.bodies[sc['path']] = raw
+    if tags[0] == 'GB':
+        for row, tag in zip(p.sub_rows, tags):
+            row.update(name=tag + ' （外挂）', language='')
+    if case == 'disabled':
+        p.settings['subtitle_automation'] = False
+    if case == 'resume_off':
+        p.visible = False
+        replay.data['_resume_offset_seconds'] = 75
+    if case == 'phone':
+        p.sub = 1
+    if case == 'traditional_first':
+        p.sub_rows[:2] = [dict(row, index=i) for i, row in enumerate(reversed(p.sub_rows[:2]))]
+    data = replay.resolve()
+    p.label = data['url']
+    if case == 'disabled':
+        assert not preflight and not replay.http and not data['subtitles_path']
+    else:
+        path = Path(data['subtitles_path'][0])
+        assert path.parent == replay.root and path.name.endswith('.zh.ass')
+        assert path.read_bytes() == ASS.encode() and len(replay.http) == 1
+        assert replay.http[0][0] == sc['path']
+        p.sub_rows.extend([dict(index=3, name='1' * 32 + ' （外挂）', language='chi'),
+                           dict(index=4, name=path.name[:32] + ' （外挂）', language='chi')])
+    item = p.play(data)
+    assert item.subs == data['subtitles_path']
+    assert verified_playback(p.row)
+    assert p.changes() == ([('Player.SetSubtitle', dict(playerid=1, subtitle=4, enable=True))]
+                           if case in ('simplified_first', 'traditional_first') else [])
+
+
+@pytest.mark.parametrize('fault', ['sha1', 'replaced', 'stale', 'disabled', 'mismatched', 'html'])
+def test_mounted_preflight_rejects_unconfirmed_bytes_or_stale_request_without_vetoing_video(
+        mounted_pair, replay, preflight, fault):
+    raw = b'<html>' if fault == 'html' else ASS.encode('utf-16')
+    item = replay.rows[1] = file_row(replay.rows[1]['name'], raw)
+    replay.bodies[item['path']] = raw
+    if fault == 'sha1':
+        item['hashes']['sha1'] = 'f' * 40
+    if fault == 'replaced':
+        item['hashes'] = {}
+        replay.after_get = lambda: item.update(file_id='new')
+    if fault == 'disabled':
+        replay.after_get = lambda: mounted_pair.settings.update(subtitle_automation=False)
+    request = replay.session.call
+    def forged(method, body, timeout):
+        if fault == 'stale':
+            body = dict(body, request_id='f' * 32)
+        reply = request(method, body, timeout)
+        if fault == 'mismatched':
+            reply['verification_id'] = '1' * 32
+        return reply
+    replay.session.call = forged
+    data = replay.resolve()
+    assert not data['subtitles_path'] and data['url'].startswith(MOUNT_ROOT)
+    assert preflight and len(replay.http) == int(fault != 'stale')
+
+
 @pytest.mark.parametrize('case', ['simplified', 'traditional_first', 'off', 'resume_off', 'manual'])
 def test_mounted_ass_pair_projects_scripts_without_changing_kodi_proof(mounted_pair, replay, product, case):
     p = mounted_pair

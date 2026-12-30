@@ -88,7 +88,7 @@ def exported_caption(db, result):
         return None  # An optional export cannot veto playback.
 
 
-def playback_copy(root, descriptor, current):
+def playback_copy(root, descriptor, current, *, tagged=False):
     """Verify the original hash before creating a separate UTF-8 playback file."""
     from .runtime_paths import _no_links
     from .subtitle_candidates import LookupStopped, publish, TEXT_EXTENSIONS
@@ -98,7 +98,7 @@ def playback_copy(root, descriptor, current):
     if (not re.fullmatch('[a-f0-9]{64}', digest) or extension not in TEXT_EXTENSIONS
             or type(size) is not int or not 0 < size <= MAX_SUBTITLE_BYTES or not current()):
         raise ValueError('Invalid prepared subtitle')
-    path = root / (digest[:32] + extension)
+    path = root / (digest[:32] + ('.zh' if tagged else '') + extension)
     if 'path' in descriptor and Path(descriptor['path']) != path:
         raise ValueError('Wrong prepared subtitle path')
     _no_links(path)
@@ -109,6 +109,8 @@ def playback_copy(root, descriptor, current):
         raw = stream.read(size + 1)
     if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest or not current():
         raise ValueError('Prepared subtitle changed')
+    if tagged:
+        return dict(path=str(path), sha256=digest, bytes=size)
     encoded = subtitle_utf8(raw, traditional=descriptor.get('traditional') is True)
     try:
         # A bare digest can be displayed as undetermined by stock Kodi even
@@ -120,12 +122,61 @@ def playback_copy(root, descriptor, current):
         raise
 
 
+def mounted_caption(session, verification, cancelled):
+    """Poll this exact resolve before AV handoff, without extending its lifetime."""
+    body = {k: verification[k] for k in ('request_id', 'verification_id', 'resource_id', 'source_info_hash')}
+    deadline = time.monotonic() + 1.2
+    while not cancelled():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        result = session.call('subtitle_preflight', body, timeout=min(.3, remaining))
+        if cancelled() or time.monotonic() >= deadline:
+            return None
+        if result.get('state') != 'pending':
+            if (result.get('state') == 'ready' and result.get('extension') == '.ass'
+                    and all(result.get(k) == body[k] for k in ('request_id', 'verification_id'))):
+                return result
+            return None
+        time.sleep(min(.05, max(0, deadline - time.monotonic())))
+
+
 class PreparedSubtitles:
     """One account lease. No worker shares a requests session or a DB connection."""
 
     def __init__(self, provider_factory, qualifier):
         self.provider_factory, self.qualifier = provider_factory, qualifier
         self.lock, self.pending = Lock(), {}
+        self.preflight_job = None
+
+    def preflight(self, record, profile, valid, submit):
+        """One optional read per confirmed mount nonce on the existing pre-AV IO worker."""
+        from .runtime_paths import ProfilePath
+        result = record['result']
+        unavailable = dict(state='unavailable')
+        if (result.get('caption') != {'mounted': True} or result.get('playback_url')
+                or not valid() or not record['plan'].get('siblings')):
+            return unavailable
+        future = record.get('subtitle_preflight')
+        if future is None:
+            if self.preflight_job and not self.preflight_job.done():
+                return unavailable
+            until = time.monotonic() + 1.2
+            current = lambda: time.monotonic() < until and valid()
+            root = ProfilePath('subtitle-browser', profile=profile)
+            # Never consume the playback proof or block resolution of the video.
+            future = submit(self._download, record['plan']['siblings'][:1], result['account'], root, current)
+            record['subtitle_preflight'] = self.preflight_job = future
+        if not future.done():
+            return dict(state='pending')
+        try:
+            file = future.result()
+        except (OSError, ValueError, RuntimeError):
+            return unavailable
+        if not file or not valid():
+            return unavailable
+        return dict(state='ready', request_id=result['request_id'], verification_id=result['verification_id'],
+                    sha256=file['sha256'], bytes=file['bytes'], extension='.ass')
 
     def remember(self, result, siblings):
         from .prepared_index import MOUNT_ROOT
@@ -138,10 +189,14 @@ class PreparedSubtitles:
             # Only the mount lets Kodi pick up these files on its own. Keep
             # the exact pair as a fact on the receipt, never pass paths to IPC.
             stem = result['path'].rsplit('.', 1)[0]
-            pair = (not result.get('playback_url') and len(siblings) == 2
-                    and siblings[0]['file_id'] != siblings[1]['file_id']
-                    and all(item['path'] == stem + suffix for item, suffix in
-                            zip(siblings, ('.sc.ass', '.tc.ass'))))
+            pair = ()
+            if (not result.get('playback_url') and len(siblings) == 2
+                    and siblings[0]['file_id'] != siblings[1]['file_id']):
+                for tags in (('sc', 'tc'), ('gb', 'big5')):
+                    if all(item['path'].startswith(stem) and item['path'][len(stem):].casefold() == '.' + tag + '.ass'
+                           for item, tag in zip(siblings, tags)):
+                        pair = tags
+                        break
             verification = (result['video_context']['key'], result['qualification'], result['verification_id'], pair)
         if (result.get('caption') or {}).get('prefer_simplified'):
             siblings = siblings[:1]  # The existing local export is the traditional fallback.

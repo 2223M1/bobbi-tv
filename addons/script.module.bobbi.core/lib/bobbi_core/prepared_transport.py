@@ -29,7 +29,7 @@ class PlaybackBinding(NamedTuple):
     identity: tuple
     qualification: str
     verification_id: str
-    mounted_ass_pair: bool
+    mounted_ass_pair: tuple
 
 
 def _identity(row):

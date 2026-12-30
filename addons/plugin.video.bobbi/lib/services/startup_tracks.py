@@ -114,6 +114,19 @@ def _reordered_caption(row, table, supplied):
     return verified_playback(row)
 
 
+def _mounted_attachment(row, table, supplied, scripts):
+    """Prefer the verified UTF-8 copy over Kodi's auto-scanned script tags."""
+    if not scripts or len(supplied) != 1 or (table['visible'] and table['current'] not in scripts):
+        return None
+    paths = row.data.get('subtitles_path') or []
+    if len(paths) != 1 or not isinstance(paths[0], str) or not paths[0].endswith('.zh.ass'):
+        return None
+    candidate = next(r for r in table['rows'] if r['index'] in supplied)
+    if (candidate.get('isforced') is not True
+            and str(candidate.get('language') or '').casefold() in ('chi', 'zho', 'zh')):
+        return candidate
+
+
 def _audio():
     from lib.clients.subtitle.utils import get_language_code
     from lib.utils.kodi.utils import get_setting
@@ -302,6 +315,11 @@ class PlaybackSubtitleController:
         current_index = before['current'] if before['visible'] or self.resuming else None
         choice = (chinese_track(rows, current=current_index, upgrade_traditional=before['visible'])
                   if chinese else _choice('subtitle', rows, language))
+        if scripts and not (self.resuming and not before['visible']):
+            if (not supplied and age < _EMBEDDED_GRACE and data.get('_auto_subtitles')
+                    and data.get('subtitles_path')):
+                return  # Kodi can report directory tracks before the ListItem attachment.
+            choice = _mounted_attachment(row, before, supplied, scripts) or choice
         candidate = row.tracks.candidate
         if choice:
             # An unverified pair cannot justify switching in either direction.

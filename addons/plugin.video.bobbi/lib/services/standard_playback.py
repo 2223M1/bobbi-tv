@@ -265,18 +265,22 @@ def _prepare_caption(session, data, verification, cancelled, caption):
     try:
         from lib.services.startup_tracks import preferred_subtitle
         from bobbi_core.subtitle_language import CHINESE_CODES
-        from bobbi_core.prepared_subtitles import playback_copy
+        from bobbi_core.prepared_subtitles import mounted_caption, playback_copy
         from bobbi_core.runtime_paths import ProfilePath
         from pathlib import Path
         if ((preferred_subtitle() or '').casefold() not in CHINESE_CODES
                 or (caption and caption.get('prefer_simplified'))):
             return
+        mounted = caption == {'mounted': True}
         if verification is not None:
             context = {k: verification[k] for k in ('request_id', 'verification_id')}
             if (context['request_id'] != data['request_id'] or verification['resource_id'] != data['prepared_resource_id']
                     or verification['source_info_hash'] != data.get('prepared_source_info_hash')):
                 return
-            if not caption or caption.get('extension') in ('.ass', '.ssa'):
+            if mounted:
+                caption = mounted_caption(session, verification, lambda: cancelled()
+                                          or (preferred_subtitle() or '').casefold() not in CHINESE_CODES)
+            elif not caption or caption.get('extension') in ('.ass', '.ssa'):
                 try:
                     result = session.prepare_fonts(data, context, cancelled)
                 except (AttributeError, OSError, RuntimeError, ValueError):
@@ -288,8 +292,8 @@ def _prepare_caption(session, data, verification, cancelled, caption):
         if caption and not cancelled() and not data.get('_manual_subtitles'):
             root = Path(ProfilePath('subtitle-browser', profile=session.root))
             current = lambda: not cancelled() and session.account_current(data['_account'])
-            local = playback_copy(root, caption, current)
-            if current():
+            local = playback_copy(root, caption, current, tagged=mounted)
+            if current() and (preferred_subtitle() or '').casefold() in CHINESE_CODES:
                 data.update(subtitles_path=[local['path']], _auto_subtitles=True)
     except (AttributeError, ImportError, KeyError, OSError, ValueError, RuntimeError, TypeError):
         return
