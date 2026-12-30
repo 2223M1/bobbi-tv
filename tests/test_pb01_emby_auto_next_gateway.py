@@ -338,6 +338,7 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
     env.srv.media_etags.update(ms3='"ep3"', ms4='"ep4-std"')
     _, ep3_req, ep3_data = _start_manual_ep3(plugin, env)
 
+    monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
     std_mod = _load_plugin_module('_pb01_standard_playback', 'addons/plugin.video.bobbi/lib/services/standard_playback.py')
     clock = [100.0]
     playing = [True]
