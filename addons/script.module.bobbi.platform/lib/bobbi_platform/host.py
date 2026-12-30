@@ -287,6 +287,8 @@ class Host:
         """Drop browse-only work, keeping the player's original session and credentials."""
         self.idle = False
         self.idle_check = 0
+        if getattr(self, 'downloads', None) is not None:
+            self.downloads.interrupt()
         if self.catalog is not None:
             self.catalog.keywords.interrupt()
         if self.emby_invalidation is not None:
@@ -915,8 +917,11 @@ class Host:
                     self.index_worker.start()
             if catalog is not None:
                 catalog.keywords.tick(self.idle)
-            if getattr(self, 'downloads', None) is not None and self.idle and not self.playing:
-                self.downloads.tick(self, now)
+            if getattr(self, 'downloads', None) is not None:
+                if self.idle and not self.playing:
+                    self.downloads.tick(self, now)
+                else:
+                    self.downloads.interrupt()
         # Idle observation also throttles preparation when no catalogue runs.
         if self.refresh is None:
             return

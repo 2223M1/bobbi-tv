@@ -1,7 +1,10 @@
 """Real Host scheduler, account CAS, scan/index, Kodi search and file ticket, offline CD2."""
 from copy import deepcopy
+from contextlib import closing
 import json
+import sqlite3
 import sys
+import time
 from threading import Event, Lock
 from types import SimpleNamespace
 from uuid import uuid4
@@ -323,6 +326,52 @@ def test_removed_directory_stays_removed_across_restart(case):
     case.visits.clear()
     tick(case)
     assert not case.visits and not host.catalog.dispatch('catalog_sources', dict(expected=expected))['items']
+
+
+@pytest.mark.parametrize('late', ['/115open', ROOT])
+def test_leaving_and_reentering_cinema_cannot_reactivate_inflight_work(case, late):
+    host = case.host
+    def before(path):
+        if path == late:
+            host.leave_home()
+            host.idle = True  # Back in the same cinema/profile before the old reply arrives.
+    case.before = before
+    job = tick(case)
+    if late == '/115open':
+        assert not job and not host.catalog.dispatch('catalog_sources', dict(expected=case.drive.expected))['items']
+    else:
+        assert job['result_summary'] == 'SCAN_IDLE_PAUSED'
+    assert not host.catalog.index.query(case.drive.expected)['items']
+    case.before = lambda path: None
+    assert tick(case)['state'] == 'completed'
+
+
+@pytest.mark.parametrize('registered', [False, True])
+def test_busy_registry_only_delays_first_binding_with_short_timeout(case, registered, monkeypatch):
+    host = case.host
+    owner = host._catalog()
+    if registered:
+        assert tick(case)['state'] == 'completed'
+    case.visits.clear()
+    original = owner.registry.open
+    connections = []
+    def opening(**kwargs):
+        store = original(**kwargs)
+        connections.append((store.read_only, store.db.execute('PRAGMA busy_timeout').fetchone()[0]))
+        return store
+    monkeypatch.setattr(owner.registry, 'open', opening)
+    with closing(sqlite3.connect(host.root / 'libraries.sqlite3')) as writer:
+        writer.execute('PRAGMA journal_mode=WAL')
+        writer.execute('BEGIN IMMEDIATE')
+        job = tick(case)
+        assert connections and all(timeout <= 50 for _, timeout in connections)
+        if registered:
+            assert all(read_only for read_only, _ in connections)
+            assert job['state'] == 'completed' and case.visits == ['/115open', ROOT]
+        else:
+            assert not job and case.visits == ['/115open']
+            assert host.downloads.due > time.monotonic() + 240
+    assert tick(case)['state'] == 'completed'
 
 
 def test_setting_is_an_optional_boolean(tmp_path):

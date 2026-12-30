@@ -736,7 +736,7 @@ class Registry:
             self.directory(source_id)
             self.db.execute('DELETE FROM pan_directories WHERE id=?', (source_id,))
 
-    def download_directory(self, expected, parent=None):
+    def download_directory(self, expected, parent=None, check=None):
         """Bind the configured account once. Removing the source opts out across restarts."""
         if expected['provider'] != '115' or expected['authenticated'] is not True:
             raise LibraryError('INVALID_SOURCE')
@@ -753,6 +753,8 @@ class Registry:
         if parent is None:
             return bound()
         with self._directory_write():
+            if check:
+                check()
             row = bound()
             if row is not None:
                 return row
@@ -761,6 +763,8 @@ class Registry:
             if row is None:
                 row = self.save_directory('115 · 云下载', expected, parent)
             self.db.execute('INSERT INTO metadata VALUES(?,?)', (key, row['id']))
+            if check:
+                check()
             return row
 
 

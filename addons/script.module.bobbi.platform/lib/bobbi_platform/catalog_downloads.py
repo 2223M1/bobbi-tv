@@ -46,6 +46,10 @@ def _read(provider, path, check):
 class IdleDownloads:
     def __init__(self):
         self.due = time.monotonic() + 60
+        self.turn = None
+
+    def interrupt(self):
+        self.turn = None
 
     def tick(self, host, now):
         if (now < self.due or host.stopping.is_set()
@@ -56,39 +60,50 @@ class IdleDownloads:
         if not source:
             return
         self.due = now + 300
-        host.index_worker = Thread(target=self._start, args=(host, source), name='bobbi-catalog-open', daemon=True)
+        turn = self.turn = object()
+        host.index_worker = Thread(target=self._start, args=(host, source, turn), name='bobbi-catalog-open', daemon=True)
         try:
             host.index_worker.start()
         except RuntimeError:
             host.index_worker = None
 
-    def _start(self, host, source):
+    def _start(self, host, source, turn):
         account, factory = source
         def check():
-            if (host.stopping.is_set() or not host.idle or host.playing
+            if (turn is not self.turn or host.stopping.is_set() or not host.idle or host.playing
                     or host.preparation.download_source() != source):
                 raise ValueError('SCAN_IDLE_PAUSED')
         try:
             check()
             owner = host._catalog()
             expected = owner._guard(projected(account))
-            with closing(owner._registry()) as store:
-                store.download_directory(expected)  # Removed sources stop before any CD2 IO.
+            with closing(owner.registry.open(read_only=True)) as store:
+                bound = store.download_directory(expected)  # Removed sources stop before any CD2 IO.
             provider = factory()
             with closing(provider.session):
                 parent = _folder(_read(provider, '/115open', check), ROOT)
             owner._profile()
-            with owner.lock:
+            # Only first registration needs the writer. Open before the owner
+            # and account fences, with a short busy timeout for foreground edits.
+            with closing(owner.registry.open(read_only=bound is not None, timeout=.02)) as store, owner.lock:
                 check()
                 if owner.stop.is_set() or owner.worker and owner.worker.is_alive():
                     return
-                row = owner._edit_directory(expected, lambda store: store.download_directory(expected, parent))
                 port = DownloadsPort(owner.pans, factory, check, self)
+                if bound is None:
+                    row = port.publish(expected, lambda: store.download_directory(expected, parent, check))
+                else:
+                    row = store.download_directory(expected)
+                    if row != bound or row['parent'] != parent:
+                        return
+                check()
                 # The prefixed frontier key distinguishes a CD2 checkpoint from
                 # the same directory's manual, native 115 pagination proof.
                 owner._admit(port, expected, row['id'], parent + ':' + ROOT)
-        except (OSError, ValueError, RuntimeError, sqlite3.Error):
-            return  # Optional discovery. No remote errors, account IDs or filenames in diagnostics.
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            if str(error) == 'SCAN_IDLE_PAUSED':
+                self.due = time.monotonic() + 15
+            # Other discovery failures retain the five-minute backoff.
 
 
 class DownloadsPort(NativePort):
