@@ -2,6 +2,7 @@
 from copy import deepcopy
 from contextlib import closing
 import hashlib
+import hmac
 import json
 from pathlib import Path
 import sqlite3
@@ -27,6 +28,15 @@ class PlexBinding:
 
     def __repr__(self):
         return '<Plex startup binding: credentials hidden>'
+
+    def tag(self, source):
+        """Bind both external settings to the verified Plex account without copying tokens."""
+        account, server = self.saved.get('user_token'), self.saved.get('token')
+        if not all(isinstance(value, str) and value for value in (account, server)):
+            raise PanError('PAN_CREDENTIALS_CHANGED')
+        fields = ['plex-settings-v1', source.id, source.location, source.metadata['server_id'],
+                  source.metadata['user_id'], server]
+        return hmac.digest(account.encode(), json.dumps(fields, separators=(',', ':')).encode(), 'sha256').hex()
 
     def current(self):
         if not self.revoked:
@@ -89,14 +99,15 @@ class Accounts:
         return scope(dict(provider=data['provider'], account_id=account, authenticated=True, epoch=0,
                           source_id=source.id, generation=revision))
 
-    def _credentials(self, source):
+    def _credentials(self, source, store=None):
         if not self.current():
             raise PanError('PAN_ACCOUNT_CHANGED')
         from .server_online import connection
         if source.password:
             return connection(source)
         if (source.metadata.get('provider') != 'plex' or self.plex is None or not self.plex.current()
-                or server_location(self.plex.saved.get('location', '')) != source.location):
+                or server_location(self.plex.saved.get('location', '')) != source.location
+                or store is None or not store.plex_settings_match(source.id, self.plex.tag(source))):
             raise PanError('PAN_CREDENTIALS_CHANGED')
         return dict(provider='plex', location=source.location,
                     server_id=source.metadata['server_id'], user_id=source.metadata['user_id'],
@@ -184,7 +195,7 @@ class Accounts:
         if source is None:
             return empty_scope(provider), None
         try:
-            return self._scope(source, revision), self._credentials(source)
+            return self._scope(source, revision), self._credentials(source, store)
         except (PanError, LibraryError):
             return empty_scope(provider), None
 
@@ -232,7 +243,7 @@ class Accounts:
                 changes[expected['provider']] = expected, current
                 raise PanError('PAN_ACCOUNT_CHANGED')
             def publish():
-                self._credentials(source)
+                self._credentials(source, store)
                 self._publishing.transaction = store, changes
                 try:
                     return operation(store)
@@ -286,7 +297,7 @@ class Accounts:
     def check_retirement(self, expected):
         """Stopping a stream needs its owner, never a new grant to read bytes."""
         with closing(self.registry.open(read_only=True)) as store:
-            self._credentials(self._session_source(store, expected))
+            self._credentials(self._session_source(store, expected), store)
 
     def session_revoked(self, expected):
         try:
@@ -301,7 +312,7 @@ class Accounts:
         """Range reads and resolver probes share only the short Registry check."""
         def verified(store):
             source = self._session_source(store, expected)
-            return source, self._credentials(source)
+            return source, self._credentials(source, store)
         try:
             active = getattr(self._publishing, 'transaction', None)
             if active:
@@ -463,7 +474,8 @@ class Accounts:
             if not self.current() or not current():
                 raise PanError('PAN_ACCOUNT_CHANGED')
             self._publish_edit(publish, current, lambda: store.save(source,
-                expected_snapshot=(previous, revision), activate_server=binding))
+                expected_snapshot=(previous, revision), activate_server=binding,
+                plex_tag=self.plex.tag(source) if paired else None))
         finally:
             store.close()
         return self.snapshot(provider)
@@ -486,7 +498,7 @@ class Accounts:
             if (revision != generation or target.kind != 'media_server' or target.metadata['provider'] != provider
                     or not self.current()):
                 raise PanError('PAN_ACCOUNT_CHANGED')
-            self._credentials(target)
+            self._credentials(target, store)
             self._publish_edit(publish, self.current, lambda: store.save(target,
                 expected_snapshot=(target, revision), activate_server=binding))
         finally:
@@ -495,16 +507,7 @@ class Accounts:
 
     def logout(self, expected):
         self.require_current(expected)
-        store = self._registry()
-        try:
-            source, revision = self._source(store, expected['provider'])
-            def remove():
-                store.db.execute('DELETE FROM sources WHERE id=?', (source.id,))
-                store.db.execute('DELETE FROM metadata WHERE key=?', ('source_revision:' + source.id,))
-                store.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source.id,))
-                store.db.execute('DELETE FROM metadata WHERE key=?', ('emby_retained_revisions:' + source.id,))
-                store.db.execute('DELETE FROM metadata WHERE key GLOB ?', ('emby_version_resume:' + source.id + ':*',))
-            store.run_if_current(source, expected['generation'], remove)
-        finally:
-            store.close()
+        with closing(self._registry()) as store:
+            source = store.get(expected['source_id'])
+            store.remove(source.id, expected_snapshot=(source, expected['generation']))
         return self.snapshot(expected['provider'])

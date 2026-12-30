@@ -434,10 +434,16 @@ class Registry:
         except sqlite3.Error:
             raise LibraryError('STORAGE_UNAVAILABLE') from None
 
-    def save(self, source, expected_snapshot=None, *, activate_server=None, activate_emby=None):
+    def plex_settings_match(self, source_id, tag):
+        row = self.db.execute('SELECT value FROM metadata WHERE key=?', ('plex_settings:' + source_id,)).fetchone()
+        return bool(row and isinstance(row[0], str) and row[0].isascii() and hmac.compare_digest(row[0], tag))
+
+    def save(self, source, expected_snapshot=None, *, activate_server=None, activate_emby=None, plex_tag=None):
         source = validate_source(source)
         server = source.kind == 'media_server'
         provider = source.metadata['provider'] if server else None
+        if plex_tag is not None and (provider != 'plex' or source.password or not re.fullmatch('[0-9a-f]{64}', plex_tag)):
+            raise LibraryError('INVALID_SOURCE')
         if activate_emby is not None:  # v1 Emby clients use the same compare-and-swap.
             if provider != 'emby' or activate_server is not None:
                 raise LibraryError('CATALOG_AUTHORITY_CHANGED')
@@ -455,13 +461,23 @@ class Registry:
                 if len(current) + len(self.directories()) >= MAX_SOURCES and source.id not in {row[0] for row in current}:
                     raise LibraryError('TOO_MANY_SOURCES')
                 previous = self.db.execute('SELECT record FROM sources WHERE id=?', (source.id,)).fetchone()
+                saved = self._read(previous[0]) if previous else None
                 if expected_snapshot is not None:
                     revision = self.db.execute('SELECT value FROM metadata WHERE key=?',
                         ('source_revision:' + source.id,)).fetchone()
-                    actual = (self._read(previous[0]) if previous else None, revision[0] if revision else None)
+                    actual = (saved, revision[0] if revision else None)
                     if actual != expected_snapshot:
                         raise LibraryError('CATALOG_AUTHORITY_CHANGED')
-                content_changed = previous is None or self._read(previous[0]) != source
+                content_changed = saved != source
+                if plex_tag is not None and not self.plex_settings_match(source.id, plex_tag):
+                    # Explicit verification replaced a login or upgraded an unbound
+                    # legacy record. Rotate the old session in this same transaction.
+                    self.db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)',
+                                    ('plex_settings:' + source.id, plex_tag))
+                    content_changed = True
+                elif saved and saved.metadata.get('provider') == 'plex' and (
+                        saved.metadata != source.metadata or saved.location != source.location):
+                    self.db.execute('DELETE FROM metadata WHERE key=?', ('plex_settings:' + source.id,))
                 if content_changed:
                     self.db.execute('DELETE FROM metadata WHERE key GLOB ?',
                                     ('emby_version_resume:' + source.id + ':*',))
@@ -728,6 +744,7 @@ class Registry:
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('catalog_card:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_credential_secret:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key=?', ('emby_retained_revisions:' + source_id,))
+                self.db.execute('DELETE FROM metadata WHERE key=?', ('plex_settings:' + source_id,))
                 self.db.execute('DELETE FROM metadata WHERE key GLOB ?',
                                 ('emby_version_resume:' + source_id + ':*',))
         except sqlite3.Error:

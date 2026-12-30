@@ -175,6 +175,44 @@ def test_plex_settings_rotation_latches_and_same_server_user_change_is_not_silen
     assert current['account_id'] != server.expected['account_id']
 
 
+@pytest.mark.parametrize('changed', ['token', 'user_token', 'unbound'])
+def test_legacy_plex_settings_must_match_the_last_verified_login_after_restart(tmp_path, server, changed):
+    settings = deepcopy(SETTINGS)
+    source_id = server.expected['source_id']
+    if changed == 'unbound':
+        with closing(Registry(tmp_path / 'libraries.sqlite3')) as store, store.db:
+            store.db.execute('DELETE FROM metadata WHERE key=?', ('plex_settings:' + source_id,))
+    else:
+        settings[changed] = 'another-login'
+    restarted = Accounts(tmp_path, PlexBinding(lambda: deepcopy(settings), lambda: True))
+    try:
+        assert not restarted.snapshot('plex')['authenticated']
+        assert not restarted.is_session_current(server.expected)
+        with pytest.raises(PanError):
+            restarted.run_if_current(server.expected, lambda: pytest.fail('stale owner'))
+
+        def resources(path, **kwargs):
+            if path == '/api/v2/resources':
+                return [dict(clientIdentifier=server.wire.server, accessToken=settings['token'], provides='server')]
+            return request(path, **kwargs)
+
+        request, server.wire.request = server.wire.request, resources
+        fresh = restarted.register('plex', 'Plex', expected_source=source_id,
+            client_factory=lambda _key, saved: server.Client(saved))
+        assert fresh == dict(server.expected, generation=fresh['generation']) and fresh != server.expected
+        assert not restarted.is_session_current(server.expected)
+        with closing(Registry(tmp_path / 'libraries.sqlite3')) as store:
+            stored = json.dumps(list(store.db.execute('SELECT * FROM metadata')))
+            assert all(settings[k] not in stored for k in ('token', 'user_token'))
+            original = store.get(source_id)
+            restarted.logout(fresh)
+            assert not store.db.execute('SELECT 1 FROM metadata WHERE key=?', ('plex_settings:' + source_id,)).fetchone()
+            store.save(original)
+            assert not restarted.snapshot('plex')['authenticated']
+    finally:
+        restarted.registry.close()
+
+
 def test_plex_all_media_all_parts_and_full_reversible_identity(server):
     server.wire.media[0]['Part'].append(dict(id='124', key='/library/parts/124/456/file.mkv', size=8, file='/x/Second.mkv'))
     server.wire.media.append(dict(id='13', Part=[dict(id='125', key='/library/parts/125/456/file.mkv', size=8, file='/x/Alt.mkv')]))
