@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 
 from bobbi_platform.emby_ws_client import EmbyInvalidationHub
+from bobbi_core.media_library_index import MAX_JOBS
 from bobbi_platform.host import Host
 from bobbi_platform.libraries import Registry
 from bobbi_platform.scan_sources import NativePort
@@ -235,6 +236,40 @@ def test_added_movie_requires_a_complete_registered_scan_and_fresh_server_proof(
     assert scene.index.scope_revision(scene.expected) == before + 1
     scan(scene)  # A complete traversal is still allowed to withdraw it.
     assert len(scene.service.dispatch('catalog_wall', {})['items']) == 1
+
+
+@pytest.mark.parametrize('partial', [False, True])
+def test_directory_proof_outlives_jobs_but_not_a_new_attempt_or_registration(scene, partial):
+    item, path = new_film(scene, nested=True)
+    source = scene.directory['id']
+    task = scan(scene)
+    if partial:
+        task = scene.index.start_resumable(source, scene.expected, scene.directory['parent'])
+        scene.index.begin(task)
+        scene.index.finish(task, 'interrupted', 'SCAN_ITEMS_SKIPPED')
+    other = 'b' * 32
+    scope = dict(reference_kind='local_path', source_id=other, namespace='c'*64, generation='b'*64)
+    for _ in range(MAX_JOBS):
+        scene.index.finish(scene.index.start(other, scope), 'completed')
+    assert not scene.index.jobs(scene.expected)['items']
+    assert scene.index.db.execute('SELECT count(*) FROM scans').fetchone()[0] == MAX_JOBS
+    state = scene.index.source_observation(scene.expected, source)
+    assert state['latest_job']['task_id'] == task and state['indexed_count'] == 1
+    assert state['coverage'] == ('partial' if partial else 'complete')
+    for _ in range(2):
+        before = len(scene.wire.calls)
+        push(scene, item)
+        drain(scene)
+        assert any(p == path for p, _ in scene.wire.calls[before:]) is (not partial)
+        cards = scene.service.dispatch('catalog_wall', {})['items']
+        assert sorted((r['metadata_key'], r['variant_count']) for r in cards) == (
+            [('tmdb:movie:42', 1)] if partial else [('tmdb:movie:42', 1), ('tmdb:movie:70', 1)])
+    scene.service.dispatch('catalog_remove', dict(expected=scene.expected, source_id=source))
+    scene.service.dispatch('catalog_add', dict(expected=scene.expected, name='Again', parent=scene.directory['parent']))
+    scene.service._reconcile_sources()
+    assert scene.index.source_observation(scene.expected, source)['recheck_required']
+    assert not scene.index.completed_server_scans(scene.expected, [source])
+    assert not scene.pans.play_tickets
 
 
 @pytest.mark.parametrize('reason', ['other_library', 'removed', 'late_profile', 'late_reset'])

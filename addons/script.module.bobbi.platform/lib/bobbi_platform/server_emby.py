@@ -343,9 +343,14 @@ class Client:
             if item.get(key):
                 parents.add('folder:' + _id(item[key]))
         folders = {key for key in requested if key.startswith('folder:')}
-        if folders and not parents.intersection(requested):
-            rows = self.session.request('/Items/' + _id(item['Id']) + '/Ancestors',
-                                        query={'UserId': self.saved['user_id']})
+        if folders - parents:
+            try:
+                rows = self.session.request('/Items/' + _id(item['Id']) + '/Ancestors',
+                                            query={'UserId': self.saved['user_id']})
+            except PanError as error:
+                if str(error) != 'PAN_SERVER_NOT_FOUND':
+                    raise
+                rows = []  # A missing ancestors route cannot invalidate an explicit ParentId.
             if type(rows) is list and len(rows) <= 32:
                 for row in rows:
                     if (type(row) is dict and row.get('IsFolder') is True

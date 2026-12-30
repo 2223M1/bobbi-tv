@@ -126,6 +126,7 @@ class MediaIndex:
                     self._rebuild_projection()
                 else:
                     self._page_indexes()
+                self._directory_results()
                 if version != 4:
                     self.db.execute('PRAGMA user_version=4')
             # Open only the captured profile. Do not touch the journal of an
@@ -140,6 +141,40 @@ class MediaIndex:
         except BaseException:
             self.db.close()
             raise
+
+    def _directory_results(self):
+        """Keep one outcome per registered directory, independent of the job journal.
+
+        Bootstrap once from the last retained attempt, including failures. The
+        trigger also observes a v4 writer during rollback. A running task hides
+        the old outcome immediately, even before its first batch is committed.
+        """
+        fields = 'id,source,scope,state,cancel_requested,pages,scanned,discovered,reason,updated'
+        self.db.execute(f'''CREATE TABLE IF NOT EXISTS scan_results AS
+            SELECT {fields} FROM scans WHERE rowid IN (
+                SELECT max(rowid) FROM scans GROUP BY source)
+                AND source IN (SELECT source FROM catalog_sources WHERE active=1)
+                AND state NOT IN ('queued','running')
+                AND (state!='completed' OR EXISTS (
+                    SELECT 1 FROM memberships m WHERE m.source=scans.source
+                    AND m.generation=scans.id AND m.available=1))''')
+        self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS result_source ON scan_results(source)')
+        # An older installation may have removed a directory during rollback.
+        self.db.execute('DELETE FROM scan_results WHERE source IN (SELECT source FROM catalog_sources WHERE active=0)')
+        # v4 reconciles by clearing all flags, then reactivating registered
+        # directories. Already inactive at the next pass means it was removed.
+        self.db.execute('''CREATE TRIGGER IF NOT EXISTS forget_removed_scan AFTER UPDATE OF active ON catalog_sources
+            WHEN OLD.active=0 AND NEW.active=0 BEGIN
+                DELETE FROM scan_results WHERE source=OLD.source;
+            END''')
+        self.db.execute(f'''CREATE TRIGGER IF NOT EXISTS remember_scan AFTER UPDATE OF state ON scans
+            WHEN NEW.state NOT IN ('queued','running') BEGIN
+                INSERT OR REPLACE INTO scan_results SELECT {fields} FROM scans WHERE id=NEW.id;
+            END''')
+        self.db.execute(f'''CREATE TEMP VIEW current_scans AS
+            SELECT {fields} FROM scans WHERE state IN ('queued','running')
+            UNION ALL SELECT * FROM scan_results WHERE source NOT IN (
+                SELECT source FROM scans WHERE state IN ('queued','running'))''')
 
     def _attach_frontier(self):
         """Open bounded sidecar frontier DB (WAL) without altering main user_version=4 shape."""
@@ -626,6 +661,10 @@ class MediaIndex:
             self.db.execute('UPDATE catalog_sources SET active=0')
             self.db.executemany('INSERT INTO catalog_sources VALUES(?,1) ON CONFLICT(source) DO UPDATE SET active=1',
                 [(source,) for source in sources])
+            # Directory ids are stable across remove/re-add. Keep corrections
+            # and job history, but the next registration needs its own scan.
+            self.db.execute('DELETE FROM scan_results WHERE source NOT IN '
+                            '(SELECT source FROM catalog_sources WHERE active=1)')
             if sources:
                 self.db.execute('UPDATE memberships SET available=0 WHERE source NOT IN (' +
                     ','.join('?' for _ in sources) + ')', sources)
@@ -655,16 +694,18 @@ class MediaIndex:
             raise ValueError('CATALOG_ACCOUNT_MISMATCH')
         return result
 
+    def _reserve_scan(self):
+        if self.db.execute("SELECT 1 FROM scans WHERE state IN ('queued','running')").fetchone():
+            raise ValueError('CATALOG_SCAN_BUSY')
+        self.db.execute('DELETE FROM temp.scan_point_observations')
+        self.db.execute('DELETE FROM scans WHERE id IN ('
+            f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
+        self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
+
     def start(self, source, expected):
         identifier(source)
         with self.transaction():
-            active = self.db.execute("SELECT id FROM scans WHERE state IN ('queued','running')").fetchall()
-            if active:
-                raise ValueError('CATALOG_SCAN_BUSY')  # One low-priority worker.
-            self.db.execute('DELETE FROM temp.scan_point_observations')
-            self.db.execute('DELETE FROM scans WHERE id IN ('
-                f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
-            self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
+            self._reserve_scan()
             with self.frontier_db:
                 self._clear_frontier(source)
             task = uuid4().hex
@@ -680,9 +721,6 @@ class MediaIndex:
         provider, account = catalog_query.scope_key(expected)[:2]
         scope_digest = hashlib.sha256(encode([expected, root_parent]).encode()).hexdigest()
         with self.transaction():
-            active = self.db.execute("SELECT id FROM scans WHERE state IN ('queued','running')").fetchall()
-            if active:
-                raise ValueError('CATALOG_SCAN_BUSY')
             prior = self.db.execute(
                 'SELECT id,state,reason FROM scans WHERE provider=? AND account=? AND source=? '
                 f'ORDER BY {SCAN_RECENCY} LIMIT 1',
@@ -690,10 +728,7 @@ class MediaIndex:
             ).fetchone()
             fstate = self.frontier_db.execute('SELECT * FROM scan_state WHERE source=?', (source,)).fetchone()
             batch_consistent = fstate is not None and self._frontier_batch_consistent(fstate)
-            self.db.execute('DELETE FROM temp.scan_point_observations')
-            self.db.execute('DELETE FROM scans WHERE id IN ('
-                f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
-            self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
+            self._reserve_scan()
             can_resume = False
             if (
                 resumable
@@ -1019,15 +1054,11 @@ class MediaIndex:
             return {}
         with self.lock:
             rows = self.db.execute(
-                'SELECT j.source,j.id,j.scope,j.state FROM scans j '
+                'SELECT j.source,j.id,j.scope FROM current_scans j '
                 'JOIN catalog_sources s ON s.source=j.source AND s.active=1 '
-                'WHERE j.provider=? AND j.account=? ORDER BY j.rowid DESC LIMIT ?',
-                (expected['provider'], expected['account_id'], MAX_JOBS))
-            latest = {}
-            for source, task, saved, state in rows:
-                if source in sources and source not in latest:
-                    latest[source] = task if state == 'completed' and json.loads(saved) == expected else None
-            return {key: task for key, task in latest.items() if task}
+                "WHERE j.state='completed'")
+            return {source: task for source, task, saved in rows
+                    if source in sources and json.loads(saved) == expected}
 
     def _native_object(self, ref):
         previous = self.db.execute('SELECT ref FROM objects WHERE id=?', (ref['id'],)).fetchone()
@@ -1381,7 +1412,7 @@ class MediaIndex:
     def source_observation(self, expected, source_id):
         """Bounded saved observation, not a live directory or playback probe.
 
-        Coverage describes the latest retained task only. A point recheck can
+        Coverage describes the latest directory attempt. A point recheck can
         restore a file, but cannot turn a partial traversal into a full one.
         Kernel mount generation is presentation evidence supplied by the host.
         """
@@ -1391,11 +1422,12 @@ class MediaIndex:
         if mounted and source_id != account:
             raise ValueError('CATALOG_ACCOUNT_MISMATCH')
         with self.lock:
-            ids = self.db.execute('SELECT id FROM scans WHERE provider=? AND account=? AND source=? '
-                f'ORDER BY {SCAN_RECENCY} LIMIT ?', (provider, account, source_id, MAX_JOBS)).fetchall()
-            runs = (self._scan(row[0]) for row in ids)
-            latest = next((row for row in runs if not mounted or
-                self._mounted_task_matches(row, source_id, namespace)), None)
+            row = self.db.execute('SELECT * FROM current_scans WHERE source=?', (source_id,)).fetchone()
+            latest = None
+            if row:
+                saved = json.loads(row['scope'])
+                if saved == expected or mounted and catalog_query.scope_key(saved)[:3] == (provider, account, namespace):
+                    latest = dict(row, scope=saved)
             job = scan_snapshot(latest) if latest else None
             clauses, args = ['p.provider=?', 'p.account=?', 'm.source=?'], [provider, account, source_id]
             if mounted:
