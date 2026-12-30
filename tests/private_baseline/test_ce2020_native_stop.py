@@ -123,7 +123,8 @@ def test_optional_expiry_runs_on_startup_worker_and_only_notifies_the_same_login
     assert bool(logs) == (event == 'error') and 'TEST-CREDENTIAL' not in repr(logs)
 
 
-def test_shutdown_interrupts_expiry_read_and_blocks_the_next_attempt(monkeypatch):
+@pytest.mark.parametrize('phase', ['headers', 'body'])
+def test_shutdown_interrupts_expiry_read_and_blocks_the_next_attempt(monkeypatch, phase):
     from http.client import HTTPConnection
     from socket import socketpair
     from time import monotonic
@@ -136,8 +137,10 @@ def test_shutdown_interrupts_expiry_read_and_blocks_the_next_attempt(monkeypatch
         def connected(url, attempt, **options):
             assert url == 'https://account.invalid/status'
             conn = HTTPConnection('account.invalid')
-            conn.sock = attempt.attach_tcp(local)
-            return conn, '/status'
+            # Inject the same non-blocking reader as BoundedHTTPSConnection.
+            # A raw socketpair can stay blocked after shutdown on Windows.
+            conn.sock = local
+            return bounded_http.bind_connection(conn, attempt), '/status'
         monkeypatch.setattr(bounded_http, 'open_connection', connected)
         def request():
             return jobs._expiry.request('GET', 'https://account.invalid/status', headers={}, timeout=15)
@@ -150,6 +153,8 @@ def test_shutdown_interrupts_expiry_read_and_blocks_the_next_attempt(monkeypatch
         jobs._auxiliary_thread.start()
         peer.settimeout(2)
         assert peer.recv(2048).startswith(b'GET /status ')
+        if phase == 'body':
+            peer.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\npartial')
         start = monotonic()
         jobs.close()
         assert monotonic() - start < 1

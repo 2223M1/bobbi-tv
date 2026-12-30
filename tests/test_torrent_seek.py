@@ -336,7 +336,11 @@ def test_verified_next_bt_uses_gate_for_handoff_but_original_for_history(product
     assert urlsplit(url).port == gate.server_port
     assert row.source.origin == gate.origin == data['url']
     assert item.getProperty('inputstream') == 'inputstream.ffmpeg'
-    assert actor.session.observe(data['request_id'], url, 150, 1200)
+    assert not actor.session.observe(data['request_id'], url, 150, 1200)
+    assert not product.state.saved
+    actor.player.onAVStarted()
+    assert actor.session.observe(data['request_id'], url, 150, 1200, av_started_at=actor.av_started_at,
+                                 av_generation=actor.av_generation)
     actor.session.retire('STOP')
     assert product.state.saved[-1]['url'] == data['url']
     gate.worker.join(1)

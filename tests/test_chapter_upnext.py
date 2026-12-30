@@ -46,6 +46,10 @@ def test_clock_delays_even_a_demuxer_already_reporting_the_last_chapter(chapters
     assert K.NEXT_CARD not in e.props
     e.move(970)
     assert e.props[K.NEXT_CARD] == 'notice'
+    # Natural playback after the backward seek must move in the last chapter.
+    e.clock[0] += 28
+    e.move(998)
+    e.clock[0] += 1.5
     e.finish()
     assert len(e.state.opened) == 2 and len(e.calls) == 2 and e.calls[-1]['_continuation_final']
 
