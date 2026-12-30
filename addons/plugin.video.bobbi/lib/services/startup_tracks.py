@@ -141,6 +141,7 @@ class PlaybackSubtitleController:
         self.baseline = None
         self.opening_default = None
         self.empty_visible = None
+        self.restoring = {}
         self.resuming = False
         self.waiting_for_worker = False
         self.audio_language = self.subtitle_language = None
@@ -155,18 +156,22 @@ class PlaybackSubtitleController:
         if row.tracks.pending:
             from lib.services.playback_history import confirm_choices
             confirm_choices(owner, row)
-        if self.audio_checked and self.stop.is_set():
+        if self.audio_checked and self.stop.is_set() and 'audio' not in self.restoring:
             return
-        choices = row.data.get('_file_track_choices') if self.revision is None else None
-        if choices and row.facts_av is not None:
-            return  # Do not race a remembered choice with the general defaults.
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
+            choices = row.data.get('_file_track_choices')
+            if choices and row.facts_av is not None:
+                return  # Do not race a remembered choice with the general defaults.
+            if choices or row.tracks.precise:
+                self.restoring = dict.fromkeys(('audio', 'subtitle'))
             self.resuming = any(resume_position(row.data))
         now = owner.session.clock()
         age = now - self.started
         if self.resuming or age > _AUDIO_WINDOW or row.tracks.manual_audio:
             self.audio_checked = True
+        if age > _AUDIO_WINDOW and self.revision is not None:
+            self.restoring.pop('audio', None)
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
         pending = self.waiting_for_worker or (self.searched and (
@@ -185,7 +190,7 @@ class PlaybackSubtitleController:
             self.due = min(self.due, self.started + _EMBEDDED_GRACE)
         self.revision = owner.stream_revision
         try:
-            self._check(owner, row, age, choices)
+            self._check(owner, row, age)
         except _OBSERVATION_ERRORS as error:
             reason = type(error).__name__
             if reason not in self.failures:
@@ -255,7 +260,7 @@ class PlaybackSubtitleController:
             return False
         return True
 
-    def _check(self, owner, row, age, choices):
+    def _check(self, owner, row, age):
         from bobbi_platform.kodi import rpc
         from bobbi_platform.standard_subtitle_ui import request_id
 
@@ -296,21 +301,21 @@ class PlaybackSubtitleController:
             self.audio_checked = True
             self.finish()
             return
-        if choices:
+        if self.restoring:
             from lib.services.playback_history import restore_choices
-            if 'audio' in choices:
+            restored, self.restoring = restore_choices(owner, row, read, rpc, current, self.restoring)
+            if 'audio' in restored:
                 self.audio_checked = True
-            if 'subtitle' in choices:
+            if 'subtitle' in restored:
                 self.finish()
-            restore_choices(owner, row, read, rpc, current)
-        if not self.audio_checked:
+        if not self.audio_checked and 'audio' not in self.restoring:
             try:
                 self._choose_audio(read, rpc, lambda: not row.tracks.manual_audio and current()
                                    and owner.session.clock() - self.started <= _AUDIO_WINDOW)
             except _OBSERVATION_ERRORS as error:
                 self.audio_checked = True  # No replay after an uncertain setter.
                 owner.host.report('AUDIO_STARTUP_' + type(error).__name__)
-        if (self.stop.is_set() or owner.stream_revision != self.revision
+        if ('subtitle' in self.restoring or self.stop.is_set() or owner.stream_revision != self.revision
                 or owner.session.current is not row or not owner.host.check_profile()):
             return
 
