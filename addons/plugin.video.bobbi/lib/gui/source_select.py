@@ -34,7 +34,6 @@ from lib.utils.general.source_platform import DELIVERY
 from lib.gui.base_window import BaseWindow, _CAPTURE_PLAYBACK
 from lib.gui.filter_items_window import FilterWindow
 from lib.gui.filter_type_window import FilterTypeWindow, _tr
-from lib.gui.resume_window import ResumeDialog
 
 from lib.utils.debrid.debrid_utils import (
     add_source_to_debrid,
@@ -161,7 +160,6 @@ class SourceSelect(BaseWindow):
         from lib.utils.general.cinema_source_rank import rank_sources
         self.sources = rank_sources(self.sources, self.item_information)
         self.playback_info: Optional[Dict] = None
-        self.resume: Optional[bool] = None
         self.CACHE_KEY: str = str(self.item_information.get("tv_data", "")) or str(
             self.item_information.get("ids", "")
         )
@@ -1477,18 +1475,6 @@ class SourceSelect(BaseWindow):
                        replace_request=replace_request, **subtitle)
         if inspected and not self._selection_locked:
             session.reopen()
-
-    def show_resume_dialog(self, playback_percent: float) -> Optional[bool]:
-        try:
-            resume_window = ResumeDialog(
-                "resume_dialog.xml",
-                ADDON_PATH,
-                resume_percent=playback_percent,
-            )
-            resume_window.doModal()
-            return resume_window.resume
-        finally:
-            del resume_window
 
     def _get_all_languages(self):
         return source_presenter.collect_all_languages(self.sources)

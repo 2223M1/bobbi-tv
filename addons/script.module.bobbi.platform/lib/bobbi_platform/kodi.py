@@ -101,6 +101,8 @@ def apply_registration(data, receipt):
         data['url'] = seek_url(data['url'], receipt['seek_port'])
     if receipt.get('subtitles_path'):
         data['subtitles_path'] = receipt['subtitles_path']
+    if 'resume_seconds' in receipt:
+        data['_resume_offset_seconds'] = receipt['resume_seconds']
 
 
 def configure_torrent_input(item, url, metadata):

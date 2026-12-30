@@ -11,6 +11,7 @@ from bobbi_platform.kodi import make_item
 from bobbi_platform.standard_session import StandardSession
 from fake_kodi_host import FakeKodiHost
 from test_standard_history_profile import case
+from test_standard_product import product
 
 
 def episode(number=12, *, cut='b', season=1):
@@ -35,6 +36,52 @@ def observed(position=600, **changes):
                lifecycle_evidence='standard-kodi-observation')
     row.update(changes)
     return row
+
+
+@pytest.mark.parametrize('selection,expected', [
+    ('same', '600.5'), ('pending', '720'), ('complete', ''), ('no_receipt', ''),
+    ('start_over', '0'), ('percent', ''), ('seconds', '41'), ('other_cut', ''), ('no_position', ''),
+])
+def test_episode_card_registration_returns_only_the_verified_files_position(product, case, selection, expected):
+    from bobbi_platform.kodi import apply_registration
+    from lib.cinema.episode_resume import bookmark
+
+    old = case.writer()
+    assert old.save(observed(600.5))
+    old.close()
+    actor = product.actor
+    actor.history = case.writer()
+    data = episode(cut='d' if selection == 'other_cut' else 'b')
+    data.pop('playnext_context')
+    data.pop('autoplay')
+    if selection == 'start_over':
+        data['_bobbi_start_over'] = True
+    if selection == 'percent':
+        data['_bobbi_resume_percent'] = 35
+    if selection == 'seconds':
+        data['_resume_offset_seconds'] = 41
+    if selection != 'no_receipt':
+        actor.host.preparation = SimpleNamespace(claim_video=lambda *_: ('a' * 64, 'c' * 32, ()))
+    product.account.update(data['_account'])
+    actor.session.select(data['request_id'], product.account)
+    registration = deepcopy(data)
+    if selection != 'no_position':
+        registration['_episode_bookmark'] = bookmark(data, profile_root=actor.history.profile_root)
+    if selection in ('pending', 'complete'):
+        assert actor.history.save(observed(720, completed=selection == 'complete'))
+    reply = actor.dispatch(dict(operation='register', request_id=data['request_id'], data=registration))
+    assert reply['accepted']
+    apply_registration(data, reply)
+    item = make_item(data['url'], data)
+    assert item.getProperty('StartOffset') == expected
+    if selection == 'percent':
+        assert float(item.getProperty('StartPercent')) == 35
+    row = actor.session.current
+    assert '_episode_bookmark' not in row.data
+    assert row.data.get('_resume_offset_seconds') == data.get('_resume_offset_seconds')
+    if selection in ('same', 'pending'):
+        assert not actor.session.observe(row.request_id, data['url'], 0, 2400)
+        assert not row.clock.has_progress
 
 
 @pytest.mark.parametrize('started', [False, True])

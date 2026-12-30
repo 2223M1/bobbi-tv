@@ -43,15 +43,17 @@ def _latest(data, profile_root, pending):
     for row in reversed(pending):
         if matches(row):
             return row
+    if not profile_root:
+        return
     from lib.db.pickle_db import title_history_snapshot
     for key, row in reversed(title_history_snapshot(profile_root).items()):
         if matches(row):
             return row if isinstance(key, str) and key.startswith(history_owner_prefix(row)) else None
 
 
-def restore_position(data, *, profile_root, pending=()):
-    """Called only for a freshly resolved manual target. Copy the clock alone."""
-    if not profile_root or data.get('_bobbi_start_over') or '_resume_offset_seconds' in data:
+def bookmark(data, *, profile_root=None, pending=()):
+    """Read the exact position, without granting a playback start or changing the selection."""
+    if data.get('_bobbi_start_over') or '_resume_offset_seconds' in data:
         return
     target = episode_key(data)
     if not target:
@@ -67,4 +69,11 @@ def restore_position(data, *, profile_root, pending=()):
         return
     position, duration = row.get('current_time'), row.get('total_time')
     if PlaybackClock.valid(position, duration) and 0 < position < duration:
+        return position
+
+
+def restore_position(data, *, profile_root, pending=()):
+    """A manually resolved neighbour keeps only its own playhead."""
+    position = bookmark(data, profile_root=profile_root, pending=pending)
+    if position is not None:
         data['_resume_offset_seconds'] = position

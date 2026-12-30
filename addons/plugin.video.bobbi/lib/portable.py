@@ -789,8 +789,14 @@ def manual_modal(window, base_modal):
             if not still_selected():
                 return False
             stage = 'register'
+            registration = compact_standard_register_data(data, request_id=request_id)
+            if data.get('prepared_resource_id') and not data.get('autoplay') and not data.get('playnext_context'):
+                # Keep the disk read on the picker, away from the playback owner.
+                from lib.cinema.episode_resume import bookmark
+                root = getattr(getattr(window, 'prepared_session', None), 'root', None)
+                registration['_episode_bookmark'] = bookmark(data, profile_root=root)
             accepted = _control(window, 'standard_playback', dict(operation='register', request_id=request_id,
-                                                      data=compact_standard_register_data(data, request_id=request_id)))
+                                                                  data=registration))
             if not accepted.get('accepted'):
                 if offline:
                     raise ValueError('PLAYBACK_REGISTRATION_REJECTED')

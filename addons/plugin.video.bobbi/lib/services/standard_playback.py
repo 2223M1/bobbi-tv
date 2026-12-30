@@ -757,6 +757,7 @@ class StandardPlayback:
         self._subtitles()
         row = self.session.current
         request, data = body['request_id'], deepcopy(body['data'])
+        resume = data.pop('_episode_bookmark', None)
         if data.get('resolved_backend') == 'cloud_magnet_115':
             return {'accepted': False}  # Only the resident may mark this transport.
         if row and row.source.ticket:
@@ -778,6 +779,8 @@ class StandardPlayback:
         result = self.session.register(request, data)
         if result['accepted']:
             self._bind_prepared(row)
+            if row.preparation.binding and row.rolling_episode and '_episode_bookmark' in body['data']:
+                self._resume_selected(row, result, resume)
             if data.get('_pan_file') is True and data.get('_file_history'):
                 row.facts_av = self.av_generation + 1
                 read = getattr(getattr(self.host, 'file_history', None), 'track_choices', None)
@@ -789,6 +792,19 @@ class StandardPlayback:
             if row.source.ticket and data.get('_torrent'):
                 self._attach_seek_gate(row, result)
         return result
+
+    def _resume_selected(self, row, receipt, position):
+        from bobbi_platform.kodi import resume_position
+        if row.data.get('_bobbi_start_over') or any(resume_position(row.data)):
+            return
+        # A terminal report not yet on disk wins, even when it says 'completed'.
+        pending = self.history.pending_episode(row.data)
+        if pending:
+            from lib.cinema.episode_resume import bookmark
+            position = bookmark(row.data, pending=pending)
+        if type(position) in (float, int) and 0 < position < 864000:
+            row.clock.expected_av = self.av_generation + 1
+            row.data['_resume_offset_seconds'] = receipt['resume_seconds'] = position
 
     def _select(self, body):
         if 'retry_of' in body:
