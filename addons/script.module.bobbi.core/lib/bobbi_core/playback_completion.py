@@ -88,22 +88,18 @@ class PlaybackClock:
     confirmed: bool = False
     revision: tuple | None = None
     _progress_at: float | None = None
-    _end_at: float | None = None
+    live: bool = False
     _last_emit: float = 0.
     _moving_since: float | None = None
     _moving_from: float = 0.
     _last_motion: float = 0.
-    _advanced_at: float | None = None
+    _advanced: bool = False
     checkpoint: FileProgressCheckpoint | None = None
     _seek: _TailSeek | None = None
 
     @property
     def has_progress(self):
         return self._progress_at is not None
-
-    @property
-    def live(self):
-        return self._end_at is not None
 
     def match_av(self, started_at, generation):
         if (not self.av_started and started_at is not None and self.submitted_at <= started_at
@@ -113,7 +109,7 @@ class PlaybackClock:
         return False
 
     def gap(self):
-        self._end_at = None
+        self.live = False
 
     def seek(self, at, revision, target_ms, offset_ms):
         """A native request, not a position sample. Supersede any older intent."""
@@ -149,13 +145,12 @@ class PlaybackClock:
                     and observed_end(jump.target, self.duration, jump.at, now))
 
     def at_end(self, now, revision):
-        return ((revision is None or self.revision is None or self.revision == revision)
-                and observed_end(self.position, self.duration, self._end_at, now))
+        return (self.live and (revision is None or self.revision is None or self.revision == revision)
+                and observed_end(self.position, self.duration, self._last_motion, now))
 
     def finishing(self, now, revision):
         """An early Ended needs stronger evidence than an already idle player."""
-        return (self.av_started and self.at_end(now, revision)
-                and observed_end(self.position, self.duration, self._advanced_at, now))
+        return self.av_started and self._advanced and self.at_end(now, revision)
 
     @staticmethod
     def valid(position, duration):
@@ -173,13 +168,13 @@ class PlaybackClock:
                 self._seek = None
         if (not observed or paused or self.paused or revision != self.revision
                 or duration != self.duration or not self.has_progress):
-            self._advanced_at = None
+            self._advanced = False
         elif position != self.position:
             elapsed = now - self._progress_at
             moved = .05 < position - self.position <= elapsed * 2 + .1
-            self._advanced_at = now if moved and 0 < elapsed <= 3 else None
+            self._advanced = moved and 0 < elapsed <= 3
         self.revision = revision
-        self._end_at = now if observed and not paused else None
+        self.live = observed and not paused
         if (self.rolling or self.trace) and not self.confirmed:
             self._track_motion(now, position)
         trigger = None
@@ -198,6 +193,10 @@ class PlaybackClock:
         self.paused = paused
         checkpoint = False
         if observed:
+            # Re-reading a stalled clock keeps the bookmark current but
+            # cannot extend the time in which Ended proves completion.
+            if not self.has_progress or position != self.position:
+                self._last_motion = now
             self.position, self.duration, self._progress_at = float(position), float(duration), now
             if self.checkpoint:
                 checkpoint = self.checkpoint.due(now, position, duration, paused=paused) and not first
@@ -212,7 +211,6 @@ class PlaybackClock:
               or self.rolling and not self.av_started
               or not 0 <= position - self.position <= now - self._progress_at + 1
               or position == self.position and now - self._last_motion >= .5):
-            self._moving_since, self._moving_from, self._last_motion = now, position, now
+            self._moving_since, self._moving_from = now, position
         elif position > self.position:
-            self._last_motion = now
             self.confirmed = now - self._moving_since >= 1 and position - self._moving_from >= 1

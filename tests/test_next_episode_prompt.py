@@ -158,6 +158,36 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
         assert len([event for event in events if event['event'] == 'TERMINAL']) == 1
 
 
+@pytest.mark.parametrize('hold', [.4, 3.2, 89.5])
+@pytest.mark.parametrize('resume', [False, True])
+@pytest.mark.parametrize('early_event', [False, True])
+def test_a_repeated_tail_clock_cannot_renew_completion(episodes, hold, resume, early_event):
+    e = episodes
+    for position in (997, 997.5, 998):
+        e.clock[0] += .5
+        e.move(position)
+    # A live demuxer can report the same valid time while it waits for data.
+    # These are separate successful reads, not one sample followed by a gap.
+    for _ in range(8):
+        e.clock[0] += hold / 8
+        e.move(998)
+    if resume:
+        e.clock[0] += .5
+        e.move(998.5)
+    e.state.playing = early_event
+    e.actor.player.onPlayBackEnded()
+    e.actor.tick()
+    e.state.playing = False
+    for _ in range(4):
+        e.clock[0] += .1
+        e.actor.tick()
+        if e.session.worker:
+            e.session.worker.join(1)
+    expected = resume or hold < 3
+    assert any(record['completed'] for record in e.state.saved) == expected
+    assert len(e.state.opened) == (2 if expected else 1)
+
+
 @pytest.mark.parametrize('after', ['idle', 'advance', 'late', 'error', 'stop', 'stream_changed'])
 def test_early_natural_end_requires_prior_motion_then_immediate_matching_idle(episodes, after):
     e = episodes
