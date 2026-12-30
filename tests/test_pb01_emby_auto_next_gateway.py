@@ -290,8 +290,11 @@ def test_explicit_steps_return_to_the_exact_bookmark_and_propagate_expired_login
     back = step(ep4, -1, _continuation_owned_identity=old).candidate
     assert back['_owned_source']['media_source_id'] == 'ms3'
     assert back['_resume_offset_seconds'] == 180 and not back['_bobbi_start_over']
+    originals.pop(0)
+    originals[0]['RunTimeTicks'] = 1200 * TICKS_PER_SECOND
+    env.srv.items['ua', 'ep3']['UserData']['PlaybackPositionTicks'] = 180 * TICKS_PER_SECOND
     env.srv.media_etags['ms3'] = '"replacement"'
-    changed = step(ep4, -1, _continuation_owned_identity=old).candidate
+    changed = step(ep4, -1, _continuation_owned_identity=old, _continuation_owned_return=True).candidate
     assert changed['_resume_offset_seconds'] == 0 and changed['_bobbi_start_over']
     env.srv.auth_revoked_tokens.add(env.src_a.password)
     before = len(env.srv.media_requests)

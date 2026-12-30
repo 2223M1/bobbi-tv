@@ -327,3 +327,54 @@ def test_a_selected_split_file_stays_split_when_a_light_listing_omits_the_flag(s
     data['_owned_next'] = owned_playback.episode_spec(data['_owned_next']['profile_root'], detail, media)
     series.client.season_episode_page = lambda *_: pytest.fail('no directory needed for a known split file')
     assert series.resolve(data).detail == 'multi_part' and not series.opened
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('case', [
+    'known', 'no_identity', 'preview_identity', 'preview', 'autoplay', 'played', 'unknown_played',
+    'at_end', 'negative', 'no_duration', 'duration_changed', 'size_changed', 'other_item',
+    'other_user', 'http', 'multiple', 'alternates',
+])
+def test_weak_file_return_requires_a_single_verified_server_bookmark(series, direction, case):
+    data = series.current()
+    target = 3 if case == 'autoplay' else 2 + direction
+    prior = series.current(2, target)
+    data['_continuation_owned_identity'] = owned_playback.next_selection_identity(prior)
+    data['_continuation_owned_return'] = True
+    row = series.rows[2][target - 1]
+    user = dict(Played=False, PlaybackPositionTicks=447_500_000)
+    row.update(RunTimeTicks=1_200_000_000, UserData=user)
+    media = row['MediaSources'][0]
+    media.update(Size=8, RunTimeTicks=row['RunTimeTicks'])
+    if case == 'no_identity':
+        data.pop('_continuation_owned_identity')
+    elif case == 'preview_identity':
+        data.pop('_continuation_owned_return')
+    elif case == 'played':
+        user['Played'] = True
+    elif case == 'unknown_played':
+        user.pop('Played')
+    elif case == 'at_end':
+        user['PlaybackPositionTicks'] = row['RunTimeTicks']
+    elif case == 'negative':
+        user['PlaybackPositionTicks'] = -1
+    elif case == 'no_duration':
+        row.pop('RunTimeTicks')
+    elif case == 'duration_changed':
+        media['RunTimeTicks'] += 1
+    elif case == 'size_changed':
+        media['Size'] += 1
+    elif case == 'other_item':
+        media['ItemId'] = 'other'
+    elif case == 'other_user':
+        user['UserId'] = 'other'
+    elif case == 'http':
+        media['Protocol'] = 'Http'
+    elif case == 'multiple':
+        row['MediaSources'].append(dict(media, Id='second'))
+    elif case == 'alternates':
+        row['AlternateMediaSources'] = [dict(media, Id='second')]
+    result = series.resolve(data, None if case == 'autoplay' else direction, final=case != 'preview')
+    assert result.outcome == 'candidate'
+    assert result.candidate['_resume_offset_seconds'] == (44.75 if case == 'known' else 0)
+    assert result.candidate['_bobbi_start_over'] == (case != 'known')

@@ -372,6 +372,23 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version):
     return choices[pick]
 
 
+def _server_bookmark(detail, media, opened, meta):
+    """The server bookmark belongs to the item. Only one verified File can use it."""
+    duration = detail.get('RunTimeTicks')
+    if (len(detail['MediaSources']) != 1 or detail.get('AlternateMediaSources')
+            or media.get('Protocol') != 'File' or media.get('ItemId', meta['item_id']) != meta['item_id']
+            or type(media.get('Size')) is not int or media['Size'] != opened['size']
+            or type(duration) is not int or not 0 < duration <= 864000 * TICKS_PER_SECOND
+            or media.get('RunTimeTicks') != duration or meta.get('initial_played') != '0'):
+        return 0
+    user = detail['UserData']
+    if (user.get('UserId', meta['user_id']) != meta['user_id']
+            or user.get('ItemId', meta['item_id']) != meta['item_id']):
+        return 0
+    ticks = int(meta['initial_ticks'])  # initial_progress validated the server's user record.
+    return ticks_to_seconds(ticks) if 0 < ticks < duration else 0
+
+
 def resolve_next_episode_result(
     current: dict,
     spec: dict,
@@ -499,11 +516,15 @@ def resolve_next_episode_result(
     if open_session:
         owned_source.update(identity_mode=opened.get('identity_mode', ''),
                             content_fingerprint=opened.get('content_fingerprint', ''))
-        if manual:
+        if manual and owned_source['identity_mode'] == 'weak_session':
+            # A preview's expected identity alone is not a return to a played file.
+            if expected and current.get('_continuation_owned_return') is True:
+                resume = _server_bookmark(detail, media, opened, owned_source)
+        elif manual:
             try:
                 resume = emby_version_resume.load(root_path, owned_source, duration_ticks=ticks)
             except LibraryError:
-                pass  # A busy or weak bookmark cannot authorize a seek.
+                pass  # Never substitute item progress for a missing or changed strong fingerprint.
     if cancelled():
         return NextResolution('cancelled')
     title = str(detail.get('Name') or 'Episode %d' % next_spec['episode'])[:512]
