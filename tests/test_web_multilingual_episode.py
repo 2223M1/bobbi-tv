@@ -59,6 +59,9 @@ def test_full_cached_alias_and_service_catalogue_keep_the_exact_source_and_episo
 @pytest.mark.parametrize('apostrophe', ["'", '’'])
 @pytest.mark.parametrize('tail', [
     'AD.MULTi.VFF.2160p.DV.HDR.WEB-Group',
+    'AD.MULTi.VFF.2160p.DV.HDR10+.WEB',
+    'MULTi.2160p.AMZN.WEB.DV.HDR10+-Group',
+    'MULTi.2160p.WEB-DL.DD+5.1.H265-Group',
     'MULTi.VFF.1080p.WEB-Group',
     '1080p.NF.WEB-DL.DDP5.1.H.264-Group',
 ])

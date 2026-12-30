@@ -542,6 +542,10 @@ def manual_modal(window, base_modal):
                 window.source_pump.cancel()
                 window.source_session.cancel()
             return False
+        # A prior error belongs only to that attempt. In particular, cancelling
+        # the next file chooser must return to a clean source list.
+        window.last_error = ''
+        window._failed_source = None
         from lib.clients.owned_sources import OwnedFile, play_selected
         from lib.utils.player.next_source_picker import watch_submission
         view = getattr(window, '_picker_view', None)
@@ -743,6 +747,9 @@ def manual_modal(window, base_modal):
                 window.last_error = _share_error_message(error, window, source) or '片源解析失败，请重试或选择其他片源。'
         if not retire():
             return False
+        # The source list can change while the resolver or dialog is open.
+        # Retain only the failed card's presentation key, never an alternative.
+        window._failed_source = (getattr(window, '_restore_key', None) or str(id(source)), window.last_error)
         xbmcgui.Dialog().ok('片源暂不可用', window.last_error)
         # Preserve the actual candidate pool and user's position on retry.
         window._restore_position = window.position

@@ -231,6 +231,68 @@ def test_navigation_does_not_clear_a_real_playback_error(picker):
     assert picker.last_error == '片源解析失败，请重试或选择其他片源。'
 
 
+@pytest.mark.parametrize('case', ['last', 'first', 'late', 'filtered', 'capped', 'revoked'])
+def test_failure_guidance_follows_the_visible_list_and_never_selects_a_card(picker, case, monkeypatch):
+    session, control = picker.source_session, picker.display_list
+    props = {}
+    picker.setProperty = props.__setitem__
+    failed = release('failed', 5, tags='S01E02.1080p')
+    other = release('other', 1 if case == 'first' else 20, tags='S01E02.2160p')
+    if case == 'filtered':
+        picker.filter_applied = True
+        picker._filters = {'quality': ('quality_tab', '1080p', '1080p')}
+    if case == 'capped':
+        session.limit = 1
+    if case == 'revoked':
+        other.shareFailure = 'share_revoked'
+    session.publish(session.epoch, 'initial', [failed] if case == 'late' else [failed, other])
+    picker.last_error = '所选文件缓冲超时'
+    picker._source_interacted = True
+    picker._restore_key = session.key(failed)
+    picker._failed_source = picker._restore_key, picker.last_error
+    picker._refresh_progressive_sources(capture_focus=False, force=True)
+    control.dispatch()
+    assert control.getSelectedItem().getProperty('source_key') == session.key(failed)
+    assert not picker.picks and not session.confirmed and not picker._auto_select_pending
+    if case in ('capped', 'revoked', 'late'):
+        assert props['playback_error'] == picker.last_error
+        if case != 'late':
+            return
+        publish(picker, other)
+    if case == 'filtered':
+        assert '重置' in props['playback_error'] and '上下键' not in props['playback_error']
+        picker._change_filter('reset')
+        control.dispatch()
+    assert '上下键' in props['playback_error'] and '确认键' in props['playback_error']
+    assert control.getSelectedItem().getProperty('source_key') == session.key(failed)
+    assert not picker.picks and not session.confirmed and not picker._auto_select_pending
+    monkeypatch.setattr(ui.xbmc, 'getInfoLabel', lambda _: control.gui_items[control.position].getProperty('source_key'))
+    control.position = 1 - control.position
+    picker.handle_action(4 if control.position else 3, 1000)
+    assert not picker.picks
+    picker.onAction(OK)
+    picker.onClick(1000)
+    assert picker.picks == ['other']
+
+
+def test_failed_card_replaced_during_resolution_still_requires_manual_confirmation(picker):
+    props = {}
+    picker.setProperty = props.__setitem__
+    session = picker.source_session
+    failed = release('failed')
+    picker.last_error = '未能确认对应的文件'
+    picker._restore_key = session.key(failed)
+    picker._failed_source = picker._restore_key, picker.last_error
+    session.publish(session.epoch, 'after', [release('other')])
+    picker._refresh_progressive_sources(capture_focus=False, force=True)
+    picker.display_list.dispatch()
+    assert '核对' in props['playback_error'] and '上下键' not in props['playback_error']
+    assert not picker.picks and not session.confirmed
+    picker.onAction(OK)
+    picker.onClick(1000)
+    assert picker.picks == ['other']
+
+
 def test_same_cap_and_new_scoring_evidence_reprojects_the_changed_card(picker):
     picker._card_fields = ui._source_card_fields('source_select.xml', 'skin.bobbi.cinema')
     high, low = release('a', 20), release('b', 10, infoHash='b' * 40)

@@ -175,6 +175,27 @@ def test_failure_before_submission_reopens_without_switching_source(picker):
     assert len(picker.dialogs) == 1
 
 
+def test_a_cancelled_second_attempt_does_not_redisplay_the_first_failure(picker):
+    bad, other = source(guid='bad'), source(guid='other')
+    def resolve(chosen):
+        if chosen is bad:
+            raise OSError('private provider text')
+        raise picker.module.Cancelled('USER_CANCELLED_FILE_CHOICE')
+    window = picker.window([bad, other, None], resolve, progressive=True)
+    presentations = []
+    def modal():
+        presentations.append((window.last_error, getattr(window, '_failed_source', None)))
+        window._restore_key = 'bad-key' if len(presentations) == 1 else 'other-key'
+        window.base_modal()
+    window._run_progressive_window = modal
+    assert not picker.module.manual_modal(window, modal)
+    assert not picker.opened and picker.sources == [bad, other] and len(picker.dialogs) == 1
+    message = picker.dialogs[0][1]
+    assert 'private provider text' not in message
+    assert presentations == [('', None), (message, ('bad-key', message)), ('', None)]
+    assert not window._auto_select_pending
+
+
 def test_explicit_second_choice_after_resolution_failure_only(picker):
     bad, good = source(guid='bad'), source(guid='good', url='https://media.example/good.mkv')
     def resolve(chosen):

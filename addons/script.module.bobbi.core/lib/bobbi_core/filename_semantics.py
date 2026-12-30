@@ -25,7 +25,7 @@ WEAK = (
     re.compile(r'(?:\s-\s*|\[)(?P<episode>\d{1,3})(?P<revision>v\d+)?(?=$|[ ._\]])', re.I),
 )
 MULTI = re.compile(
-    r'(?:[ ._]*e(?P<joined>\d+)|[ ._]*[-–~～+&][ ._]*(?:'
+    r'(?:[ ._]*e(?P<joined>\d+)|[ ._]*[-–—~～+&][ ._]*(?:'
     r'(?:s(?P<season>\d+)[ ._-]*)?e(?:p(?:isode)?)?[ ._-]*(?P<labelled>\d+)|'
     r'(?P<plain>\d+)(?:v\d+)?(?![a-z0-9])))', re.I)
 TECHNICAL = re.compile(
@@ -33,7 +33,7 @@ TECHNICAL = re.compile(
     r'(?:hevc|avc|[hx][ ._-]?26[45])(?:-yuv\d+p\d*(?:le|be)?)?|'
     r'yuv\d+p\d*(?:le|be)?|\d{1,2}[ ._-]?bits?|\d\.[01]|'
     r'flac|aac|e?ac3|dts(?:-hd)?|truehd|opus)(?![a-z0-9])|\[[0-9a-f]{8}\]', re.I)
-REVISION = re.compile(r'(?i)v[1-9]\d*(?=$|[ ._\]\)–~～+&-])')
+REVISION = re.compile(r'(?i)v[1-9]\d*(?=$|[ ._\]\)–—~～+&-])')
 
 
 @dataclass(frozen=True)

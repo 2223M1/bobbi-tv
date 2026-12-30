@@ -224,7 +224,6 @@ class SourceSelect(BaseWindow):
             if getattr(self, '_source_closed', None) is not None and self._source_closed.is_set():
                 return
         else:
-            self.setProperty("playback_error", self.last_error)
             self.populate_qualities_header()
             self.populate_sources_list()
         self._empty_dialog = None
@@ -563,7 +562,6 @@ class SourceSelect(BaseWindow):
         self._base_source_status = summary
         if force:
             self._search_fields = {}
-            self.setProperty('playback_error', self.last_error)
         self._show_filter_status(
             source_coalesced_count=str(snapshot.get('superseded_count', 0)),
             source_loading='true' if pending else 'false',
@@ -999,6 +997,21 @@ class SourceSelect(BaseWindow):
             return alternate
         return None
 
+    def _show_playback_error(self, keys):
+        # The dialog already explained the failure. Offer a remote action
+        # only for cards actually in the filtered, capped list now on screen.
+        message = getattr(self, 'last_error', '')
+        failed = getattr(self, '_failed_source', None)
+        if failed and message == failed[1]:
+            if any(key != failed[0] and not getattr(row, 'shareFailure', '')
+                   for key, row in zip(keys, self.list_sources)):
+                message = ('按上下键选择其他片源，再按确认键尝试' if len(keys) > 1
+                           else '请核对新的片源，按确认键尝试')
+            elif (self.filter_applied and self.filtered_sources is not None
+                  and len(self.sources) > len(self.filtered_sources)):
+                message = '可在“已筛选”中重置条件，查看其他片源'
+        self.setProperty('playback_error', message)
+
     def populate_sources_list(self, incremental=False, *, filter_change=False) -> None:
         previous_keys = getattr(self, '_rendered_keys', ()) if incremental else ()
         session = getattr(self, 'source_session', None)
@@ -1070,6 +1083,8 @@ class SourceSelect(BaseWindow):
             cards.pop(removed_key, None)
             card_values.pop(removed_key, None)
         self.list_sources = [desired[key] for key in keys]
+        if not incremental or getattr(self, '_failed_source', None):
+            self._show_playback_error(keys)
         card_fields = getattr(self, '_card_fields', None)
         movie_years = getattr(session, 'movie_years', None)
         aliases = {}

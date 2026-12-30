@@ -153,8 +153,11 @@ def play_once_candidates(files, season, episode, releases, request_id, selection
                 continue
         parsed = parse_filename(re.split(r'[/\\]', path)[-1])
         if parsed.strong:
+            # A combined file may play once for an explicitly covered episode.
+            # A detached E03 in the title/group is not part of that range.
             pairs = parsed.episode_pairs()
-            if any(s != season for s, _ in pairs) or (season, episode) not in pairs:
+            if (any(s != season for s, _ in pairs) or (season, episode) not in pairs
+                    or any((season, int(m['episode'])) not in pairs for m in parsed.explicit)):
                 continue
         elif parsed.markers and not {int(m['episode']) for m in parsed.markers}.issubset(allowed):
             continue

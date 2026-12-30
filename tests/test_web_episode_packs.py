@@ -169,6 +169,115 @@ def test_spaced_codec_and_channel_group_keep_the_complete_alias_and_suffix():
     assert release_scope(title.replace('5 1', '5 9'), ['Another Show'], 1) != 'matched'
 
 
+@pytest.mark.parametrize('suffix', [
+    '.1080p.NF.WEB',
+    '.New.Road.1080p.WEB.DDP5.1.H.264-Group',
+    '.New.Road.2160p.DV.HDR10+.WEB-Group',
+    ' - New Road 2160p MAX WEB DDP5 1 Atmos DV HDR10+ H 265-Group',
+    ' - East-West - New Road - 2160p HDR10+ MAX WEB-DL H265-Group',
+    '-New.Road.2160p.MAX.WEB-DL.DV.HDR10+-Group',
+    '.-.New.Road.2160p.MAX.WEB.DV.HDR10+[Ben The Men]',
+    ' – New Road 2160p MAX DV HDR10+ WEB H265-Group',
+    ' — New Road 2160p NF WEBRip DV HDR10+ H 265-Group',
+])
+def test_web_variants_agree_on_card_selected_file_and_preparation(suffix):
+    title = 'The Pitt - S01E02' + suffix
+    target = dict(id=2, length=1234567, path=title + '.mkv')
+    other = dict(target, id=1, path=target['path'].replace('E02', 'E01'))
+    info = dict(hash=HASH, title=title, name=title, file_stats=[other, target])
+    request = produced_request(RID, HASH, 1, 2, title, details=DETAILS)
+    protocol = FakeOwner(Clock()).protocol
+    assert matches(title, ['The Pitt'], 'tv', 1)
+    assert select_file(info, request, HASH, {}, protocol) == target
+    assert manual_candidates(info, request, HASH, {}, protocol) == [target]
+    (job, selected), = verified_intents(*source(info, 2), include_next=False)
+    assert selected['file'] == target and job['media_id'] == 'tmdb:tv:250307:s1:e2'
+
+
+@pytest.mark.parametrize('old, new', [
+    ('The Pitt', 'The Pitt UK'), ('The Pitt', 'Another Show'), ('The Pitt', 'The Pitt 1998'),
+    ('S01E02', 'S01E01'), ('S01E02', 'S02E02'), ('S01E02', 'S01E03-E04'),
+    ('New Road', 'New Road - E03'),
+    ('New Road', 'Movie'), ('New Road', 'Special'), ('HDR10+', 'HDR10+-Group.E03'),
+    ('HDR10+', 'HDR10+ H265-Group.E03'), ('HDR10+', 'HDR10+ H265-Trailer'),
+])
+def test_web_dash_never_masks_conflicting_files_even_in_the_single_file_fallback(old, new):
+    title = 'The Pitt S01E02 - New Road 2160p MAX WEB DDP5 1 DV HDR10+'
+    row = dict(id=2, length=1234567, path=title.replace(old, new) + '.mkv')
+    info = dict(hash=HASH, title=title, name=title, file_stats=[row])
+    request = produced_request(RID, HASH, 1, 2, title, details=DETAILS)
+    protocol = FakeOwner(Clock()).protocol
+    with pytest.raises(BackendError):
+        select_file(info, request, HASH, {}, protocol)
+    assert manual_candidates(info, request, HASH, {}, protocol) == []
+    with pytest.raises(ValueError):
+        verified_intents(*source(info, 2), include_next=False)
+
+
+@pytest.mark.parametrize('marker', [
+    'S01E02-E03', 'S01E02—03', 'S01E02v2—03v2', 'S01E02E03', 'S01E02 - 03',
+    'S01E02 - E03', 'S01E02 - S01E03',
+])
+def test_dash_in_a_combined_file_keeps_only_play_once_eligibility(marker):
+    title = 'The Pitt S01'
+    row = dict(id=2, length=1234567, path=f'The Pitt {marker} - New Road 2160p MAX WEB DV HDR10+.mkv')
+    info = dict(hash=HASH, title=title, name=title, file_stats=[row])
+    request = produced_request(RID, HASH, 1, 2, title, details=DETAILS)
+    protocol = FakeOwner(Clock()).protocol
+    with pytest.raises(BackendError):
+        select_file(info, request, HASH, {}, protocol)
+    assert manual_candidates(info, request, HASH, {}, protocol) == [row]
+    with pytest.raises(ValueError):
+        verified_intents(*source(info, 2), include_next=False)
+
+
+@pytest.mark.parametrize('old, new', [
+    ('New Road', 'Part Two'), ('New Road', 'Directors Cut'), ('New Road', 'The Final Season'),
+    ('New Road', 'Part 2'), ('New Road', '13 00 PM'), ('New Road', 'AD MULTi VFF Unknown'),
+    ('MAX', 'MAXX'), ('MAX', 'Other'), ('WEB', 'WEBX'), ('WEB', 'WEB Unknown'),
+    ('DDP5 1', 'DDP5 9'), ('HDR10+', 'HDR10++'), ('HDR10+', 'HDR11+'),
+    ('HDR10+', 'HDR10+-Season'), ('HDR10+', 'HDR10+-Group.Other'),
+])
+def test_unknown_web_labels_are_not_episode_proof(old, new):
+    title = 'The Pitt S01E02 - New Road 2160p MAX WEB DDP5 1 DV HDR10+'
+    row = dict(id=2, length=1234567, path=title.replace(old, new) + '.mkv')
+    assert not matches(row['path'], ['The Pitt'], 'tv', 1)
+    info = dict(hash=HASH, title=title, name=title, file_stats=[row])
+    request = produced_request(RID, HASH, 1, 2, title, details=DETAILS)
+    with pytest.raises(BackendError):
+        select_file(info, request, HASH, {}, FakeOwner(Clock()).protocol)
+
+
+@pytest.mark.parametrize('year', ['', ' 1998', ' 2025'])
+def test_dashed_episode_title_does_not_disambiguate_a_same_name_work(year):
+    title = 'The Pitt' + year + ' S01E02 - Long Road 2160p MAX WEB DV HDR10+-Group'
+    row = dict(id=2, length=1234567, path=title + '.mkv')
+    info = dict(hash=HASH, title=title, name=title, file_stats=[row])
+    args = source(info, 2)
+    args[-1]['ambiguous'] = True
+    if year == ' 2025':
+        assert verified_intents(*args)[0][1]['file'] == row
+    else:
+        with pytest.raises(ValueError):
+            verified_intents(*args)
+
+
+@pytest.mark.parametrize('spec', ['2160p MAX WEB DV HDR10+-Group', '2160p DV HDR10+ WEB-Group',
+                                  '2160p MAX WEB DDP5 1 HDR10+ H 265-Group'])
+def test_dashed_pack_titles_keep_distinct_episode_keys_and_exact_technical_suffix(spec):
+    folder = 'The Pitt S01 ' + spec
+    rows = [dict(id=n, length=1234567, path=f'{folder}/The Pitt S01E{n:02} - {name} {spec}.mkv')
+            for n, name in enumerate(('Start', 'Long Road', 'Home'), 1)]
+    info = dict(hash=HASH, title=folder, name=folder, file_stats=rows)
+    assert matches(folder, ['The Pitt'], 'tv', 1)
+    jobs = verified_intents(*source(info))
+    assert [selection['file'] for _, selection in jobs] == rows
+    assert len({job['version_key'] for job, _ in jobs}) == 3
+    rows[1]['path'] = rows[1]['path'].replace('Group.mkv', 'Other.mkv')
+    rows[2]['path'] = rows[2]['path'].replace('Home 2160p', 'Home 1080p')
+    assert [selection['file'] for _, selection in verified_intents(*source(info))] == rows[:1]
+
+
 @pytest.mark.parametrize('old, new', [
     ('7 00 A M', '13 00 PM'), ('7 00 A M', '0 00 AM'), ('7 00 A M', '9 60 PM'),
     ('7 00 A M', '7 00'), ('7 00 A M', '7 00 A M 2'), ('7 00 A M', 'Part 2'),
