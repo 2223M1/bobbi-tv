@@ -1,14 +1,14 @@
-<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.192" provider-name="bobbi TV">
+<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.193" provider-name="bobbi TV">
   <requires>
-    <import addon="script.module.bobbi.core" version="0.1.132" />
+    <import addon="script.module.bobbi.core" version="0.1.133" />
     <import addon="script.module.bobbi.mdsub" version="0.1.3" />
     <import addon="script.module.bobbi.catalog" version="0.1.12" />
     <import addon="xbmc.python" version="3.0.1" />
     <import addon="script.module.requests" version="2.31.0" />
     <import addon="script.module.urllib3" version="2.2.3" />
     <import addon="script.module.routing" version="0.2.3" />
-    <import addon="plugin.video.bobbi.torrent" version="0.1.40" optional="true" />
-    <import addon="script.module.bobbi.platform" version="0.1.168" />
+    <import addon="plugin.video.bobbi.torrent" version="0.1.41" optional="true" />
+    <import addon="script.module.bobbi.platform" version="0.1.169" />
     <import addon="plugin.video.bobbi.library" version="0.1.27" />
   </requires>
   <extension point="xbmc.python.pluginsource" library="bobbi.py">
