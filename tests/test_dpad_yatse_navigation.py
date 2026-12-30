@@ -273,6 +273,12 @@ def test_fuse3_juku_settings_hub_zero_scroll_six_categories_and_setup_submenus(m
     assert settings_store['skip_intro_enabled'] == 'true'
     assert seen_preselects == [0, 2]
 
+    cold = []
+    mod.show_playback_prefs(types.SimpleNamespace(
+        select=lambda title, rows, preselect: cold.append((title, rows)) or -1), full=True)
+    assert not opened and '重新打开 Kodi' in cold[0][0]
+    assert len(cold[0][1]) == 7 and all(cold[0][1])
+
     # Exercise show_more_media: pick Weather (index 8 when PVR enabled)
     media_rows = []
 
@@ -555,6 +561,8 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
                 opened.append(self.addon_id)
 
             def getLocalizedString(self, code):
+                if self.addon_id == 'plugin.video.bobbi' and code == 91100:
+                    return 'Interface'
                 if self.addon_id == 'script.bobbi.setup':
                     if locale == 'resource.language.zh_cn' and code in zh_po:
                         return zh_po[code][1]
@@ -618,3 +626,5 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
         assert writes == [('skip_intro_enabled', 'true'), ('skip_intro_enabled', 'false')]
         assert store['skip_intro_enabled'] == 'false'
         assert opened == ['plugin.video.bobbi']
+        mod.show_playback_prefs(types.SimpleNamespace(), full=True)
+        assert opened == ['plugin.video.bobbi'] * 2

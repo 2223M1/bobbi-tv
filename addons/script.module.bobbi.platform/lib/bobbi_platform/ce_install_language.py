@@ -258,6 +258,9 @@ def ensure_zh_cn_ready_and_selected(host, addons_root, dialog, *, payload=None, 
     if changed is not True or actual_locale != ZH_CN_ADDON_ID or not actual_addon or not actual_addon.get('enabled'):
         return dict(ok=False, reason='locale_readback_failed')
 
+    remember = getattr(host, 'remember_stock_font', None)
+    if remember:
+        remember()  # The previous font check ran while Estuary was still in English.
     return dict(ok=True, locale=actual_locale, version=actual_addon['version'])
 
 

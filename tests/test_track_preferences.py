@@ -40,7 +40,9 @@ def plugin(sounds, monkeypatch):
             p.pref_file.parent.mkdir(parents=True, exist_ok=True)
             p.pref_file.write_text(f'<settings><setting id="{key}">{value}</setting></settings>')
 
-    addon = NS(getSetting=p.values.__getitem__, setSetting=save, openSettings=lambda: setattr(p, 'opened', True))
+    addon = NS(getSetting=p.values.__getitem__, setSetting=save,
+               getLocalizedString=lambda code: 'Interface' if code == 91100 else '',
+               openSettings=lambda: setattr(p, 'opened', True))
     monkeypatch.setitem(sys.modules, 'xbmcaddon', NS(Addon=lambda name: addon if name == prefs.PLUGIN else NS()))
     monkeypatch.setattr(kodi, 'rpc', rpc)
 

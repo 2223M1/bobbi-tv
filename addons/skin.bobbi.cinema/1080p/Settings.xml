@@ -390,7 +390,7 @@
         <item>
           <label>$LOCALIZE[31466]</label>
           <property name="Bobbi.Value">$LOCALIZE[31460]</property>
-          <onclick>Addon.OpenSettings(plugin.video.bobbi)</onclick>
+          <onclick>RunScript(script.bobbi.setup,advanced)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
         <item>

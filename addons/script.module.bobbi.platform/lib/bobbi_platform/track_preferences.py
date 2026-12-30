@@ -17,6 +17,16 @@ def _text(code, zh, en):
     return tr(code, zh, en, addon_id='script.bobbi.setup')
 
 
+def native_labels_ready(addon):
+    # The native settings window has no PO fallback after UpdateLocalAddons.
+    return bool(addon.getLocalizedString(91100))  # First section of plugin.video.bobbi.
+
+
+def pending_labels():
+    return _text(32135, '播放偏好 · 重新打开 Kodi 后可用全部设置',
+                 'Playback · Reopen Kodi for all settings')
+
+
 def _read(addon):
     values = tuple(addon.getSetting(key) for key in (*_KEYS, 'auto_audio_language', 'subtitle_language'))
     if (any(value not in ('false', 'true') for value in values[:2])
@@ -109,7 +119,10 @@ def show(dialog, binding=None):
                                                'Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on.'))
                 return
             if selected == 2:
-                addon.openSettings()
+                if native_labels_ready(addon):
+                    addon.openSettings()
+                else:
+                    dialog.ok(title, pending_labels())
                 return
             _set(addon, values, selected, current)
     except (AttributeError, OSError, RuntimeError, TypeError, ValueError):

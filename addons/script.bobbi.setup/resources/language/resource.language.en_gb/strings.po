@@ -545,3 +545,7 @@ msgstr ""
 msgctxt "#32134"
 msgid "Try one alternative if a source fails"
 msgstr ""
+
+msgctxt "#32135"
+msgid "Playback · Reopen Kodi for all settings"
+msgstr ""

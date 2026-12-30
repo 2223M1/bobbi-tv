@@ -22,7 +22,7 @@ def test_settings_shortcuts_focus_existing_controls_without_toggling_and_name_fu
     osd_row, = [r for r in rows if r.findtext('onclick') == 'Skin.ToggleSetting(OSDAutoClose)']
     assert osd_row.findtext("property[@name='Bobbi.Value']") == '$VAR[BobbiOSDAutoCloseLabel]'
     assert any(r.findtext('onclick') == 'ActivateWindow(SkinSettings)' for r in rows)
-    general = [r for r in rows if r.findtext('onclick') == 'Addon.OpenSettings(plugin.video.bobbi)']
+    general = [r for r in rows if r.findtext('onclick') == 'RunScript(script.bobbi.setup,advanced)']
     assert len(general) == 1
     assert general[0].findtext("property[@name='Bobbi.Value']") == '$LOCALIZE[31460]'
 

@@ -545,3 +545,7 @@ msgstr "无法确认默认服务。请检查 Kodi 字幕设置和波比字幕插
 msgctxt "#32134"
 msgid "Try one alternative if a source fails"
 msgstr "片源失效时自动换源一次"
+
+msgctxt "#32135"
+msgid "Playback · Reopen Kodi for all settings"
+msgstr "播放偏好 · 重新打开 Kodi 后可用全部设置"

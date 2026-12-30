@@ -494,7 +494,7 @@ def test_personal_page_replicates_glass_library_1to1_and_migrates_settings_out()
     for expected_business in ('RunScript(script.bobbi.setup,accounts)', 'ActivateWindow(FileManager)', 'RunScript(script.bobbi.setup,wizard)'):
         assert expected_business in raw
     settings_raw = (SKIN / '1080p/Settings.xml').read_text(encoding='utf-8')
-    assert 'Addon.OpenSettings(plugin.video.bobbi)' in settings_raw
+    assert 'RunScript(script.bobbi.setup,advanced)' in settings_raw
     assert 'RunScript(script.bobbi.setup,accounts)' in settings_raw
 
 

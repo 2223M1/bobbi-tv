@@ -300,8 +300,8 @@ def main():
         from bobbi_platform.track_preferences import show
         show(dialog)
         return
-    if sys.argv[1:] == ['playback_prefs']:
-        show_playback_prefs(dialog)
+    if sys.argv[1:] in (['playback_prefs'], ['advanced']):
+        show_playback_prefs(dialog, full=sys.argv[1] == 'advanced')
         return
     if sys.argv[1:] == ['more_media']:
         show_more_media(dialog)
@@ -473,7 +473,6 @@ def main():
         elif action == 'catalog':
             import xbmcaddon
             from bobbi_core.project_metadata import tmdb_key
-            addon = xbmcaddon.Addon('plugin.video.bobbi')
             choice = dialog.select(_tr(32044, '影视海报与搜索', 'Posters & Search'), [
                 (_tr(32045, '影视资料服务 · 已配置', 'Metadata Service · Configured')
                  if tmdb_key() else
@@ -485,7 +484,7 @@ def main():
                 credits = MetadataCredits('tmdb-attribution.xml', xbmcaddon.Addon('script.bobbi.setup').getAddonInfo('path'), 'Default', '1080i')
                 credits.doModal()
             elif choice == 1:
-                addon.openSettings()
+                show_playback_prefs(dialog, full=True)
         elif action in ('cinema', 'live_cinema', 'classic_cinema'):
             from bobbi_platform.ce_installer import blocked
             from bobbi_platform.paths import installation_root
@@ -541,10 +540,16 @@ def main():
             transport(dialog)
 
 
-def show_playback_prefs(dialog):
+def show_playback_prefs(dialog, *, full=False):
     """Juku-style 1-click toggle list for daily playback preferences on plugin.video.bobbi."""
     import xbmcaddon
+    from bobbi_platform.track_preferences import native_labels_ready, pending_labels
     addon = xbmcaddon.Addon('plugin.video.bobbi')
+    ready = native_labels_ready(addon)
+    if full and ready:
+        addon.openSettings()
+        return False
+    title = _tr(32074, '常用播放偏好', 'Quick Playback Preferences') if ready else pending_labels()
     toggles = [
         ('cinema_continuity_enabled', 32075, '连续剧自动续播下一集', 'Auto-Play Next Episode'),
         ('silent_resume', 32076, '静默续播（跳过恢复弹窗）', 'Silent Resume (Skip Prompt)'),
@@ -563,9 +568,10 @@ def show_playback_prefs(dialog):
         for key, sid, zh, en in toggles:
             enabled = (addon.getSetting(key) or '').strip().lower() == 'true'
             rows.append('%s  ·  %s' % (_tr(sid, zh, en), on_txt if enabled else off_txt))
-        rows.append(_tr(32084, '打开波比核心插件全部设置…', 'Open Full bobbi Add-on Settings...'))
-        choice = dialog.select(_tr(32074, '常用播放偏好', 'Quick Playback Preferences'), rows, preselect=preselect)
-        if choice < 0:
+        if ready:
+            rows.append(_tr(32084, '打开波比核心插件全部设置…', 'Open Full bobbi Add-on Settings...'))
+        choice = dialog.select(title, rows, preselect=preselect)
+        if not 0 <= choice < len(rows):
             return changed
         if choice == len(toggles):
             addon.openSettings()

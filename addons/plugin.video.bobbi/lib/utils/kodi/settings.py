@@ -1,12 +1,12 @@
 import xbmc
 
-from .utils import ADDON_ID, get_setting
+from .utils import get_setting
 
 EMPTY_USER = "unknown_user"
 
 
 def addon_settings():
-    return xbmc.executebuiltin(f"Addon.OpenSettings({ADDON_ID})")
+    return xbmc.executebuiltin("RunScript(script.bobbi.setup,advanced)")
 
 
 def auto_play_enabled():
