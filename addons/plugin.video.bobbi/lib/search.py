@@ -1025,8 +1025,7 @@ def _prefetch_magnet(session, rows, context):
                     return
                 session._magnet_prefetched = True
             # Never send a locator, task hash, size or write intent at this stage.
-            prepared.call('magnet_prefetch', dict(media=media), timeout=.1)
-            return
+            return prepared.call('magnet_prefetch', dict(media=media), timeout=.1).get('queued') is True
         except (ImportError, AttributeError, KeyError, OSError, TypeError, ValueError, RuntimeError):
             if getattr(session, '_magnet_prefetched', False):
                 return  # An optional read cannot fail a source batch.
@@ -1389,8 +1388,9 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                              on_close=close_cache)
     if prepared_session:
         def published(rows):
-            if getattr(pump, 'window_current', None) and not pump.scope_cancelled():
-                _prefetch_magnet(session, rows, identity_state.context)
+            if (getattr(pump, 'window_current', None) and not pump.scope_cancelled()
+                    and _prefetch_magnet(session, rows, identity_state.context)):
+                phase('MAGNET_PREFETCH')
         pump.on_published = published
     return session, pump
 

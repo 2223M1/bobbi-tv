@@ -84,7 +84,8 @@ class ManualMagnet:
             self._preview = _Prefetch(dict(body['media']), now + 30)
             self._preview_after = now + 10
             self._snapshot = None
-        return dict(state='accepted')
+            return dict(state='accepted', queued=True)
+        return dict(state='accepted', queued=False)
 
     def _warm(self, action):
         from concurrent.futures import ThreadPoolExecutor

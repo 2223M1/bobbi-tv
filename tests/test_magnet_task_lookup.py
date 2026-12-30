@@ -76,9 +76,10 @@ def test_prefetch_joins_independent_io_without_grant_and_consumes_only_a_live_ma
         catalog.set()
         assert native.wait(2)
     scene.service.catalog.prefetch = warm
-    for _ in range(2):
+    for first in (True, False):
         response = scene.client.call('magnet_prefetch', dict(media=scene.intent['media']))
         assert response['state'] == 'accepted' and HASH not in str(response)
+        assert response['queued'] is first
     _tick(scene)
     magnet = scene.service.magnet
     assert calls == ['native'] and magnet.take() is None and not magnet.intent and not magnet._grant

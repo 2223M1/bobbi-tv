@@ -22,14 +22,15 @@ def test_prefetch_is_after_publication_once_for_the_captured_public_picker(share
         source.publicBtOrigin = ''
     if case == 'file_index':
         source.stremioMetadata = dict(fileIdx=1)
-    started, finish, calls = Event(), Event(), []
+    started, finish, calls, log = Event(), Event(), [], []
+    monkeypatch.setattr(shared.search, 'kodilog', lambda msg, **_: log.append(msg))
     def request(method, body, timeout):
         calls.append((method, body, timeout, get_ident()))
         started.set()
         assert finish.wait(2)
         if case == 'expired':
             raise TimeoutError()
-        return dict(state='accepted')
+        return dict(state='accepted', queued=True)
     captured = SimpleNamespace(account=dict(authenticated=case != 'guest'), call=request)
     monkeypatch.setattr(prepared_sessions, 'capture', lambda **_: captured)
     def submit(manager, *args, **kwargs):
@@ -56,6 +57,7 @@ def test_prefetch_is_after_publication_once_for_the_captured_public_picker(share
                                            release_title='Fixture S01E01', anime=False))
         else:
             assert not calls
+        assert sum('MAGNET_PREFETCH' in line for line in log) == int(case in ('stream', 'final'))
         assert session.snapshot()['entries']
     finally:
         finish.set()
