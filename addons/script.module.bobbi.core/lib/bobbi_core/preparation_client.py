@@ -170,6 +170,11 @@ def resolve_entry(data, snapshot, entry, cancelled=lambda: False, budget=3.0, pe
             entry = {key: value for key, value in entry.items() if key not in ('_playback_url', '_caption')}
             if isinstance(result.get('caption'), dict):
                 entry['_caption'] = dict(result['caption'])
+                if not return_verification and entry['_caption'] == {'mounted': True}:
+                    # EOF already completed this resolve. Pass just its proof
+                    # to the caption preflight instead of re-resolving the video.
+                    entry['_caption']['verification'] = {k: body[k] for k in (
+                        'request_id', 'verification_id', 'resource_id', 'source_info_hash')}
             if 'playback_url' in result:
                 from .prepared_transport import checked_url
                 # Do not persist this address into the index or use an address

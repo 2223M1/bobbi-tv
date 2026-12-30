@@ -427,7 +427,8 @@ def next_data(current, cancelled, *, session=None, host=None):
     if data.get('_next_cloud_verified'):
         caption = data.pop('_verified_caption', None)
         if caption and not cancelled():
-            _prepare_caption(session, data, None, cancelled, caption)
+            verification = caption.pop('verification', None) if caption.get('mounted') else None
+            _prepare_caption(session, data, verification, cancelled, caption)
         return data if not cancelled() else None
     return resolve_selected(data, cancelled, session=session)
 

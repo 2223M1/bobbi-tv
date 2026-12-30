@@ -418,7 +418,8 @@ def test_legacy_index_requires_exact_parent_and_orders_before_limiting():
     assert mounted_subtitles(video, paths) == [paths[5], paths[4]]
 
 
-def test_final_continuation_keeps_the_verified_http_address_request_and_next_file(replay, ready, product):
+@pytest.mark.parametrize('mounted', [False, True])
+def test_final_continuation_keeps_the_verified_address_request_and_next_file(replay, ready, product, mounted):
     from lib.services.standard_playback import next_data
     p = replay
     queue = ready.lane.resolver.queue
@@ -439,13 +440,33 @@ def test_final_continuation_keeps_the_verified_http_address_request_and_next_fil
         cloud_path=video['path'], torrent_path=file['path'], torrent_file_id=file['id'], bytes=file['length']))
     ready.projection = dict(document(queue, account), account_scope=ready.account)
     p.add('.GB.ass', ASS.encode('utf-16'))
-    next_caption = file_row('Series.S01E02.1080p.sc.srt', SRT.encode('utf-16'))
+    text, extension = (ASS, '.sc.ass') if mounted else (SRT, '.sc.srt')
+    next_caption = file_row('Series.S01E02.1080p' + extension, text.encode('utf-16'))
     p.rows.extend([video, next_caption])
-    p.bodies[next_caption['path']] = SRT.encode('utf-16')
+    p.bodies[next_caption['path']] = text.encode('utf-16')
     p.session.capture_account = lambda *_a, **_kw: ready.account
     p.session.call = lambda *_a, **_kw: dict(state='absent')
     current = dict(p.data, _continuation_final=True, video_context=p.entry['video_context'],
                    subtitles_path=['previous.ass'], _manual_subtitles=True)
+    if mounted:
+        from concurrent.futures import ThreadPoolExecutor
+        from bobbi_core.preparation_host import Session
+        ready.lane.resolver.address = None
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            runtime = SimpleNamespace(resolve_lane=ready.lane, lease=p.lease,
+                font_preflight=SimpleNamespace(executor=executor), snapshot_path=p.profile / 'index',
+                readiness=SimpleNamespace(ready=True))
+            p.session.call = lambda method, body, **kw: (Session.dispatch(runtime, method, body)
+                if method == 'subtitle_preflight' else dict(state='absent'))
+            data = next_data(current, lambda: False, session=p.session)
+        assert data['url'] == MOUNT_ROOT + video['path']
+        assert '_verified_caption' not in data and 'verification_id' not in json.dumps(data)
+        assert data['request_id'] == ready.calls[-1]['request_id'] != RID
+        assert data['prepared_resource_id'] == rid and len(p.checks) == 1
+        path = Path(data['subtitles_path'][0])
+        assert path.name.endswith('.zh.ass') and path.read_bytes() == ASS.encode()
+        assert [path for path, _ in p.http] == [next_caption['path']]
+        return
     data = next_data(current, lambda: False, session=p.session)
     assert data['request_id'] == ready.calls[-1]['request_id'] != RID
     assert data['url'] == VIDEO and data['prepared_resource_id'] == rid

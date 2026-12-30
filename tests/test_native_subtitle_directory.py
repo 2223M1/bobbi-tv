@@ -194,9 +194,15 @@ def test_localized_title_reuses_verified_alias_and_resolves_missing_id_once(nati
     expected = ['assrt', 'opensubtitles_index', 'opensubtitles_file']
     if source == 'tmdb':
         hint['imdb_id'] = None
-        expected.insert(1, 'tmdb_external_ids')
+        expected[1:1] = ['subtitledb_index', 'tmdb_external_ids']
         request = subtitle_io.read_http
         def lookup(url, deadline, cancelled, limit, *, mode, **options):
+            if mode == 'subtitledb_index':
+                assert not cancelled()
+                assert url == 'https://api.thesubtitledb.org/v1/by-tmdb/movie/1234?lang=zh,ze,zt'
+                native.requests.append((mode, url))
+                return json.dumps(dict(title=dict(tmdb_id=1234, media_type='movie', year=2024),
+                                       subtitles=dict(items=[]))).encode()
             if mode == 'tmdb_external_ids':
                 assert not cancelled()
                 assert url == 'https://api.themoviedb.org/3/movie/1234/external_ids?api_key=' + 'a' * 32
