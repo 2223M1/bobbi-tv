@@ -535,12 +535,17 @@ def _offline_failure(stage, error):
     return message + '，已提交的任务会保留。请返回选源。'
 
 
-def _try_alternative(window, source, failure, monitor, still_selected, current_request):
+def _retry_allowed(window):
     options = window._standard_options
     session = getattr(window, 'source_session', None)
-    if (not getattr(session, 'retry_enabled', None) or not getattr(window, '_source_interacted', False)
-            or any(options.get(k) for k in ('retry_of', 'offline_115', 'pack_select', 'manual', 'subtitle_download'))
-            or window.item_information.get('playnext_context') or not current_request()):
+    return (getattr(session, 'retry_enabled', None) and getattr(window, '_source_interacted', False)
+            and not any(options.get(k) for k in ('retry_of', 'offline_115', 'pack_select', 'manual', 'subtitle_download'))
+            and not window.item_information.get('playnext_context'))
+
+
+def _try_alternative(window, source, failure, monitor, still_selected, current_request):
+    session = getattr(window, 'source_session', None)
+    if not _retry_allowed(window) or not current_request():
         return None
     try:
         from lib.sources.one_retry import offer
@@ -657,6 +662,11 @@ def manual_modal(window, base_modal):
             subtitle_data = dict(window.item_information, source_title=getattr(source, 'title', ''))
             from lib.clients.catalog_providers import provider_for
             if provider_for(source):
+                if getattr(source, 'shareFailure', '') == 'share_revoked' and _retry_allowed(window):
+                    from lib.sources.one_retry import known_revocation
+                    revoked = known_revocation(window, source)
+                    if revoked:
+                        raise revoked
                 from bobbi_catalog.identity import media_key
                 tv = window.item_information.get('tv_data') or {}
                 subtitle_data['_share'] = dict(locator=source.url, guid=source.guid, title=source.title,

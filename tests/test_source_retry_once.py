@@ -103,7 +103,7 @@ def retry(picker, monkeypatch):
         session.publish(session.epoch, 'initial', state.rows)
         window.list_sources = state.rows[:getattr(state, 'cap', 3)]
         window._rendered_keys = [session.key(s) for s in window.list_sources]
-        window._restore_key = window._rendered_keys[0]
+        window._restore_key = window._rendered_keys[window.position]
         row = session.capture(session.epoch, window._restore_key, collect_siblings=True)
         picker.module.queue_selected(window, row, local_bt=row.type == 'Torrent')
     window._run_progressive_window = open_picker
@@ -200,22 +200,29 @@ def test_no_authority_from_cancellation_or_uncertain_identity(retry, picker, cas
         assert picker.actor.current_request('d' * 32)
 
 
-@pytest.mark.parametrize('case', ['verified', 'uncertain', 'wrong_account', 'wrong_size', 'wrong_episode',
+@pytest.mark.parametrize('case', ['verified', 'known', 'uncertain', 'wrong_account', 'wrong_size', 'wrong_episode',
                                   'identity_changed', 'no_receipt'])
-def test_revoked_share_retries_only_a_verified_same_file(retry, picker, case):
+def test_revoked_share_retries_only_a_verified_same_file(retry, picker, monkeypatch, case):
     from bobbi_catalog.api import ShareError
+    from bobbi_core.sharelib_catalog import fields, verified
+    from lib.clients import catalog_providers
     from lib.domain.torrent import TorrentStream, catalog_identity
+    monkeypatch.setattr(catalog_providers, 'providers', lambda: ('sharelib',))
     retry.account = dict(ACCOUNT)
     def row(key):
-        card = TorrentStream(type='Direct', indexer='115 资源目录', title='Series.S01E02.1080p.mkv',
-                             guid='qqdocs:' + key, url='am6bqqdocs://' + key, size=2**30,
-                             catalogIdentity=catalog_identity('42', 'tv', 1, 2))
-        card.verifiedShareFile = case != 'uncertain'
+        entry = dict(name='Series.S01E02.1080p.mkv', key=key * 64, size=2**30, _verified=case != 'uncertain')
+        card = TorrentStream(**fields(entry), catalogIdentity=catalog_identity('42', 'tv', 1, 2))
+        card.verifiedShareFile = verified(entry)
         identity = share_failure.card_tuple(vars(card), 'tv:42:1:2')
         account = dict(ACCOUNT, epoch=7) if case == 'wrong_account' and key == 'b' else ACCOUNT
         card.shareState = dict(share_failure.resolution_state(identity, account, 'share_revoked', 1), code='')
         return card
     first, second = retry.rows = [row('a'), row('b')]
+    if case == 'known':
+        first.verifiedShareFile = False
+        first.shareFailure = first.shareState['code'] = 'share_revoked'
+        retry.rows.reverse()
+        retry.window.position = 1
     if case == 'wrong_size':
         second.size += 1
     if case == 'wrong_episode':
@@ -229,9 +236,11 @@ def test_revoked_share_retries_only_a_verified_same_file(retry, picker, case):
             raise error
         return dict(url='http://127.0.0.1:8090/stream/share.mkv')
     retry.window._ensure_playback_info = ensure
-    assert retry.run() == (case == 'verified')
-    assert retry.attempts == (['qqdocs:a', 'qqdocs:b'] if case == 'verified' else ['qqdocs:a'])
-    assert len(picker.opened) == int(case == 'verified') and not picker.dialogs
+    ok = case in ('verified', 'known')
+    assert retry.run() == ok
+    expected = [] if case == 'known' else [first.guid]
+    assert retry.attempts == (expected + [second.guid] if ok else expected)
+    assert len(picker.opened) == int(ok) and not picker.dialogs
 
 
 @pytest.mark.parametrize('case', ['cancel', 'superseded', 'submitted', 'account', 'offline', 'replay', 'cloud'])

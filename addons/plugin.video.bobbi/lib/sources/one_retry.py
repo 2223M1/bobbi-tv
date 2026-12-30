@@ -63,15 +63,14 @@ def _alternative(window, source, failure):
     if (session.confirmed != key or not 0 <= window.position < len(window._rendered_keys)
             or key != window._rendered_keys[window.position]):
         return None
-    # No hidden, filtered-out, or newly discovered choices. Only walk
-    # forward, and never leave the transport the viewer chose.
-    shown = window.list_sources[window.position + 1:]
+    # No hidden, filtered-out, or newly discovered choices. Never leave
+    # the transport the viewer chose.
     if isinstance(failure, LocalSourceUnavailable):
         years = getattr(session, 'movie_years', None)
         initial = _swarm(source, info, years)
         if not initial:
             return None
-        for row in shown:
+        for row in window.list_sources[window.position + 1:]:
             other = _swarm(row, info, years, alternative=True)
             if other and other != initial and not (source.url and source.url == row.url):
                 return row
@@ -85,12 +84,30 @@ def _alternative(window, source, failure):
     failed = session.inspect(session.epoch, key)
     if failed is None or failed.shareState != receipt['share_state']:
         return None
-    other = alternate_share(failed, shown, info, account)
+    # Revoked links rank last. An exact same-file mirror can precede them.
+    other = alternate_share(failed, window.list_sources, info, account)
     if (getattr(other, 'verifiedShareFile', False) is True and provider_for(other)
             and _filename_matches(other, info, getattr(session, 'movie_years', None))
             and not other.preparedResourceId and not getattr(other, 'directCloudKey', '')):
         return other
     return None
+
+
+def known_revocation(window, source):
+    """A later search may already carry a scoped revocation from the last play.
+
+    Ordinary share registration is local. A newly revoked upstream link may
+    only be discovered after handoff, too late for an automatic switch.
+    """
+    try:
+        from bobbi_catalog.api import ShareError
+        error = ShareError('share_revoked')
+        error.share_state = source.shareState
+        if _alternative(window, source, error) is not None:
+            return error
+    except (AttributeError, ImportError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return None  # Keep the manual resolution path when no backup was proved.
 
 
 def offer(window, source, failure, monitor, current):
