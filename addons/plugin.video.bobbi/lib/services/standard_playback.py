@@ -70,6 +70,14 @@ class HistoryWriter:
         latest.update(latest=snapshot, revision=latest['revision'] + 1)
         return True
 
+    def pending_file(self, root, account, ref):
+        """Borrow immutable reports from this profile's queue, including the write in flight."""
+        if root is None or root != self.profile_root:
+            return ()
+        with self.admission:
+            return tuple(job['latest'] for job in self._jobs.values()
+                         if job['key'] and job['key'][2] == ref and job['latest'].get('_account') == account)
+
     def diagnose(self, code):
         try:
             self.report(code)

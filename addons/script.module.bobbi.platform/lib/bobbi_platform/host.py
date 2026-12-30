@@ -406,6 +406,30 @@ class Host:
             raise OSError('FILE_HISTORY_UNAVAILABLE')
         return self.file_history
 
+    def _reserve_file_writer(self, claim):
+        ref = claim['file_ref']
+        personal_115 = ref['provider'] == '115'
+        # A folder click has no prior selection. Consume its ticket first, then
+        # let select queue the old session's final report before begin advances the writer.
+        if claim.pop('from_directory', False) and personal_115 and self.owner is not None:
+            request, account = claim['request_id'], claim['account']
+            selected = self._owner_request(dict(operation='select', request_id=request, account=account))
+            if not selected or selected.get('request_id') != request or not self.check_profile():
+                raise OSError('NATIVE_OWNER_UNAVAILABLE')
+            self._pans().accounts.require_current(account)
+            claim['owner_selected'] = True
+        try:
+            files = self._file_history()
+            writer = getattr(getattr(self, 'playback', None), 'history', None)
+            pending = getattr(writer, 'pending_file', None)
+            if personal_115 and pending:
+                history = files.begin(ref, pending=pending(self.plugin_root, claim['account'], ref))
+            else:
+                history = files.begin(ref)
+            return {key: history[key] for key in ('generation', 'session_id')} if history else None
+        except (ImportError, ValueError, OSError, RuntimeError):
+            return None
+
     def dispatch(self, action, body):
         if not self.check_profile():
             raise OSError('PROFILE_CHANGED')
@@ -457,12 +481,7 @@ class Host:
                 attach_progress(result, self.file_history)
                 self._pans().accounts.require_current(result['expected'])
             if action == 'pan_claim_play' and isinstance(result, dict) and result.get('file_ref'):
-                try:
-                    history = self._file_history().begin(result['file_ref'])
-                    result = dict(result, history={key: history[key] for key in ('generation', 'session_id')}
-                                  if history else None)
-                except (ImportError, ValueError, OSError, RuntimeError):
-                    result = dict(result, history=None)
+                result['history'] = self._reserve_file_writer(result)
             return result
         if action == 'catalog_history' and 'expected' in body and set(body) <= {'expected', 'offset', 'limit'}:
             from .pan_history import history_summary

@@ -132,7 +132,6 @@ class PanService:
         self.cancelled_streams = OrderedDict()
         self.play_tickets = OrderedDict()
         self.offline_tickets = OrderedDict()
-        self.play_file_refs = {}
         self.cancelled_attempts = OrderedDict()
         self.directory_pages = OrderedDict()
         self.directory = None
@@ -843,7 +842,6 @@ class PanService:
             parent = matched_key[1]
             from bobbi_core.file_ref import from_selected
             file_ref = from_selected(expected, selected, parent)
-            self.play_file_refs[ticket] = file_ref
             if len(matched_key) >= 5 and type(matched_key[2]) is int:
                 hint_key = (prefix, file_ref['id'], parent)
                 self.location_hints[hint_key] = (
@@ -853,10 +851,12 @@ class PanService:
                 self.location_hints.move_to_end(hint_key)
                 while len(self.location_hints) > 256:
                     self.location_hints.popitem(last=False)
-            self.play_tickets[ticket] = (self.clock() + 120, expected, checked['selected'])
+            claim = dict(request_id=ticket, account=expected, selected=checked['selected'], file_ref=file_ref)
+            if directory_key is not None:
+                claim['from_directory'] = True
+            self.play_tickets[ticket] = self.clock() + 120, claim
             while len(self.play_tickets) > 32:
-                expired, _ = self.play_tickets.popitem(last=False)
-                self.play_file_refs.pop(expired, None)
+                self.play_tickets.popitem(last=False)
         return dict(ticket=ticket)
 
     def claim_play(self, ticket):
@@ -865,11 +865,12 @@ class PanService:
             if self.closed:
                 raise PanError('PAN_SERVICE_CLOSED')
             value = self.play_tickets.pop(ticket, None)
-            file_ref = self.play_file_refs.pop(ticket, None)
             if value is None or self.clock() >= value[0]:
                 raise PanError('PAN_PLAY_EXPIRED')
-            self.accounts.require_current(value[1])
-            return dict(request_id=ticket, account=deepcopy(value[1]), selected=deepcopy(value[2]), file_ref=file_ref)
+            if ticket in self.cancelled_streams:
+                raise PanError('PAN_SELECTION_CANCELLED')
+            self.accounts.require_current(value[1]['account'])
+            return value[1]
 
     def open_stream(self, expected, selected, request):
         from . import pan_stream
@@ -1180,7 +1181,6 @@ class PanService:
                 operation.cancelled.set()
             self.play_tickets.clear()
             self.offline_tickets.clear()
-            self.play_file_refs.clear()
             for attempt in self.attempts.values():
                 attempt.cancelled.set()
                 attempt.saved = None

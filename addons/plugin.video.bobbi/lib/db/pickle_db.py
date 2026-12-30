@@ -255,7 +255,7 @@ class PickleDatabase:
         operation = self._stage(('file_report', key, subkey, (value, companion)))
         return self._commit(observed=operation)[1]
 
-    def begin_file_session(self, key, subkey, transform, limit=500, *, after_mutate=None):
+    def begin_file_session(self, key, subkey, transform, limit=500, *, after_mutate=None, reports=()):
         """Reserve ordering before playback, using the existing atomic store.
 
         No callback or network work belongs here. A failed reservation never
@@ -268,6 +268,10 @@ class PickleDatabase:
             rows = latest.setdefault(key, {})
             if type(rows) is not dict:
                 raise ValueError('FILE_HISTORY_SCHEMA_UNSUPPORTED')
+            # A queued stop may race the next reservation. Apply it under the
+            # same writer/sequence checks as its eventual worker commit.
+            for report in reports:
+                self._apply(latest, ('file_report', key, subkey, report), self._companions)
             value = transform(copy.deepcopy(rows.get(subkey)))
             rows[subkey] = copy.deepcopy(value)
             if len(rows) > limit:

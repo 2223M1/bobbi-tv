@@ -141,7 +141,7 @@ class FileHistory:
             database.register_companion(KEY, FACTS_KEY)
         return database.set_key(KEY, {})
 
-    def begin(self, ref):
+    def begin(self, ref, *, pending=()):
         ref = validate(ref)
         prior = None
         def reserve(previous):
@@ -173,8 +173,16 @@ class FileHistory:
                 except (ValueError, TypeError, KeyError):
                     pass
         try:
+            reports = []
+            for data in pending:
+                try:
+                    report = self._report(data)
+                    if report[0]['file_ref'] == ref:
+                        reports.append(report)
+                except (ValueError, TypeError, KeyError):
+                    self.report('FILE_HISTORY_RECORD_REJECTED')
             value = self.database.begin_file_session(
-                KEY, ref['id'], reserve, LIMIT, after_mutate=retain_choices
+                KEY, ref['id'], reserve, LIMIT, after_mutate=retain_choices, reports=reports
             )
             return dict(file_ref=ref, generation=value['generation'], session_id=value['session_id'])
         except (OSError, ValueError, TypeError, RuntimeError):
@@ -276,51 +284,56 @@ class FileHistory:
         """
         return self._save(data, detailed=True)
 
+    def _report(self, data):
+        context = data['_file_history']
+        if type(context) is not dict or set(context) != {'file_ref', 'generation', 'session_id'}:
+            raise ValueError('FILE_HISTORY_CONTEXT_INVALID')
+        ref = validate(context['file_ref'])
+        duration = _number(data.get('total_time'), True)
+        duration = duration if duration else None
+        value = dict(version=1, id=ref['id'], file_ref=ref,
+            position=_number(data.get('current_time', 0)), duration=duration,
+            completion_reason=data.get('terminal_reason', 'UNKNOWN'), updated_at=self.clock(),
+            generation=context['generation'], session_id=context['session_id'],
+            sequence=data.get('_file_history_sequence', 0))
+        observed = None
+        if data.get('_file_resume_stamp') is not None:
+            value['resume_stamp'] = data['_file_resume_stamp']
+        if data.get('_file_start_observation') is not None:
+            try:
+                from bobbi_core.playback_start_facts import identity, observation
+                observed = observation(data['_file_start_observation'], ref)
+                if (observed['expected'] != identity(data, ref)
+                        or any(observed[key] != context[key] for key in ('generation', 'session_id'))):
+                    raise ValueError('FILE_HISTORY_FACTS_CONTEXT_INVALID')
+            except (ValueError, TypeError, KeyError, OverflowError):
+                observed = None
+                self.report('FILE_HISTORY_FACTS_REJECTED')
+        value = record(value)
+        if value['sequence'] <= 0:
+            raise ValueError('FILE_HISTORY_SEQUENCE_INVALID')
+        # One admitted operation owns progress and its dependent facts.
+        # A True commit may still mean a stale report was ignored.
+        entry = dict(binding=self._binding(value), observation=observed)
+        choices = self._choices(data.get('_file_track_choices'), ref)
+        if choices:
+            from bobbi_core.playback_start_facts import identity
+            try:
+                identity(data, ref)
+                if choices['epoch'] == data['_account']['epoch']:
+                    entry['choices'] = choices
+            except (ValueError, TypeError, KeyError):
+                self.report('FILE_HISTORY_FACTS_REJECTED')
+        companion = (FACTS_KEY, entry if observed is not None or 'choices' in entry else None)
+        return value, companion
+
     def _save(self, data, detailed):
         """Never serialize data or recurse through it: select only primitives."""
         try:
-            context = data.get('_file_history')
-            if context is None:
+            if data.get('_file_history') is None:
                 return dict(disposition='unsupported', receipt=None) if detailed else True
-            if type(context) is not dict or set(context) != {'file_ref', 'generation', 'session_id'}:
-                raise ValueError('FILE_HISTORY_CONTEXT_INVALID')
-            ref = validate(context['file_ref'])
-            duration = _number(data.get('total_time'), True)
-            duration = duration if duration else None
-            value = dict(version=1, id=ref['id'], file_ref=ref,
-                position=_number(data.get('current_time', 0)), duration=duration,
-                completion_reason=data.get('terminal_reason', 'UNKNOWN'), updated_at=self.clock(),
-                generation=context['generation'], session_id=context['session_id'],
-                sequence=data.get('_file_history_sequence', 0))
-            observed = None
-            if data.get('_file_resume_stamp') is not None:
-                value['resume_stamp'] = data['_file_resume_stamp']
-            if data.get('_file_start_observation') is not None:
-                try:
-                    from bobbi_core.playback_start_facts import identity, observation
-                    observed = observation(data['_file_start_observation'], ref)
-                    if (observed['expected'] != identity(data, ref)
-                            or any(observed[key] != context[key] for key in ('generation', 'session_id'))):
-                        raise ValueError('FILE_HISTORY_FACTS_CONTEXT_INVALID')
-                except (ValueError, TypeError, KeyError, OverflowError):
-                    observed = None
-                    self.report('FILE_HISTORY_FACTS_REJECTED')
-            value = record(value)
-            if value['sequence'] <= 0:
-                raise ValueError('FILE_HISTORY_SEQUENCE_INVALID')
-            # One admitted operation owns progress and its dependent facts.
-            # A True commit may still mean a stale report was ignored.
-            entry = dict(binding=self._binding(value), observation=observed)
-            choices = self._choices(data.get('_file_track_choices'), ref)
-            if choices:
-                from bobbi_core.playback_start_facts import identity
-                try:
-                    identity(data, ref)
-                    if choices['epoch'] == data['_account']['epoch']:
-                        entry['choices'] = choices
-                except (ValueError, TypeError, KeyError):
-                    self.report('FILE_HISTORY_FACTS_REJECTED')
-            companion = (FACTS_KEY, entry if observed is not None or 'choices' in entry else None)
+            value, companion = self._report(data)
+            ref = value['file_ref']
             if detailed:
                 disposition = self.database.file_report_result(KEY, ref['id'], value, companion=companion)
                 if disposition == 'failed':

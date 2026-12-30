@@ -130,7 +130,12 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             ticket = call('pan_directory', dict(play=params['entry']))['ticket']
             if type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
                 raise PanError('PAN_REPLY_INVALID')
-        claimed = call('pan_claim_play', {'ticket': ticket})
+        try:
+            claimed = call('pan_claim_play', {'ticket': ticket})
+        except OSError:
+            if vfs:  # The Host may already have selected this fresh directory ticket.
+                _cancel(call, ticket)
+            raise
         account = scope(claimed['account'], authenticated=True)
         if expected is not None and account != expected:
             raise PanError('PAN_ACCOUNT_CHANGED')
@@ -173,10 +178,14 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             if vfs and not position:  # A stale, explicit Resume command cannot become Play from Start.
                 raise PanError('PAN_FILE_CHANGED')
         if reservation is None:
-            _select(ticket, expected, call)
+            if vfs and personal_115 and claimed.get('owner_selected') is True:
+                if not _owner_current(ticket, call):
+                    return
+            else:
+                _select(ticket, expected, call)
         if personal_115 and position is None:
             position = _drive_offset(history, binding, optional=True)
-            if position:
+            if position and not (reservation or {}).get('from_history'):
                 choice = _choose_position(position)
                 binding.require_current()
                 if choice not in (0, 1) or monitor.abortRequested() or not _owner_current(ticket, call):
@@ -428,9 +437,11 @@ def resume(params):
         # A previously saved Continue Watching URL can outlive completion.
         # Only actual EOF counts: a manual stop near the credits still resumes.
         restart = params.get('start_over') == 'true' or record.get('completion_reason') == 'NATURAL_EOF'
+        position = 0 if restart else record['position']
+        if ref['provider'] == '115' and not position and params.get('start_over') != 'true':
+            position = None  # The last stop may still be queued behind a zero first sample.
         reservation = dict(account=expected, file_ref=ref, after_login=after_login,
-                           position=0 if restart else record['position'], **(
-                               dict(from_history=True, restart=restart) if ref['provider'] in SERVER_PROVIDERS else {}))
+                           position=position, from_history=True, restart=restart)
         return _prepare_and_play(transport, 'pan_prepare_history_play', body,
                                  '从头播放' if start_only else '继续观看原文件', reservation)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
@@ -538,6 +549,8 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
                 return
             if choice == 0:
                 position, history_ref = previous['position'], previous['file_ref']
+        elif expected['provider'] == '115':
+            position = None  # No explicit start-over decision. Check the claimed writer.
         body = dict(expected=expected, object_id=identifier, request_id=request, intent='play')
         if single is not None:
             body['single'] = single
