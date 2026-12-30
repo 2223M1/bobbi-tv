@@ -17,6 +17,21 @@ def test_startup_outage_recovers_without_cloud_permission_or_restarting_service(
     assert gate.ready and not gate.begin()
 
 
+@pytest.mark.parametrize('status,reason', [('16', 'auth_required'), ('http-401', 'auth_required'),
+                                           ('login-rejected', 'auth_required'), ('http-503', 'offline')])
+def test_readiness_keeps_only_the_actionable_cd2_error_until_recovery(status, reason):
+    from bobbi_core.cd2 import CD2Error
+    now = [0.]
+    gate = AccountReadiness('scope-A', clock=lambda: now[0])
+    assert gate.begin()
+    gate.complete(error=CD2Error(status))
+    assert gate.reason == reason and gate.snapshot()['error'] == 'CD2Error'
+    now[0] = 5
+    assert gate.begin()
+    gate.complete(account='scope-A')
+    assert gate.ready and gate.reason is None
+
+
 def test_confirmed_other_account_is_sticky_and_never_adopted():
     now = [0.0]
     gate = AccountReadiness('scope-A', clock=lambda: now[0])

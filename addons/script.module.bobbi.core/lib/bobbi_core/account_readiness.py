@@ -9,6 +9,7 @@ class AccountReadiness:
         self.expected, self.clock = expected, clock
         self.state, self.failures, self.next_check = 'UNVERIFIED', 0, 0.0
         self.error = None
+        self.reason = None
         self.verified = False
 
     @property
@@ -28,7 +29,10 @@ class AccountReadiness:
         if self.state != 'CHECKING':
             raise ValueError('No outstanding account check')
         now = self.clock()
+        self.reason = None
         if error is not None:
+            from .prepared_transport import verification_reason
+            self.reason = verification_reason(error)
             self.verified = False
             self.failures = min(self.failures + 1, 5)
             self.state, self.error = 'DEPENDENCY_UNAVAILABLE', type(error).__name__
