@@ -78,6 +78,13 @@ class HistoryWriter:
             return tuple(job['latest'] for job in self._jobs.values()
                          if job['key'] and job['key'][2] == ref and job['latest'].get('_account') == account)
 
+    def pending_episode(self, data):
+        """Read through the same 32 + 1 write slots on an immediate return."""
+        with self.admission:
+            return tuple(job['latest'] for job in self._jobs.values()
+                         if job['latest'].get('prepared_resource_id') == data['prepared_resource_id']
+                         and job['latest'].get('_account') == data['_account'])
+
     def diagnose(self, code):
         try:
             self.report(code)
@@ -366,6 +373,10 @@ def next_data(current, cancelled, *, session=None, host=None):
                 if host.stopping.is_set() or (hasattr(host, 'check_profile') and not host.check_profile()):
                     raise OSError('PROFILE_CHANGED')
                 return host._dispatch(action, body)
+        options = {}
+        if is_final and current.get('_continuation_direction'):
+            from lib.services.standard_osd import choose_episode_version
+            options['pick_version'] = lambda labels: None if cancelled() else choose_episode_version(labels)
         res = op.resolve_owned_next_result(
             current,
             owned_next,
@@ -373,8 +384,10 @@ def next_data(current, cancelled, *, session=None, host=None):
             open_session=is_final,
             host_call=host_call,
             request_id=req_id if is_final else None,
+            **options,
         )
         if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
+            current['_continuation_result'] = res
             if res.outcome == 'confirmed_end' and not cancelled():
                 current['_continuation_order'] = []
             if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
@@ -536,7 +549,7 @@ class StandardPlayback:
             next_loader=self.next_with_subtitle, open_next=self.open_next, next_policy=_next_enabled,
             next_prompt=_next_prompt, next_chapters=LastChapter(self),
             paused=lambda: xbmc.getCondVisibility('Player.Paused'),
-            observer=getattr(host, 'notify_playback_event', None), trace=_trace_bt)
+            observer=getattr(host, 'notify_playback_event', None), trace=_trace_bt, discard=self.discard_episode)
         parent = self
         class Player(xbmc.Player):
             def onAVStarted(self):
@@ -761,7 +774,7 @@ class StandardPlayback:
                 data['subtitles_path'] = [candidate['file']]
         result = self.session.register(request, data)
         if result['accepted']:
-            self._bind_prepared()
+            self._bind_prepared(row)
             if data.get('_pan_file') is True and data.get('_file_history'):
                 row.facts_av = self.av_generation + 1
                 read = getattr(getattr(self.host, 'file_history', None), 'track_choices', None)
@@ -888,8 +901,7 @@ class StandardPlayback:
             summary = None
         self.next_display.publish(summary)
 
-    def _bind_prepared(self):
-        row = self.session.current
+    def _bind_prepared(self, row):
         if row and row.data.get('prepared_resource_id'):
             from bobbi_core.prepared_transport import bind_playback
             bind_playback(row, getattr(self.host, 'preparation', None))
@@ -916,12 +928,17 @@ class StandardPlayback:
                 window.clearProperty(key)
 
     def next_with_subtitle(self, current, cancelled):
-        accounts = getattr(self.host, 'playback_accounts', None) or self.host.accounts
-        guard = lambda: cancelled() or not accounts.is_current(current['_account'])
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
-        data = next_data(current, guard, session=prepared, host=self.host)
+        data = next_data(current, cancelled, session=prepared, host=self.host)
+        if (data and current.get('_continuation_direction') and data.get('prepared_resource_id')
+                and getattr(self.history, 'profile_root', None) and not cancelled()):
+            from lib.cinema.episode_resume import restore_position
+            restore_position(data, profile_root=self.history.profile_root, pending=self.history.pending_episode(data))
         # Observe the next item's embedded tracks before spending provider quota.
-        return data if not guard() else None
+        if data and cancelled():
+            self.discard_episode(data)
+            return None
+        return data
 
     def decide_next(self, request, choice):
         row = self.session.current
@@ -1020,67 +1037,77 @@ class StandardPlayback:
                 except Exception:
                     pass
 
-    def open_next(self, data):
-        handoff, request = None, None
-        try:
-            from bobbi_platform.kodi import apply_registration, standard_handoff
-            from bobbi_platform.playback import selected_identity
-            request = data['request_id']
-            if not _is_valid_standard_emby_url(data):
-                streams = getattr(self.host, 'source_streams', None)
-                if streams is not None and hasattr(streams, 'revoke'):
-                    streams.revoke(request)
-                return
-            if self.player.isPlaying():
-                streams = getattr(self.host, 'source_streams', None)
-                if streams is not None and hasattr(streams, 'revoke'):
-                    streams.revoke(request)
-                return
+    def discard_episode(self, data):
+        streams = getattr(self.host, 'source_streams', None)
+        if streams is not None and hasattr(streams, 'revoke') and data.get('request_id'):
+            streams.revoke(data['request_id'])
+
+    def open_next(self, data, *, direction=None, require_current=None):
+        """One submission path for EOF and the two transport buttons."""
+        from bobbi_platform.kodi import apply_registration, standard_handoff
+        from bobbi_platform.playback import selected_identity
+        session, parent = self.session, self.session.current
+        request = data.get('request_id')
+        handoff = child = None
+        status = 'cancelled'
+
+        def ready():
+            if (session.current is not parent or not self.host.check_profile() or not _visible_next(data)
+                    or self.closed or not session.accounts.is_current(child.account)):
+                return False
+            if require_current:
+                require_current()
+            elif self.player.isPlaying() or not direction and not session.next_policy(False):
+                return False
+            if direction and (self.host.owner_work_pending() or not self.events.empty()):
+                return False
+            if data.get('resolved_backend') == 'cloud_magnet_115':
+                if not self.host.preparation.claim_next_magnet(parent, data):
+                    return False
+                self._bind_prepared(child)
             self.clear_subtitle_state()
-            if (data.get('resolved_backend') == 'cloud_magnet_115'
-                    and not self.host.preparation.claim_next_magnet(self.session.current, data)):
-                return
-            self.session.select_successor(data)
-            self.prepared_request = request  # Carry the same account/Host binding to its child.
-            receipt = self.session.register(request, data, expected_av=self.av_generation + 1)
-            if not receipt['accepted']:
-                return
-            self._bind_prepared()
+            if not session.select_successor(child):
+                return False
+            self.prepared_request = request  # The same account/Host binding follows the child.
+            return self.host.check_profile() and session.current_request(request)
+
+        try:
+            if not _is_valid_standard_emby_url(data) or not require_current and self.player.isPlaying():
+                return status
+            child = session.stage_episode(data, expected_av=self.av_generation + 1, direction=direction)
+            if data.get('prepared_resource_id'):
+                self._bind_prepared(child)
+                if parent and data.get('_next_cloud_verified') and not child.preparation.binding:
+                    raise ValueError('MISSING_EPISODE_GRANT')
             if _verified_bt_next(data):
-                self._attach_seek_gate(self.session.current, receipt)
-                self.session.current.source.verified_successor = True
+                receipt = {}
+                self._attach_seek_gate(child, receipt)
+                child.source.verified_successor = True
                 data = dict(data)
                 apply_registration(data, receipt)
             identity = selected_identity(data['url'])
-            def ready():
-                return (self.session.next_policy(False) and _visible_next(data) and not self.player.isPlaying()
-                        and self.session.current_request(request) and getattr(self.host, 'check_profile', lambda: True)())
-
             handoff = standard_handoff(identity, -1, ready=ready)
-            result = handoff.submit(identity, data)
-            self.last_handoff = dict(request_id=request, status=result['status'])
-            if not result['opened']:
-                if self.session.current and self.session.current.request_id == request:
-                    self.session.retire('CANCELLED')
-                streams = getattr(self.host, 'source_streams', None)
-                if streams is not None and hasattr(streams, 'revoke'):
-                    streams.revoke(request)
-                return
-            if not data.get('subtitles_path') and self.session.current_request(request):
-                self.dispatch(dict(operation='subtitle_start', request_id=request, data=data))
+            status = handoff.submit(identity, data)['status']
         except Exception:
-            # The single successor boundary owns this failure, not the host
-            # loop. A send with lost/failed acknowledgement is NEVER replayed.
+            # A lost acknowledgement cannot authorize a second play. Keep
+            # matching the submitted file until AV start or the start deadline.
             status = ('submission_unknown' if handoff and handoff.state == 'submission_unknown'
                       else 'before_submission_failed')
-            self.last_handoff = dict(request_id=request, status=status)
-            if request and self.session.current_request(request):
-                self.session.retire(status.upper())
-            if status != 'submission_unknown' and request:
-                streams = getattr(self.host, 'source_streams', None)
-                if streams is not None and hasattr(streams, 'revoke'):
-                    streams.revoke(request)
             self.host.report('STANDARD_NEXT_' + status.upper())
+        finally:
+            self.last_handoff = dict(request_id=request, status=status)
+            if status not in ('submitted', 'submission_unknown'):
+                if child:
+                    child.cancel.set()
+                    if session.current is child:
+                        session.retire('CANCELLED')
+                if (parent and session.current is parent and parent.request_id == request
+                        and parent.state == 'selected'):
+                    session.retire('CANCELLED')
+                self.discard_episode(data)
+        if status == 'submitted' and not data.get('subtitles_path') and session.current_request(request):
+            self.dispatch(dict(operation='subtitle_start', request_id=request, data=data))
+        return status
 
     def _consume_overflows(self):
         lock = getattr(self, '_overflow_lock', None)

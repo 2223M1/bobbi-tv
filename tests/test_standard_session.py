@@ -303,8 +303,8 @@ def test_start_notification_that_replaces_the_request_cannot_mark_the_child_as_s
 
     def replace(event):
         if event['event'] == 'AV_START':
-            session.select_successor(child)
-            assert session.register(child['request_id'], child, expected_av=2)['accepted']
+            staged = session.stage_episode(child, expected_av=2)
+            assert session.select_successor(staged)
 
     session.observer = replace
     assert not session.observe(first['request_id'], first['url'], 1, 100, av_started_at=100., av_generation=1)

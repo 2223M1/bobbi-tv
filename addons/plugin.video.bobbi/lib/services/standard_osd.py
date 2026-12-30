@@ -12,6 +12,7 @@ from typing import NamedTuple
 from uuid import uuid4
 
 from bobbi_core.ui_properties import OsdProperties as Keys
+from bobbi_core.next_episode_summary import episode_ref
 from bobbi_platform.i18n import is_english
 from bobbi_platform.standard_session import PlaybackRequest
 from bobbi_platform.osd_media import track_format, timeline
@@ -23,8 +24,9 @@ from lib.services.osd_signal import FIELDS as SIGNAL_FIELDS, ProcessInfo
 
 _CAST = tuple(Keys.CAST_ART + str(i) for i in range(4))
 _PUBLISHED = (Keys.DECISION_SCOPE, Keys.VERSIONS, Keys.CHAPTERS, Keys.MARKERS, Keys.AUDIO_BADGE,
-              Keys.INTRO_START, Keys.INTRO_END, *_CAST)
+              Keys.INTRO_START, Keys.INTRO_END, Keys.PREVIOUS_EPISODE, Keys.NEXT_EPISODE, Keys.EPISODE_STATUS, *_CAST)
 _DECISIONS = {'continue_next': 'confirmed', 'stop_after': 'stop'}
+_TRANSPORT = {'transport_previous': -1, 'transport_next': 1}
 _ROWS = tuple(key for fields in ROW_KEYS for key in fields)
 _TRACK = (Keys.STREAM_VIEW, Keys.STREAM_PANEL_READ, Keys.FAILED_STREAM_PANEL,
           Keys.STREAM_STATUS, Keys.STREAM_PAGED, Keys.STREAM_FILTERED, *_ROWS)
@@ -57,6 +59,12 @@ def attach(owner, monitor):
         return controls
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return None
+
+
+def choose_episode_version(labels):
+    """Run on the existing resolver worker, never on the player callback thread."""
+    import xbmcgui
+    return xbmcgui.Dialog().select('Choose version' if is_english() else '选择版本', labels)
 
 
 def _intro_enabled():
@@ -95,6 +103,7 @@ class StockOSD:
         self.video = self.tracks = self.worker = self.finished = None
         self.track_due = self.track_revision = 0
         self.chapter = None
+        self.changing = None
         self.scope = ''
         self.decision_scope, self.next_seek = '', None
         self.closed = False
@@ -124,6 +133,7 @@ class StockOSD:
             return
         owned = self._ours()
         self.closed = True
+        self._cancel_episode()
         self.start_dialog = None
         self.info.retire()
         self.chapter = None
@@ -189,6 +199,8 @@ class StockOSD:
         if self.chapter and self.chapter.due(time.monotonic()):
             self._check_chapter()
         if not self.events and not self.finished:
+            if self.changing:
+                self._finish_episode()
             if self.tracks:
                 if self.track_revision is not None and self.track_revision != self.owner.stream_revision:
                     self._refresh_tracks()
@@ -216,6 +228,8 @@ class StockOSD:
                     self._handle(method)
             except Exception:
                 self._reject()
+        if self.changing:
+            self._finish_episode()
 
     def _reject(self, status='rejected'):
         if self._ours() and self.owner.host.check_profile():
@@ -298,6 +312,10 @@ class StockOSD:
             pass  # A superseded read must not interrupt playback or open another window.
 
     def _handle(self, method):
+        if method is _AV_START or method in ('retire', 'Hide', 'Refresh'):
+            # OnStop is also emitted at natural EOF and can precede the player
+            # callback. Dismiss the UI, let the matching terminal decide.
+            self._cancel_episode(closing=method == 'retire' or method == 'Hide' and not self.owner.player.isPlaying())
         if method != 'signal':
             # Several taps may have been queued before the first one ran.
             self.chapter = None
@@ -485,6 +503,10 @@ class StockOSD:
         self.video, self.scope = video, token
         self.decision_scope, self.next_seek = '', None
         self.window.setProperty(Keys.TAP_SCOPE, token)
+        if self._episode(data):
+            english = is_english()
+            self.window.setProperty(Keys.PREVIOUS_EPISODE, 'Play previous episode' if english else '播放上一集')
+            self.window.setProperty(Keys.NEXT_EPISODE, 'Play next episode' if english else '播放下一集')
         hints = data.get('_osd') or {}
         count = version_count(data)
         if count:
@@ -508,11 +530,92 @@ class StockOSD:
         self._require(video, self.scope)
         self.window.setProperty(Keys.AUDIO_BADGE, badge)
 
+    def _episode(self, data):
+        return episode_ref(data) and not self.kodi.getCondVisibility('Integer.IsGreater(Playlist.Length(video),1)')
+
+    def _cancel_episode(self, *, closing=False):
+        if self.changing:
+            row = self.owner.session.current
+            if not closing and (not row or row.state != 'ended'):
+                self.owner.session.cancel_change()
+            self.changing = None
+            if self._ours():
+                self._clear(Keys.PREPARING, Keys.EPISODE_STATUS)
+
+    def _change_episode(self, direction):
+        if self.changing or self.worker or self.gui.getCurrentWindowDialogId() != 12901:
+            return
+        if not self.owner.session.change_episode(self.video.request, direction):
+            self._reject('unavailable')
+            return
+        self.changing = direction, self.owner.revision()
+        hint = ('正在核对上一集', 'Checking previous episode') if direction < 0 else ('正在核对下一集', 'Checking next episode')
+        en = is_english()
+        self.window.setProperty(Keys.EPISODE_STATUS, hint[en] + (' · Back to cancel' if en else ' · 返回取消'))
+        self.window.setProperty(Keys.PREPARING, 'true')
+
+    def _finish_episode(self):
+        direction, revision = self.changing
+        owner, video, token = self.owner, self.video, self.scope
+        row = owner.session.current
+        if row and (row.state == 'ended' or row.inactive or row.pending_stop):
+            self._cancel_episode(closing=True)
+            return
+
+        def require():
+            data = self._require(video, token)
+            if (owner.revision() != revision or self.gui.getCurrentWindowDialogId() != 12901
+                    or not self._episode(data) or 'Hide' in self.events or 'Refresh' in self.events):
+                raise ValueError('EPISODE_VISIT_CHANGED')
+
+        if (not video or not self._ours()
+                or self.window.getProperty(Keys.TAP_SCOPE) != token
+                or not owner.host.check_profile() or owner.revision() != revision):
+            self._cancel_episode()
+            return
+        result = owner.session.take_change()
+        if not result:
+            return
+        self._cancel_episode()
+        try:
+            require()
+        except (AttributeError, OSError, RuntimeError, ValueError):
+            if result.candidate:
+                owner.discard_episode(result.candidate)
+            return
+        if result.outcome == 'candidate':
+            status = owner.open_next(result.candidate, direction=direction, require_current=require)
+            if status in ('submitted', 'submission_unknown'):
+                self.video = None
+                if status == 'submission_unknown':
+                    self._reject('pending')
+            elif status != 'cancelled':
+                self._reject('failed')
+        elif result.outcome != 'cancelled':
+            self._episode_failure(direction, result)
+
+    def _episode_failure(self, direction, result):
+        en = is_english()
+        if result.outcome == 'confirmed_end':
+            text = ('已经是第一集', 'First episode') if direction < 0 else ('已经是最后一集', 'Last episode')
+        elif result.outcome == 'auth':
+            text = ('请重新登录片源', 'Sign in to this source')
+        elif result.outcome == 'needs_selection':
+            text = ('请在分集中选择版本', 'Choose a version in Episodes')
+        else:
+            text = ('暂时无法播放 · 按确定重试', 'Unavailable · Press OK to retry')
+        self.window.setProperty(Keys.PREVIOUS_EPISODE if direction < 0 else Keys.NEXT_EPISODE, text[en])
+
     def _tap(self, action, token):
         video = self.video
         require = lambda: self._require(video, token)
         data = require()
         player_id = video.player_id
+        if action in _TRANSPORT:
+            if self._episode(data):
+                self._change_episode(_TRANSPORT[action])
+                return
+            action = 'chapter_next' if _TRANSPORT[action] > 0 else 'chapter_previous'
 
         def send(method, **kwargs):
             require()

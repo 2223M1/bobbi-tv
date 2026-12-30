@@ -35,17 +35,25 @@ def matches_path(data, url):
 class _NextLookup(Thread):
     """One isolated resolver input. Only the resident consumes its result."""
 
-    def __init__(self, owner, data, final, loader, cancelled):
+    def __init__(self, owner, data, final, loader, cancelled, deadline=None):
         super().__init__(name='bobbi-standard-next', daemon=True)
         self.owner, self.data, self.final = owner, data, final
         self.loader, self.cancelled = loader, cancelled
-        self.result, self.failed = None, False
+        self.result, self.done, self.deadline = None, False, deadline
+
+    @property
+    def resolution(self):
+        if self.result:
+            return NextResolution('candidate', self.result)
+        return self.data.get('_continuation_result')
 
     def run(self):
         try:
             self.result = self.loader(self.data, self.cancelled)
+        except (TimeoutError, ConnectionError):
+            self.data['_continuation_result'] = NextResolution('offline')
         except Exception:
-            self.failed = True  # Availability never changes release policy.
+            self.data['_continuation_result'] = NextResolution('error')
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -53,6 +61,7 @@ class _Continuation:
     """One selection's preview, viewer decision and final EOF check."""
 
     candidate: dict | None = None
+    return_version: tuple | None = None
     order: list | None = None
     prompt: NextPrompt | None = None
     choice: str | None = None
@@ -62,7 +71,7 @@ class _Continuation:
     settings_due: float = 0.
     attempts: int = 0
     retry_at: float = 0.
-    failed: bool = False
+    resolution: NextResolution | None = None
     unverified: bool = False
     final: str | None = None
     ended_at: float | None = None
@@ -121,15 +130,17 @@ class _Continuation:
         return (not self.candidate or self.candidate.get('_next_transport') == 'bt'
                 or (final and self.candidate.get('_next_recheck')))
 
-    def lookup_input(self, row, final):
+    def lookup_input(self, row, final, direction=None):
         # Only this lifecycle can mint final-scan state. Never inherit it
         # from a ListItem or a previous handoff.
         data = deepcopy({k: v for k, v in row.data.items() if not k.startswith('_continuation_')})
         if row.preparation.advance_request:
             data['_continuation_request_id'] = row.preparation.advance_request
+        if direction is not None:
+            data['_continuation_direction'] = direction
         if final:
             data['_continuation_final'] = True
-            candidate = self.candidate or {}
+            candidate = self.candidate if self.candidate and direction != -1 else {}
             if isinstance(candidate.get('video_context'), dict):
                 data['_continuation_video_context'] = deepcopy(candidate['video_context'])
             if candidate.get('_catalog_next'):
@@ -137,19 +148,28 @@ class _Continuation:
             if isinstance(candidate.get('_owned_source'), dict):
                 from .owned_playback import next_selection_identity
                 data['_continuation_owned_identity'] = next_selection_identity(candidate)
-            self.final = 'pending'
+            if self.return_version and direction == self.return_version[0]:
+                data['_continuation_owned_identity'] = self.return_version[1]
+            if direction is None:
+                self.final = 'pending'
         elif not self.prefetch:
             data['_continuation_same_pack'] = True
-        self.attempts += 1
+        if direction is None:
+            self.attempts += 1
         return data
 
     def accept(self, job, now):
-        self.candidate, self.failed = job.result, job.failed
-        if not self.failed and '_continuation_order' in job.data:
+        self.candidate = job.result
+        self.resolution = None if self.candidate else job.resolution
+        if '_continuation_order' in job.data:
             self.order = job.data['_continuation_order']
         if job.final:
             self.final = 'checked'
         self.retry_at = now + (5, 15, 30)[min(self.attempts - 1, 2)]
+
+    @property
+    def failed(self):
+        return bool(self.resolution and self.resolution.outcome == 'error')
 
     @property
     def ready(self):
@@ -323,7 +343,7 @@ class StandardSession:
     def __init__(self, accounts, history=lambda data: None, next_loader=None,
                  open_next=lambda data: None, clock=time.monotonic, *, paused=lambda: False,
                  observer=None, next_policy=lambda prefetch: True, next_prompt=NextPrompt, trace=None,
-                 next_chapters=None):
+                 next_chapters=None, discard=None):
         self.accounts, self.history = accounts, history
         self.next_loader, self.open_next, self.clock = next_loader, open_next, clock
         self.paused = paused
@@ -335,6 +355,8 @@ class StandardSession:
         self.current: PlaybackRequest | None = None
         self.generation = 0
         self.worker: _NextLookup | None = None
+        self.change: _NextLookup | None = None
+        self.discard = discard
         self.closed = False
 
     def trace_event(self, row, event, at=None):
@@ -390,8 +412,8 @@ class StandardSession:
         episode, clock = row.next_episode, row.clock
         complete = episode.order == []
         summary = project(row.data, episode.candidate, preparing=bool(
-            self.worker and self.worker.owner is episode), failed=episode.failed,
-            resolution=NextResolution('confirmed_end') if complete else None)
+            self.worker and self.worker.owner is episode and self.worker.deadline is None),
+            resolution=NextResolution('confirmed_end') if complete else episode.resolution)
         result = envelope(summary, 'standard', dict(request_id=row.request_id,
             generation=row.generation), row.account, row.generation)
         if episode.prompt and not complete and summary['current_media_ref'] and not row.pending_stop:
@@ -447,6 +469,7 @@ class StandardSession:
     def retire(self, reason='SUPERSEDED'):
         row = self.current
         if row:
+            self.cancel_change()
             if reason != 'UNCONFIRMED_START':
                 row.recovery.picker = None
             row.cancel.set()
@@ -458,28 +481,48 @@ class StandardSession:
                 self._emit_observation('TERMINAL', row, reason=reason)
             row.state = 'retired'
 
-    def select(self, request, account):
+    def _selection(self, request, account):
         if self.closed:
             raise RuntimeError('STANDARD_SESSION_CLOSED')
         if not isinstance(request, str) or not re.fullmatch('[a-f0-9]{32}', request):
             raise ValueError('STANDARD_REQUEST_REQUIRED')
         self.accounts.require_current(account, authenticated=False)
+        return PlaybackRequest(request_id=request, account=deepcopy(account),
+            generation=self.generation + 1, selected_at=self.clock())
+
+    def _activate(self, row):
         self.retire()
-        self.generation += 1
-        self.current = PlaybackRequest(request_id=request, account=deepcopy(account),
-            generation=self.generation, selected_at=self.clock())
+        self.generation, self.current = row.generation, row
+
+    def select(self, request, account):
+        self._activate(self._selection(request, account))
         return dict(request_id=request, generation=self.generation)
 
-    def select_successor(self, data):
-        """Only the resident's EOF handoff can inherit an automatic run."""
+    def stage_episode(self, data, *, expected_av, direction=None):
+        """Prepare a file, including its one-use receipts, without retiring the viewer's current movie."""
+        check_media(data)
+        child = self._selection(data['request_id'], data['_account'])
         parent = self.current
-        count = 0
-        if (parent and parent.state == 'continued' and parent.account == data['_account']
-                and parent.next_episode.choice != 'confirmed'
-                and same_series(media(parent.data), media(data))):
-            count = parent.next_episode.auto_count or 0
-        self.select(data['request_id'], data['_account'])
-        self.current.next_episode.auto_count = count
+        if parent and parent.account == child.account and parent.data.get('_owned_source'):
+            from .owned_playback import next_selection_identity
+            child.next_episode.return_version = (-(direction or 1), next_selection_identity(parent.data))
+        if direction is None:
+            child.next_episode.auto_count = 0
+            if (parent and parent.state == 'continued' and parent.account == child.account
+                    and parent.next_episode.choice != 'confirmed'
+                    and same_series(media(parent.data), media(data))):
+                child.next_episode.auto_count = parent.next_episode.auto_count or 0
+        child.submit(data, self.clock(), expected_av=expected_av, trace=bool(self.trace and data.get('_torrent')))
+        return child
+
+    def select_successor(self, child):
+        """Handoff.ready runs once, after ListItem construction and final checks."""
+        if self.closed or child.generation != self.generation + 1 or child.cancel.is_set():
+            return False
+        self.accounts.require_current(child.account, authenticated=False)
+        self._activate(child)
+        self.trace_event(child, 'REGISTERED', child.clock.submitted_at)
+        return self.current_request(child.request_id)
 
     def register(self, request, data, *, expected_av=0):
         check_media(data)
@@ -797,6 +840,7 @@ class StandardSession:
         self._emit_observation('TERMINAL', row, reason=reason)
         if not handoff:
             row.cancel.set()
+            self.cancel_change()
         return natural
 
     def _save(self, row, reason):
@@ -855,16 +899,90 @@ class StandardSession:
             return self._verified_local_torrent(row)
         return True
 
-    def _start_lookup(self, row, final):
+    def _lookup(self, row, final, direction=None):
         episode, stop, account = row.next_episode, row.cancel, row.account
-        data = episode.lookup_input(row, final)
+        data = episode.lookup_input(row, final, direction)
+        deadline = self.clock() + self.START_TIMEOUT if direction else None
+
+        def interrupted():
+            if stop.is_set():
+                return True
+            if direction:
+                change = self.change
+                return change is None or change.data is not data or self.clock() >= deadline
+            return self.change is not None or episode.choice == 'stop' or episode.expired(self.clock())
 
         def cancelled():
-            return (stop.is_set() or episode.choice == 'stop' or not self.accounts.is_current(account)
-                    or episode.ended_at is not None and episode.expired(self.clock()))
+            return interrupted() or not self.accounts.is_current(account)
 
-        self.worker = _NextLookup(episode, data, final, self.next_loader, cancelled)
+        cancelled.interrupted = interrupted  # Tight network loops need no registry read per chunk.
+        return _NextLookup(episode, data, final, self.next_loader, cancelled, deadline)
+
+    def _start_lookup(self, job):
+        self.worker = job
         self.worker.start()
+
+    def change_episode(self, request, direction):
+        """Reserve one foreground check, even when autoplay and prefetch are off."""
+        row = self.current
+        if (direction not in (-1, 1) or not self.next_loader or self.change
+                or not self.current_request(request) or row.state != 'playing'
+                or row.pending_stop or row.inactive or not row.clock.av_started
+                or not episode_ref(row.data) or not self._verified_for_next(row)):
+            return False
+        self.change = self._lookup(row, True, direction)
+        if not self.worker:
+            self._start_lookup(self.change)
+        return True
+
+    def cancel_change(self):
+        job, self.change = self.change, None
+        if job and job.done and job.result and self.discard:
+            self.discard(job.result)
+
+    def take_change(self):
+        """Called after the OSD drains Back and other queued inputs."""
+        job, row = self.change, self.current
+        if (not job or not row or row.next_episode is not job.owner or row.state not in ('playing', 'ended')
+                or row.pending_stop or row.state == 'playing' and row.inactive
+                or not self.current_request(row.request_id)):
+            self.cancel_change()
+            return NextResolution('cancelled')
+        if self.clock() >= job.deadline:
+            self.cancel_change()
+            return NextResolution('offline', detail='timeout')
+        if not job.done:
+            return None
+        result = job.resolution or NextResolution('error', detail='unavailable')
+        if result.candidate and (not same_series(episode_ref(row.data), episode_ref(result.candidate))
+                or result.candidate.get('_account') != row.account or not self._verified_for_next(row)):
+            self.cancel_change()
+            return NextResolution('error', detail='identity_changed')
+        self.change = None
+        return result
+
+    def _advance_change(self, row, playing):
+        job = self.change
+        if (row.pending_stop and row.pending_stop.kind != 'ENDED'
+                or row.state == 'playing' and self.clock() >= job.deadline and row.inactive):
+            self.cancel_change()
+            return
+        if row.state == 'playing' and (row.inactive or row.pending_stop):
+            return
+        if not self.worker and not job.done and not job.cancelled():
+            self._start_lookup(job)
+        # Normally the OSD consumes the result after processing Back. If the
+        # player closed it at EOF, keep the accepted direction instead of
+        # starting a second, possibly opposite, automatic lookup.
+        if row.state != 'ended' or playing or self.clock() - row.next_episode.ended_at < .25:
+            return
+        result = self.take_change()
+        if result:
+            row.state = 'continued'
+            if result.candidate:
+                self.open_next(result.candidate, direction=job.data['_continuation_direction'])
+            else:
+                self.retire('CONTINUITY_UNAVAILABLE')
 
     def _finish_lookup(self, row):
         worker = self.worker
@@ -872,9 +990,14 @@ class StandardSession:
             return
         worker.join()
         self.worker = None
-        if (row and worker.owner is row.next_episode and row.next_episode.choice != 'stop'
+        worker.done = True
+        if worker is self.change:
+            return
+        if (row and worker.owner is row.next_episode and worker.deadline is None and not worker.cancelled()
                 and self.current_request(row.request_id) and row is self.current):
             worker.owner.accept(worker, self.clock())
+        elif worker.result and self.discard:
+            self.discard(worker.result)
 
     def tick(self, playing=None, *, revision=None):
         row = self.current
@@ -898,6 +1021,9 @@ class StandardSession:
                 self.retire('ACCOUNT_CHANGED')
         self._finish_lookup(row)
         if not row or self.closed or row.cancel.is_set() or self.current is not row:
+            return
+        if self.change:
+            self._advance_change(row, playing)
             return
         if row.state == 'submitted' and (row.recovery.failure
                 or self.clock() - row.clock.submitted_at >= self.START_TIMEOUT):
@@ -932,7 +1058,7 @@ class StandardSession:
                 episode.unverified = True
                 episode.prompt = episode.candidate = None
                 return
-            self._start_lookup(row, final)
+            self._start_lookup(self._lookup(row, final))
         if not ended or playing or self.clock() - episode.ended_at < .25 or not episode.ready:
             return
         if not self._allows_next(row) or not self._verified_for_next(row):
@@ -951,3 +1077,4 @@ class StandardSession:
         finally:
             if self.worker:
                 self.worker.join()
+                self._finish_lookup(None)

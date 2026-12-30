@@ -181,6 +181,21 @@ def test_early_natural_end_requires_prior_motion_then_immediate_matching_idle(ep
     assert e.state.saved[-1]['completed'] == (after == 'idle')
 
 
+def test_paused_native_seek_wrap_to_zero_cannot_erase_the_bookmark(episodes):
+    e = episodes
+    e.move(600)
+    e.actor.player.onPlayBackSeek(1000000, 400000)
+    e.actor.player.onPlayBackPaused()
+    e.state.paused = True
+    e.move(1000)
+    e.clock[0] += 15
+    e.move(0)
+    e.state.playing = False
+    e.actor.player.onPlayBackStopped()
+    e.actor.tick()
+    assert e.state.saved[-1]['current_time'] == 600 and len(e.state.opened) == 1
+
+
 def test_failed_seek_does_not_suppress_subsequent_progress(episodes):
     e = episodes
     e.move(600)
@@ -233,6 +248,97 @@ def test_skip_requires_the_same_live_clock_until_the_matching_end(episodes, inva
         if e.session.worker:
             e.session.worker.join(1)
     assert len(e.state.opened) == 1 and not any(row['completed'] for row in e.state.saved)
+
+
+@pytest.mark.parametrize('direction', [-1, 1])
+@pytest.mark.parametrize('case', ['playing', 'paused', 'back', 'stop', 'disabled', 'duplicate',
+                                  'account', 'item_failed', 'lost_reply', 'late_end', 'idle', 'monitor'])
+def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, monkeypatch, direction, case):
+    from bobbi_platform import kodi
+    e = episodes
+    e.manual('c', tv_data=dict(season=1, episode=12))
+    e.state.paused = case == 'paused'
+    e.settings['cinema_continuity_enabled'] = case != 'disabled'
+    e.move(999.5 if case in ('late_end', 'idle', 'monitor') else 600)
+    source = e.session.current
+    before = len(e.state.opened)
+    e.view.open()
+    if case == 'playing':
+        e.view.tap('stop_after')
+    call, release, entered = [], Event(), Event()
+    target = 12 + direction
+
+    def find(current, cancelled):
+        call.append(current['_continuation_direction'])
+        assert current['_continuation_final']
+        entered.set()
+        assert release.wait(2)
+        return dict(request_id='d'*32, _account=deepcopy(current['_account']),
+                    mode='tv', ids=current['ids'], tv_data=dict(season=1, episode=target),
+                    selection_policy='exact', url=f'https://media.example/{target}.mkv',
+                    subtitles_path=[f'/captions/{target}.zh.ass'])
+
+    def fail(*a):
+        raise RuntimeError('before sending')
+
+    if case == 'item_failed':
+        monkeypatch.setattr(kodi, 'make_item', fail)
+    elif case == 'lost_reply':
+        player = sys.modules['xbmc'].Player
+        send = player.play
+        def timeout(*args):
+            send(*args)
+            raise TimeoutError
+        monkeypatch.setattr(player, 'play', timeout)
+    e.session.next_loader = find
+    key = 'transport_previous' if direction < 0 else 'transport_next'
+    try:
+        e.view.tap(key)
+        assert entered.wait(1) and e.props[K.PREPARING] == 'true' and e.props[K.EPISODE_STATUS]
+        assert e.state.playing and e.session.current is source
+        if case == 'duplicate':
+            for _ in range(8):
+                e.view.tap(key)
+        elif case == 'back':
+            e.view.notify('Other.BobbiHide')
+        elif case == 'account':
+            e.actor.host.accounts.is_current = lambda _: False
+        elif case in ('stop', 'late_end', 'idle', 'monitor'):
+            e.state.playing = False
+            if case == 'monitor':
+                e.view.notify('Player.OnStop', sender='xbmc')
+            elif case == 'idle':
+                e.actor.tick()
+                e.view.osd.process()
+            if case == 'stop':
+                e.actor.player.onPlayBackStopped()
+            else:
+                e.actor.player.onPlayBackEnded()
+            e.actor.tick()
+    finally:
+        release.set()
+    for delay in (.05, .3, 1):
+        if e.session.worker:
+            e.session.worker.join(1)
+        e.clock[0] += delay
+        e.actor.tick()
+        e.view.osd.process()
+    assert call == [direction] and K.PREPARING not in e.props
+    if case in ('back', 'stop', 'account', 'item_failed'):
+        assert len(e.state.opened) == before and e.session.current is source
+        if case in ('item_failed', 'back'):
+            assert source.state == 'playing' and not source.cancel.is_set()
+        return
+    assert len(e.state.opened) == before + 1
+    e.state.url, e.state.item = e.state.opened[-1]
+    assert e.state.url.endswith(f'/{target}.mkv') and e.state.item.tag.episode == target
+    assert e.state.item.subs == [f'/captions/{target}.zh.ass']
+    if case not in ('late_end', 'idle', 'monitor'):
+        assert not e.state.saved[-1]['completed'] and e.state.saved[-1]['current_time'] == 600
+    e.state.playing, e.state.paused, e.state.position = True, False, 1.
+    e.actor.player.onAVStarted()
+    e.actor.tick()
+    assert e.session.current.clock.av_started and e.session.current.next_episode.auto_count is None
 
 
 def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, monkeypatch):

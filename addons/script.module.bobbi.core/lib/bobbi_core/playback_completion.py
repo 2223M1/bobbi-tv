@@ -55,6 +55,8 @@ class _TailSeek:
         # In particular a rewind can still show the *previous* end position.
         elapsed = now - self.at
         if not observed_end(position, duration, now, now):
+            if position == 0 and self.target >= duration - .001:
+                return False  # Stock Kodi can wrap a paused end seek to zero.
             # A rejected seek may leave the original video running. A repeated
             # old position is no evidence that the rewind actually settled.
             return elapsed > 3 or abs(position - before) > .1
@@ -152,9 +154,6 @@ class PlaybackClock:
     def sample(self, now, position, duration, *, paused, revision, first):
         """Return validity, the observer trigger and whether a checkpoint is due."""
         observed = self.valid(position, duration)
-        if revision != self.revision or paused:
-            self._advanced_at = None
-        self.revision = revision
         if self._seek:
             if paused or revision != self._seek.revision or observed and duration != self.duration:
                 self._seek.exact = False
@@ -162,6 +161,14 @@ class PlaybackClock:
                 self._seek = None
             else:
                 observed = False
+        if (not observed or paused or self.paused or revision != self.revision
+                or duration != self.duration or not self.has_progress):
+            self._advanced_at = None
+        elif position != self.position:
+            elapsed = now - self._progress_at
+            moved = .05 < position - self.position <= elapsed * 2 + .1
+            self._advanced_at = now if moved and 0 < elapsed <= 3 else None
+        self.revision = revision
         self._end_at = now if observed and not paused else None
         if (self.rolling or self.trace) and not self.confirmed:
             self._track_motion(now, position)
@@ -181,9 +188,6 @@ class PlaybackClock:
         self.paused = paused
         checkpoint = False
         if observed:
-            if (not paused and not self.paused and self.has_progress and now > self._progress_at
-                    and .05 < position - self.position <= (now - self._progress_at) * 2 + .1):
-                self._advanced_at = now
             self.position, self.duration, self._progress_at = float(position), float(duration), now
             if self.checkpoint:
                 checkpoint = self.checkpoint.due(now, position, duration, paused=paused) and not first

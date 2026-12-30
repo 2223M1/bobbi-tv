@@ -110,12 +110,13 @@ def test_fixed_transport_slots_honor_live_capabilities_and_never_double_dispatch
 
 
 @pytest.mark.parametrize('bound', [False, True])
-def test_previous_and_next_remain_scoped_to_chapter_or_queue(bound):
+def test_previous_and_next_delegate_to_the_scoped_owner_or_fall_back_to_stock(bound):
     items = control(document('VideoOSD.xml'), 600).findall('content/item')
     values = {'String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))': not bound}
     for index, name in [(0, 'chapter_previous'), (4, 'chapter_next')]:
         actions = [n.text for n in items[index].findall('onclick') if enabled(n.get('condition'), values)]
-        assert actions == ([f'NotifyAll(bobbi.osd,BobbiTap.{name}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
+        action = name.replace('chapter_', 'transport_')
+        assert actions == ([f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])']
                            if bound else [f'RunScript(plugin.video.bobbi,bobbi_osd={name})'])
 
 
@@ -159,7 +160,9 @@ def test_pause_action_matches_icon_but_only_unavailability_needs_an_extra_hint()
     assert reason.get('condition') == f'![{available}]' and reason.text == '$LOCALIZE[31812]'
     assert variables.findtext("variable[@name='PlayStateRing']/value[@condition='Player.Paused']") == (
         'bobbi/glass/pause-ring-28.png')
-    assert root.find(".//label[.='$LOCALIZE[31989]']") is not None  # Preparing a different version.
+    assert root.find(".//label[.='$VAR[BobbiPlaybackPreparing]']") is not None
+    status = document('Variables.xml').find("variable[@name='BobbiPlaybackPreparing']")
+    assert [v.text for v in status] == ['$INFO[Window(Home).Property(Bobbi.OSD.EpisodeStatus)]', '$LOCALIZE[31989]']
 
 
 def test_unavailable_speed_and_bookmark_tools_are_not_offered():

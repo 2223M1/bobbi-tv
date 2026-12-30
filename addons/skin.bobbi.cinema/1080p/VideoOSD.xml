@@ -155,7 +155,7 @@
         </control>
         <control type="label">
           <left>560</left><top>864</top><width>800</width><height>32</height>
-          <label>$LOCALIZE[31989]</label>
+          <label>$VAR[BobbiPlaybackPreparing]</label>
           <font>CardSub22</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
           <visible>String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)</visible>
         </control>
@@ -180,7 +180,7 @@
             <item>
               <label>$LOCALIZE[31735]</label><icon>bobbi/glass/icons/prev.png</icon>
               <property name="hint">$LOCALIZE[31736]</property>
-              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.chapter_previous.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.transport_previous.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
               <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_previous)</onclick>
             </item>
             <item>
@@ -204,7 +204,7 @@
             <item>
               <label>$LOCALIZE[31739]</label><icon>bobbi/glass/icons/next.png</icon>
               <property name="hint">$LOCALIZE[31740]</property>
-              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.chapter_next.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
+              <onclick condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">NotifyAll(bobbi.osd,BobbiTap.transport_next.$INFO[Window(Home).Property(Bobbi.OSD.TapScope)])</onclick>
               <onclick condition="String.IsEmpty(Window(Home).Property(Bobbi.OSD.TapScope))">RunScript(plugin.video.bobbi,bobbi_osd=chapter_next)</onclick>
             </item>
             <item>

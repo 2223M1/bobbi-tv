@@ -421,7 +421,13 @@
   </variable>
   <variable name="BobbiTransportHint">
     <value condition="Control.HasFocus(87)">$LOCALIZE[31734]</value>
+    <value condition="Container(600).Position(0) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.PreviousEpisode))">$INFO[Window(Home).Property(Bobbi.OSD.PreviousEpisode)]</value>
+    <value condition="Container(600).Position(4) + !String.IsEmpty(Window(Home).Property(Bobbi.OSD.NextEpisode))">$INFO[Window(Home).Property(Bobbi.OSD.NextEpisode)]</value>
     <value condition="Control.HasFocus(600)">$INFO[Container(600).ListItem.Property(hint)]</value>
+  </variable>
+  <variable name="BobbiPlaybackPreparing">
+    <value condition="!String.IsEmpty(Window(Home).Property(Bobbi.OSD.EpisodeStatus))">$INFO[Window(Home).Property(Bobbi.OSD.EpisodeStatus)]</value>
+    <value>$LOCALIZE[31989]</value>
   </variable>
   <variable name="OSDToolHint">
     <value condition="Control.HasFocus(700)">$INFO[Container(700).ListItem.Property(hint)]</value>
