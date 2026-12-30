@@ -59,6 +59,26 @@ def split_episode(row, media_id=None):
         for v in row.get('MediaSources') or ())
 
 
+def edition_items(row):
+    """Only a complete one-to-one Emby version group can establish an alternate item ID."""
+    versions = row.get('MediaSources')
+    if (not isinstance(versions, list) or not 2 <= len(versions) <= 256
+            or row.get('MediaSourceCount', len(versions)) != len(versions)):
+        return {}
+    try:
+        items = {identifier(v['Id']): identifier(v['ItemId']) for v in versions}
+    except (ValueError, KeyError, TypeError):
+        return {}
+    if (row.get('Id') not in items.values() or len(items) != len(versions)
+            or len(set(items.values())) != len(versions)):
+        return {}
+    return items
+
+
+def edition_group(items):
+    return selected_identity(repr(sorted(items.items())))
+
+
 def episode_spec(root, detail, media):
     """Keep only the show, season and selected file's span from the authenticated detail."""
     season = detail.get('ParentIndexNumber')
@@ -74,6 +94,8 @@ def episode_spec(root, detail, media):
             spec['episode_end'] = end
         if split_episode(detail, media.get('Id')):
             spec['split_source'] = identifier(media.get('Id'))
+        if items := edition_items(detail):
+            spec['edition_group'] = edition_group(items)
         return spec
     except ValueError:
         return None

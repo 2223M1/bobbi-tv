@@ -585,6 +585,13 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 current()
                 reservation.require_current()
 
+                if provider == 'emby' and detail.get('Type') == 'Episode' and len(ids) > 1:
+                    from .emby_session import checked_episode_version
+                    detail = checked_episode_version(client, detail, versions[index], origin)
+                    entry = origin['item_id'] = detail['Id']
+                    current()
+                    reservation.require_current()
+
                 resume_sec, _, _, _ = _user_state(detail)
                 start_over = True
                 chosen_resume = 0.0

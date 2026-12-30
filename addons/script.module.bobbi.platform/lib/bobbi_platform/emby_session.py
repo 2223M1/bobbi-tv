@@ -45,7 +45,7 @@ from .emby_ws_client import (
     ws_accept_digest,
 )
 from .libraries import ProfileRegistryGate
-from .owned_playback import (emby_source_scope, episode_end, episode_group, episode_spec,
+from .owned_playback import (edition_group, edition_items, emby_source_scope, episode_end, episode_group, episode_spec,
                              next_selection_identity, split_episode)
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
@@ -111,6 +111,7 @@ class _EpisodeOrder:
         self.media, self.server = meta.get('media_source_id'), meta['server_id']
         self.end = spec.get('episode_end')
         self.split = self.media and spec.get('split_source') == self.media
+        self.group = spec.get('edition_group') if meta.get('provider') == 'emby' else None
         self.pages, self.totals = {}, {}
         self.requests = 0
 
@@ -152,6 +153,16 @@ class _EpisodeOrder:
             page, offset = divmod(position, SEASON_LOOKUP_PAGE_SIZE)
             return self._page(parent, page + 1)[offset]
 
+    def _matches_item(self, row):
+        if not self.item or row['Id'] == self.item:
+            return True
+        # Emby may display A in /Shows and B in /Users. A shared episode
+        # number is insufficient: require the original set of exact file pairs.
+        if self.group:
+            items = edition_items(row)
+            return items.get(self.media) == self.item and edition_group(items) == self.group
+        return False
+
     def _locate(self):
         self._page(self.season, 1)
         size = SEASON_LOOKUP_PAGE_SIZE
@@ -167,7 +178,7 @@ class _EpisodeOrder:
                 hi = index - 1
             else:
                 for offset, row in enumerate(rows):
-                    if _episode_key(row) == self.key and (not self.item or row['Id'] == self.item):
+                    if _episode_key(row) == self.key and self._matches_item(row):
                         return (index - 1) * size + offset
                 break
             index = (lo + hi) // 2
@@ -352,8 +363,9 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version):
     if split_episode(detail):
         return NextResolution('needs_selection', selection=selection, detail='multi_part')
     if expected and (manual or len(versions) == 1):
+        items = edition_items(detail) if origin['provider'] == 'emby' else {}
         for version in versions:
-            meta = dict(origin, media_source_id=version['Id'])
+            meta = dict(origin, item_id=items.get(version['Id'], origin['item_id']), media_source_id=version['Id'])
             if next_selection_identity({'_owned_source': meta}) == expected:
                 return version
         return NextResolution('needs_selection', selection=selection, detail='version_changed')
@@ -370,6 +382,24 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version):
     if type(pick) is not int or not 0 <= pick < len(choices):
         return NextResolution('cancelled')
     return choices[pick]
+
+
+def checked_episode_version(client, detail, media, origin, *, refresh=False):
+    """Re-read the selected edition's own item, including its user state."""
+    entry = detail['Id']
+    items = edition_items(detail) if origin['provider'] == 'emby' else {}
+    if origin['provider'] == 'emby' and media.get('ItemId') not in (None, entry) and not items:
+        raise PanError('PAN_FILE_CHANGED')
+    selected = items.get(media['Id'], entry)
+    if selected == entry and not refresh:
+        return detail
+    with client.session.budget(8):
+        client._identity(user_scoped_read=True)
+        current = _episode_detail(client, dict(detail, Id=selected), detail['SeasonId'],
+                                  detail.get('SeriesId'), origin['server_id'])
+    if media not in (current.get('MediaSources') or ()) or items and edition_items(current) != items:
+        raise PanError('PAN_FILE_CHANGED')
+    return current
 
 
 def _server_bookmark(detail, media, opened, meta):
@@ -460,12 +490,9 @@ def resolve_next_episode_result(
             return NextResolution('needs_selection', selection=selection, detail='unsupported_protocol')
         # A person can leave a selector open longer than the request budget.
         # Re-read the item by ID, never by the old list index.
-        if open_session and len(detail['MediaSources']) > 1 and not expected:
-            with client.session.budget(8):
-                client._identity(user_scoped_read=True)
-                detail = _episode_detail(client, target, parent, order.series, order.server)
-            if media not in (detail.get('MediaSources') or ()):
-                return NextResolution('needs_selection', selection=selection, detail='version_changed')
+        if open_session and len(detail['MediaSources']) > 1:
+            detail = checked_episode_version(client, detail, media, origin, refresh=not expected)
+            origin['item_id'] = detail['Id']
         next_spec = episode_spec(root_path, detail, media)
         if not next_spec:
             raise PanError('PAN_FILE_CHANGED')

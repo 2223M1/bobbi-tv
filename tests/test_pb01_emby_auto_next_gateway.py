@@ -302,6 +302,31 @@ def test_explicit_steps_return_to_the_exact_bookmark_and_propagate_expired_login
     assert len(env.srv.media_requests) == before
 
 
+def test_emby_directory_and_episode_return_bind_the_same_alternate_item(plugin, emby_env):
+    env = emby_env
+    main = env.srv.items['ua', 'ep3']
+    first = main['MediaSources'][0]
+    first['ItemId'] = 'ep3'
+    main['MediaSources'].append(dict(first, ItemId='other', Id='alt', Name='Alt', Path='/tv/alt.mkv'))
+    alternate = dict(deepcopy(main), Id='other')
+    alternate['UserData']['PlaybackPositionTicks'] = 42 * TICKS_PER_SECOND
+    env.srv.items['ua', 'other'] = alternate
+    env.picks[:] = [1]
+    _, _, current = _start_manual_ep3(plugin, env)
+    meta = current['_owned_source']
+    assert meta['item_id'] == 'other' and meta['media_source_id'] == 'alt'
+    assert int(meta['initial_ticks']) == 42 * TICKS_PER_SECOND
+    assert current['_resume_offset_seconds'] == 0  # Never apply UserData across cuts.
+    following = resolve_owned_next_result(dict(current, _continuation_direction=1),
+        current['_owned_next'], lambda: False).candidate
+    identity = next_selection_identity(current)
+    back = resolve_owned_next_result(dict(following, _continuation_direction=-1,
+        _continuation_owned_identity=identity, _continuation_owned_return=True),
+        following['_owned_next'], lambda: False, pick_version=lambda _: pytest.fail('known edition'))
+    assert next_selection_identity(back.candidate) == identity
+    assert back.candidate['_owned_source']['play_session_id'] == 'ps-ua-other-alt'
+
+
 # ---------------------------------------------------------------------------
 # 4. Browse A->B isolation vs source deletion, credential rotation, service close
 # ---------------------------------------------------------------------------

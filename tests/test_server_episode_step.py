@@ -378,3 +378,62 @@ def test_weak_file_return_requires_a_single_verified_server_bookmark(series, dir
     assert result.outcome == 'candidate'
     assert result.candidate['_resume_offset_seconds'] == (44.75 if case == 'known' else 0)
     assert result.candidate['_bobbi_start_over'] == (case != 'known')
+
+
+def emby_editions(series):
+    """Emby 4.10 can pick A for StartItemId and B for the ordered season."""
+    a = episode(2, 2, 'mA', 'mB')
+    a['Id'] = 'A'
+    for source, entry in zip(a['MediaSources'], ('A', 'B')):
+        source.update(ItemId=entry, Name='same')
+    b = dict(deepcopy(a), Id='B')
+    series.rows[2][1] = b
+    original = series.client._item
+    series.client._item = lambda entry: deepcopy(a) if entry == 'A' else original(entry)
+
+    def tail(show, season, start, size):
+        if start == 'B':
+            return [], 0
+        rows = [series.rows[2][0], dict(a, MediaSources=[]), series.rows[2][2]]
+        start = next(i for i, row in enumerate(rows) if row['Id'] == start)
+        return deepcopy(rows[start:]), len(rows) - start
+
+    series.client.season_episodes_from = tail
+    return a, b
+
+
+@pytest.mark.parametrize('direction,pick,entry', [(1, 1, 'B'), (-1, 0, 'A')])
+def test_emby_alias_keeps_the_same_file_across_both_directions(series, direction, pick, entry):
+    emby_editions(series)
+    data = series.current(2, 2 - direction)
+    data['_owned_next']['episode_end'] = 2 - direction
+    selected = series.resolve(data, direction, pick=lambda _: pick).candidate
+    assert selected['_owned_source']['item_id'] == series.opened[-1]['item_id'] == entry
+    assert selected['_owned_source']['media_source_id'] == series.opened[-1]['media_source_id'] == 'm' + entry
+    expected = owned_playback.next_selection_identity(selected)
+    for step in (-1, 1):
+        other = series.resolve(selected, step).candidate
+        assert other['tv_data']['episode'] == 2 + step
+        other.update(_continuation_owned_identity=expected, _continuation_owned_return=True)
+        restored = series.resolve(other, -step, pick=lambda _: pytest.fail('unnecessary version prompt'))
+        assert owned_playback.next_selection_identity(restored.candidate) == expected
+        assert series.opened[-1]['item_id'] == entry
+
+
+@pytest.mark.parametrize('issue', ['wrong_series', 'changed_media', 'other_group', 'missing_pair', 'duplicate_pair'])
+def test_emby_alias_must_be_a_confirmed_unique_pair(series, issue):
+    a, b = emby_editions(series)
+    data = series.current(2, 1)
+    data['_owned_next']['episode_end'] = 1
+    if issue == 'wrong_series':
+        b['SeriesId'] = 'other'
+    elif issue == 'changed_media':
+        b['MediaSources'][1]['Size'] = 99
+    elif issue == 'other_group':
+        b['MediaSources'][0]['ItemId'] = 'unrelated'
+    elif issue == 'missing_pair':
+        a['MediaSources'][0].pop('ItemId')
+    else:
+        a['MediaSources'][0]['ItemId'] = 'B'
+    assert series.resolve(data, pick=lambda _: 1).outcome != 'candidate'
+    assert not series.opened
