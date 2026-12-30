@@ -78,10 +78,19 @@ def episode(tracks, product, replay, ready, monkeypatch):
 
     def play(data, *, successor=False):
         if successor:
-            p.actor.open_next(data)
+            assert p.actor.open_next(data) == 'submitted'
             p.state.url, p.state.item = p.state.opened[-1]
             p.state.playing = True
+            row = p.actor.session.current
+            saved = len(p.state.saved)
+            p.state.position = 72.  # New item, old decoder clock.
             p.actor.tick()
+            assert row.state == 'submitted' and not row.clock.has_progress
+            assert len(p.state.saved) == saved and not p.changes()
+            p.state.position = 1.25
+            p.actor.player.onAVStarted()
+            p.actor.tick()
+            assert row.state == 'playing' and row.clock.av_started and row.clock.position == 1.25
         else:
             p.actor.session.select(data['request_id'], product.account)
             handoff(product, data)
