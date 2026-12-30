@@ -2550,3 +2550,87 @@ msgstr ""
 msgctxt "#31944"
 msgid "Audio output and passthrough"
 msgstr ""
+
+msgctxt "#31920"
+msgid "Paste a link or share code"
+msgstr ""
+
+msgctxt "#31921"
+msgid "Phone remote · Yatse / iOS"
+msgstr ""
+
+msgctxt "#31922"
+msgid "Home layout"
+msgstr ""
+
+msgctxt "#31923"
+msgid "Edit home sections"
+msgstr ""
+
+msgctxt "#31924"
+msgid "Switch back to the previous Kodi skin"
+msgstr ""
+
+msgctxt "#31925"
+msgid "Cinema navigation sounds"
+msgstr ""
+
+msgctxt "#31926"
+msgid "Interface sound volume"
+msgstr ""
+
+msgctxt "#31927"
+msgid "Video plugins"
+msgstr ""
+
+msgctxt "#31928"
+msgid "Device health check"
+msgstr ""
+
+msgctxt "#31929"
+msgid "USB, remotes & profile backup"
+msgstr ""
+
+msgctxt "#31930"
+msgid "Remove Bobbi TV and launcher"
+msgstr ""
+
+msgctxt "#31931"
+msgid "Open a plugin or pin it to Home from its context menu"
+msgstr ""
+
+msgctxt "#31932"
+msgid "Pinned video plugins"
+msgstr ""
+
+msgctxt "#31933"
+msgid "My sections"
+msgstr ""
+
+msgctxt "#31934"
+msgid "Loading this source…"
+msgstr ""
+
+msgctxt "#31935"
+msgid "No items available from this source."
+msgstr ""
+
+msgctxt "#31936"
+msgid "Enable this video add-on to see its contents."
+msgstr ""
+
+msgctxt "#31937"
+msgid "Submenus"
+msgstr ""
+
+msgctxt "#31938"
+msgid "No weather service configured"
+msgstr ""
+
+msgctxt "#31939"
+msgid "Choose a weather provider and a location to see the forecast."
+msgstr ""
+
+msgctxt "#31940"
+msgid "Set up weather"
+msgstr ""

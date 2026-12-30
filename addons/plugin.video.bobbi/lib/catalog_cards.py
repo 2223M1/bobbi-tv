@@ -84,8 +84,8 @@ def wall_row(display, make_item):
     kind, identifier = display['kind'], display['id']
     item = make_item(label=display['query'], offscreen=True)
     if display['search'] and hasattr(item, 'addContextMenuItems'):
-        import xbmcaddon
-        label = xbmcaddon.Addon('plugin.video.bobbi').getLocalizedString(91879)
+        from bobbi_platform.i18n import tr
+        label = tr(91879, addon_id='plugin.video.bobbi')
         entries = search_menu(display['search'], label)
         if entries:
             item.addContextMenuItems(entries)

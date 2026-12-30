@@ -19,6 +19,8 @@ class CustomProgressDialog(xbmcgui.WindowXMLDialog):
         self.close()
 
     def onInit(self):
+        from bobbi_platform.i18n import set_window_labels
+        set_window_labels(self, 'plugin.video.bobbi', (90800, 90808))
         self.getControl(12001).setLabel(self.title)
         self.getControl(12002).setLabel(self.message)
         self.getControl(12004).setPercent(self.progress)

@@ -53,10 +53,10 @@ def native(monkeypatch, visit, tmp_path):
         return result
     monkeypatch.setattr(kodi, 'rpc', rpc)
     def addon(name=None):
-        if name:
+        if name and name != ADDON:
             assert name == 'plugin.video.bobbi'
             return SimpleNamespace(getSettingBool=lambda key: key == 'stremio_opensubtitles_enabled')
-        return SimpleNamespace(getSetting=lambda key: state.key, getLocalizedString=str)
+        return SimpleNamespace(getSetting=lambda key: state.key, getLocalizedString=lambda _: '')
 
     def add(handle, path, item, folder):
         assert handle == 19 and folder is False
@@ -368,7 +368,7 @@ def test_kodi_auto_first_cannot_silently_spend_a_personal_quota(native, visit):
     query = native.search()
     assert not native.invoke(query)
     assert len(native.requests) == 1 and not native.claims and not native.results
-    assert visit.dialogs.messages == [('32027', '32030')]
+    assert visit.dialogs.messages == [('找中文字幕', '使用个人 OpenSubtitles 下载额度获取这份字幕吗？')]
 
 
 def test_new_track_during_a_quota_confirmation_cancels_the_post(native, visit):

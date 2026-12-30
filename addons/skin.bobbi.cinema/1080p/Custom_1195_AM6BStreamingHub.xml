@@ -679,8 +679,8 @@
             <onclick>RunScript(script.globalsearch)</onclick>
           </item>
           <item id="2">
-            <label>$ADDON[plugin.video.bobbi 91880]</label>
-            <label2>$ADDON[plugin.video.bobbi 91881]</label2>
+            <label>$LOCALIZE[31927]</label>
+            <label2>$LOCALIZE[31931]</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons",return)</onclick>
           </item>
           <item id="3">

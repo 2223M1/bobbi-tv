@@ -74,6 +74,8 @@ def _choose(dialog, initial):
         choice = None
 
         def onInit(self):
+            from .i18n import set_window_labels
+            set_window_labels(self, _SETUP, range(32099, 32103))
             self.render()
             self.setFocusId(6101)
 

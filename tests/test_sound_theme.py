@@ -666,7 +666,7 @@ def test_resource_and_settings_entry_use_the_packaged_actions_and_localized_copy
     row, = (r for r in settings.findall(".//control[@id='9010']/content/item")
             if r.findtext('onclick') == 'RunScript(script.bobbi.setup,ui_sound_theme)')
     assert 'language_display' in row.findtext('visible')
-    assert row.findtext('label') == '$ADDON[script.bobbi.setup 32117]'
+    assert row.findtext('label') == '$LOCALIZE[31925]'
     for lang in ('en_gb', 'zh_cn'):
         po = (root / f'script.bobbi.setup/resources/language/resource.language.{lang}/strings.po').read_text('utf8')
         for code in (*range(32117, 32126), 32128):

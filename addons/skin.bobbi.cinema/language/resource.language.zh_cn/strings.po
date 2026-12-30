@@ -2551,3 +2551,87 @@ msgstr "匹配影片刷新率"
 msgctxt "#31944"
 msgid "Audio output and passthrough"
 msgstr "音频输出与直通"
+
+msgctxt "#31920"
+msgid "Paste a link or share code"
+msgstr "粘贴地址或分享码"
+
+msgctxt "#31921"
+msgid "Phone remote · Yatse / iOS"
+msgstr "手机遥控 · Yatse / iOS"
+
+msgctxt "#31922"
+msgid "Home layout"
+msgstr "首页布局"
+
+msgctxt "#31923"
+msgid "Edit home sections"
+msgstr "编辑主页分区"
+
+msgctxt "#31924"
+msgid "Switch back to the previous Kodi skin"
+msgstr "切换回原来的 Kodi 皮肤"
+
+msgctxt "#31925"
+msgid "Cinema navigation sounds"
+msgstr "影院导航音效"
+
+msgctxt "#31926"
+msgid "Interface sound volume"
+msgstr "界面音效音量"
+
+msgctxt "#31927"
+msgid "Video plugins"
+msgstr "视频插件"
+
+msgctxt "#31928"
+msgid "Device health check"
+msgstr "一键设备体检"
+
+msgctxt "#31929"
+msgid "USB, remotes & profile backup"
+msgstr "USB、遥控器与档案备份"
+
+msgctxt "#31930"
+msgid "Remove Bobbi TV and launcher"
+msgstr "卸载波比影院与安装入口"
+
+msgctxt "#31931"
+msgid "Open a plugin or pin it to Home from its context menu"
+msgstr "打开已启用的插件；长按可固定到主页"
+
+msgctxt "#31932"
+msgid "Pinned video plugins"
+msgstr "已固定的视频插件"
+
+msgctxt "#31933"
+msgid "My sections"
+msgstr "我的分区"
+
+msgctxt "#31934"
+msgid "Loading this source…"
+msgstr "正在加载这个来源…"
+
+msgctxt "#31935"
+msgid "No items available from this source."
+msgstr "这个来源暂时没有可显示的内容。"
+
+msgctxt "#31936"
+msgid "Enable this video add-on to see its contents."
+msgstr "启用这个视频插件后，即可查看内容。"
+
+msgctxt "#31937"
+msgid "Submenus"
+msgstr "子菜单"
+
+msgctxt "#31938"
+msgid "No weather service configured"
+msgstr "尚未配置天气服务"
+
+msgctxt "#31939"
+msgid "Choose a weather provider and a location to see the forecast."
+msgstr "选择天气提供方和地点后，即可查看预报。"
+
+msgctxt "#31940"
+msgid "Set up weather"
+msgstr "配置天气服务"

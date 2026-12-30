@@ -103,6 +103,9 @@ def context(monkeypatch, tmp_path):
             if state.close_error is not None:
                 raise state.close_error
 
+        def setProperty(self, name, value):
+            assert name == 'bobbi.label.32116' and value
+
         def getControl(self, control_id): return Control()
         def setFocusId(self, control_id): assert control_id == 9001
 

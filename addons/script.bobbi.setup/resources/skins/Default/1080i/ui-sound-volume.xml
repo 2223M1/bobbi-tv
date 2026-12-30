@@ -12,11 +12,11 @@
       <control type="image"><width>960</width><height>442</height><texture border="46">special://skin/media/bobbi/glass/modal-glass-rim.png</texture></control>
       <control type="label">
         <left>48</left><top>36</top><width>864</width><height>54</height><font>Head34</font><align>center</align><aligny>center</aligny>
-        <label>$ADDON[script.bobbi.setup 32099]</label><textcolor>FFF5F5F7</textcolor>
+        <label>$INFO[Window.Property(bobbi.label.32099)]</label><textcolor>FFF5F5F7</textcolor>
       </control>
       <control type="label">
         <left>48</left><top>94</top><width>864</width><height>38</height><font>Body26</font><align>center</align><aligny>center</aligny>
-        <label>$ADDON[script.bobbi.setup 32101]</label><textcolor>ECEBEBF5</textcolor>
+        <label>$INFO[Window.Property(bobbi.label.32101)]</label><textcolor>ECEBEBF5</textcolor>
       </control>
       <control type="button" id="6101">
         <left>76</left><top>160</top><width>808</width><height>66</height><font>Head30</font>
@@ -41,7 +41,7 @@
         <midtexture colordiffuse="FFFFFFFF" border="4">special://skin/media/bobbi/glass/progress-track.png</midtexture>
       </control>
       <control type="button" id="6102">
-        <left>76</left><top>276</top><width>808</width><height>66</height><label>$ADDON[script.bobbi.setup 32100]</label><font>Button24</font>
+        <left>76</left><top>276</top><width>808</width><height>66</height><label>$INFO[Window.Property(bobbi.label.32100)]</label><font>Button24</font>
         <align>center</align><aligny>center</aligny><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
         <texturefocus border="33">special://skin/media/bobbi/glass/capsule-66.png</texturefocus>
         <texturenofocus colordiffuse="24FFFFFF" border="33">special://skin/media/bobbi/glass/capsule-66.png</texturenofocus>
@@ -49,7 +49,7 @@
       </control>
       <control type="label">
         <left>48</left><top>364</top><width>864</width><height>42</height><font>CardSub22</font><align>center</align><aligny>center</aligny>
-        <label>$ADDON[script.bobbi.setup 32102]</label><textcolor>D9EBEBF5</textcolor>
+        <label>$INFO[Window.Property(bobbi.label.32102)]</label><textcolor>D9EBEBF5</textcolor>
       </control>
     </control>
   </controls>

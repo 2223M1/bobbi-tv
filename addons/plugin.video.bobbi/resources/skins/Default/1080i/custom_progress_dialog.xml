@@ -66,7 +66,7 @@
         <top>272</top><left>0</left><width>904</width><height>66</height>
         <control type="button" id="12003">
           <left>172</left><width>260</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90800]</label>
+          <label>$INFO[Window.Property(bobbi.label.90800)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
@@ -75,7 +75,7 @@
         </control>
         <control type="button" id="12005">
           <left>472</left><width>260</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90808]</label>
+          <label>$INFO[Window.Property(bobbi.label.90808)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>

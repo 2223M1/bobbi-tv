@@ -73,7 +73,7 @@ def _search(session, query, store, deadline, guard):
     if cached:
         selector['resident'] = True
         selectors = [selector]
-        labels = [session.addon.getLocalizedString(32031)]
+        labels = [session.text(32031)]
     else:
         context = capture(rpc, session.visit)
         if query:
@@ -111,7 +111,7 @@ def _personal_download_allowed(session):
             return True
     except (ValueError, RuntimeError, OSError):
         pass
-    return xbmcgui.Dialog().yesno(session.addon.getLocalizedString(32027), session.addon.getLocalizedString(32030))
+    return xbmcgui.Dialog().yesno(session.text(32027), session.text(32030))
 
 
 def _download(session, token, store, deadline, guard):

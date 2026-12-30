@@ -657,7 +657,7 @@
       <include content="HomeSpaceNatural" condition="$EXP[BobbiSpaceDefaultOrder]" />
       <include content="HomeSpaceOrdered" condition="!$EXP[BobbiSpaceDefaultOrder]" />
       <item>
-        <label>$ADDON[plugin.video.bobbi 91882]</label>
+        <label>$LOCALIZE[31932]</label>
         <icon>bobbi/glass/icons/bookmark.png</icon>
         <property name="section">none</property>
         <property name="disc">focus</property>
@@ -665,7 +665,7 @@
         <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&amp;pins=1",return)</onclick>
       </item>
       <item>
-        <label>$ADDON[plugin.video.bobbi 91895]</label>
+        <label>$LOCALIZE[31933]</label>
         <icon>bobbi/glass/icons/stack.png</icon>
         <property name="section">custom</property>
         <property name="disc">focus</property>

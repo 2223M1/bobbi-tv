@@ -16,6 +16,10 @@ class SearchSession:
         self.addon = xbmcaddon.Addon()
         self.player = xbmc.Player()
 
+    def text(self, code):
+        from bobbi_platform.i18n import tr
+        return tr(code, addon_id='script.bobbi.opensubtitles')
+
     def capture(self, expected=None):
         from bobbi_core.runtime_paths import ProfilePath
         from bobbi_platform.runtime import bind_call
@@ -69,8 +73,7 @@ def main():
             return
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         if not session.monitor.abortRequested() and session.binding.is_current():
-            xbmcgui.Dialog().notification(session.addon.getLocalizedString(32027),
-                                          session.addon.getLocalizedString(32009), time=5500, sound=False)
+            xbmcgui.Dialog().notification(session.text(32027), session.text(32009), time=5500, sound=False)
         return
     return run(rpc, xbmcgui.Dialog(), xbmcgui.DialogProgress, session.monitor,
                session.provider, session.profile, root=session.root, visit=session.visit, current=session.current)

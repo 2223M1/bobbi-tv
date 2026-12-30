@@ -59,7 +59,11 @@ sh ui/liquid_glass/test_resume.sh "$(mktemp -d)/glass"
 
 ## 皮肤与栏目生成
 
+首次安装时，Kodi 可能尚未载入内附插件的翻译。皮肤中的共享按钮用自身的语言表。
+修改主插件或设置插件的中英文菜单后，运行 `python -B tools/sync_skin_labels.py` 同步对应条目。
+
 ```powershell
+python -B tools/sync_skin_labels.py --check
 python -B tools/generate_home_rails.py
 python -B tools/generate_home_rails.py --check
 python -B tools/generate_source_rows.py --check

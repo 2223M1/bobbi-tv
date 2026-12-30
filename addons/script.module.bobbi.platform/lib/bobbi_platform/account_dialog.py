@@ -151,6 +151,8 @@ def create(image, title=None, instruction=None):
 
     class AccountQR(xbmcgui.WindowXMLDialog):
         def onInit(self):
+            from .i18n import set_window_labels
+            set_window_labels(self, 'script.module.bobbi.platform', (32116,))
             cinema = xbmc.getSkinDir() == 'skin.bobbi.cinema'
             self.getControl(100).setLabel(resolved_title, font='Head40' if cinema else 'font24')
             self.getControl(102).setLabel(resolved_instruction, font='Head34' if cinema else 'font24')

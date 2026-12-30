@@ -186,7 +186,7 @@ def test_ui_sound_actions_require_decodable_non_silent_resources(tmp_path):
 def test_sound_choices_cannot_run_from_window_entry_focus_or_preset_arguments(xml_tree):
     ET.SubElement(xml_tree('Home.xml'), 'onload').text = 'RunScript(script.bobbi.setup, ui_sound_theme)'
     settings = xml_tree('Settings.xml')
-    volume = settings.find(".//control[@id='9010']/content/item[label='$ADDON[script.bobbi.setup 32099]']")
+    volume = settings.find(".//control[@id='9010']/content/item[label='$LOCALIZE[31926]']")
     ET.SubElement(volume, 'onfocus').text = volume.findtext('onclick')
     volume.find('onclick').text = 'RunScript(script.bobbi.setup,ui_sound_volume,100)'
     errors = snapshot.validate_sound_choices()
@@ -295,6 +295,9 @@ def test_png_visual_artwork_manifest_matches_and_excludes_non_artwork():
     ('addons/skin.bobbi.cinema/1080p/DialogButtonMenu.xml',
      '<ondown>9011</ondown>', '<ondown>999999</ondown>',
      'validate_focus_graph', 'dead focus target'),
+    ('addons/skin.bobbi.cinema/1080p/Home.xml',
+     '$LOCALIZE[31560]', '$ADDON[plugin.video.bobbi 91880]',
+     'validate_bilingual_localization', 'Bobbi labels'),
     ('addons/skin.bobbi.cinema/1080p/Home.xml',
      '$LOCALIZE[31560]', '$LOCALIZE[31999]',
      'validate_bilingual_localization', '31999'),

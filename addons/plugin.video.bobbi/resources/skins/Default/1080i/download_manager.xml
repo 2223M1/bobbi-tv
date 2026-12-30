@@ -45,7 +45,7 @@
       <control type="label">
         <top>0</top><width>1100</width><height>66</height>
         <font>Head34</font><textcolor>FFF5F5F7</textcolor><aligny>center</aligny>
-        <label>$ADDON[plugin.video.bobbi 90792]</label>
+        <label>$INFO[Window.Property(bobbi.label.90792)]</label>
       </control>
       <control type="button" id="14008">
         <left>1134</left><top>0</top><width>66</width><height>66</height>
@@ -68,7 +68,7 @@
         <top>280</top><width>1200</width><height>50</height>
         <align>center</align><font>Head30</font><textcolor>E6EBEBF5</textcolor>
         <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
-        <label>$ADDON[plugin.video.bobbi 90793]</label>
+        <label>$INFO[Window.Property(bobbi.label.90793)]</label>
         <visible>String.IsEqual(Window.Property(downloads_empty),true)</visible>
       </control>
       <control type="list" id="14001">
@@ -129,24 +129,24 @@
         <control type="label">
           <left>28</left><top>18</top><width>560</width><height>32</height>
           <font>Card26</font><textcolor>FFF5F5F7</textcolor>
-          <label>$ADDON[plugin.video.bobbi 90794]: $INFO[Window.Property(selected_progress)]%</label>
+          <label>$INFO[Window.Property(bobbi.label.90794)]: $INFO[Window.Property(selected_progress)]%</label>
         </control>
         <control type="label">
           <left>612</left><top>18</top><width>560</width><height>32</height>
           <font>Card26</font><textcolor>FFF5F5F7</textcolor>
-          <label>$ADDON[plugin.video.bobbi 90795]: $INFO[Window.Property(selected_speed)]</label>
+          <label>$INFO[Window.Property(bobbi.label.90795)]: $INFO[Window.Property(selected_speed)]</label>
         </control>
         <control type="label">
           <left>28</left><top>62</top><width>560</width><height>32</height>
           <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
           <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
-          <label>$ADDON[plugin.video.bobbi 90796]: $INFO[Window.Property(selected_eta)]</label>
+          <label>$INFO[Window.Property(bobbi.label.90796)]: $INFO[Window.Property(selected_eta)]</label>
         </control>
         <control type="label">
           <left>612</left><top>62</top><width>560</width><height>32</height>
           <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
           <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
-          <label>$ADDON[plugin.video.bobbi 90797]: $INFO[Window.Property(selected_size)]</label>
+          <label>$INFO[Window.Property(bobbi.label.90797)]: $INFO[Window.Property(selected_size)]</label>
         </control>
       </control>
       <control type="group">
@@ -154,7 +154,7 @@
         <visible>!String.IsEqual(Window.Property(downloads_empty),true)</visible>
         <control type="button" id="14003">
           <left>0</left><width>224</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90798]</label>
+          <label>$INFO[Window.Property(bobbi.label.90798)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
@@ -163,7 +163,7 @@
         </control>
         <control type="button" id="14004">
           <left>240</left><width>224</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90799]</label>
+          <label>$INFO[Window.Property(bobbi.label.90799)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
@@ -172,7 +172,7 @@
         </control>
         <control type="button" id="14005">
           <left>480</left><width>224</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90800]</label>
+          <label>$INFO[Window.Property(bobbi.label.90800)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
@@ -181,7 +181,7 @@
         </control>
         <control type="button" id="14006">
           <left>720</left><width>224</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90801]</label>
+          <label>$INFO[Window.Property(bobbi.label.90801)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>
@@ -190,7 +190,7 @@
         </control>
         <control type="button" id="14007">
           <left>960</left><width>240</width><height>66</height>
-          <label>$ADDON[plugin.video.bobbi 90802]</label>
+          <label>$INFO[Window.Property(bobbi.label.90802)]</label>
           <align>center</align><aligny>center</aligny>
           <font>Button24</font><textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
           <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">special://home/addons/skin.bobbi.cinema/media/bobbi/glass/capsule-66.png</texturefocus>

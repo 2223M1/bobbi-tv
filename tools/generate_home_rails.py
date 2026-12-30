@@ -1010,7 +1010,7 @@ def render_nav(spec, *, root=ROOT):
 
     # Additional user-owned destinations share the approved nav layout; a fresh profile adds no item.
     pin = ET.SubElement(content, 'item')
-    ET.SubElement(pin, 'label').text = '$ADDON[plugin.video.bobbi 91882]'
+    ET.SubElement(pin, 'label').text = '$LOCALIZE[31932]'
     ET.SubElement(pin, 'icon').text = 'bobbi/glass/icons/bookmark.png'
     ET.SubElement(pin, 'property', name='section').text = 'none'
     ET.SubElement(pin, 'property', name='disc').text = 'focus'
@@ -1018,7 +1018,7 @@ def render_nav(spec, *, root=ROOT):
     ET.SubElement(pin, 'onclick').text = 'ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons&pins=1",return)'
 
     section = ET.SubElement(content, 'item')
-    ET.SubElement(section, 'label').text = '$ADDON[plugin.video.bobbi 91895]'
+    ET.SubElement(section, 'label').text = '$LOCALIZE[31933]'
     ET.SubElement(section, 'icon').text = 'bobbi/glass/icons/stack.png'
     ET.SubElement(section, 'property', name='section').text = 'custom'
     ET.SubElement(section, 'property', name='disc').text = 'focus'

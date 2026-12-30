@@ -27,6 +27,9 @@ def test_delayed_oninit_keeps_latest_qr_and_status(monkeypatch, early_controls):
         def __init__(self, *args):
             self.ready = early_controls
             self.controls = {key: Control() for key in (100, 101, 102, 103, 9001)}
+        def setProperty(self, name, value):
+            assert name == 'bobbi.label.32116' and value
+
         def getControl(self, key):
             if not self.ready: raise RuntimeError('not initialized')
             return self.controls[key]

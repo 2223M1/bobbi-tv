@@ -68,13 +68,13 @@
           <control type="label"><left>1590</left><top>573</top><width>254</width><height>58</height><label>$INFO[Container($PARAM[strip]).ListItem.Rating]</label><font>Card26</font><align>right</align><textcolor>text2</textcolor></control>
         </control>
         <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
-          <label>$ADDON[plugin.video.bobbi 91925]</label><visible>Container($PARAM[strip]).IsUpdating | Container($PARAM[wall]).IsUpdating</visible>
+          <label>$LOCALIZE[31934]</label><visible>Container($PARAM[strip]).IsUpdating | Container($PARAM[wall]).IsUpdating</visible>
         </control>
         <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
-          <label>$ADDON[plugin.video.bobbi 91926]</label><visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + !Container($PARAM[strip]).IsUpdating + !Container($PARAM[wall]).IsUpdating + !Integer.IsGreater(Container($PARAM[strip]).NumItems,0) + !Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</visible>
+          <label>$LOCALIZE[31935]</label><visible>String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable)) + !Container($PARAM[strip]).IsUpdating + !Container($PARAM[wall]).IsUpdating + !Integer.IsGreater(Container($PARAM[strip]).NumItems,0) + !Integer.IsGreater(Container($PARAM[wall]).NumItems,0)</visible>
         </control>
         <control type="label"><left>420</left><top>444</top><width>1380</width><height>60</height><font>Card26</font><textcolor>text2</textcolor>
-          <label>$ADDON[plugin.video.bobbi 91956]</label><visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable))</visible>
+          <label>$LOCALIZE[31936]</label><visible>!String.IsEmpty(Window(Home).Property(Bobbi.CustomSlot$PARAM[n].Unavailable))</visible>
         </control>
       </control>
     </definition>

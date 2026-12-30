@@ -890,9 +890,9 @@ def validate_sound_choices(root: Path = ROOT) -> list[str]:
                              r'^msgctxt\s+"#(321\d\d)"\s+msgid\s+"([^"]*)"\s+msgstr\s+"([^"]*)"', raw, re.M)}
     theme_ids = set(range(32117, 32126))
     theme = handler.is_file() or bool(choices['ui_sound_theme']) or any(theme_ids.intersection(v) for v in locales.values())
-    actions = {'ui_sound_volume': 32099}
+    actions = {'ui_sound_volume': 31926}
     if theme:
-        actions['ui_sound_theme'] = 32117
+        actions['ui_sound_theme'] = 31925
         if not handler.is_file():
             errors.append('Missing sound theme handler for the interactive choice')
         for lang, labels in locales.items():
@@ -902,7 +902,7 @@ def validate_sound_choices(root: Path = ROOT) -> list[str]:
 
     for name, code in actions.items():
         items = choices[name]
-        if (len(items) != 1 or items[0].findtext('label') != f'$ADDON[script.bobbi.setup {code}]'
+        if (len(items) != 1 or items[0].findtext('label') != f'$LOCALIZE[{code}]'
                 or items[0].findtext('visible') != 'String.IsEqual(Container(9000).ListItem.Property(cat),language_display)'):
             errors.append(f'Settings.xml: expected one labelled and reachable {name} option')
     panel = _parse_xml(setup / 'skins/Default/1080i/ui-sound-volume.xml')
@@ -1009,6 +1009,9 @@ def validate_bilingual_localization(root: Path = ROOT) -> list[str]:
             errors.append(f'CJK characters leaked into en_gb strings.po IDs: {cjk_leaks[:10]}')
         for xml_path in sorted((skin / '1080p').glob('*.xml')):
             raw = xml_path.read_text(encoding='utf-8')
+            # A local bundle scan does not populate Kodi's add-on string cache.
+            if re.search(r'\$ADDON\[[^\s\]]*\.bobbi(?:\.|\s)', raw):
+                errors.append(f'{xml_path.name}: use a skin $LOCALIZE key for Bobbi labels')
             for sid in re.findall(r'\$LOCALIZE\[(3[12]\d{3})\b', raw):
                 cid = int(sid)
                 if cid not in zh_keys or cid not in en_keys:

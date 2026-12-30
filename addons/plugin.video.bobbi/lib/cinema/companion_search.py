@@ -10,8 +10,8 @@ BASE = 'plugin://plugin.video.bobbi/?'
 
 
 def _text(key):
-    import xbmcaddon
-    return xbmcaddon.Addon('plugin.video.bobbi').getLocalizedString(key)
+    from bobbi_platform.i18n import tr
+    return tr(key, addon_id='plugin.video.bobbi')
 
 
 def _rpc(method, params):

@@ -38,6 +38,8 @@ class DownloadManagerWindow(BaseWindow):
         self._last_registry_checksum = ""
 
     def onInit(self):
+        from bobbi_platform.i18n import set_window_labels
+        set_window_labels(self, 'plugin.video.bobbi', range(90792, 90803))
         self.setProperty("instant_close", "false")
         self._sync_from_disk()
         self._rebuild_list()

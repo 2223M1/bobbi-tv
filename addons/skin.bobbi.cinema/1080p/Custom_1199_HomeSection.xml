@@ -24,11 +24,11 @@
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="6" /><param name="nav" value="9146" /><param name="strip" value="9306" /><param name="wall" value="9406" /></include>
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="7" /><param name="nav" value="9147" /><param name="strip" value="9307" /><param name="wall" value="9407" /></include>
       <include file="Includes_CustomSection.xml" content="CustomSlotNav"><param name="n" value="8" /><param name="nav" value="9148" /><param name="strip" value="9308" /><param name="wall" value="9408" /></include>
-      <control type="button" id="9150"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$ADDON[plugin.video.bobbi 91927]</label>
+      <control type="button" id="9150"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$LOCALIZE[31937]</label>
         <visible>String.IsEqual(Window(Home).Property(Bobbi.CustomChildren),1)</visible>
         <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_open_section&amp;parent=$INFO[Window(Home).Property(Bobbi.CustomSection)])</onclick>
       </control>
-      <control type="button" id="9151"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$ADDON[plugin.video.bobbi 91928]</label>
+      <control type="button" id="9151"><include file="Includes_CustomSection.xml" content="CustomNavStyle" /><label>$LOCALIZE[31923]</label>
         <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections&amp;section=$INFO[Window(Home).Property(Bobbi.CustomSection)])</onclick>
       </control>
     </control>

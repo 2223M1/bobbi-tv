@@ -140,7 +140,7 @@ def test_settings_row_and_modal_are_localized_and_reachable_with_arrows():
     row, = (r for r in settings.findall(".//control[@id='9010']/content/item")
             if r.findtext('onclick') == 'RunScript(script.bobbi.setup,ui_sound_volume)')
     assert 'language_display' in row.findtext('visible')
-    assert row.findtext('label') == '$ADDON[script.bobbi.setup 32099]'
+    assert row.findtext('label') == '$LOCALIZE[31926]'
     assert 'Bobbi.UISoundVolume' in row.findtext("property[@name='Bobbi.Value']")
     setup = ADDONS / 'script.bobbi.setup/resources'
     panel = ET.parse(setup / 'skins/Default/1080i/ui-sound-volume.xml')
@@ -162,11 +162,14 @@ def test_cinema_progress_reveals_the_full_track_without_a_minimum_width(kodi, mo
     assert progress.findtext('reveal') == 'true'
     assert not progress.findtext('lefttexture') and not progress.findtext('righttexture')
     assert progress.findtext('texturebg') == progress.findtext('midtexture')
-    draw = {}
+    draw, labels = {}, {}
 
     class Panel:
         def __init__(self, *args):
             assert args == ('ui-sound-volume.xml', str(setup), 'Default', '1080i')
+
+        def setProperty(self, name, value):
+            labels[name] = value
 
         def getControl(self, control):
             if control == 6101:
@@ -191,5 +194,7 @@ def test_cinema_progress_reveals_the_full_track_without_a_minimum_width(kodi, mo
                         lambda _: SimpleNamespace(getAddonInfo=lambda _: str(setup)), raising=False)
     kodi.settings[GAIN] = level
     sounds.show_volume(kodi.dialog)
+    assert set(labels) == {f'bobbi.label.{code}' for code in range(32099, 32103)}
+    assert all(labels.values()) and labels['bobbi.label.32100'] == '静音'
     assert draw == dict(label=f'{level}%', span=pytest.approx(span))
     assert kodi.writes == []

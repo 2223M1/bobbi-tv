@@ -572,14 +572,14 @@
       <control type="image"><width>1920</width><height>1080</height><texture>bobbi/glass/settings-bg.png</texture></control>
       <include content="StateBlock">
         <param name="y">335</param><param name="empty">true</param>
-        <param name="emptytitle">$ADDON[plugin.video.bobbi 91953]</param>
-        <param name="emptyhint">$ADDON[plugin.video.bobbi 91954]</param>
+        <param name="emptytitle">$LOCALIZE[31938]</param>
+        <param name="emptyhint">$LOCALIZE[31939]</param>
       </include>
     </control>
     <control type="button" id="9094">
       <visible>String.IsEmpty(Weather.Plugin)</visible>
       <centerleft>50%</centerleft><top>640</top><width>440</width><height>66</height>
-      <font>Label28</font><align>center</align><aligny>center</aligny><label>$ADDON[plugin.video.bobbi 91955]</label>
+      <font>Label28</font><align>center</align><aligny>center</aligny><label>$LOCALIZE[31940]</label>
       <textcolor>FFF5F5F7</textcolor><focusedcolor>FF1D1D1F</focusedcolor>
       <texturefocus colordiffuse="FFFFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturefocus>
       <texturenofocus colordiffuse="22FFFFFF" border="33,0,33,0">bobbi/glass/capsule-66.png</texturenofocus>

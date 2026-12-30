@@ -196,12 +196,12 @@
       <content>
         <!-- Category 1: Accounts & Sources (Juku-style front-and-center hub) -->
         <item>
-          <label>$ADDON[script.bobbi.setup 32108]</label>
+          <label>$LOCALIZE[31920]</label>
           <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32105]</label>
+          <label>$LOCALIZE[31921]</label>
           <onclick>RunScript(script.bobbi.setup,remote_setup)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),accounts_sources)</visible>
         </item>
@@ -238,7 +238,7 @@
 
         <!-- Category 2: Appearance & Home (Arctic Fuse 3 style direct controls) -->
         <item>
-          <label>$ADDON[script.bobbi.setup 32073]</label>
+          <label>$LOCALIZE[31922]</label>
           <onclick>RunScript(script.bobbi.setup,home_layout)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
         </item>
@@ -253,7 +253,7 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
         </item>
         <item>
-          <label>$ADDON[plugin.video.bobbi 91928]</label>
+          <label>$LOCALIZE[31923]</label>
           <onclick>RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_edit_sections)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home)</visible>
         </item>
@@ -276,7 +276,7 @@
         </item>
 
         <item>
-          <label>$ADDON[script.bobbi.setup 32114]</label>
+          <label>$LOCALIZE[31924]</label>
           <onclick>RunScript(script.bobbi.start,skin)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),appearance_home) + System.AddonIsEnabled(script.bobbi.start)</visible>
         </item>
@@ -345,12 +345,12 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32117]</label>
+          <label>$LOCALIZE[31925]</label>
           <onclick>RunScript(script.bobbi.setup,ui_sound_theme)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32099]</label>
+          <label>$LOCALIZE[31926]</label>
           <property name="Bobbi.Value">$INFO[Window(Home).Property(Bobbi.UISoundVolume)]</property>
           <onclick>RunScript(script.bobbi.setup,ui_sound_volume)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),language_display)</visible>
@@ -368,7 +368,7 @@
 
         <!-- Category 5: Add-ons & Tools -->
         <item>
-          <label>$ADDON[plugin.video.bobbi 91880]</label>
+          <label>$LOCALIZE[31927]</label>
           <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=bobbi_video_addons",return)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),plugins_tools)</visible>
         </item>
@@ -418,12 +418,12 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32106]</label>
+          <label>$LOCALIZE[31928]</label>
           <onclick>RunScript(script.bobbi.setup,device_health)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32107]</label>
+          <label>$LOCALIZE[31929]</label>
           <onclick>RunScript(script.bobbi.setup,device_tools)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
@@ -444,7 +444,7 @@
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint)</visible>
         </item>
         <item>
-          <label>$ADDON[script.bobbi.setup 32115]</label>
+          <label>$LOCALIZE[31930]</label>
           <onclick>RunScript(script.bobbi.start,remove)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),system_maint) + System.AddonIsEnabled(script.bobbi.start)</visible>
         </item>

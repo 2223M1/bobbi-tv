@@ -13,6 +13,11 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import generate_home_rails as rails
 
 
+def test_bundled_skin_labels_match_both_addon_translations():
+    from sync_skin_labels import updates
+    assert not list(updates()), "Run python tools/sync_skin_labels.py"
+
+
 def test_skin_strings_are_in_kodi_skin_range_in_both_locales():
     ids = None
     for locale in ('zh_cn', 'en_gb'):
@@ -26,7 +31,7 @@ def test_skin_strings_are_in_kodi_skin_range_in_both_locales():
             assert current == ids
         ids = current
     for path in SKIN.rglob('*.xml'):
-        # $ADDON references use the add-on's own dictionary.
+        # First-use labels must be in the skin even before Kodi indexes add-ons.
         for key in re.findall(r'\$LOCALIZE\[(3[12]\d{3})\b', path.read_text('utf-8')):
             assert int(key) in ids, (path, key)
     spec = json.loads((ROOT / 'ui/rails/home_rails.json').read_text('utf-8'))

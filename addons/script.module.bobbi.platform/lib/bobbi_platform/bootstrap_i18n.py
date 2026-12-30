@@ -94,8 +94,8 @@ STRINGS = {
     ),
     'removal_done': (
         32996,
-        '波比影院已移除，个人资料已保留。下次启动 Kodi 时会卸载内存中的渲染库。',
-        'Bobbi TV has been removed. Personal data is preserved. The renderer will leave memory when Kodi next starts.',
+        '波比影院已移除，个人资料已保留。若已加载玻璃渲染库，退出 Kodi 后会自动释放。',
+        'Bobbi TV has been removed. Personal data is preserved. If loaded, the glass renderer will unload when Kodi exits.',
     ),
     'menu_repair': (33000, '重新安装波比影院', 'Reinstall Bobbi TV'),
     'repair_confirm': (

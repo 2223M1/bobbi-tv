@@ -189,7 +189,6 @@ def addon_po_string(addon_id, msg_id, lang=None):
 
 def tr(msg_id, zh_text='', en_text='', addon_id='script.module.bobbi.platform'):
     """Resolve localized UI copy at call time with safe PO and inline fallbacks."""
-    lang = current_locale()
     if msg_id is not None:
         try:
             import xbmcaddon
@@ -199,7 +198,17 @@ def tr(msg_id, zh_text='', en_text='', addon_id='script.module.bobbi.platform'):
                 return localized
         except Exception:
             pass
+    # Kodi already returned the active translation on the hot path. Query
+    # the GUI language only when we actually need the shipped catalog.
+    lang = current_locale()
+    if msg_id is not None:
         from_po = addon_po_string(addon_id, msg_id, lang=lang)
         if from_po:
             return from_po
     return en_text if (lang == 'en_gb' and en_text) else zh_text
+
+
+def set_window_labels(window, addon_id, codes):
+    """WindowXML can open before Kodi has indexed the bundled add-on strings."""
+    for code in codes:
+        window.setProperty(f'bobbi.label.{code}', tr(code, addon_id=addon_id))
