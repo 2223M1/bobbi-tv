@@ -20,12 +20,13 @@ STRONG = (
     # 1920x1080 (including nonstandard widths) cannot become episode evidence.
     re.compile(r'(?<![a-z0-9])(?P<season>\d{1,2})x(?P<episode>\d+)(?!\d)', re.I),
 )
-WEAK = (
-    re.compile(r'(?<![a-z0-9])(?:episode|ep|e)[ ._-]*(?P<episode>\d+)(?![a-z0-9])', re.I),
-    re.compile(r'(?:\s-\s*|\[)(?P<episode>\d{1,3})(?P<revision>v\d+)?(?=$|[ ._\]])', re.I),
-)
+_LABELED = r'(?<![a-z0-9])(?:episode|ep|e)[ ._-]*(?P<episode>\d+)'
+_NUMBERED = r'(?:\s-\s*|\[)(?P<episode>\d{1,3})(?P<revision>v\d+)?'
+WEAK = (re.compile(_LABELED + r'(?![a-z0-9])', re.I), re.compile(_NUMBERED + r'(?=$|[ ._\]])', re.I))
+_RANGE_STARTS = (re.compile(_LABELED, re.I), re.compile(_NUMBERED, re.I))
+_CHINESE_EPISODE = re.compile(r'第\s*(\d{1,3})(?:' + PACK_RANGE_SEPARATOR + r'(\d{1,3}))?\s*[话話集]')
 MULTI = re.compile(
-    r'(?:[ ._]*e(?P<joined>\d+)|[ ._]*[-–—~～+&][ ._]*(?:'
+    r'(?:[ ._]*e(?P<joined>\d+)|[ ._]*[-–—~～至+&][ ._]*(?:'
     r'(?:s(?P<season>\d+)[ ._-]*)?e(?:p(?:isode)?)?[ ._-]*(?P<labelled>\d+)|'
     r'(?P<plain>\d+)(?:v\d+)?(?![a-z0-9])))', re.I)
 TECHNICAL = re.compile(
@@ -33,7 +34,7 @@ TECHNICAL = re.compile(
     r'(?:hevc|avc|[hx][ ._-]?26[45])(?:-yuv\d+p\d*(?:le|be)?)?|'
     r'yuv\d+p\d*(?:le|be)?|\d{1,2}[ ._-]?bits?|\d\.[01]|'
     r'flac|aac|e?ac3|dts(?:-hd)?|truehd|opus)(?![a-z0-9])|\[[0-9a-f]{8}\]', re.I)
-REVISION = re.compile(r'(?i)v[1-9]\d*(?=$|[ ._\]\)–—~～+&-])')
+REVISION = re.compile(r'(?i)v[1-9]\d*(?=$|[ ._\]\)–—~～至+&-])')
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,23 @@ class FilenameSemantics:
         end = marker.end()
         revision = REVISION.match(self.text, end)
         return MULTI.match(self.text, revision.end() if revision else end)
+
+    def contradicts_episode(self, episode):
+        """A weak number can veto a single-file match, never supply its season.
+
+        Compact ranges such as E03E04 and [03-04] lack a standalone first
+        token. Check their tails without widening the positive selector grammar.
+        """
+        if any(int(m['episode']) != episode for m in self.strong + self.explicit + self.anime):
+            return True
+        if any(m[2] or int(m[1]) != episode for m in _CHINESE_EPISODE.finditer(self.text)):
+            return True
+        for pattern in _RANGE_STARTS:
+            for marker in pattern.finditer(self.text):
+                if self.range_after(marker) or (
+                        REVISION.match(self.text, marker.end()) and int(marker['episode']) != episode):
+                    return True
+        return any(self.range_after(marker) for marker in self.strong)
 
     def episode_pairs(self):
         pairs = {(int(m['season']), int(m['episode'])) for m in self.strong}

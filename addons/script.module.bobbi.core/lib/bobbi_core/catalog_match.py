@@ -178,6 +178,16 @@ def automatic(ref, candidates, description):
         return conflict
     kind = 'tv' if pairs else 'movie'
     season, episode = next(iter(pairs), (None, None))
+    if pairs:
+        from .pack_parser import release_season_markers
+        from .torrent_episode_matching import _season_contexts
+        # Partial sidecars and episode-level IDs can contradict a trusted
+        # pair, but cannot complete one or identify the parent series.
+        if (parsed.contradicts_episode(episode) or _season_contexts(name) - {season}
+                or any(number != season for _, _, number in release_season_markers(name))
+                or any(row.get('season') not in (None, season) or row.get('episode') not in (None, episode)
+                       for row in (nfo, server))):
+            return conflict
     claims = []
     if nfo.get('tmdb_id'):
         claims.append(('nfo', nfo['kind'], nfo['tmdb_id']))

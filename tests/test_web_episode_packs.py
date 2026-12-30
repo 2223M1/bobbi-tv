@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_core.candidate_titles import matches
-from bobbi_core.episode_scope import release_scope
+from bobbi_core.episode_scope import check_episode_scope, release_scope
 from bobbi_core.episode_sequence import build_sequence
 from bobbi_core.ledger import Ledger
 from bobbi_core.metadata_cache import MetadataCache
@@ -179,6 +179,9 @@ def test_spaced_codec_and_channel_group_keep_the_complete_alias_and_suffix():
     '.-.New.Road.2160p.MAX.WEB.DV.HDR10+[Ben The Men]',
     ' – New Road 2160p MAX DV HDR10+ WEB H265-Group',
     ' — New Road 2160p NF WEBRip DV HDR10+ H 265-Group',
+    ' - New Road',
+    '.New.Road.1080p.WEB-DL.x264-GROUP [BTM]',
+    '.New.Road.1080p.WEB-DL.x264-GROUP[BTM]',
 ])
 def test_web_variants_agree_on_card_selected_file_and_preparation(suffix):
     title = 'The Pitt - S01E02' + suffix
@@ -192,6 +195,42 @@ def test_web_variants_agree_on_card_selected_file_and_preparation(suffix):
     assert manual_candidates(info, request, HASH, {}, protocol) == [target]
     (job, selected), = verified_intents(*source(info, 2), include_next=False)
     assert selected['file'] == target and job['media_id'] == 'tmdb:tv:250307:s1:e2'
+
+
+@pytest.mark.parametrize('name', [
+    'Show - S01E02 - Name.mkv',
+    'Show.S01E02.Name.1080p.WEB-DL.x264-GROUP [BTM].mkv',
+    'Show.S01E02.Name.1080p.WEB-DL.x264-GROUP[BTM].mkv',
+])
+def test_episode_title_keeps_the_selected_file_and_ancestors_bound(name):
+    check_episode_scope(name, [], ['Show'], 1, episode=2)
+    for path in (name.replace('E02', 'E03'), 'Show S02/' + name, 'Other S01/' + name):
+        with pytest.raises(ValueError):
+            check_episode_scope(path, [], ['Show'], 1, episode=2)
+
+
+@pytest.mark.parametrize('name', ['Show - S01E02 - S01E03.mkv', 'Show.S01E02[第03集].mkv', 'Show.S01E02至03.mkv'])
+def test_combined_or_conflicting_basename_cannot_prove_one_selected_episode(name):
+    with pytest.raises(ValueError):
+        check_episode_scope(name, [], ['Show'], 1, episode=2)
+
+
+@pytest.mark.parametrize('title', [
+    'The Pitt UK - S01E02 - New Road', 'Other - S01E02 - The Pitt',
+    'Other The Pitt - S01E02 - New Road', 'The Pitt - S01E02 - Part Two',
+    'The Pitt - S01E02 - Directors Cut', 'The Pitt - S01E02 - Behind the Scenes',
+    'The Pitt - S01E02 - Trailer', 'The Pitt - S01E02 - Special',
+    'The Pitt - S01E02 - Alternate Ending', 'The Pitt - S01E02 - Theatrical Version',
+    'The Pitt - S01E02 - Teaser', 'The Pitt - S01E02 - Another The Pitt',
+    'The Pitt - S01E02 - Other - S01E03', 'The Pitt - S01E02 - New Road [BTM]',
+    'The Pitt - S01E02 - 03', 'The Pitt - S02E02 - Pilot',
+    'The.Pitt.S01E02.Name.1080p.WEB-DL.x264-GROUP[Other]',
+    'The.Pitt.S01E02.Name.1080p.WEB-DL.x264-GROUP[BTM][S02E01]',
+    'The.Pitt.S01E02.Name.1080p.WEB-DL.x264-GROUP.Other.Title[BTM]',
+    'The.Pitt.S01E02.Name.1080p.WEB-DL.x264-Directors.Cut[BTM]',
+])
+def test_episode_title_and_site_tag_never_substitute_for_release_scope(title):
+    assert not matches(title, ['The Pitt'], 'tv', 1)
 
 
 @pytest.mark.parametrize('old, new', [
@@ -215,7 +254,7 @@ def test_web_dash_never_masks_conflicting_files_even_in_the_single_file_fallback
 
 
 @pytest.mark.parametrize('marker', [
-    'S01E02-E03', 'S01E02—03', 'S01E02v2—03v2', 'S01E02E03', 'S01E02 - 03',
+    'S01E02-E03', 'S01E02—03', 'S01E02至03', 'S01E02v2—03v2', 'S01E02E03', 'S01E02 - 03',
     'S01E02 - E03', 'S01E02 - S01E03',
 ])
 def test_dash_in_a_combined_file_keeps_only_play_once_eligibility(marker):

@@ -50,10 +50,13 @@ _SUFFIX_GROUP = re.compile(r'(?i)((?:2160|1080|720|576|480)[pi]|[xh][ .]?26[45]|
 # Only a complete WEB specification may end in these short group forms.
 # WEB-DL itself never identifies a group or a common edition.
 _WEB_GROUP = re.compile(r'(?i)(?<![a-z0-9])(web(?!-dl$)|hdr10\+)-([a-z]{2,16})$')
-_SITE_TAG = re.compile(r'(?i)\[(tgx|1337x\.to|[a-z]{2,32}\.[a-z]{2,4})\]$')
+_SITE_TAG = re.compile(r'(?i)\[(tgx|btm|1337x\.to|[a-z]{2,32}\.[a-z]{2,4})\]$')
 _WEB_QUALIFIER = re.compile(r'(?i)\b(?:season|saison|series|part|arc|cour|volume|edition|'
-                            r'collection|complete|batch|sample|trailer|menu|extended|uncut|dubbed|'
-                            r'remake|remastered|repack|proper|cut|preview|featurette|interview|multi|vff)\b')
+                            r'collection|complete|batch|samples?|trailers?|teasers?|menu|extended|uncut|dubbed|'
+                            r'alternate|theatrical|version|deleted|outtakes?|bloopers?|'
+                            r'remake|remastered|repack|proper|cut|preview|featurettes?|interviews?|'
+                            r'behind[ .]+the[ .]+scenes|making[ .]+of|multi|vff)\b')
+_EPISODE_TITLE = re.compile(r"(?i) - [a-z][a-z'’]{0,31}(?: [a-z][a-z'’]{0,31}){0,15}")
 
 
 def _alias_patterns(aliases):
@@ -130,15 +133,20 @@ def _web_tail(text, marker):
     return tail if _web_technical(tail) else None
 
 
-def _web_episode(text, marker, original, aliases):
+def _titled_episode(text, marker, original, aliases):
     if not marker[0].lower().startswith('s') or text[:marker.start()].strip(' ._-'):
         return False
+    prefix, _, tail = original.partition(marker[0])
     if _web_tail(text, marker):
-        return _consume_aliases(original.partition(marker[0])[0], aliases)[1]
-    if not _web_technical(_web_match(_MULTI_WEB, text, marker.end())):
+        return _consume_aliases(prefix, aliases)[1]
+    # A bare episode title needs both separators and a whole work prefix.
+    # Use the original tail so alias and year removal cannot hide a conflict.
+    titled = (prefix.endswith(' - ') and tail == text[marker.end():]
+              and _EPISODE_TITLE.fullmatch(tail) and not _WEB_QUALIFIER.search(tail))
+    if not titled and not _web_technical(_web_match(_MULTI_WEB, text, marker.end())):
         return False
     # Match the entire prefix independently. A year was already checked above.
-    prefix = normalized(original.partition(marker[0])[0])
+    prefix = normalized(prefix)
     names = tv_title_keys(aliases)
     work, _, year = prefix.rpartition(' ')
     return prefix in names or (work in names and bool(re.fullmatch(r'(?:19|20)\d{2}', year)))
@@ -199,12 +207,12 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
         text = text.rsplit('.', 1)[0] if '.' in text else text
     else:
         text = _VIDEO_EXTENSION.sub('', text)
-    # Some indexes append [site.tld] to the actual filename only. The tag
-    # must immediately follow a release group, never a bare work name.
+    # Only a known site tag after a release group is packaging.
     site = _SITE_TAG.search(text)
     if site and not _BONUS.search(site[1]) and not _WEB_QUALIFIER.search(site[1]):
-        stem = text[:site.start()]
-        if _SUFFIX_GROUP.search(stem) or _WEB_GROUP.search(stem):
+        stem = text[:site.start()].rstrip(' ')
+        group = _SUFFIX_GROUP.search(stem) or _WEB_GROUP.search(stem)
+        if group and '.' not in group[2] and not _WEB_QUALIFIER.search(group[2]):
             text = stem
     # A single conventional leading release group is not work evidence. Do not
     # discard a block containing a catalogue name plus an unknown qualifier.
@@ -267,7 +275,7 @@ def _release_scope(title, aliases, season, year=None, allow_pack=True, filename=
     if any(int(marker['season']) != season for marker in parsed.strong):
         return 'conflict'
     if (season and named and len(parsed.strong) == 1 and not parsed.range_after(parsed.strong[0])
-            and _web_episode(text, parsed.strong[0], original, aliases)):
+            and _titled_episode(text, parsed.strong[0], original, aliases)):
         return 'matched'
     spans = [(m.start(), m.end()) for m in parsed.markers]
     spans += [(start, end) for start, end, number in release_season_markers(text) if number == season]
@@ -388,6 +396,10 @@ def check_episode_scope(path, releases, aliases, season, year=None, require_work
     status = release_scope(parts[-1], aliases, season, year, allow_pack=False, filename=True)
     if status == 'conflict' or (require_work and status == 'unknown'):
         raise ValueError('Actual episode catalogue identity unresolved')
+    if require_work and episode is not None:
+        selected = parse_filename(parts[-1])
+        if selected.strong and selected.contradicts_episode(episode):
+            raise ValueError('Selected file names another episode or a combined release')
     if status == 'unknown' and not require_work:
         from .catalog_identity import release_title
         try:

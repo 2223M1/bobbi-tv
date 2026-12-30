@@ -578,8 +578,10 @@ def test_parent_key_never_replaces_conflicting_filename_or_promotes_episode_tmdb
     from bobbi_core.catalog_match import automatic
     desc = server_description.observed('plex', '42', item_type='episode', title='One', series_title='Test',
                                         season=2, episode=3, ids={'tmdb':'512'}, series_tmdb='19')
-    for name in ['Test.S02E04.mkv', 'Test.{tmdb-31}.S02E03.mkv']:
+    for name in ['Test.S02E04.mkv', 'Test.{tmdb-31}.S02E03.mkv', 'Test.E03-E04.mkv', 'Test.EP03+04.mkv']:
         assert automatic(dict(name=name), [], desc)['state'] == 'ambiguous'
+    # An episode-level TMDb ID is not a series claim. Its conflicting numbers still matter.
+    assert automatic(dict(name='Test.{tmdb-tv-19}.S02E04.mkv'), [], dict(desc, ids={'tmdb':'512'}))['state'] == 'ambiguous'
     assert automatic(dict(name='Video.mkv'), [], dict(desc, ids={'tmdb':'512'})) is None
     assert automatic(dict(name='Video.mkv'), [], dict(desc, season=None))['state'] == 'ambiguous'
     with pytest.raises(ValueError):

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from bobbi_core.catalog_match import NFO_BYTES, parse_nfo
+from bobbi_core.catalog_match import NFO_BYTES, automatic, parse_nfo
 from bobbi_core.disc_media import disc_entry
 from bobbi_platform.playback import check_media, UnsupportedPlayback
 from bobbi_platform import catalog_ui
@@ -83,6 +83,50 @@ def test_show_id_only_from_series_and_episode_must_be_unambiguous(local):
     episode.write_bytes(b'<episodedetails><season>2</season><episode>1</episode></episodedetails>')
     scan(local)
     assert not [row for row in files(local) if row['review_state'] == 'auto_matched']
+
+
+@pytest.mark.parametrize('marker', [
+    'E04', 'E04v2', 'EP04-E05', 'E03-04', 'E03E04', 'E03v2+04', '[03-04]', ' - 03-04',
+    'S02E03.E03-04', 'S02E03.EP04', 'S02E03 [04]', 'Season.1.E03', 'S02E03.S01',
+    'Saison.1.E03', 'S00.EP03', '第04集', 'S02E03[第04话]', '第03至04集', 'E03至04',
+])
+def test_single_episode_nfo_cannot_override_a_conflicting_or_combined_file(marker):
+    description = parse_nfo(b'<episodedetails><showtmdbid>42</showtmdbid>'
+                            b'<season>2</season><episode>3</episode></episodedetails>')
+    result = automatic(dict(name=f'Show.{marker}.mkv'), [dict(origin='nfo', description=description)], None)
+    assert result == dict(state='ambiguous', reason='IDENTITY_CONFLICT')
+
+
+@pytest.mark.parametrize('field', ['<season>0</season>', '<episode>4</episode>'])
+def test_partial_episode_sidecar_can_veto_but_never_complete_an_identity(field):
+    description = parse_nfo(f'<episodedetails><showtmdbid>42</showtmdbid>{field}</episodedetails>'.encode())
+    hints = [dict(origin='nfo', description=description)]
+    for marker in ('S02E03', 'E03'):
+        assert automatic(dict(name=f'Show.{marker}.mkv'), hints, None)['state'] == 'ambiguous'
+
+
+def test_combined_episode_does_not_join_single_versions_or_override_a_manual_edit(local):
+    from bobbi_platform.catalog_picker import project
+    owner, source, media, _ = local
+    for marker in ('S02E03.1920x1080.DDP5.1.x264', 'E03', 'E04-E05'):
+        (media / f'Show.{marker}.mkv').write_bytes(b'video')
+        (media / f'Show.{marker}.nfo').write_bytes(
+            b'<episodedetails><showtmdbid>42</showtmdbid><showtitle>Show</showtitle>'
+            b'<season>2</season><episode>3</episode></episodedetails>')
+    assert scan(local)['state'] == 'completed'
+    expected = local_action(local, 'scope')
+    target = dict(key='tmdb:tv:42', season=2, episode=3)
+    page = project(owner.index, expected, target, {source.id: source.name})
+    assert sorted(row['name'] for row in page['items']) == ['Show.E03.mkv', 'Show.S02E03.1920x1080.DDP5.1.x264.mkv']
+    combined, = [row for row in files(local) if row['file_name'] == 'Show.E04-E05.mkv']
+    assert combined['review_state'] == 'ambiguous' and combined['metadata_key'] is None
+    change = command(dict(id=combined['entity_id']), title='Chosen episode')
+    change['mapping'].update(kind='tv', tmdb_id=42, season=2, episode=4)
+    local_action(local, 'apply', commands=[change], request_id=uuid4().hex)
+    assert scan(local)['state'] == 'completed'
+    row, = project(owner.index, expected, dict(target, episode=4), {source.id: source.name})['items']
+    assert row['file'] == combined['entity_id'] and row['reviewed']
+    assert not owner.pans.calls and not owner.mounted.tickets
 
 
 @pytest.mark.parametrize('folder,marker,format_name', [
