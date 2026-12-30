@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<addon id="script.bobbi.opensubtitles" name="bobbi TV · 找中文字幕" version="0.1.9" provider-name="bobbi TV contributors">
+<addon id="script.bobbi.opensubtitles" name="bobbi TV · 找中文字幕" version="0.1.10" provider-name="bobbi TV contributors">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
-    <import addon="script.module.bobbi.core" version="0.1.124" />
-    <import addon="script.module.bobbi.platform" version="0.1.163" />
+    <import addon="script.module.bobbi.core" version="0.1.141" />
+    <import addon="script.module.bobbi.platform" version="0.1.175" />
   </requires>
   <extension point="xbmc.python.script" library="script.py"><provides>executable</provides></extension>
   <extension point="xbmc.subtitle.module" library="script.py" />
