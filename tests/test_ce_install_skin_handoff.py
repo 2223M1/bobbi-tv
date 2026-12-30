@@ -4,6 +4,52 @@ from types import SimpleNamespace as NS
 import pytest
 from bobbi_platform import ce_kodi_host as ui, runtime
 from test_ce_general_installer import environment, signing, package
+from test_online_updates import entry
+
+
+@pytest.mark.parametrize('route', ['online', 'offline'])
+@pytest.mark.parametrize('decision', ['keep', 'decline', 'unavailable', 'switched', 'playing'])
+def test_manual_upgrade_returns_to_cinema_once_and_never_reopens_setup(
+        entry, signing, monkeypatch, route, decision):
+    from bobbi_platform import ce_install_ui as install, online_updates
+    from test_online_updates import Response, offer_for
+    import xbmcvfs
+
+    env = entry.env
+    env.installer.apply(package(env.root / 'previous.zip', signing, 1))
+    bundle = package(env.root / 'candidate.zip', signing, 2, '2.0.0')
+    raw = bundle.read_bytes()
+    cinema, stock = 'skin.bobbi.cinema', 'skin.estuary'
+    switches = []
+    binding = NS(root=lambda _: env.work, is_current=lambda: not (
+        decision == 'switched' and switches))
+    monkeypatch.setattr(install, '_StartProfileBinding', lambda: binding)
+    monkeypatch.setattr(online_updates, 'latest', lambda *a, **kw: offer_for(raw, 2))
+    monkeypatch.setattr(online_updates, '_open', lambda _: Response(raw))
+    monkeypatch.setattr(xbmcvfs, 'translatePath', lambda path: str(env.addons) if path.startswith('special:') else path)
+    entry.dialog.browse = lambda *a, **k: str(bundle)
+    entry.choice = 1
+    env.host.skin = lambda: switches[-1] if switches else cinema
+    env.host.xbmc = NS(Player=lambda: NS(isPlaying=lambda: bool(decision == 'playing' and switches)))
+    env.host.prepare_install_skin = lambda: switches.append(stock)
+
+    def restore(target):
+        assert env.installer._read()['phase'] == 'complete'
+        switches.append(target)
+        if decision == 'unavailable':
+            raise RuntimeError('host rejected the setting')
+        return True
+
+    env.host.restore_skin_after_install = restore
+    env.host.kept_cinema = lambda current: current() and decision == 'keep'
+    install.main(online=route == 'online')
+    assert env.installer._read()['sequence'] == 2
+    assert not entry.commands
+    if decision in ('switched', 'playing'):
+        assert switches == [stock] and not entry.dialogs
+    else:
+        assert switches == [stock, cinema]
+        assert entry.dialogs[-1][0] == '安装完成' and '即将进入设置' not in entry.dialogs[-1][1]
 
 
 @pytest.mark.parametrize('outcome', ['keep', 'decline', 'never-loaded', 'missed-dialog', 'started-playing'])

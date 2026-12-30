@@ -34,6 +34,8 @@ def check_host_crypto():
 
 
 class KodiHost:
+    install_profile = None
+
     def __init__(self, dialog=None, *, unattended=False):
         import xbmc
         self.xbmc = xbmc
@@ -310,8 +312,22 @@ class KodiHost:
                     or compare_versions(installed['version'], minimum) < 0):
                 raise UpdateError('DEPENDENCY_UNAVAILABLE:' + name)
 
+    def _profile_current(self):
+        return self.install_profile is None or (
+            self.install_profile.is_current() and not self.monitor.abortRequested())
+
+    def _require_profile(self):
+        if not self._profile_current():
+            raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
+
+    def _set_enabled(self, name, enabled):
+        self._require_profile()
+        kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': enabled})
+
     def check_idle(self):
         """Reject an already active player before opening an install journal."""
+        if getattr(self, 'install_profile', None):
+            self._require_profile()
         if self.xbmc.Player().isPlaying():
             raise PlaybackActive('PLAYBACK_ACTIVE')
 
@@ -350,13 +366,15 @@ class KodiHost:
         target = getattr(self, 'return_skin', 'skin.estuary')
         with self._skin_keep_confirmer(expected_skin=target):
             if (kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
-                    or not self.wait_for_skin(target, current=lambda: not self.xbmc.Player().isPlaying())):
+                    or not self.wait_for_skin(target, current=lambda: self._profile_current()
+                                              and not self.xbmc.Player().isPlaying())):
                 raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+        self.check_idle()
         if target == 'skin.estuary':
             self.restore_stock_font()
 
     def restore_skin_after_install(self, previous_skin):
-        """Restore cinema after unattended updates and confirm across Kodi's dialog window."""
+        """Only an unattended update may confirm Kodi's own skin prompt."""
         target = 'skin.bobbi.cinema'
         if previous_skin != target:
             return True
@@ -367,6 +385,9 @@ class KodiHost:
             return True
         with self._skin_keep_confirmer(expected_skin=target):
             if self.skin() != target:
+                if self.skin() != getattr(self, 'return_skin', 'skin.estuary'):
+                    return False
+                self.check_idle()
                 if kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
                     return False
             if not getattr(self, 'unattended', False):
@@ -387,6 +408,7 @@ class KodiHost:
             except (OSError, ValueError, RuntimeError):
                 status = None
             if isinstance(status, dict) and status.get('quiesce_protocol') == 1:
+                self._require_profile()
                 try:
                     reply = call('quiesce', {'protocol': 1}, timeout=1)
                 except OSError:
@@ -403,11 +425,12 @@ class KodiHost:
             self._acquire_runtime_lease(runtime, until)
         for name in ('plugin.video.bobbi', 'plugin.video.bobbi.torrent'):
             if (self.details(name) or {}).get('enabled'):
-                kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': False})
+                self._set_enabled(name, False)
         self._acquire_runtime_lease(runtime, until)
         if any((self.details(n) or {}).get('enabled') for n in
                ('plugin.video.bobbi', 'plugin.video.bobbi.torrent')):
             raise UpdateError('CINEMA_DISABLE_NOT_CONFIRMED')
+        self._require_profile()
         _safe_path(runtime)
         if runtime.exists():
             runtime.unlink()
@@ -446,11 +469,12 @@ class KodiHost:
                 if profile_guard:
                     profile_guard()
                 try:
-                    kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': True})
+                    self._set_enabled(name, True)
                 except RuntimeError as error:
                     raise UpdateError('COMPONENT_ENABLE_FAILED:' + name) from error
         if not set(versions).issubset(self.enabled()):
             raise UpdateError('HOST_ACTIVATION_NOT_CONFIRMED')
+        self._require_profile()
         self.ensure_running(profile_guard=profile_guard)
 
     def check_dependants(self):
@@ -479,7 +503,7 @@ class KodiHost:
         # Detach UI and plugin dependants before shared Bobbi modules.
         for name in sorted(self.enabled(), key=lambda n: (n.startswith('script.module.'), n)):
             self.check_idle()
-            kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': False})
+            self._set_enabled(name, False)
         if self.enabled():
             raise UpdateError('CINEMA_DISABLE_NOT_CONFIRMED')
 
@@ -516,8 +540,9 @@ class KodiHost:
             actual = self.details(name)
             desired = name in enabled
             if actual and actual.get('enabled') != desired:
-                kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': desired})
+                self._set_enabled(name, desired)
         if skin and skin != self.skin():
+            self._require_profile()
             kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': skin})
         if 'plugin.video.bobbi' in enabled:
             self.ensure_running()
@@ -534,6 +559,7 @@ class KodiHost:
         from .instance_lock import InstanceLock
         deadline, launched = time.monotonic() + 15, False
         while True:
+            self._require_profile()
             if profile_guard:
                 profile_guard()
             try:
@@ -555,12 +581,12 @@ class KodiHost:
                         name = 'plugin.video.bobbi'
                         if not (self.details(name) or {}).get('enabled'):
                             raise UpdateError('CINEMA_PROVIDER_NOT_ENABLED')
-                        kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': False})
+                        self._set_enabled(name, False)
                         if (self.details(name) or {}).get('enabled'):
                             raise UpdateError('CINEMA_DISABLE_NOT_CONFIRMED')
                     finally:
                         lease.close()
-                    kodi.rpc('Addons.SetAddonEnabled', {'addonid': name, 'enabled': True})
+                    self._set_enabled(name, True)
                     launched = True
             if self.monitor.waitForAbort(.1) or time.monotonic() >= deadline:
                 raise UpdateError('CINEMA_SERVICE_NOT_READY')

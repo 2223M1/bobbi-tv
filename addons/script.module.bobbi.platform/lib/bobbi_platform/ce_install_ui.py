@@ -419,6 +419,27 @@ def install_auto_online(installer, host, *, outcome=None):
             selected.unlink(missing_ok=True)
 
 
+def _resume_cinema(installer, host, binding, previous_tx):
+    """Return from the temporary installer skin, with Kodi's own Keep prompt."""
+    def current():
+        return (binding.is_current() and not host.monitor.abortRequested()
+                and not host.xbmc.Player().isPlaying())
+
+    try:
+        with _Lock(installer.work / 'installation.lock'):
+            receipt = installer._read()
+            if (not receipt or receipt.get('phase') != 'complete' or receipt.get('host_pending')
+                    or receipt.get('previous_tx') != previous_tx or receipt.get('previous_skin') != 'skin.bobbi.cinema'
+                    or host.skin() != getattr(host, 'return_skin', 'skin.estuary')):
+                return False
+            if not current() or not host.restore_skin_after_install(receipt['previous_skin']):
+                return False
+        return host.kept_cinema(current)
+    except (OSError, ValueError, RuntimeError):
+        # A denied or unavailable skin cannot undo the committed install.
+        return False
+
+
 def _return_skin(host, state):
     target = (state or {}).get('return_skin') or (state or {}).get('previous_skin')
     if (isinstance(target, str) and target not in ('skin.bobbi.cinema', 'skin.estuary')
@@ -506,6 +527,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
     import xbmcvfs
     dialog = None if auto else xbmcgui.Dialog()
     host = None
+    cinema = None
     from .optimization import observe
     from .paths import profile_root
     diagnostic_root = None
@@ -526,7 +548,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             pass
         if hasattr(xbmc, 'log'):
             xbmc.log('[bobbi-install] ' + line, getattr(xbmc, 'LOGWARNING', xbmc.LOGERROR) if auto else xbmc.LOGERROR)
-        if not auto and dialog is not None and hasattr(dialog, 'ok'):
+        if not auto and dialog is not None and hasattr(dialog, 'ok') and (not cinema or cinema.is_current()):
             old = str(error) in ('PREVIOUS_PROGRAM_INCOMPLETE', 'PREVIOUS_PROGRAM_SPECIAL_FILE', 'PREVIOUS_PROGRAM_RECEIPT_REQUIRED')
             message = (tr('report_old_backup_body', host=host) if old
                        else failure_message(error, step, host=host))
@@ -593,7 +615,8 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
         repair = (manual and active and (state.get('recovery_archive') or {}).get('saved')
                   and not (installer.addons / 'skin.bobbi.cinema').exists())
         attach = manual and not repair and _profile_activation_needed(host, state)
-        menu_skin = host.skin() if manual and active else ''
+        menu_skin = host.skin() if active and not storage else ''
+        cinema = _StartProfileBinding() if menu_skin == 'skin.bobbi.cinema' else None
         sound_profile = _sound_offer_profile(host, state, menu_skin)
         switch = 'menu_return_kodi' if not active or menu_skin == 'skin.bobbi.cinema' else 'menu_enter'
         first_action = 'menu_enable' if attach else 'menu_settings'
@@ -659,21 +682,21 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             from .ce_storage import show
             show(installer, host, dialog)
             return
+        if choice in (1, 4) and cinema:
+            host.install_profile = cinema
+            def guard():
+                if (not cinema.is_current() or cinema.root('script.bobbi.start') != installer.preferences
+                        or host.monitor.abortRequested() or host.skin() != menu_skin):
+                    raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
+            guard()
+            host.check_pre_handoff = guard
         if choice == 4:
             stage = 'online'
             online_outcome = {}
             if not install_online(installer, host, dialog, outcome=online_outcome):
                 return
             entry_pending = bool(online_outcome.get('entry_pending'))
-            if diagnostic_root is not None:
-                observe(diagnostic_root, 'update', 'handoff' if entry_pending else 'ok', started)
-            if not first or entry_pending:
-                body = tr('installed_online_body', host=host)
-                if entry_pending:
-                    body += tr('installed_entry_pending_suffix', host=host)
-                dialog.ok(tr('installed_title', host=host), body)
-            choice = 0
-        if choice == 1:
+        elif choice == 1:
             stage = 'validate'
             selected = choose_package(dialog, payload, first, host=host)
             if not selected:
@@ -683,15 +706,25 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                 return
             host.check_idle()
             stage = 'apply'
-            _, offline_entry_pending = _install_selected(installer, host, selected, 'offline')
+            _, entry_pending = _install_selected(installer, host, selected, 'offline')
             ensure_host_language(host, installer, dialog, payload=selected)
+        if choice in (1, 4):
+            restored = not cinema or _resume_cinema(installer, host, cinema, state['tx'])
             if diagnostic_root is not None:
-                observe(diagnostic_root, 'install', 'handoff' if offline_entry_pending else 'ok', started)
-            if not first or offline_entry_pending:
-                body = tr('installed_offline_body', host=host)
-                if offline_entry_pending:
+                observe(diagnostic_root, 'update' if choice == 4 else 'install',
+                        'handoff' if entry_pending or not restored else 'ok', started)
+            message = 'installed_online_body' if choice == 4 else 'installed_offline_body'
+            if cinema:
+                if not cinema.is_current() or host.monitor.abortRequested() or host.xbmc.Player().isPlaying():
+                    return
+                message = 'restored_body'
+            if not first or entry_pending:
+                body = tr(message, host=host)
+                if entry_pending:
                     body += tr('installed_entry_pending_suffix', host=host)
                 dialog.ok(tr('installed_title', host=host), body)
+            if cinema:
+                return
             choice = 0
         elif choice == 2:
             stage = 'rollback'
