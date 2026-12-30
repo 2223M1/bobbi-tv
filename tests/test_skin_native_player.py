@@ -398,8 +398,10 @@ def test_caption_visibility_never_moves_the_scrubber_or_panels():
     # One of the first two tools is always hidden, even with every other action enabled.
     assert labels.index('$LOCALIZE[31729]') - 1 < 5
     position = root.find(".//control[label='$INFO[Container(720).CurrentItem] / $INFO[Container(720).NumItems]']")
-    assert 'Control.HasFocus(720) + Integer.IsGreater(Container(720).NumItems,5)' in position.findtext('visible')
-    assert '!String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)' in position.findtext('visible')
+    assert set(position.findtext('visible').split(' + ')) == {
+        'Control.HasFocus(720)', 'Integer.IsGreater(Container(720).NumItems,5)',
+        '!Control.IsVisible(6687)', '!String.IsEqual(Window(Home).Property(Bobbi.OSD.Preparing),true)',
+    }
 
 
 def test_signal_panel_distinguishes_active_player_paths_from_saved_settings():
