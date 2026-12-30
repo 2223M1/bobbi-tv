@@ -162,18 +162,21 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
                                   'lost_sample', 'paused', 'stop', 'error', 'changed', 'disable', 'expired',
                                   'rewind', 'after_stop', 'quota', 'zero', 'returns', 'stale_landing',
                                   'read_error', 'idle_gap', 'early_remote', 'focus_only',
-                                  'late_seek', 'late_pause', 'late_av', 'late_frame', 'drift'])
+                                  'late_seek', 'late_pause', 'late_av', 'late_frame', 'drift',
+                                  'rounded_then_script', 'fresh_drag'])
 def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monkeypatch, case):
     e = episodes
     e.state.total = 1480.94
     e.move(3.336 if case == 'late_frame' else 3.538)
     row = e.session.current
     condition = e.view.osd.kodi.getCondVisibility
+    tip = True
+
     def visible(key):
         if key == 'Control.HasFocus(87) + !System.IdleTime(1)':
             return case not in ('rpc', 'early_remote')
         if key == 'Control.IsVisible(6687)':
-            return case != 'focus_only'
+            return tip and case != 'focus_only'
         return condition(key)
     monkeypatch.setattr(e.view.osd.kodi, 'getCondVisibility', visible)
     if case != 'late_open':
@@ -184,6 +187,18 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
         e.view.tap('stop_after')
     if case == 'quota':
         row.next_episode.auto_count = 1
+    if case in ('rounded_then_script', 'fresh_drag'):
+        # A native gesture 128ms short of the end still displays 100%.
+        e.actor.player.onPlayBackSeek(1480812, 1477274)
+        e.clock[0] += .11
+        e.move(3.538)
+        e.view.osd.process()
+        if case == 'fresh_drag':
+            tip = False
+            e.clock[0] += 1.5
+            e.move(3.538)
+            e.view.osd.process()
+            tip = True
     e.actor.player.onPlayBackSeek(1480940, 1477401 if case == 'late_frame' else 1477402)
     for i in range(73):
         e.clock[0] += .31 if case == 'slow' else .11
@@ -246,9 +261,9 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
             e.session.worker.join(1)
         e.clock[0] += .1
     assert not any(s['completed'] for s in e.state.saved)
-    automatic = case in ('matched', 'slow', 'missed_frame', 'late_frame')
+    automatic = case in ('matched', 'slow', 'missed_frame', 'late_frame', 'fresh_drag')
     assert len(e.state.opened) == 1 + automatic
-    if case in ('rpc', 'stale_control', 'late_open', 'early_remote', 'focus_only'):
+    if case in ('rpc', 'stale_control', 'late_open', 'early_remote', 'focus_only', 'rounded_then_script'):
         assert row.recovery.episode and row.recovery.episode[1].detail == 'confirm_tail'
     if automatic:
         assert e.state.saved[-1]['current_time'] == 3.538

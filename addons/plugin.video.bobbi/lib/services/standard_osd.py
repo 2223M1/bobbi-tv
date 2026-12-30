@@ -109,6 +109,7 @@ class StockOSD:
         self.episode_actions = {}
         self.scope = ''
         self.decision_scope, self.next_seek = '', None
+        self.tail_hint_seen = False
         self.closed = False
 
     def start(self):
@@ -208,9 +209,12 @@ class StockOSD:
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
-        if self.video and self.scope and self.next_seek != self.owner.last_seek[0]:
+        if self.video and self.scope:
             try:
-                self._refresh_decision()
+                if self.next_seek != self.owner.last_seek[0]:
+                    self._refresh_decision()
+                elif self.tail_hint_seen:
+                    self.tail_hint_seen = self.kodi.getCondVisibility('Control.IsVisible(6687)')
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 pass  # A changing player or window cannot renew a decision.
         opening = self.start_dialog
@@ -519,12 +523,14 @@ class StockOSD:
         if not session.can_decide_next(self.video.request, revision):
             return
         data = self._require(self.video, self.scope)
-        # Only an already open, focused slider may acknowledge this exact
-        # input. Reopening an OSD later cannot adopt a programmatic seek.
-        if (previous and session.current.clock.skipped_tail(session.clock(), revision)
+        # The slider rounds up to 100% and its hint fades after release.
+        # Consume it even for a near miss. Refocusing cannot reuse that fade.
+        hint = self.next_seek is not None and self.kodi.getCondVisibility('Control.IsVisible(6687)')
+        fresh = hint and not self.tail_hint_seen
+        self.tail_hint_seen = hint
+        if (previous and fresh and session.current.clock.skipped_tail(session.clock(), revision)
                 and not self._leaving_osd() and self._transport_active() and self._episode(data)
-                and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')
-                and self.kodi.getCondVisibility('Control.IsVisible(6687)')):
+                and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')):
             session.current.clock.accept_slider(session.clock(), revision)
         token = uuid4().hex
         self.window.setProperty(Keys.DECISION_SCOPE, token)
@@ -566,6 +572,7 @@ class StockOSD:
             token = uuid4().hex
         self.video, self.scope = video, token
         self.decision_scope, self.next_seek = '', None
+        self.tail_hint_seen = False
         self.window.setProperty(Keys.TAP_SCOPE, token)
         if claimed != token:
             self.window.setProperty(Keys.TRANSPORT_SCOPE, token)
