@@ -2,10 +2,10 @@
   "schema": 1,
   "components": {
     "plugin.video.bobbi": {
-      "addon.xml": "16340210375c7a079b4e4359d7878307d4184cc5d394cfd211671f3200a4187a",
+      "addon.xml": "001fdac3ecb9663c770aa68b57d94fb7eabf4303988ba268f41546f0f66fb64c",
       "bobbi.py": "9be7c03a5f09a5087194c98c363976d2f039f144d1e7d3256bec28eeceb0644e",
       "bobbi.select.json": "cfbffb55a9c01049dd335dc17d9d7436656e57896c2608f06bd09dabc627c6b7",
-      "CHANGELOG.md": "2675b384db0b087d0191b8697f0a0a1a953f74f26000b6351633c58b20e2523c",
+      "CHANGELOG.md": "0af3c59610a64dcbc5eb1af3a586a90d72c6f24ebf73170d4edcd6b092d2c870",
       "lib/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "lib/actions.py": "5155ff6b26353ea2d39208530618ef7d3cb92c89cf2971e080182a41457cb850",
       "lib/api/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -466,7 +466,7 @@
       "resources/tmdb-logo.svg": "9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648"
     },
     "script.bobbi.start": {
-      "addon.xml": "f4f77cd31b9b39fd0d4253d804b332b545ef8a16622d2453d61a4ea20a967621",
+      "addon.xml": "798b91cf0adfcc123d969d6dc12107d0f79712c47b48f9175253cf4acd796bb7",
       "default.py": "96b963505f35069db899269086da9262da8eab08153b8a2894b93e84c4ae44c1",
       "resources/bobbi-play.png": "b5dd9ba3ba31eae3000667d8cf3de772b2eaf63c9245a34e43482fe7668e6c16",
       "resources/language/resource.language.en_gb/strings.po": "402f393a70e537cfe5c1a5e49e5649351ef75735fd40bd7172788ca97e35a1bc",
@@ -500,7 +500,7 @@
       "resources/settings.xml": "6bd683e1c91aec95015fbcb622c80436da14133f159124b8b2d0e2762a987d87"
     },
     "script.module.bobbi.core": {
-      "addon.xml": "ab0634fb1bf025ddb7eaada4e2451e171c74722a1497dab85eee732ea1a18ac3",
+      "addon.xml": "4e28f12dfd26e3cdac68f895d6810bf4fe9cf6c1f829c69608aae1fe19b63066",
       "lib/bobbi_core/__init__.py": "3f82dad45525f9209cbdb0b53f3dbbb3242c9141a83e2437ae80ecf54685854a",
       "lib/bobbi_core/account_readiness.py": "d4a6ff03eb16191e3ed324c9a76adb91280818a234c9f6367e78bcc152cdbbe2",
       "lib/bobbi_core/account_scope.py": "393855488e2788782b3f2a172ad1ebbdf95fa2c6ab9618e78238b84f9b1d557e",
@@ -569,7 +569,7 @@
       "lib/bobbi_core/media_profile_refresh.py": "aaabd9ce2b790c9158e3a6f8c00745001993b942ee74e46467fc4406fb7375a5",
       "lib/bobbi_core/media_segments.py": "715a2f0b7b198860bad9cdfe9c932912fe26c8fa7e8e9ef2f62e59a36b84d014",
       "lib/bobbi_core/metadata_cache.py": "96ffd9c5a61a10bc1d341ef2a893907d455c65875aae78c9f54ee1bab4e26229",
-      "lib/bobbi_core/metadata_transport.py": "b8385b4aad3f4e54c595f5280f8016c51c2b45c10399768560ae5d349f64ed24",
+      "lib/bobbi_core/metadata_transport.py": "2ed2459d384f74f1da81be698eb448fe5d6b0ef29401d677cf811d66f6241da7",
       "lib/bobbi_core/movie_identity.py": "14c388947d86a0ea95ff2cd5395bc62606f71d3f65de054658bfd14896dadb6e",
       "lib/bobbi_core/movie_release_kind.py": "7e67e9437448c26e41641780f899315bfd6505205d731d54a00d4f212f57f08a",
       "lib/bobbi_core/movie_years.py": "a3ebe59bdae6f1ce80a7d32d898452c4634acab65fb869fb244716e9108a1e87",
