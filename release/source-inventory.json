@@ -247,7 +247,7 @@
       "lib/services/playback_history.py": "c069937f140af2d22c746baca4e20d74caadf3f4a8bc947d38bca620d8cff17d",
       "lib/services/preloader.py": "7dd7b878dfea496979c6c1f017bb2dc200bd2404f16f9bf2e0c3ef702b323eeb",
       "lib/services/simkl_sync.py": "af0202f0a73a9c0c1682c27a417cd8f4119cf889425cd49cbbfbc8da10de8704",
-      "lib/services/standard_osd.py": "9daa8d8cd387c18eda2c3516834b3aa2428d0ef2f1b3f052cecfd552cecaba5f",
+      "lib/services/standard_osd.py": "00c1e512a6548ed23f0e2e78aa2603855a3504d4c6dd3b1a7b083ecfcfddaeca",
       "lib/services/standard_playback.py": "a20795c8356f9c3c1f233e92ef47a48be6791c8c2021ce897b6e4ee0b195d755",
       "lib/services/startup_tracks.py": "29459f52d3390158411b8b9aa26f7da7cda69e6619b7de573d26715b082124a9",
       "lib/services/subtitle_fallback.py": "28db455c8a2bf4d3cff0e2e7d3a048447e4de931d43fff824e71b5cfc12dbb74",
