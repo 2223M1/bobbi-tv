@@ -9,7 +9,80 @@ from types import SimpleNamespace
 import pytest
 
 from test_focus_anchor import Accounts
-from test_standard_product import product
+from test_standard_history_profile import case
+from test_standard_product import handoff, product, selected
+
+
+@pytest.mark.parametrize('switch', ['episode', 'source', 'cancel', 'timeout', 'last'])
+def test_terminal_write_during_stock_handoff_does_not_restart_the_home_rail(product, case, monkeypatch, switch):
+    from bobbi_platform import kodi
+    from lib.services import widget_refresh
+    actor, state = product.actor, product.state
+    actor.host.plugin_root = case.root / 'A'
+    monkeypatch.setattr(widget_refresh, 'xbmc', sys.modules['xbmc'])
+    monkeypatch.setattr(widget_refresh, 'monotonic', actor.session.clock)
+    refresh = widget_refresh.WidgetRefreshService(host=actor.host, player=actor.player, window=state.home,
+                                                   seed_initial=True)
+    refresh.refresh_dependencies()
+    writer = case.writer()
+    writer.home_history_changed = refresh.history_changed
+    actor.session.history = writer.save
+    old = selected(product)
+    new = dict(old, request_id='b' * 32, url='https://media.example/b.mkv', tv_data=dict(season=1, episode=2))
+    actor.session.next_loader = lambda *_: new if switch == 'episode' else None
+    handoff(product, old)
+    actor.session.worker.join(1)
+    state.position = 99
+    actor.tick()
+    if switch in ('episode', 'last'):
+        state.playing = False
+        actor.player.onPlayBackEnded()
+    else:
+        monkeypatch.setattr(kodi, 'rpc', lambda *_: None)
+        actor.dispatch(dict(operation='select', request_id=new['request_id'], account=product.account,
+                            replace_request=old['request_id']))
+        state.playing = False
+        actor.player.onPlayBackStopped()
+    actor.tick()
+    writer.close()
+    assert refresh.history_changed.is_set() and not writer.failed
+    refresh.refresh_dependencies()
+    prop = 'Bobbi.Rail.Revision.continue_watching'
+    refresh.tick()  # The old video is gone and Home reports an idle provider.
+    assert prop not in state.props
+    if switch in ('episode', 'last'):
+        if switch == 'last':
+            actor.session.worker.join(1)  # The final lookup confirms there is no next episode.
+        product.clock[0] += .3
+        actor.tick()
+    if switch == 'episode':
+        assert actor.session.current['state'] == 'submitted'
+        refresh.tick()
+        assert prop not in state.props
+        state.url, state.item = state.opened[-1]
+        assert state.url == new['url']
+        state.playing, state.position = True, 0
+        actor.session.history = actor.history.save
+        actor.player.onAVStarted()
+        actor.tick()
+        assert actor.session.current['state'] == 'playing'
+        with monkeypatch.context() as patch:
+            patch.setattr(widget_refresh.xbmc, 'getCondVisibility',
+                          lambda key: key == 'Window.IsActive(home) + Player.HasVideo')
+            refresh.tick()
+            assert prop not in state.props
+    elif switch == 'source':
+        assert actor.dispatch(dict(operation='register', request_id=new['request_id'], data=new))['accepted']
+        refresh.tick()
+        assert prop not in state.props
+        actor.session.retire('UNCONFIRMED_START')
+    elif switch == 'cancel':
+        actor.session.retire('CANCELLED')
+    elif switch == 'timeout':
+        product.clock[0] += refresh.interval
+    refresh.tick()
+    refresh.tick()
+    assert state.props[prop] == '1' and refresh.pending is None
 
 
 def until(predicate):

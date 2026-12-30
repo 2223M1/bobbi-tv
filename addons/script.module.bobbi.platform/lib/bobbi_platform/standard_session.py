@@ -79,6 +79,17 @@ class StandardSession:
         return bool(not self.closed and row and row['request_id'] == request
                     and not row['cancel'].is_set() and self.accounts.is_current(row['account']))
 
+    @property
+    def handoff_pending(self):
+        """Owner-side presentation hint. Never probe accounts or start a lookup."""
+        row = self.current
+        if not row or self.closed or row['cancel'].is_set():
+            return False
+        if row['state'] == 'ended':
+            # EOF can outlive a negative final lookup until NEXT_DEADLINE.
+            return bool(row['next_data'] or (self.job and self.job['owner'] is row))
+        return row['state'] in ('selected', 'submitted')
+
     def next_summary(self):
         from bobbi_core.next_episode_summary import project, envelope
         row = self.current

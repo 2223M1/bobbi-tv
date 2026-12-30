@@ -67,6 +67,8 @@ class Card:
 def scene(tmp_path, monkeypatch):
     import xbmc, xbmcgui, xbmcvfs, xbmcplugin
     from lib.clients.tmdb import frontend_metadata
+    from lib.services import widget_refresh
+    monkeypatch.setattr(widget_refresh, 'xbmc', xbmc)
     st = SimpleNamespace(root=tmp_path, props={REV: '7', SERVER: '3'}, hidden=set(), requests=[], sources={},
                          pages={}, rows=[], commands=[], done=[], submitted=0, submitted_hook=lambda: True,
                          before_item=lambda: None, fetch_hook=lambda _: None, next_probe=True, aborted=False,
@@ -597,7 +599,8 @@ def test_reentering_cinema_publishes_accounts_before_the_first_two_home_requests
 
 @pytest.mark.parametrize('phase', ['read', 'submit'])
 @pytest.mark.parametrize('cache', ['cold', 'hot'])
-def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, monkeypatch, phase, cache):
+@pytest.mark.parametrize('hold', ['loading', 'handoff'])
+def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, monkeypatch, phase, cache, hold):
     import xbmc
     from lib.services.widget_refresh import WidgetRefreshService
     st = scene
@@ -605,7 +608,9 @@ def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, mon
     st.add(items=[])
     previous = ordinary(percent=100 * 120 / 1440)
     assert st.history.set_key('jt:lfh', {'local': previous})
-    refresh = WidgetRefreshService(host=SimpleNamespace(plugin_root=st.root), window=st.home, seed_initial=True)
+    session = SimpleNamespace(handoff_pending=False)
+    host = SimpleNamespace(plugin_root=st.root, playback=SimpleNamespace(session=session))
+    refresh = WidgetRefreshService(host=host, window=st.home, seed_initial=True)
     refresh.refresh_dependencies()
     refresh.tick()
     assert st.show() == ['Local'] and not st.props[REV]
@@ -621,7 +626,8 @@ def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, mon
     refresh.refresh_dependencies()
     visible = xbmc.getCondVisibility
     busy = 'Window.IsActive(home) + Container(9810).IsUpdating'
-    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: key == busy or visible(key))
+    session.handoff_pending = hold == 'handoff'
+    monkeypatch.setattr(xbmc, 'getCondVisibility', lambda key: (hold == 'loading' and key == busy) or visible(key))
     if phase == 'read':
         read = ui._history_snapshot
         def sample(database):
@@ -636,6 +642,7 @@ def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, mon
     assert st.done == [dict(cache=False)] and st.submitted == 1
     assert st.rows[0][1].props['Bobbi.Resume.State'] == 'empty'
     assert not st.props[REV] and not st.views and not st.requests
+    session.handoff_pending = False
     monkeypatch.setattr(xbmc, 'getCondVisibility', visible)
     refresh.tick()
     refresh.tick()
@@ -646,13 +653,17 @@ def test_first_home_load_after_eof_settles_before_its_history_refresh(scene, mon
 
 
 @pytest.mark.parametrize('event', ['read_failure', 'cancelled', 'profile', 'server', 'hidden'])
-def test_loading_home_with_pending_history_still_reports_failures_and_revocations(scene, monkeypatch, event):
+@pytest.mark.parametrize('handoff', [False, True])
+def test_loading_home_with_pending_history_still_reports_failures_and_revocations(scene, monkeypatch, event, handoff):
     from lib.services.widget_refresh import WidgetRefreshService
     st = scene
     st.add(items=[])
-    st.hidden.add('Window.IsActive(home) + Container(9810).IsUpdating')
+    if not handoff:
+        st.hidden.add('Window.IsActive(home) + Container(9810).IsUpdating')
     root = st.root
-    refresh = WidgetRefreshService(host=SimpleNamespace(check_profile=lambda: st.root == root), window=st.home)
+    host = SimpleNamespace(check_profile=lambda: st.root == root,
+                           playback=SimpleNamespace(session=SimpleNamespace(handoff_pending=handoff)))
+    refresh = WidgetRefreshService(host=host, window=st.home)
     refresh._offer({'continue_watching': 'changed'})
     def change(database):
         if event == 'server':

@@ -190,21 +190,31 @@ class WidgetRefreshService:
             self._last_refreshed_container = dedup
         self._ack_container_refresh(rec)
 
+    def _defer_history_refresh(self):
+        # Kodi briefly shows an idle Home between Stop and the next Open.
+        # Changing the provider URL then starts work the next video tears down.
+        session = getattr(getattr(self.host, 'playback', None), 'session', None)
+        if not getattr(session, 'handoff_pending', False) and not self._loading_history():
+            return False
+        # One deadline across selections, in-flight jobs and newer writes.
+        now = monotonic()
+        if self._history_wait_until is None:
+            self._history_wait_until = now + self.interval
+        return now < self._history_wait_until
+
     def _loading_history(self):
         from bobbi_platform.home_rails_meta import HOME_RAIL_CONTROL_IDS
         control = HOME_RAIL_CONTROL_IDS['continue_watching']
         condition = f'Window.IsActive(home) + Container({control}).IsUpdating'
         try:
-            updating = xbmc.getCondVisibility(condition)
+            if xbmc.getCondVisibility(condition) is True:
+                return True
+            # The new video may already have a clock behind the busy dialog
+            # while Home still owns its providers. Finish the same wait.
+            return (self._history_wait_until is not None
+                    and xbmc.getCondVisibility('Window.IsActive(home) + Player.HasVideo') is True)
         except (AttributeError, RuntimeError):
             return False
-        if updating is not True:
-            return False
-        # A stuck provider must not suppress the next regular history sample.
-        now = monotonic()
-        if self._history_wait_until is None:
-            self._history_wait_until = now + self.interval
-        return now < self._history_wait_until
 
     def tick(self):
         """Owner thread: one bounded mailbox read and Window revision updates."""
@@ -232,7 +242,7 @@ class WidgetRefreshService:
                 for slot in (1, 2):
                     if xbmc.getCondVisibility(f'Skin.HasSetting(BobbiPinned{slot})'):
                         affected.add(f'pinned_{slot}')
-            elif 'continue_watching' in affected and self._loading_history():
+            elif 'continue_watching' in affected and self._defer_history_refresh():
                 # On return from playback Kodi may already be loading the new
                 # history. Let that handle finish before changing its URL.
                 # Server and account revocations never wait behind this check.
