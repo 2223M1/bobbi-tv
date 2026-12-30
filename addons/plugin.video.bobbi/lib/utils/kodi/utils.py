@@ -974,13 +974,8 @@ def finish_action():
     setResolvedUrl(get_addon_handle(), False, ListItem(offscreen=True))
 
 
-def make_list_item(label="", path="", offscreen=True):
-    kwargs = {"offscreen": offscreen}
-    if label:
-        kwargs["label"] = label
-    if path:
-        kwargs["path"] = path
-    return ListItem(**kwargs)
+def make_list_item(label):
+    return ListItem(label=label or "", offscreen=True)
 
 
 def add_directory_items_batch(items):

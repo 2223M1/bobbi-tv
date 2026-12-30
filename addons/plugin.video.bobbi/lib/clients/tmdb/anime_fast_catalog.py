@@ -693,7 +693,7 @@ def _load_streaming_page(kind, section, page, query="", refresh=False):
 
 
 def _add_next_item(directory_items, action, page, label="下一页", **params):
-    next_item = xbmcgui.ListItem(label="下一页")
+    next_item = xbmcgui.ListItem(label="下一页", offscreen=True)
     next_item.setProperty("Bobbi.NextPage", "true")
     # The legacy anime route increments the supplied CURRENT page on entry;
     # direct catalogue/search routes receive the TARGET page. Increment once.
@@ -802,7 +802,7 @@ def _render_directory(data, item_builder, category_label, content_type, next_act
             apply_rail_state(directory_items, 'empty')
         if (next_action == 'am6b_streaming_search' and next_params
                 and next_params.get('section') != 'multi' and next_params.get('query') and not rail):
-            global_row = xbmcgui.ListItem(label='用同一关键词搜全部影视')
+            global_row = xbmcgui.ListItem(label='用同一关键词搜全部影视', offscreen=True)
             global_row.setProperty('IsPlayable', 'false')
             directory_items.append((_build_url(next_action, section='multi', query=next_params['query'], page=1), global_row, True))
         shown = len(directory_items)

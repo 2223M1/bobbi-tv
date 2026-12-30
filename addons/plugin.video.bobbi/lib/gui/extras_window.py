@@ -364,7 +364,7 @@ class ExtrasWindow(BaseWindow):
                                       cancelled=lambda: not self._active())
             items = [item for _, item, _ in rows]
             if more:
-                item = xbmcgui.ListItem(label='查看完整系列')
+                item = xbmcgui.ListItem(label='查看完整系列', offscreen=True)
                 item.setProperty('name', '查看完整系列')
                 item.setProperty('browse_url', more_route)
                 item.setProperty('IsPlayable', 'false')
@@ -413,7 +413,7 @@ class ExtrasWindow(BaseWindow):
             name = v.get("name", "")
             key = v.get("key", "")
             vtype = v.get("type", "")
-            li = xbmcgui.ListItem(label=name)
+            li = xbmcgui.ListItem(label=name, offscreen=True)
             li.setProperty("name", name)
             li.setProperty("key", key)
             li.setProperty("video_type", vtype)
@@ -715,7 +715,7 @@ class ExtrasWindow(BaseWindow):
             items = []
             if string_list:
                 for text_item in string_list[:20]:
-                    li = xbmcgui.ListItem(label="")
+                    li = xbmcgui.ListItem(label="", offscreen=True)
                     li.setProperty("text", text_item)
                     items.append(li)
             self._replace_items(list_id, items, count_property)

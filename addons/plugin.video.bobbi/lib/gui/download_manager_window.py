@@ -243,7 +243,7 @@ class DownloadManagerWindow(BaseWindow):
 
                 info_line = " • ".join(parts)
 
-                item = xbmcgui.ListItem(label=label)
+                item = xbmcgui.ListItem(label=label, offscreen=True)
                 item.setProperty("entry_id", entry.id)
                 item.setProperty("entry_name", entry.name)
                 item.setProperty("entry_status", status)

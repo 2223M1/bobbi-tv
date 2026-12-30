@@ -490,7 +490,7 @@ def download_torrent_subtitles(params):
             playback_url = _buffer_and_play_url(
                 info_hash, selected_file.get("id"), selected_file.get("path")
             )
-            listitem = xbmcgui.ListItem(label=title, path=playback_url)
+            listitem = xbmcgui.ListItem(label=title, path=playback_url, offscreen=True)
             listitem.setSubtitles(result)
             xbmc.Player().play(playback_url, listitem)
     else:
@@ -537,6 +537,6 @@ def download_and_play_subtitles(params):
         return
 
     playback_url = _buffer_and_play_url(info_hash, file_id, path)
-    listitem = xbmcgui.ListItem(label=title, path=playback_url)
+    listitem = xbmcgui.ListItem(label=title, path=playback_url, offscreen=True)
     listitem.setSubtitles(subtitle_paths)
     xbmc.Player().play(playback_url, listitem)

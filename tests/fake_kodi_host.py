@@ -14,7 +14,7 @@ class ListItem:
     def setProperty(self, key, value): self.props[key] = value
     def getProperty(self, key): return self.props.get(key, '')
     def setLabel2(self, value): self.label2 = value
-    def setInfo(self, kind, value): self.info = value
+    def setInfo(self, kind, value): self.info_kind, self.info = kind, value
     def setContentLookup(self, value): self.lookup = value
     def setMimeType(self, value): self.mime = value
     def setArt(self, value): self.art.update(value)

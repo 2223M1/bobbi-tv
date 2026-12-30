@@ -79,7 +79,7 @@ def handle(params):
     handle_id = int(sys.argv[1])
     rows = []
     for label, target, description in entries(action):
-        item = xbmcgui.ListItem(label=label)
+        item = xbmcgui.ListItem(label=label, offscreen=True)
         item.setInfo('video', {'title': label, 'plot': description})
         item.setProperty('IsPlayable', 'false')
         item.setContentLookup(False)

@@ -29,7 +29,7 @@ class SourcePackWindow(BaseWindow):
         files = self.pack_info.get("files", [])
         if files:
             for _, title in files:
-                menu_item = xbmcgui.ListItem(label=title)
+                menu_item = xbmcgui.ListItem(label=title, offscreen=True)
                 menu_item.setProperty("title", title or "")
                 menu_item.setProperty("type", getattr(self.source, "type", "") or "")
                 menu_item.setProperty("quality", getattr(self.source, "quality", "") or "")

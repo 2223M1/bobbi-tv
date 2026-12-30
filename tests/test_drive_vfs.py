@@ -11,6 +11,8 @@ import time
 
 import pytest
 
+from fake_kodi_host import ListItem
+
 from bobbi_platform import pan_directory_ui, pan_service, runtime
 from bobbi_platform.account_manager import AccountManager
 from bobbi_platform.host import Host
@@ -328,13 +330,13 @@ def test_playable_route_resolves_standard_handle_instead_of_starting_second_play
 def test_forged_or_expired_playable_route_fails_one_resolver_without_blocking_dialog(entry, monkeypatch):
     rejected = []
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '19'])
-    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', lambda: object(), raising=False)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
-        setResolvedUrl=lambda handle, ok, item: rejected.append((handle, ok))))
+        setResolvedUrl=lambda handle, ok, item: rejected.append((handle, ok, item.offscreen))))
     entry.module.play(dict(action='pan_vfs_play', entry='e' * 32, ticket=entry.ticket))
     assert not entry.calls
     entry.module.play(dict(action='pan_vfs_play', entry='e' * 32))
-    assert rejected == [(19, False)] * 2
+    assert rejected == [(19, False, True)] * 2
     assert not entry.played and not entry.errors
 
 
@@ -360,12 +362,12 @@ def test_explicit_drive_resume_rechecks_the_claimed_writer_and_observation(entry
     monkeypatch.setitem(sys.modules, 'lib.db.file_history', SimpleNamespace(
         FileHistory=lambda root: SimpleNamespace(get=lambda key: saved)))
     rejected = []
-    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', lambda: object(), raising=False)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(
-        setResolvedUrl=lambda handle, ok, item: rejected.append((handle, ok))))
+        setResolvedUrl=lambda handle, ok, item: rejected.append((handle, ok, item.offscreen))))
     entry.module.play(dict(action='pan_vfs_play', entry='e' * 32, resume='true'))
     if change:
-        assert not entry.played and rejected == [(19, False)]
+        assert not entry.played and rejected == [(19, False, True)]
         assert 'pan_open_stream' not in [name for name, _ in entry.calls]
     else:
         assert entry.played[0]['_file_resume_position'] == 124.25 and not rejected
@@ -398,14 +400,7 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
         results.append((handle, ok, item.path))
         if lost_ack:
             raise RuntimeError('lost')
-    class Item:
-        def __init__(self, path='', **kwargs):
-            self.path = path
-        def setProperty(self, *args):
-            pass
-        def getVideoInfoTag(self):
-            return SimpleNamespace()
-    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', Item, raising=False)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'Player', lambda: SimpleNamespace(
         play=lambda *_: pytest.fail('duplicate global play')), raising=False)
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=resolve))

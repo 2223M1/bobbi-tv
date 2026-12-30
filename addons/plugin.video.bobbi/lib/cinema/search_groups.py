@@ -176,7 +176,7 @@ def listing(params):
     xbmcplugin.setContent(handle,'files')
     batch = []
     for label,target,folder in rows:
-        item=xbmcgui.ListItem(label=label)
+        item=xbmcgui.ListItem(label=label, offscreen=True)
         item.setProperty('IsPlayable','false')
         item.setArt({'icon':'DefaultFolder.png'})
         batch.append((target,item,folder))

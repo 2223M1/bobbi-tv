@@ -307,7 +307,7 @@ def execute(handle, params):
                         _tr(32008, '将连接 %s://%s，不会发送片库账号密码。',
                             'Will connect to %s://%s without sending library credentials.') % (origin.scheme, origin.netloc),
                     ):
-                        xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                        xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
                         return
                     if not binding.is_current() or store.source_snapshot(source.id) != (source, revision):
                         raise LibraryError('SOURCE_STREAM_CHANGED')
@@ -348,7 +348,7 @@ def execute(handle, params):
                                 ),
                             )
                         except SelectionChanged:
-                            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
                     return
                 elif source.kind == 'catalog':
                     from bobbi_core.catalog_exchange import entry_key
@@ -381,7 +381,7 @@ def execute(handle, params):
                 value = {'url': url, 'title': title}
                 result = handoff.submit(identity, value)
                 if not result['opened']:
-                    xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                    xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
                 return
             try:
                 offset = int(params.get('offset', '0'))
@@ -457,7 +457,7 @@ def execute(handle, params):
             xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
             return
         if action in ('play', 'play_pointer', 'emby_play', 't4_play') and (handoff is None or handoff.state in ('selected', 'cancelled')):
-            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
         raise
     finally:
         if store is not None:

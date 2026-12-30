@@ -176,7 +176,7 @@ def handle(params):
         for entry in data["rows"][section]:
             label = re.sub(r"\[/?(?:COLOR[^\]]*|B|I|UPPERCASE)\]", "", entry.get("label", ""), flags=re.I)
             title = entry.get("title") or label
-            item = xbmcgui.ListItem(label=title, label2=entry.get("originaltitle", ""))
+            item = xbmcgui.ListItem(label=title, label2=entry.get("originaltitle", ""), offscreen=True)
             item.setInfo("video", {key: entry[key] for key in ("title", "originaltitle", "year", "genre", "plot") if key in entry})
             item.setArt(entry.get("art", {}))
             item.setProperty("Bobbi.Preview", "true")

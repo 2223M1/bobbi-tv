@@ -17,6 +17,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from fake_kodi_host import ListItem
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'addons/script.module.bobbi.core/lib'))
 
@@ -340,7 +342,6 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
     clock = [100.0]
     playing = [True]
     opened_urls = []
-    props = {}
 
     class _FakePlayer:
         def isPlaying(self):
@@ -368,16 +369,7 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
     ))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
         Window=lambda _: fake_window,
-        ListItem=lambda label='', path='': SimpleNamespace(
-            path=path,
-            setProperty=lambda k, v: props.__setitem__(k, v),
-            getVideoInfoTag=lambda: SimpleNamespace(
-                setTitle=lambda *a: None, setMediaType=lambda *a: None, setPlot=lambda *a: None,
-                setDuration=lambda *a: None, setTvShowTitle=lambda *a: None,
-                setSeason=lambda *a: None, setEpisode=lambda *a: None, setResumePoint=lambda *a: None,
-            ),
-            setArt=lambda *a: None, setMimeType=lambda *a: None, setContentLookup=lambda *a: None,
-        ),
+        ListItem=ListItem,
     ))
     monkeypatch.setitem(sys.modules, 'xbmcplugin', SimpleNamespace(setResolvedUrl=lambda *a: None))
     monkeypatch.setitem(sys.modules, 'lib.services.next_episode_summary', SimpleNamespace(
@@ -417,7 +409,8 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         actor.session.tick(playing=False)
 
         assert len(opened_urls) == 1
-        std_url = opened_urls[0][0]
+        std_url, item = opened_urls[0]
+        assert item.offscreen and item.path == std_url
         assert '/stream/' in std_url and '/Videos/' not in std_url and '|' not in std_url
         child_row = actor.session.current
         assert child_row['data']['_owned_source']['identity_mode'] == 'strong_etag'

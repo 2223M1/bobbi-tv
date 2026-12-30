@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import sys
 
 import pytest
+
+from fake_kodi_host import ListItem
 from bobbi_core import source_intake
 from bobbi_core.library_contract import LibraryError
 from bobbi_platform import library_ui, source_setup, server_ui, t4_ui
@@ -48,15 +50,10 @@ def test_first_level_and_return_to_previous_entry(local,monkeypatch):
         if len(focus)==1:
             assert items[0].label=='粘贴地址或分享码'
             assert 'SMB' not in str([i.label for i in items])
-            assert all(i.label2 and i.art for i in items)
+            assert all(i.label2 and i.art and i.offscreen for i in items)
             return 4
         return -1
-    class Row:
-        def __init__(self,label,label2):
-            self.label,self.label2=label,label2
-        def setArt(self,art):
-            self.art=art
-    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(ListItem=Row))
+    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(ListItem=ListItem))
     monkeypatch.setattr(library_ui.cd2_mounts,'discover',lambda:())
     monkeypatch.setattr(source_setup,'ProfileBinding',lambda:SimpleNamespace(require_current=lambda:None))
     assert not source_setup.choose(SimpleNamespace(select=select),None,local,None,[])

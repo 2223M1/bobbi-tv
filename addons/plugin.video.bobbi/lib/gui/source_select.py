@@ -282,7 +282,8 @@ class SourceSelect(BaseWindow):
                 if items[key].getLabel() != label:
                     items[key].setLabel(label)
             else:
-                list_item = xbmcgui.ListItem(label)
+                # Tab counts change while these items are visible. Keep the GUI lock.
+                list_item = xbmcgui.ListItem(label, offscreen=False)
                 list_item.setProperty("quality", key)
                 additions.append(list_item)
                 items[key] = list_item
@@ -1111,7 +1112,8 @@ class SourceSelect(BaseWindow):
                     and _plain_addon_card(source, unchanged_torrent=not recommended and key in unchanged)):
                 continue
             if key not in cards:
-                cards[key] = xbmcgui.ListItem(label=source.title)
+                # Incremental refresh writes to cards already bound to the control.
+                cards[key] = xbmcgui.ListItem(label=source.title, offscreen=False)
                 menu_items.append(cards[key])
             elif cards[key].getLabel() != source.title:
                 cards[key].setLabel(source.title)

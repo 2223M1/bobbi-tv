@@ -13,6 +13,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
+from fake_kodi_host import ListItem
+
 from bobbi_platform import catalog_ui, runtime
 from bobbi_platform.paths import ProfileBinding
 from test_architecture_boundaries import imports
@@ -155,15 +157,12 @@ def candidates(ui, monkeypatch):
     monkeypatch.setattr(sys.modules['xbmc'], 'Monitor',
                         lambda: SimpleNamespace(abortRequested=lambda: ui.cancelled), raising=False)
 
-    class ListItem:
-        def __init__(self, *, label, label2):
-            self.label, self.label2, self.art = label, label2, {}
-            ui.candidate_cards.append(self)
+    def candidate(**kwargs):
+        item = ListItem(**kwargs)
+        ui.candidate_cards.append(item)
+        return item
 
-        def setArt(self, art):
-            self.art.update(art)
-
-    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', ListItem, raising=False)
+    monkeypatch.setattr(sys.modules['xbmcgui'], 'ListItem', candidate, raising=False)
 
     def fetch(endpoint, params):
         ui.fetches.append((endpoint, deepcopy(params)))
@@ -231,6 +230,7 @@ def test_personal_manage_search_mapping_and_real_preview_apply(candidates):
     assert result['complete'] and result['saved'] == 1
     assert state.fetches == [('search_multi', dict(query='Show', page=1))]
     assert len(state.candidate_cards) == 1
+    assert state.candidate_cards[0].offscreen
     assert state.candidate_cards[0].label == 'Show'
     assert state.candidate_cards[0].label2 == '剧集 · 2020 · Original Show'
     assert state.candidate_cards[0].art == {'thumb': 'https://image.tmdb.org/t/p/w185/safe.jpg'}

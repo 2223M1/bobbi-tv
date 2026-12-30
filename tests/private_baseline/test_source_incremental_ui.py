@@ -7,7 +7,8 @@ from lib.domain.torrent import TorrentStream
 
 
 class Item:
-    def __init__(self, label='', **kw):
+    def __init__(self, label='', *, offscreen=False):
+        self.offscreen = offscreen
         self.label, self.props, self.writes = label, {}, 0
         self.reads, self.batches = 0, []
     def getLabel(self): return self.label
@@ -58,6 +59,7 @@ def test_new_ranked_source_appends_without_reset_and_compensates_native_bind(win
     window.sources = [a, b]
     window.populate_sources_list()
     old = list(window.display_list.items)
+    assert all(item.offscreen is False for item in old)
     window.display_list.selected = 1
     window.handle_action(4, 1000)
     writes = [item.writes for item in old]
@@ -403,6 +405,7 @@ def test_quality_count_changes_in_place_without_resetting_tab_focus(window):
     window.sources = [source('a')]
     window.populate_qualities_header()
     old = list(window.quality.items)
+    assert all(item.offscreen is False for item in old)
     window.quality.selected = 1
     window.sources.append(source('b', '2160p'))
     window.populate_qualities_header()

@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from fake_kodi_host import ListItem
+
 from bobbi_core import t4
 from bobbi_core.library_contract import LibraryError
 from bobbi_platform import t4_ui as ui
@@ -150,14 +152,7 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
         'xbmcgui',
         SimpleNamespace(
             Dialog=lambda: SimpleNamespace(input=lambda *_: '中文搜索', yesno=lambda *_: True, ok=lambda *_: None),
-            ListItem=lambda label='': SimpleNamespace(
-                label=label,
-                setInfo=lambda *a: None,
-                setArt=lambda *a: None,
-                setProperty=lambda *a: None,
-                setLabel2=lambda *a: None,
-                addContextMenuItems=context_actions.extend,
-            ),
+            ListItem=ListItem,
         ),
     )
     monkeypatch.setitem(
@@ -189,7 +184,8 @@ def test_browse_search_and_single_submission_without_raw_endpoint_in_host_ipc(tm
     monkeypatch.setattr(owned_playback, 'reserve_playback', fake_reserve)
 
     def make_item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True):
-        li = sys.modules['xbmcgui'].ListItem(label)
+        li = ListItem(label=label, offscreen=True)
+        li.addContextMenuItems = context_actions.extend
         return target, li, folder
 
     try:

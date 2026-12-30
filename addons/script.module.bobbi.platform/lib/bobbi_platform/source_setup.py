@@ -27,7 +27,7 @@ def _pick(dialog, heading, rows, focus=None):
         import xbmcgui
         items = []
         for key, title, detail in rows:
-            item = xbmcgui.ListItem(label=title, label2=detail)
+            item = xbmcgui.ListItem(label=title, label2=detail, offscreen=True)
             item.setArt({'icon': 'bobbi/glass/icons/' + _ICONS.get(key, 'tv') + '.png'})
             items.append(item)
         selected = dialog.select(heading, items, preselect=index, useDetails=True)

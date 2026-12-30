@@ -232,7 +232,7 @@ def plugin_shortcut(params):
             current=inventory(_rpc).get(w['ref'])
             if current:
                 store.binding.require_current()
-                item=xbmcgui.ListItem(label=current.get('name') or w['ref'])
+                item=xbmcgui.ListItem(label=current.get('name') or w['ref'], offscreen=True)
                 item.setArt({'thumb':current.get('thumbnail') or 'DefaultAddonVideo.png'})
                 xbmcplugin.addDirectoryItem(handle,'plugin://'+w['ref']+'/',item,True)
     xbmcplugin.endOfDirectory(handle,cacheToDisc=False)

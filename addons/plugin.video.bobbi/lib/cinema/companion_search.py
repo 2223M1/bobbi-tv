@@ -49,7 +49,7 @@ def listing(params):
     prefs.binding.require_current()
     for row in present:
         key = row['addonid']
-        item = xbmcgui.ListItem(label=row.get('name') or key)
+        item = xbmcgui.ListItem(label=row.get('name') or key, offscreen=True)
         item.setArt({'icon': row.get('thumbnail') or 'DefaultAddonVideo.png'})
         if saved is not None:
             pin = saved.get(key, (False, ''))[0]
@@ -58,12 +58,12 @@ def listing(params):
         # Give Kodi the real plugin folder: it owns its history stack, service, scraper and player.
         xbmcplugin.addDirectoryItem(handle, 'plugin://' + key + '/', item, isFolder=True)
     if saved is None:
-        item = xbmcgui.ListItem(label=_text(91991))
+        item = xbmcgui.ListItem(label=_text(91991), offscreen=True)
         item.setProperty('IsPlayable', 'false')
         target = BASE + urlencode(dict(action='bobbi_video_addons', pins=int(only_pins)))
         xbmcplugin.addDirectoryItem(handle, target, item, isFolder=True)
     elif not present:
-        item = xbmcgui.ListItem(label=_text(91889 if only_pins else 91890))
+        item = xbmcgui.ListItem(label=_text(91889 if only_pins else 91890), offscreen=True)
         item.setProperty('IsPlayable', 'false')
         xbmcplugin.addDirectoryItem(handle, BASE + 'action=bobbi_plugin_browser', item, isFolder=False)
     prefs.binding.require_current()

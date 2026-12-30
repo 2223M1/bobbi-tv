@@ -852,7 +852,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         if play:
             if not submitted:
                 submitted = True
-                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
         elif browsing and handle >= 0 and not submitted:
             submitted = True
             if fence is not None:

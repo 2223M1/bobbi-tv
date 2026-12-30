@@ -1,12 +1,13 @@
 """Check the real lazy route registry, each declared owner and short playback paths."""
+import ast
 import importlib.util
+from pathlib import Path
 import sys
 from types import SimpleNamespace
 
 import pytest
-import ast
-from pathlib import Path
 
+from fake_kodi_host import FakeKodiHost, ListItem
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "addons/plugin.video.bobbi"
@@ -54,9 +55,38 @@ def test_direct_url_avoids_unrelated_providers_views_and_metadata(routes, monkey
     monkeypatch.syspath_prepend(str(PLUGIN))
     monkeypatch.delitem(sys.modules, 'lib.nav.playback_actions', raising=False)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Player=lambda: SimpleNamespace(
-        play=lambda path, item: opened.append((path, item.path)))))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=lambda path, label: SimpleNamespace(
-        path=path, setPath=lambda path: None, setProperty=lambda *args: None)))
+        play=lambda path, item: opened.append((path, item)))))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=ListItem))
     monkeypatch.setattr(sys, 'argv', ['plugin://plugin.video.bobbi/', '-1', '?action=play_url&url=%2Fsample.mkv'])
     routes.addon_router(prepare_catalog=lambda: pytest.fail("saved views on a direct URL"))
-    assert opened == [('/sample.mkv', '/sample.mkv')]
+    (path, item), = opened
+    assert path == item.path == '/sample.mkv'
+    assert item.offscreen and item.getProperty('IsPlayable') == 'true'
+
+
+@pytest.mark.parametrize('video, fallback, target', [
+    ('https://video.invalid/clip.mpd', False, 'https://video.invalid/clip.mpd'),
+    ('', True, 'plugin://plugin.video.youtube/play/?video_id=clip'),
+    ('', False, ''),
+])
+def test_trailer_resolves_once_with_a_detached_item(routes, monkeypatch, video, fallback, target):
+    answers = []
+    monkeypatch.syspath_prepend(str(PLUGIN))
+    monkeypatch.delitem(sys.modules, 'lib.nav.playback_actions', raising=False)
+    FakeKodiHost().install(monkeypatch, kodi=dict(getCondVisibility=lambda _: True),
+        plugin=dict(setResolvedUrl=lambda *args: answers.append(args)))
+    monkeypatch.setitem(sys.modules, 'lib.clients.youtube_resolver', SimpleNamespace(
+        extract_video_id=lambda url: 'clip',
+        resolve_item_trailer=lambda **_: dict(playback=dict(source_type='dash', video_url=video))))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+        execute_builtin=pytest.fail, get_addon_handle=lambda: 7, is_youtube_addon_enabled=lambda: fallback,
+        kodilog=lambda _: None, notification=lambda _: None, translation=str))
+
+    routes._invoke_spec(routes.ROUTE_BY_ACTION['play_trailer'], 'play_trailer',
+                        dict(resolve='1', yt_id='clip', title='Preview'))
+    (handle, accepted, item), = answers
+    assert (handle, accepted, item.path) == (7, bool(target), target)
+    assert item.offscreen
+    if video:
+        assert item.mime == 'application/dash+xml' and item.lookup is False
+        assert item.getProperty('inputstream') == 'inputstream.adaptive'

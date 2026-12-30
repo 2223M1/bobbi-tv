@@ -479,6 +479,7 @@ def test_handoff_once_and_subtitles_not_on_video_path():
         lambda *args: calls.append(args), result_factory)
     assert len(owner.bindings) == len(calls) == 1
     assert calls[0][0] is True
+    assert calls[0][1].kwargs['offscreen'] is True
     assert calls[0][1].properties['no-ext-subs-scan'] == 'true'
     assert len(owner.targets) == 1
 
@@ -501,6 +502,7 @@ def test_pre_av_failure_reports_current_owner_and_resolves_false_once():
         execute(request(), owner, None, None, Item, lambda *args: calls.append(args), result_factory)
     assert owner.failures == ['cancelled']
     assert len(calls) == 1 and calls[0][0] is False
+    assert calls[0][1].kwargs == {'offscreen': True}
     assert not owner.bindings
 
 

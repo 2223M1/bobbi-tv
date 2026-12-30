@@ -122,7 +122,7 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
     try:
         result = resolver_factory(backend, owner, download_session).resolve(request)
         owner.active()
-        item = list_item(label=request.get('title') or result['file']['path'], path=result['url'])
+        item = list_item(label=request.get('title') or result['file']['path'], path=result['url'], offscreen=True)
         mime = {'.mkv':'video/x-matroska', '.mk3d':'video/x-matroska',
                 '.webm':'video/webm', '.mp4':'video/mp4', '.m4v':'video/mp4',
                 '.mov':'video/quicktime'}.get(Path(result['file']['path']).suffix.lower())
@@ -153,7 +153,7 @@ def execute(request, owner, backend, download_session, list_item, resolve_url,
             owner.failure(category)
         if not answered:
             answered = True
-            resolve_url(False, list_item())
+            resolve_url(False, list_item(offscreen=True))
             if category == 'prepared_ready':
                 # No receipt if Kodi's answer throws or has an unknown outcome.
                 # main publishes only after both owned IO sessions have closed.
@@ -191,7 +191,7 @@ def main(argv=None):
             owner.failure(error.category if isinstance(error, BackendError) else 'playback_failed')
         if not entered:
             try:
-                xbmcplugin.setResolvedUrl(int(argv[1]), False, xbmcgui.ListItem())
+                xbmcplugin.setResolvedUrl(int(argv[1]), False, xbmcgui.ListItem(offscreen=True))
             except Exception:
                 pass
         level = xbmc.LOGINFO if isinstance(error, BackendError) and error.category == 'prepared_ready' else xbmc.LOGWARNING

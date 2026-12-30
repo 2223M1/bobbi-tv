@@ -484,6 +484,7 @@ class OpenSubtitleStremioClient:
                     f"{translation(90665) % index} — {source_label or 'Stremio subtitle addon'}"
                 ),
                 label2=language_code_to_name(subtitle.get("lang") or ""),
+                offscreen=True,
             )
             for index, (subtitle, source_label) in enumerate(zip(subtitles, source_labels))
         ]
@@ -588,6 +589,7 @@ class OpenSubtitleStremioClient:
             xbmcgui.ListItem(
                 label=f"{translation(90665) % i} — Embedded stream subtitle",
                 label2=language_code_to_name(s.get("lang") or ""),
+                offscreen=True,
             )
             for i, s in enumerate(subtitles)
         ]

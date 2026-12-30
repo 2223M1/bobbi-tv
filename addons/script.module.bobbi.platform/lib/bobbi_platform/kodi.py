@@ -117,7 +117,7 @@ def _prepared_input(url, data):
 
 def make_item(url, data):
     import xbmcgui
-    item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url)
+    item = xbmcgui.ListItem(label=data.get('title', 'bobbi'), path=url, offscreen=True)
     item.setProperty('IsPlayable', 'true')
     if isinstance(data.get('mime'), str) and data['mime']:
         if hasattr(item, 'setContentLookup'):

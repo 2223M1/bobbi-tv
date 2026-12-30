@@ -99,6 +99,7 @@ def _build_options(records):
         item = xbmcgui.ListItem(
             label=record.get("nuvioName") or manifest.get("name") or manifest.get("id"),
             label2=manifest.get("description", ""),
+            offscreen=True,
         )
         item.setArt({"icon": manifest.get("logo") or "DefaultAddon.png"})
         options.append(item)

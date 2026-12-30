@@ -251,6 +251,7 @@ def test_forged_play_route_is_resolved_as_failure(plugin, relative):
     with pytest.raises(LibraryError):
         plugin.module.execute(17, {'action': 'play', 'source': plugin.source.id, 'relative': relative})
     assert len(plugin.resolved) == 1 and plugin.resolved[0][1] is False
+    assert plugin.resolved[0][2].offscreen
     assert not plugin.calls
 
 

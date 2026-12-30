@@ -91,7 +91,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
         if (set(params) - {'resume'} != {'action', 'entry'} or params.get('resume', 'true') != 'true'
                 or type(params['entry']) is not str
                 or not re.fullmatch('[0-9a-f]{32}', params['entry'])):
-            return xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+            return xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
     elif type(ticket) is not str or not re.fullmatch('[0-9a-f]{32}', ticket):
         return
     expected = player = failure = fallback = None
@@ -212,7 +212,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
         unanswered = not unknown and not (player and player._resolution_answered)
         if vfs and unanswered:
             try:
-                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
             except RuntimeError:
                 pass  # Kodi already closed this resolver.
         if expected is not None and call is not None and unanswered:
@@ -630,7 +630,7 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
         return True
     except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
         if handle >= 0 and (handoff is None or handoff.state in ('selected', 'cancelled')):
-            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+            xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
         failure = str(error)
     finally:
         progress.close()

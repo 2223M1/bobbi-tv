@@ -215,7 +215,7 @@ def choose_candidate(dialog, item, *, candidate_tools=None):
         import xbmcgui
         choices = []
         for (label, detail), row in zip(labels, candidates):
-            choice = xbmcgui.ListItem(label=label, label2=detail)
+            choice = xbmcgui.ListItem(label=label, label2=detail, offscreen=True)
             if row['poster_path']:
                 choice.setArt({'thumb': 'https://image.tmdb.org/t/p/w185' + row['poster_path']})
             choices.append(choice)

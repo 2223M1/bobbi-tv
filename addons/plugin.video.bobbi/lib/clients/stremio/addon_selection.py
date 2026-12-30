@@ -184,7 +184,7 @@ def _build_addon_options(addons):
         else:
             label = name
 
-        option = xbmcgui.ListItem(label=label, label2=f"{addon.manifest.description}")
+        option = xbmcgui.ListItem(label=label, label2=f"{addon.manifest.description}", offscreen=True)
 
         logo = addon.manifest.logo
         if not logo or logo.endswith(".svg"):
@@ -563,7 +563,7 @@ def remove_custom_stremio_addon(params=None):
         manifest = addon.get("manifest", {})
         name = manifest.get("name") or manifest.get("id") or _redact_url(addon.get("transportUrl"))
         desc = manifest.get("description", "")
-        item = xbmcgui.ListItem(label=name, label2=desc)
+        item = xbmcgui.ListItem(label=name, label2=desc, offscreen=True)
 
         logo = manifest.get("logo")
         transport_url = addon.get("transportUrl")
@@ -643,6 +643,7 @@ def rename_stremio_catalog(params=None):
         item = xbmcgui.ListItem(
             label=get_catalog_display_name(addon, catalog),
             label2=f"{get_addon_display_name(addon)} - {catalog.type}/{catalog.id}",
+            offscreen=True,
         )
         item.setArt({"icon": addon.manifest.logo or "DefaultAddon.png"})
         catalog_options.append(item)

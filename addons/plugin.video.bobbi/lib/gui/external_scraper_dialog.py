@@ -33,7 +33,7 @@ def choose_external_scraper():
     for addon in addons:
         name = addon.get("name", "")
         icon = addon.get("thumbnail", "")
-        li = xbmcgui.ListItem(label=name)
+        li = xbmcgui.ListItem(label=name, offscreen=True)
         li.setArt({"icon": icon})
         items.append(li)
 

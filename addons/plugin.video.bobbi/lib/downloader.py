@@ -785,7 +785,7 @@ def downloads_viewer(params):
             active_count = len(active_downloads)
 
         active_label = f"[COLOR red]{translation(90373)}: {active_count}[/COLOR]"
-        active_item = xbmcgui.ListItem(label=active_label)
+        active_item = xbmcgui.ListItem(label=active_label, offscreen=True)
         active_item.setProperty("IsPlayable", "false")
         active_item.setArt({"icon": join_kodi_path(ADDON_PATH, "resources", "img", "download.png")})
         item_list.append(("", active_item, False))
@@ -798,7 +798,7 @@ def downloads_viewer(params):
                 continue
 
             if item in directories:
-                list_item = xbmcgui.ListItem(label=item)
+                list_item = xbmcgui.ListItem(label=item, offscreen=True)
                 info_tag = list_item.getVideoInfoTag()
                 info_tag.setTitle(item)
                 info_tag.setMediaType("folder")
@@ -822,7 +822,7 @@ def downloads_viewer(params):
                 else:
                     label = display_name
 
-                list_item = xbmcgui.ListItem(label=label)
+                list_item = xbmcgui.ListItem(label=label, offscreen=True)
                 info_tag = list_item.getVideoInfoTag()
                 info_tag.setTitle(display_name)
                 info_tag.setMediaType("file")

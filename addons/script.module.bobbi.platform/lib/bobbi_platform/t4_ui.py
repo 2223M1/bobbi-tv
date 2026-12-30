@@ -834,7 +834,7 @@ def execute_directory(handle, params, store, item, *, binding=None):
         if not submitted:
             submitted = True
             if is_play:
-                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem())
+                xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
             elif handle >= 0:
                 xbmcplugin.endOfDirectory(handle, succeeded=ok, cacheToDisc=False)
 
@@ -968,7 +968,7 @@ def execute_directory(handle, params, store, item, *, binding=None):
                         require_current()
                     route = _route(action='t4_play', source=source.id, rev=generation,
                                    site=site_idx_str, ptok=anchor, queue_ep=key)
-                    li = xbmcgui.ListItem(label=caption)
+                    li = xbmcgui.ListItem(label=caption, offscreen=True)
                     li.setProperty('IsPlayable', 'true')
                     playlist.add(route, li)
                 require_current()

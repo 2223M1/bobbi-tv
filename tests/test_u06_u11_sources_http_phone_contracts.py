@@ -18,6 +18,8 @@ import tracemalloc
 
 import pytest
 
+from fake_kodi_host import ListItem
+
 from bobbi_core.media_library_index import FRONTIER_PROOF_VERSION, RESUMABLE_SCAN_REASONS, MediaIndex
 from bobbi_platform import (
     catalog_service,
@@ -810,13 +812,7 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
         'xbmcgui',
         SimpleNamespace(
             Dialog=lambda: SimpleNamespace(input=lambda *_: '', yesno=lambda *_: True, ok=lambda *_: None),
-            ListItem=lambda label='': SimpleNamespace(
-                label=label,
-                setInfo=lambda *a: None,
-                setArt=lambda *a: None,
-                setProperty=lambda *a: None,
-                setLabel2=lambda *a: None,
-            ),
+            ListItem=ListItem,
         ),
     )
     monkeypatch.setitem(
@@ -832,8 +828,8 @@ def test_u07_src02_4500_episodes_bounded_pagination_single_tx_and_native_filters
     )
 
     def make_item(label, target, folder=True, label2='', properties=None, info=None, *, playable=True):
-        li = sys.modules['xbmcgui'].ListItem(label)
-        li.props = dict(properties or {})
+        li = ListItem(label=label, offscreen=True)
+        li.props.update(properties or {})
         return target, li, folder
 
     def parse_plugin_query(u):
@@ -1339,16 +1335,16 @@ def test_u08_src04_src06_streaming_limits_redirect_close_nuvio_and_debrid_dedup(
         'NuvioClient',
         lambda: SimpleNamespace(get_addons=lambda: [{'url': 'https://nuvio1.example.invalid/start/manifest.json', 'name': 'Nuvio One'}]),
     )
+    def choose_addons(title, options, **kwargs):
+        assert kwargs['useDetails'] and options[0].offscreen
+        return [0]
+
     monkeypatch.setattr(
         nuvio_sel.xbmcgui,
         'Dialog',
-        lambda: SimpleNamespace(multiselect=lambda *a, **kw: [0], ok=lambda *a: None),
+        lambda: SimpleNamespace(multiselect=choose_addons, ok=lambda *a: None),
     )
-    monkeypatch.setattr(
-        nuvio_sel.xbmcgui,
-        'ListItem',
-        lambda label='', label2='': SimpleNamespace(label=label, setArt=lambda *a: None),
-    )
+    monkeypatch.setattr(nuvio_sel.xbmcgui, 'ListItem', ListItem)
 
     nuvio_sel.nuvio_toggle_addons()
     assert len(nuvio_sessions) == 1
@@ -1985,6 +1981,7 @@ def test_u10_src05_native_stremio_management_keeps_all_addons_and_private_urls(t
         Dialog=lambda:SimpleNamespace(multiselect=choose, ok=lambda *a:None)))
     native.remove_custom_stremio_addon()
     assert [item.label for item in captured] == [f'来源 {i}' for i in range(count)]
+    assert all(item.offscreen for item in captured)
     assert 'secret-' not in repr(captured)
     assert saved[native.STREMIO_USER_ADDONS] == addons[:-1]
     assert list(native.decode_selected_ids(saved[native.STREMIO_ADDONS_KEY])) == keys[:-1]

@@ -176,7 +176,7 @@ def _add_stremio_sources(items, cache_keys, get_selected_stream_addons):
             key = f"Stremio:{addon.key()}"
             addon_name = addon.manifest.name
             addon_icon_path = _get_icon_path(addon_name)
-            li_addon = xbmcgui.ListItem(label=addon_name)
+            li_addon = xbmcgui.ListItem(label=addon_name, offscreen=True)
             li_addon.setArt({"icon": addon_icon_path})
             items.append(li_addon)
             cache_keys.append(key)
@@ -193,7 +193,7 @@ def _add_nuvio_sources(items, cache_keys, get_selected_stream_addons):
                 continue
             key = f"Nuvio:{addon['key']}"
             addon_name = addon.get("name") or "Nuvio Addon"
-            li_addon = xbmcgui.ListItem(label=f"Nuvio: {addon_name}")
+            li_addon = xbmcgui.ListItem(label=f"Nuvio: {addon_name}", offscreen=True)
             li_addon.setArt({"icon": _get_icon_path(addon_name)})
             items.append(li_addon)
             cache_keys.append(key)
@@ -226,7 +226,7 @@ def _build_source_items():
             continue
 
         icon_path = _get_icon_path(display_name)
-        li = xbmcgui.ListItem(label=display_name)
+        li = xbmcgui.ListItem(label=display_name, offscreen=True)
         li.setArt({"icon": icon_path})
         items.append(li)
         cache_keys.append(display_name)

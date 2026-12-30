@@ -81,6 +81,7 @@ def test_filter_menu_has_one_group_and_one_route_action_and_returns_to_active_ax
     menu.active_kinds = {'release_group', 'only_debrid'}
     menu.preferred_kind = 'delivery'
     menu.onInit()
+    assert all(item.offscreen for item in control.items)
     kinds = [row.getProperty('type') for row in control.items]
     assert len(set(kinds) & {'release_group','provider'}) == 1
     assert len(set(kinds) & {'only_torrents','only_debrid','delivery'}) == 1

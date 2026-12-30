@@ -43,8 +43,7 @@ def play_url(params):
     url = params.get("url")
     from xbmc import Player
 
-    list_item = ListItem(label=params.get("name"), path=url)
-    list_item.setPath(url)
+    list_item = ListItem(label=params.get("name") or "", path=url, offscreen=True)
     list_item.setProperty("IsPlayable", "true")
     Player().play(url, list_item)
 
@@ -94,7 +93,7 @@ def play_trailer(params):
         if fallback_yt_id and addon_available:
             if resolve_handle:
                 target = f"plugin://plugin.video.youtube/play/?video_id={fallback_yt_id}"
-                setResolvedUrl(get_addon_handle(), True, ListItem(label=title or "", path=target))
+                setResolvedUrl(get_addon_handle(), True, ListItem(label=title or "", path=target, offscreen=True))
                 return
             execute_builtin(
                 f"PlayMedia(plugin://plugin.video.youtube/play/?video_id={fallback_yt_id})"
@@ -113,8 +112,7 @@ def play_trailer(params):
         return
 
     kodilog(f"Trailer: resolved source_type={playback.get('source_type')!r}")
-    list_item = ListItem(label=title or "", path=video_url)
-    list_item.setPath(video_url)
+    list_item = ListItem(label=title or "", path=video_url, offscreen=True)
     list_item.setProperty("IsPlayable", "true")
     if playback.get("source_type") == "dash":
         list_item.setMimeType("application/dash+xml")

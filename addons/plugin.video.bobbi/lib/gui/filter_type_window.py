@@ -37,7 +37,7 @@ class FilterTypeWindow(BaseWindow):
             if kind == 'provider' and not groups and kind not in marks:
                 continue
             label = _tr(po, fallback)
-            item = xbmcgui.ListItem(label=label)
+            item = xbmcgui.ListItem(label=label, offscreen=True)
             if kind in marks:
                 item.setProperty('filter_active', 'true')
                 if focus is None:

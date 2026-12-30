@@ -104,6 +104,7 @@ def test_live_preference_edit_cannot_hide_installed_plugins_or_local_search(tmp_
         monkeypatch.setattr(module, '_text', str)
     rows, menus, ends = [], [], []
     def item(**kwargs):
+        assert kwargs['offscreen'] is True
         return SimpleNamespace(setArt=lambda *_:None, setProperty=lambda *_:None,
                                addContextMenuItems=menus.extend)
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=item))

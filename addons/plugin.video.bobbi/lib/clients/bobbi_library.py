@@ -372,7 +372,7 @@ def handle(params):
                        or (section == 'anime' and t['anime'])]
             content = 'movies' if section == 'movie' else 'videos'
         for record, label, folder, query in records:
-            item = xbmcgui.ListItem(label=label)
+            item = xbmcgui.ListItem(label=label, offscreen=True)
             item.setLabel2(record['original_title'])
             item.setContentLookup(False)
             item.setInfo('video', {'title': label, 'originaltitle': record['original_title'], 'year': record['year'], 'plot': record.get('overview', '')})

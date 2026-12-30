@@ -1,5 +1,6 @@
 """Unit and Host-RPC tests for R08 owned_playback foundation (PB-01)."""
 import ast
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,62 +16,9 @@ from bobbi_platform.owned_playback import (
     reserve_playback,
 )
 from bobbi_platform.standard_session import StandardSession
+from fake_kodi_host import ListItem
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class _FakeInfoTag:
-    def __init__(self):
-        self.title = None
-        self.season = None
-        self.episode = None
-        self.unique = {}
-
-    def setTitle(self, value):
-        self.title = value
-
-    def setSeason(self, value):
-        self.season = value
-
-    def setEpisode(self, value):
-        self.episode = value
-
-    def setUniqueID(self, value, kind):
-        self.unique[kind] = value
-
-
-class _FakeListItem:
-    def __init__(self, label='', path=''):
-        self.label = label
-        self.path = path
-        self.properties = {}
-        self.info = {}
-        self.art = {}
-        self.subtitles = []
-        self.mime = None
-        self.content_lookup = True
-        self.tag = _FakeInfoTag()
-
-    def setProperty(self, k, v):
-        self.properties[k] = v
-
-    def setInfo(self, kind, info):
-        self.info[kind] = dict(info)
-
-    def setArt(self, art):
-        self.art.update(art)
-
-    def setSubtitles(self, subs):
-        self.subtitles = list(subs)
-
-    def setMimeType(self, mime):
-        self.mime = mime
-
-    def setContentLookup(self, flag):
-        self.content_lookup = flag
-
-    def getVideoInfoTag(self):
-        return self.tag
 
 
 def _make_standard_transport(host: Host):
@@ -105,7 +53,7 @@ def test_owned_playback_has_zero_reverse_imports_into_plugin():
 
 
 def test_r08_01_02_07_resume_900s_start_over_and_infotag_handoff(tmp_path, monkeypatch):
-    monkeypatch.setitem(__import__('sys').modules, 'xbmcgui', SimpleNamespace(ListItem=_FakeListItem))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=ListItem))
     store = Registry(tmp_path / 'libraries.sqlite3')
     src = Source(
         'a' * 32,
@@ -152,14 +100,15 @@ def test_r08_01_02_07_resume_900s_start_over_and_infotag_handoff(tmp_path, monke
         assert out['opened'] is True
         _, ok, li = resolved_items[-1]
         assert ok is True
+        assert li.offscreen
         assert li.properties['StartOffset'] == '900.0'
         assert li.properties['bobbi.standard.request'] == out['request_id']
-        assert li.mime == 'video/x-matroska' and li.content_lookup is False
+        assert li.mime == 'video/x-matroska' and li.lookup is False
         assert li.tag.season == 1 and li.tag.episode == 10
-        assert li.info['video']['plot'] == 'Pilot'
+        assert li.info_kind == 'video' and li.info['plot'] == 'Pilot'
 
         # Observe actual AV-start (e.g. player started at 900.2s), backward seek, pause, and natural EOF
-        assert li.tag.unique == {'bobbi_request': out['request_id']}
+        assert li.tag.ids == {'bobbi_request': out['request_id']}
         assert li.path == gateway
         assert session.observe(out['request_id'], gateway, 900.2, 2400.0)
         assert events[-1]['event'] == 'AV_START' and events[-1]['position'] == 900.2
@@ -192,7 +141,7 @@ def test_r08_01_02_07_resume_900s_start_over_and_infotag_handoff(tmp_path, monke
 
 
 def test_r08_04_05_late_a_cannot_preempt_b_and_source_revocation_is_scoped(tmp_path, monkeypatch):
-    monkeypatch.setitem(__import__('sys').modules, 'xbmcgui', SimpleNamespace(ListItem=_FakeListItem))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=ListItem))
     store = Registry(tmp_path / 'libraries.sqlite3')
     src_a = vfs_source('Source A', str(tmp_path))
     src_b = vfs_source('Source B', str(tmp_path))
@@ -255,7 +204,7 @@ def test_r08_04_05_late_a_cannot_preempt_b_and_source_revocation_is_scoped(tmp_p
 
 @pytest.mark.parametrize('handle', [17, -1])
 def test_t4_reservation_uses_exactly_one_stock_kodi_handoff(tmp_path, monkeypatch, handle):
-    monkeypatch.setitem(__import__('sys').modules, 'xbmcgui', SimpleNamespace(ListItem=_FakeListItem))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ListItem=ListItem))
     store = Registry(tmp_path / 'libraries.sqlite3')
     source = vfs_source('Library', str(tmp_path))
     store.save(source)
@@ -278,6 +227,7 @@ def test_t4_reservation_uses_exactly_one_stock_kodi_handoff(tmp_path, monkeypatc
         assert len(calls) == 1
         assert calls[0][:-1] == (('resolve', handle, True) if handle >= 0 else ('play', gateway))
         item = calls[0][-1]
+        assert item.offscreen
         assert item.path == gateway and item.properties['StartOffset'] == '0'
         assert item.properties['bobbi.standard.request'] == out['request_id']
         assert out['adapter'] == 'standard' and not events
