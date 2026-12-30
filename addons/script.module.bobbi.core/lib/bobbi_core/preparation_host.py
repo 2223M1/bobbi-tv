@@ -618,7 +618,7 @@ class Session:
             from .prepared_transport import resolve_address
             address = lambda provider, item: resolve_address(provider, item, qualifier)
         from .prepared_subtitles import PreparedSubtitles
-        self.lease.playback_subtitles = PreparedSubtitles(provider_client, qualifier)
+        self.lease.playback_subtitles = PreparedSubtitles(provider_client, qualifier, store=store)
         self.resolve_lane = ResolveLane(PreparedResolver(self.queue, c['account'], resolve_provider, protection,
             address=address, subtitles=self.lease.playback_subtitles))
         self.resources.callback(self.resolve_lane.close)

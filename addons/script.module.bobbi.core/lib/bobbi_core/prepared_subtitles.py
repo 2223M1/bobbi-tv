@@ -130,7 +130,10 @@ def mounted_caption(session, verification, cancelled):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
-        result = session.call('subtitle_preflight', body, timeout=min(.3, remaining))
+        try:
+            result = session.call('subtitle_preflight', body, timeout=min(.3, remaining))
+        except OSError:
+            result = dict(state='pending')  # Same nonce polls the same future.
         if cancelled() or time.monotonic() >= deadline:
             return None
         if result.get('state') != 'pending':
@@ -144,29 +147,53 @@ def mounted_caption(session, verification, cancelled):
 class PreparedSubtitles:
     """One account lease. No worker shares a requests session or a DB connection."""
 
-    def __init__(self, provider_factory, qualifier):
+    def __init__(self, provider_factory, qualifier, *, store=None):
         self.provider_factory, self.qualifier = provider_factory, qualifier
+        self.store = store
         self.lock, self.pending = Lock(), {}
         self.preflight_job = None
+
+    def _stage(self, caption, choices, account, root, current):
+        # A database binding can outlive the browser copy. Recover only the
+        # exact immutable object held by this account, without sharing SQLite.
+        if (self.store and caption.get('sha256') and caption.get('extension') == '.ass'
+                and not caption.get('traditional') and current()):
+            from .runtime_paths import _no_links
+            from .subtitle_candidates import publish
+            try:
+                _no_links(self.store.objects)
+                raw = self.store._read(dict(subtitle_sha256=caption['sha256'],
+                                            bytes=caption['bytes'], extension=caption['extension']))
+                return publish(subtitle_utf8(raw), caption['extension'], root, current=current, chinese=True)
+            except (OSError, ValueError):
+                pass
+        return self._download(choices[:1], account, root, current)
 
     def preflight(self, record, profile, valid, submit):
         """One optional read per confirmed mount nonce on the existing pre-AV IO worker."""
         from .runtime_paths import ProfilePath
         result = record['result']
         unavailable = dict(state='unavailable')
-        if (result.get('caption') != {'mounted': True} or result.get('playback_url')
+        if (not (result.get('caption') or {}).get('mounted') or result.get('playback_url')
                 or not valid() or not record['plan'].get('siblings')):
             return unavailable
         future = record.get('subtitle_preflight')
         if future is None:
             if self.preflight_job and not self.preflight_job.done():
                 return unavailable
-            until = time.monotonic() + 1.2
+            until = time.monotonic() + 8
             current = lambda: time.monotonic() < until and valid()
             root = ProfilePath('subtitle-browser', profile=profile)
             # Never consume the playback proof or block resolution of the video.
-            future = submit(self._download, record['plan']['siblings'][:1], result['account'], root, current)
+            future = submit(self._stage, result['caption'], record['plan']['siblings'], result['account'], root, current)
             record['subtitle_preflight'] = self.preflight_job = future
+            from .prepared_index import MOUNT_ROOT
+            key = (result['request_id'], result['resource_id'],
+                   hashlib.sha256((MOUNT_ROOT + result['path']).encode()).hexdigest())
+            with self.lock:
+                plan = self.pending.get(key)
+                if plan and plan[4] and plan[4][2] == result['verification_id']:
+                    self.pending[key] = (plan[0], plan[1], {'staging': future}, plan[3], plan[4])
         if not future.done():
             return dict(state='pending')
         try:
@@ -176,7 +203,7 @@ class PreparedSubtitles:
         if not file or not valid():
             return unavailable
         return dict(state='ready', request_id=result['request_id'], verification_id=result['verification_id'],
-                    sha256=file['sha256'], bytes=file['bytes'], extension='.ass')
+                    sha256=file['sha256'], bytes=file['bytes'], extension=Path(file['path']).suffix)
 
     def remember(self, result, siblings):
         from .prepared_index import MOUNT_ROOT
@@ -239,6 +266,13 @@ class PreparedSubtitles:
         current = lambda: not cancelled() and time.monotonic() < deadline
         if not current():
             return None
+        if caption and 'staging' in caption:
+            # The player can start before the bounded preflight completes.
+            # Await the same verified read instead of issuing another request.
+            future = caption['staging']
+            while current() and not future.done():
+                time.sleep(.04)
+            return future.result() if current() and future.done() else None
         prefer_simplified = caption and caption.get('prefer_simplified')
         if caption and not prefer_simplified:
             try:

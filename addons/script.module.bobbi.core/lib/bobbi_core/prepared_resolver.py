@@ -128,9 +128,8 @@ class PreparedResolver:
                 result['caption'] = caption
             self.subtitles.remember(result, choices)
             if (not portable and result.get('qualification') and choices and choices[0]['rank'] == 0
-                    and choices[0]['path'].casefold().endswith(('.sc.ass', '.gb.ass'))
-                    and (not caption or caption.get('prefer_simplified'))):
+                    and choices[0]['path'].casefold().endswith(('.sc.ass', '.gb.ass'))):
                 # Invite an optional preflight only. No cloud path or file ID
                 # crosses IPC and the resident keeps its post-start fallback.
-                result['caption'] = {'mounted': True}
+                result['caption'] = dict(caption or {}, mounted=True)
         return result

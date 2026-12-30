@@ -200,7 +200,7 @@ def discover(data, host, deadline, cancelled):
                             account_scope=data['_account'])
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
             host.report('SUBTITLE_CD2_UNAVAILABLE')
-        if stopped() or time.monotonic() >= deadline:
+        if data.get('_mounted_only') or stopped() or time.monotonic() >= deadline:
             return None
     provider = host.subtitle_candidates()
     context = playback_context(data, None)
@@ -272,16 +272,27 @@ def _prepare_caption(session, data, verification, cancelled, caption):
         from bobbi_core.prepared_subtitles import mounted_caption, playback_copy
         from bobbi_core.runtime_paths import ProfilePath
         from pathlib import Path
+        mounted = bool(caption and caption.get('mounted'))
         if ((preferred_subtitle() or '').casefold() not in CHINESE_CODES
-                or (caption and caption.get('prefer_simplified'))):
+                or (caption and caption.get('prefer_simplified') and not mounted)):
             return
-        mounted = caption == {'mounted': True}
+        root = Path(ProfilePath('subtitle-browser', profile=session.root))
+        current = lambda: not cancelled() and session.account_current(data['_account'])
         if verification is not None:
             context = {k: verification[k] for k in ('request_id', 'verification_id')}
             if (context['request_id'] != data['request_id'] or verification['resource_id'] != data['prepared_resource_id']
                     or verification['source_info_hash'] != data.get('prepared_source_info_hash')):
                 return
             if mounted:
+                if caption.get('sha256') and not caption.get('traditional'):
+                    try:
+                        local = playback_copy(root, caption, current)
+                    except (OSError, ValueError):
+                        pass  # The verified account store can still hold the original.
+                    else:
+                        if current() and (preferred_subtitle() or '').casefold() in CHINESE_CODES:
+                            data.update(subtitles_path=[local['path']], _auto_subtitles=True)
+                        return
                 caption = mounted_caption(session, verification, lambda: cancelled()
                                           or (preferred_subtitle() or '').casefold() not in CHINESE_CODES)
             elif not caption or caption.get('extension') in ('.ass', '.ssa'):
@@ -294,8 +305,6 @@ def _prepare_caption(session, data, verification, cancelled, caption):
                         and isinstance(descriptor, dict) and descriptor.get('sha256') == result.get('subtitle_sha256')):
                     caption = dict(descriptor, traditional=bool(caption and caption.get('traditional')))
         if caption and not cancelled() and not data.get('_manual_subtitles'):
-            root = Path(ProfilePath('subtitle-browser', profile=session.root))
-            current = lambda: not cancelled() and session.account_current(data['_account'])
             local = playback_copy(root, caption, current, tagged=mounted)
             if current() and (preferred_subtitle() or '').casefold() in CHINESE_CODES:
                 data.update(subtitles_path=[local['path']], _auto_subtitles=True)
@@ -924,7 +933,7 @@ class StandardPlayback:
                     and time.monotonic() < job['deadline']):
                 row.tracks.candidate = job['result']
 
-    def start_discovery(self, row, stop):
+    def start_discovery(self, row, stop, *, mounted_only=False):
         from bobbi_platform.playback import compact_subtitle_data
         if self.subtitle_worker is not None:
             return False
@@ -932,6 +941,9 @@ class StandardPlayback:
         # A subtitle_start hint cannot redirect an authenticated cloud read.
         # Bind only to this registered player's request, source and transport.
         data.pop('_cd2_lookup', None)
+        data.pop('_mounted_only', None)
+        if mounted_only:
+            data['_mounted_only'] = True
         if row.data.get('resolved_backend') == 'cloud_magnet_115':
             from bobbi_core.prepared_subtitles import magnet_lookup
             data['_cd2_lookup'] = magnet_lookup(row.data)

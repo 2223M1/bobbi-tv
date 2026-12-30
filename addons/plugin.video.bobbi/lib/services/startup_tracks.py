@@ -208,7 +208,7 @@ class PlaybackSubtitleController:
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc('Player.SetAudioStream', dict(playerid=audio['player'], stream=chosen['index']))
 
-    def _startup_selection(self, row, table, supplied, *, opening=False):
+    def _startup_selection(self, row, table, supplied, *, opening=False, normalize=False):
         """A switch after the first real index wins, including a phone selecting a default."""
         visible, index, rows = table['visible'], table['current'], table['rows']
         # Off wins even if the first tracks arrive in that same observation.
@@ -241,6 +241,10 @@ class PlaybackSubtitleController:
             # The selected index can lag a populated table or briefly disappear.
             return False
         self.baseline = visible, index
+        if normalize:
+            # Kodi selected the verified first external SC track even though
+            # a later embedded track declares itself the default.
+            return True
         if not visible and not self.resuming and index in supplied:
             return True  # Kodi selected this request's automatic attachment but left it hidden.
         # Kodi may automatically show a non-default forced stream. Without a
@@ -325,7 +329,12 @@ class PlaybackSubtitleController:
             marker = external_marker()
             scripts = mounted_ass_scripts(row, rows, marker)
             rows, supplied = _chinese_rows(rows, data, marker, scripts)
-        if not self._startup_selection(row, before, supplied, opening=chinese and age < _DEFAULT_VISIBILITY_WINDOW):
+        normalize = bool(scripts and before['visible']
+                         and before['current'] == next(r['index'] for r in before['rows'] if r['index'] not in supplied)
+                         and scripts.get(before['current']) == 'sc'
+                         and (supplied or any(r.get('isdefault') is True for r in before['rows'][1:])))
+        if not self._startup_selection(row, before, supplied, opening=chinese and age < _DEFAULT_VISIBILITY_WINDOW,
+                                       normalize=normalize):
             return
         # A restored hidden dialogue track is remembered Off. An absent
         # subtitle, foreign default or forced-only stream can still need help.
@@ -336,7 +345,8 @@ class PlaybackSubtitleController:
             if (not supplied and age < _EMBEDDED_GRACE and data.get('_auto_subtitles')
                     and data.get('subtitles_path')):
                 return  # Kodi can report directory tracks before the ListItem attachment.
-            choice = _mounted_attachment(row, before, supplied, scripts) or choice
+            tagged = _mounted_attachment(row, before, supplied, scripts)
+            choice = tagged if normalize else tagged or choice
         candidate = row.tracks.candidate
         if choice:
             # An unverified pair cannot justify switching in either direction.
@@ -355,7 +365,7 @@ class PlaybackSubtitleController:
                 return
             if (not self.searched and (not before['rows'] or age >= _EMBEDDED_GRACE)
                     and permitted(preferred_subtitle()) and current()):
-                self.searched = owner.start_discovery(row, self.stop)
+                self.searched = owner.start_discovery(row, self.stop, **({'mounted_only': True} if normalize else {}))
                 # A cancelled predecessor can still occupy the one worker.
                 # Keep this episode's original deadline while waiting for it.
                 self.waiting_for_worker = not self.searched and owner.subtitle_worker is not None
@@ -374,7 +384,7 @@ class PlaybackSubtitleController:
         # Read again after file verification. Yatse can switch tracks without
         # going through the OSD or waiting for the next AVChange callback.
         after = read('subtitle')
-        if not self._startup_selection(row, after, supplied) or after['proof'] != before['proof']:
+        if not self._startup_selection(row, after, supplied, normalize=normalize) or after['proof'] != before['proof']:
             return
         if scripts and scripts != mounted_ass_scripts(row, after['rows'], marker):
             self.finish()

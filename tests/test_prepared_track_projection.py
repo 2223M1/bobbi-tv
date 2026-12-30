@@ -441,6 +441,48 @@ def preflight(mounted_pair, replay, ready):
         yield calls
 
 
+@pytest.mark.parametrize('case', ['browser', 'store', 'cloud', 'late'])
+def test_missing_mounted_export_recovers_the_same_script_over_srd_even_with_a_default_japanese_track(
+        mounted_pair, replay, preflight, ready, product, case):
+    from threading import Event
+    p = mounted_pair
+    p.sub_rows[2]['isdefault'] = True
+    p.sub_rows.append(dict(index=3, language='eng'))
+    raw = ASS.encode('utf-16')
+    sc = replay.rows[1] = file_row(replay.rows[1]['name'], raw)
+    replay.bodies[sc['path']] = raw
+    replay.entry = next(s for t in ready.projection['titles'] for s in t['sources']
+                        if s['key'] == replay.data['prepared_resource_id'])
+    store, record = prepare_export(replay, ready, '.ass', raw)
+    if case != 'browser':
+        path = replay.root / (record['subtitle_sha256'][:32] + '.ass')
+        path.chmod(0o600)
+        path.unlink()
+    if case == 'store':
+        replay.lease.playback_subtitles.store = store
+    release = Event()
+    if case == 'late':
+        replay.after_get = lambda: release.wait(4)
+    data = replay.resolve()
+    p.label = data['url']
+    if case == 'late':
+        release.set()
+        assert not data['subtitles_path']
+        p.play(data)
+        product.clock[0] += 1.6
+        p.actor.tick()
+        p.actor.subtitle_worker.join(2)
+        p.actor.tick()
+        path = Path(p.state.subtitles[0])
+    else:
+        path = Path(data['subtitles_path'][0])
+        p.sub_rows.append(dict(index=4, name=path.name[:32] + ' （外挂）', language='chi'))
+        p.play(data)
+        assert p.changes() == [('Player.SetSubtitle', dict(playerid=1, subtitle=4, enable=True))]
+    assert path.name.endswith('.zh.ass') and path.read_bytes() == ASS.encode()
+    assert len(replay.http) == int(case in ('cloud', 'late'))
+
+
 @pytest.mark.parametrize('tags', [('sc', 'tc'), ('GB', 'BIG5')])
 @pytest.mark.parametrize('case', ['simplified_first', 'traditional_first', 'resume_off', 'phone', 'disabled'])
 def test_mounted_playback_stages_normalized_simplified_track_and_selects_its_actual_hash(
