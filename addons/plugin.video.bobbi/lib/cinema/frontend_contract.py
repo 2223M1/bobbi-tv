@@ -155,9 +155,9 @@ def _history_account(data):
 
 
 def history_owner_prefix(data):
-    """Storage keys may separate exact BT files. Old keys have only the owner."""
+    """Exact files carry a second digest. Older keys contain only the owner."""
     owner = _history_account(data)
-    file = data.get('_bt_history_key')
+    file = data.get('_bt_history_key') or data.get('_episode_history_key')
     if owner and isinstance(file, str) and re.fullmatch('[0-9a-f]{64}', file):
         return owner + file + ':'
     return owner

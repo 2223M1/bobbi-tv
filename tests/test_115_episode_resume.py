@@ -1,0 +1,182 @@
+"""Manual 115 episode changes through the standard writer and a fresh Kodi item."""
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+
+from bobbi_core.prepared_index import MOUNT_ROOT
+from bobbi_core.prepared_transport import project_verified
+from bobbi_core.video_context import video_identity
+from bobbi_platform.kodi import make_item
+from bobbi_platform.standard_session import StandardSession
+from fake_kodi_host import FakeKodiHost
+from test_standard_history_profile import case
+
+
+def episode(number=12, *, cut='b', season=1):
+    digest, version = 'c' * 40, cut * 64
+    video = video_identity(f'tmdb:tv:123:s{season}:e{number}', version, dict(
+        source_info_hash=digest, torrent_file_id=number, torrent_path=f'Pack/{number}.mkv',
+        torrent_file_bytes=999999))
+    data = dict(request_id=f'{number:032x}', title='Series', mode='tv', ids={'tmdb_id': 123},
+                tv_data=dict(season=season, episode=number), selection_policy='exact', type='Direct',
+                _account=dict(account_id='115:' + 'a' * 64, authenticated=True, epoch=1),
+                prepared_resource_id=f'{number:064x}', prepared_version_key=version,
+                prepared_source_info_hash=digest, autoplay=True, playnext_context=True)
+    project_verified(data, MOUNT_ROOT, dict(video_context=video, prepared_version_key=version,
+        prepared_source_info_hash=digest, title=f'File {number}', bytes=999999,
+        _playback_url=f'http://127.0.0.1:24001/play/{number}'))
+    return data
+
+
+def observed(position=600, **changes):
+    row = dict(episode(), current_time=position, total_time=2400, progress=position / 24,
+               completed=False, terminal_reason='SUPERSEDED', file_evidence='AUTO_VERIFIED_FILE',
+               lifecycle_evidence='standard-kodi-observation')
+    row.update(changes)
+    return row
+
+
+def test_same_title_115_switch_saves_both_episodes_and_resumes_only_the_target(case, monkeypatch):
+    from lib.cinema.frontend_contract import history_owner_prefix, history_rows, parse_time
+
+    writer = case.writer()
+    session = StandardSession(SimpleNamespace(
+        is_current=lambda account: True, require_current=lambda *a, **kw: None), history=writer.save)
+    for number, pos in ((12, 600.5), (13, 0)):
+        data = dict(episode(number), file_evidence='AUTO_VERIFIED_FILE',
+                    _resume_offset_seconds=33, subtitles_path=['/old.ass'])
+        request = data['request_id']
+        session.select(request, data['_account'])
+        assert session.register(request, data)['accepted']
+        assert session.observe(request, data['url'], pos, 2400)
+    writer.close()
+    rows = case.rows('A')
+    assert not writer.failed and len(rows) == 2
+    (visible,) = history_rows(rows.items(), parse_time)
+    previous = visible[1]
+    assert previous['tv_data']['episode'] == 12 and previous['current_time'] == 600.5
+    assert previous['terminal_reason'] == 'SUPERSEDED' and previous['completed'] is False
+    assert not {'_resume_offset_seconds', 'autoplay', 'playnext_context'} & previous.keys()
+    assert all(key.removeprefix(history_owner_prefix(row)).startswith('[B]') for key, row in rows.items())
+
+    from lib.cinema.episode_resume import restore_position
+    target = dict(episode(), request_id='f' * 32, url='http://127.0.0.1:24002/new',
+                  subtitles_path=['/new.ass'])
+    original = deepcopy(target)
+    restore_position(target, profile_root=writer.profile_root)
+    assert target == dict(original, _resume_offset_seconds=600.5)
+    FakeKodiHost().install(monkeypatch)
+    item = make_item(target['url'], target)
+    assert item.getProperty('StartOffset') == '600.5'
+    assert item.subs == ['/new.ass'] and item.getProperty('bobbi.standard.request') == 'f' * 32
+    assert not make_item(original['url'], original).getProperty('StartOffset')
+
+
+@pytest.mark.parametrize('change', ['account', 'epoch', 'profile', 'episode', 'cut', 'resource',
+                                    'metadata', 'file', 'source', 'guest', 'start_over', 'single', 'once'])
+def test_other_file_or_selection_cannot_borrow_a_position(case, change):
+    from lib.cinema.episode_resume import restore_position
+    writer = case.writer()
+    assert writer.save(observed())
+    writer.close()
+    data = episode()
+    root = writer.profile_root
+    if change == 'account':
+        data['_account']['account_id'] = '115:' + 'd' * 64
+    elif change == 'epoch':
+        data['_account']['epoch'] += 1
+    elif change == 'profile':
+        root = case.root/'B'
+    elif change == 'episode':
+        data['tv_data']['episode'] = 13
+    elif change == 'cut':
+        data = episode(cut='d')
+    elif change == 'resource':
+        data['prepared_resource_id'] = 'f' * 64
+    elif change == 'metadata':
+        data['video_context']['selected']['torrent_file_bytes'] += 1
+    elif change == 'file':
+        data['_torrent']['file']['id'] += 1
+    elif change == 'source':
+        data['prepared_source_info_hash'] = 'f' * 40
+    elif change == 'guest':
+        data['_account'] = dict(account_id='', authenticated=False, epoch=1)
+    elif change == 'start_over':
+        data['_bobbi_start_over'] = True
+    elif change == 'once':
+        data['file_evidence'] = 'USER_CONFIRMED_FILE'
+    else:
+        data['_pan_file'] = True
+    original = deepcopy(data)
+    restore_position(data, profile_root=root)
+    assert data == original
+
+
+@pytest.mark.parametrize('latest,expected', [
+    ({'current_time': 421.25}, 421.25),
+    ({'completed': True, 'terminal_reason': 'NATURAL_EOF'}, None),
+    ({'current_time': 0}, None), ({'current_time': 2400}, None), ({'current_time': True}, None),
+    ({'current_time': float('nan')}, None), ({'total_time': float('inf')}, None),
+    ({'file_evidence': 'UNVERIFIED'}, None), ({'lifecycle_evidence': 'unknown'}, None),
+])
+def test_latest_matching_pending_observation_beats_disk_even_when_no_longer_resumable(case, latest, expected):
+    from lib.cinema.episode_resume import restore_position
+    writer = case.writer()
+    assert writer.save(observed())
+    writer.close()
+    pending = (observed(50), observed(**latest), dict(observed(70), **episode(13)))
+    target = episode()
+    restore_position(target, profile_root=writer.profile_root, pending=pending)
+    assert target.get('_resume_offset_seconds') == expected
+
+
+def test_last_exact_legacy_observation_survives_a_renamed_target_but_a_new_end_wins(case):
+    from lib.cinema.episode_resume import restore_position
+    from lib.cinema.frontend_contract import history_owner_prefix, history_rows, parse_time
+    from lib.db.pickle_db import PickleDatabase
+
+    root = case.root/'A'
+    old = observed(420, timestamp='Mon, 01 Jan 2001 01:00 AM')
+    assert PickleDatabase(root).set_item('jt:lfh', history_owner_prefix(old) + 'old label', old)
+    target = dict(episode(), title='New label')
+    restore_position(target, profile_root=root)
+    assert target['_resume_offset_seconds'] == 420
+    writer = case.writer()
+    assert writer.save(observed(2399, title='New label', completed=True, terminal_reason='NATURAL_EOF'))
+    writer.close()
+    target = episode()
+    restore_position(target, profile_root=root)
+    assert '_resume_offset_seconds' not in target
+    assert not history_rows(case.rows('A').items(), parse_time)
+
+
+def test_corrupt_history_is_read_only_and_does_not_block_an_exact_choice(case):
+    from lib.cinema.episode_resume import restore_position
+    root = case.root/'A'
+    path = root/'database.pickle'
+    path.write_bytes(b'bad history')
+    target = episode()
+    restore_position(target, profile_root=root)
+    assert target == episode() and path.read_bytes() == b'bad history'
+
+
+def test_two_cuts_have_distinct_positions_even_when_the_card_is_shared(case):
+    from lib.cinema.episode_resume import restore_position
+    from lib.cinema.frontend_contract import history_rows, parse_time
+    from lib.cinema.history_visibility import visible_history
+
+    writer = case.writer()
+    first, second = episode(), dict(episode(cut='d'), prepared_resource_id='d' * 64)
+    assert writer.save(observed(45, **first, _episode_history_key='f' * 64))
+    assert writer.save(observed(128, **second))
+    writer.close()
+    rows = case.rows('A')
+    (card,) = history_rows(rows.items(), parse_time)
+    assert card[1]['current_time'] == 128 and len(card[2]) == 2
+    for data, seconds in ((first, 45), (second, 128)):
+        restore_position(data, profile_root=writer.profile_root)
+        assert data['_resume_offset_seconds'] == seconds
+    for row in rows.values():
+        del row['_account']
+    assert not list(visible_history(rows.items()))

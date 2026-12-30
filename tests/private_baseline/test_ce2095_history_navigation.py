@@ -189,22 +189,51 @@ def profile(page, monkeypatch, tmp_path):
     return SimpleNamespace(db=db, save=save)
 
 
-def test_same_title_writer_preserves_local_and_private_progress_and_last_files_labels(page, profile, monkeypatch):
+def _last_files(page, profile, monkeypatch):
     from lib.utils.views import last_files
-    saved = profile.db.get_key('jt:lfh')
-    assert sorted(data['progress'] for data in saved.values()) == [27, 42, 100]
-    local_label = next(key for key, data in saved.items() if '_account' not in data)
-    assert local_label.startswith('[B][COLOR ') and local_label.endswith('[Cached][/COLOR][/B] - 作品')
     monkeypatch.setattr(last_files, 'pickle_db', profile.db)
     monkeypatch.setattr(last_files, 'set_pluging_category', lambda *a: None)
     monkeypatch.setattr(last_files, 'add_last_files_context_menu', lambda data: [])
     for name in ('make_list_item', 'build_url', 'add_directory_items_batch', 'end_of_directory', 'apply_section_view'):
         monkeypatch.setattr(last_files, name, getattr(continuing, name))
     last_files.show_last_files()
-    files = page.rows[1:]  # Clear action
+    return page.rows[1:]  # Clear action
+
+
+def test_same_title_writer_preserves_local_and_private_progress_and_last_files_labels(page, profile, monkeypatch):
+    saved = profile.db.get_key('jt:lfh')
+    assert sorted(data['progress'] for data in saved.values()) == [27, 42, 100]
+    local_label = next(key for key, data in saved.items() if '_account' not in data)
+    assert local_label.startswith('[B][COLOR ') and local_label.endswith('[Cached][/COLOR][/B] - 作品')
+    files = _last_files(page, profile, monkeypatch)
     assert sorted(json.loads(json.loads(url.split('?', 1)[1])['data'])['progress'] for url, _, _ in files) == [27, 42]
     assert all(item.label.startswith(local_label + ' ') for _, item, _ in files)
     assert sum(bool(item.getProperty('node.visible')) for _, item, _ in files) == 1
+
+
+def test_two_115_episodes_keep_distinct_cards_and_clean_labels_when_one_is_removed(page, profile, monkeypatch):
+    from bobbi_core.video_context import video_identity
+    from lib.utils.general.utils import set_watched_file
+
+    profile.db.set_key('jt:lfh', {})
+    for n in (12, 13):
+        selected = dict(source_info_hash='a' * 40, torrent_file_id=n, torrent_path=f'{n}.mkv', torrent_file_bytes=4444)
+        video = video_identity(f'tmdb:tv:42:s1:e{n}', 'b' * 64, selected)
+        row = watched(episode=n, type='Direct', _account=page.account, selection_policy='exact',
+                      file_evidence='AUTO_VERIFIED_FILE', video_context=video, prepared_resource_id=f'{n:064x}',
+                      prepared_source_info_hash='a' * 40, prepared_version_key='b' * 64,
+                      _torrent=dict(info_hash='a' * 40, file=dict(id=n, path=f'{n}.mkv', length=4444)))
+        assert set_watched_file(row, database=profile.db)
+    files = _last_files(page, profile, monkeypatch)
+    assert len(files) == 2 and all(item.label.startswith('[B][COLOR ') for _, item, _ in files)
+    assert all('[Direct][/COLOR][/B] - 作品 ' in item.label for _, item, _ in files)
+    page.rows.clear()
+    continuing.show_continue_watching({})
+    assert len(page.rows) == 2 and len({item.getProperty('Bobbi.CardKey') for _, item, _ in page.rows}) == 2
+    command = next(cmd for label, cmd in page.rows[-1][1].menu if label == '从继续观看中移除')
+    continuing.remove_continue_watching_item(json.loads(command.split('?', 1)[1][:-1]))
+    (remaining,) = profile.db.get_key('jt:lfh').values()
+    assert remaining['tv_data']['episode'] == 13
 
 
 def test_resume_rereads_latest_progress_and_removal_requires_current_owner_and_snapshot(page, profile, monkeypatch):

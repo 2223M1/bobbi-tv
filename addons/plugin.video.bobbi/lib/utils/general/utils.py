@@ -345,6 +345,7 @@ def set_watched_file(data, database=None, *, result_sink=None):
         # the old label for Last Files and order quick reselections within a minute.
         data["_history_saved_at"] = now.timestamp()
         data.pop("_bt_history_key", None)
+        data.pop("_episode_history_key", None)
         if data.get("resolved_backend") == "local_torrserver" and "_torrent" in data:
             from lib.cinema.frontend_contract import history_torrent_identity
 
@@ -352,6 +353,15 @@ def set_watched_file(data, database=None, *, result_sink=None):
             if not identity:
                 return False
             data["_bt_history_key"] = history_digest(identity)
+        elif (data.get("prepared_resource_id") and data.get("file_evidence") == "AUTO_VERIFIED_FILE"
+              and data.get("mode") in ("tv", "anime", "episode")):
+            from lib.cinema.episode_resume import episode_key
+
+            if key := episode_key(data):
+                data["_episode_history_key"] = key
+                data.pop("autoplay", None)
+                data.pop("playnext_context", None)
+        if "_bt_history_key" in data or "_episode_history_key" in data:
             # The next resume is derived from the observed position, even
             # when this playback explicitly started the newly chosen cut at zero.
             for key in ("_bobbi_start_over", "_bobbi_resume_percent", "_resume_offset_seconds",
