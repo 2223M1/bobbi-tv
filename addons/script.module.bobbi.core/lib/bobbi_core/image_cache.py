@@ -88,6 +88,13 @@ class ImageCache:
         with self.lock:
             return bool(self.inflight) or time.monotonic() - self.last_activity < 1
 
+    def release_hot(self):
+        """Drop duplicate public artwork bytes, retaining disk entries and quotas."""
+        with self.lock:
+            if not self.inflight:
+                self._hot.clear()
+                self._hot_bytes = 0
+
     def _file(self, path):
         return cache_path(self.root, path)
 

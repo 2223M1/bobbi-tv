@@ -65,3 +65,10 @@ class SwitchHeap(IdleHeap):
     # anonymous memory during 4K playback. Reserve this earlier check for
     # large bursts, well above the ~140 MiB anonymous post-stop baseline.
     HIGH_KIB = 256 * 1024
+
+
+class PlaybackHeap(IdleHeap):
+    # One check per advancing playback, independent of a previous switch.
+    # With 165–184 MiB of file pages, 224 MiB anonymous leaves 12–31 MiB
+    # for further growth within a 420 MiB budget.
+    HIGH_KIB = 224 * 1024

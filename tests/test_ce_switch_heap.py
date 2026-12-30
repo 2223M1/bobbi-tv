@@ -75,7 +75,7 @@ def test_reclaim_uses_existing_writer_outside_admission_and_after_history(produc
     writer = actor.history = HistoryWriter(state.reports.append, profile_root=tmp_path)
     writer._persist = state.saved.append
     actor.session.history = writer.save
-    writer.trim_after_switch(lambda: True)
+    writer.trim_when_idle(lambda: True)
     assert not writer.started
     new = replace(product, monkeypatch)
     state.playing = False
@@ -111,9 +111,9 @@ def test_housekeeping_cannot_delay_or_displace_a_write(product, monkeypatch, tmp
     try:
         assert writer.save(1) and entered.wait(1)
         with writer.admission:
-            writer.trim_after_switch(lambda: True)
-            assert writer._switch_idle is None
-        writer.trim_after_switch(lambda: True)
+            writer.trim_when_idle(lambda: True)
+            assert writer._trim is None
+        writer.trim_when_idle(lambda: True)
         assert writer.save(2)
     finally:
         # Shutdown discards the optional check while draining both saves.

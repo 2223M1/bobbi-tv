@@ -22,7 +22,7 @@ def product(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'addons/plugin.video.bobbi'))
     monkeypatch.syspath_prepend(str(ROOT / 'addons/script.module.bobbi.core/lib'))
     state = FakeKodiHost(playing=False, paused=False, item=None, url='', position=0., total=100.,
-                            opened=[], subtitles=[], props={}, saved=[], reports=[], switch_checks=[])
+                            opened=[], subtitles=[], props={}, saved=[], reports=[], switch_checks=[], playback_checks=[])
     class Player:
         def isPlaying(self): return state.playing
         def isPlayingVideo(self): return state.playing
@@ -40,8 +40,10 @@ def product(monkeypatch):
         ROOT / 'addons/plugin.video.bobbi/lib/services/standard_playback.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    def trim(eligible, *, playing=False):
+        (state.playback_checks if playing else state.switch_checks).append(eligible)
     monkeypatch.setattr(module, 'HistoryWriter', lambda report, profile_root=None: SimpleNamespace(
-        save=lambda data: state.saved.append(data), close=lambda: None, trim_after_switch=state.switch_checks.append))
+        save=lambda data: state.saved.append(data), close=lambda: None, trim_when_idle=trim))
     account = {'account_id': '', 'authenticated': False, 'epoch': 0}
     def require(value, authenticated=False):
         if value != account: raise ValueError('STALE_ACCOUNT')

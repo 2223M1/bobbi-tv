@@ -1,6 +1,7 @@
 """Pressure is measured on the guest. These tests never touch the real allocator."""
 import ctypes
 from io import BytesIO
+import sys
 from unittest.mock import Mock
 
 import pytest
@@ -112,3 +113,27 @@ def test_only_current_idle_home_can_release_pages(widgets, monkeypatch):
             assert not svc._home_idle()
     svc.stop.set()
     assert not svc._home_idle()
+
+
+@pytest.mark.parametrize('change', ['none', 'loading', 'foreign', 'no_path', 'input', 'switched',
+                                    'playing', 'skin', 'closed', 'profile'])
+def test_idle_picker_requires_finished_search_in_our_own_window(widgets, monkeypatch, change):
+    svc, ui = widgets.service, widgets.module.xbmc
+    svc.monitor = Mock(abortRequested=lambda: False)
+    svc.player = Mock(isPlaying=lambda: change == 'playing')
+    if change == 'profile':
+        widgets.host.check_profile = lambda: False
+    if change == 'closed':
+        svc.stop.set()
+    if change == 'skin':
+        ui.getSkinDir = lambda: 'skin.estuary'
+    ui.getGlobalIdleTime = lambda: 1 if change == 'input' else 2
+    name = 'other' if change == 'foreign' else 'plugin.video.bobbi'
+    props = {'Window(13001).Property(source_loading)': 'true' if change == 'loading' else 'false',
+             'Window(13001).Property(xmlfile)': '' if change == 'no_path' else
+                f'/storage/.kodi/addons/{name}/resources/skins/Default/1080i/source_select.xml'}
+    ui.getInfoLabel = props.get
+    gui = Mock()
+    gui.getCurrentWindowDialogId.side_effect = [13001, 13002 if change == 'switched' else 13001]
+    monkeypatch.setitem(sys.modules, 'xbmcgui', gui)
+    assert svc._picker_idle() is (change == 'none')

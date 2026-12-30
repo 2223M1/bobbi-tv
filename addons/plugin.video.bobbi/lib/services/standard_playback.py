@@ -28,7 +28,7 @@ class HistoryWriter:
         self.started = False
         self.ready = Event()
         self.home_history_changed = None
-        self._switch_idle = None
+        self._trim = None
 
     def save(self, data):
         """True means admitted, not durable. Only saturation coalesces reports."""
@@ -76,20 +76,20 @@ class HistoryWriter:
         except Exception:
             self.diagnostic_failures += 1
 
-    def trim_after_switch(self, idle):
+    def trim_when_idle(self, eligible, *, playing=False):
         # Never wait behind history, start a writer or consume a history slot.
         if not self.admission.acquire(blocking=False):
             return
         try:
             if self.started and not self.done.is_set():
-                self._switch_idle = idle
+                self._trim = eligible, playing
                 self.ready.set()
         finally:
             self.admission.release()
 
     def run(self):
         self._database = None
-        heap = None
+        switch_heap = None
         while True:
             self.ready.wait()
             with self.admission:
@@ -98,18 +98,22 @@ class HistoryWriter:
                     if self.done.is_set():
                         return
                     self.ready.clear()
-                    idle, self._switch_idle = self._switch_idle, None
+                    eligible, playing = self._trim or (None, False)
+                    self._trim = None
             if empty:
-                if idle is not None:
+                if eligible is not None:
                     try:
-                        if heap is None:
-                            from bobbi_platform.ce_memory import SwitchHeap
-                            heap = SwitchHeap()
-                        heap.check(idle)
+                        from bobbi_platform.ce_memory import PlaybackHeap, SwitchHeap
+                        if playing:
+                            PlaybackHeap().check(eligible)
+                        else:
+                            if switch_heap is None:
+                                switch_heap = SwitchHeap()
+                            switch_heap.check(eligible)
                     except Exception:
-                        self.diagnose('SWITCH_HEAP_UNAVAILABLE')
+                        self.diagnose('PLAYBACK_HEAP_UNAVAILABLE' if playing else 'SWITCH_HEAP_UNAVAILABLE')
                     finally:
-                        del idle  # Do not hold the old selection while waiting.
+                        del eligible  # Do not hold the old selection while waiting.
                 continue
             # Only one consumer. Producers can still coalesce with the indexed
             # job between queue removal and the first write.
@@ -171,7 +175,7 @@ class HistoryWriter:
             # A wakeup is not a data job. If Kodi ends an idle worker during a
             # profile switch, there must be no phantom work holding its lease.
             self.done.set()
-            self._switch_idle = None
+            self._trim = None
             self.ready.set()
         if self.started:
             self.worker.join()
@@ -503,6 +507,8 @@ class StandardPlayback:
         self.stream_revision = 0
         self.av_generation = 0
         self.av_started_at = None
+        self._heap_sample = None
+        self._heap_checked = 0
         self._item_key, self._item_request = None, ''
         self.last_seek = (0, None)
         self.seek_gates = []
@@ -799,7 +805,51 @@ class StandardPlayback:
                     and not self.player.isPlaying() and self.av_generation == generation
                     and self.session.current is row and not row.cancel.is_set() and row.state == 'selected')
 
-        self.history.trim_after_switch(idle)
+        self.history.trim_when_idle(idle)
+
+    def _trim_after_start(self, row):
+        # Reuse matched samples. Never poll the player or procfs for a trim.
+        if self._heap_checked == row.generation:
+            return
+        clock = row.clock
+        if not clock.av_started or not clock.live:
+            self._heap_sample = None
+            return
+        now = self.session.clock()
+        revision = clock.revision
+        sample = self._heap_sample
+        if sample is None or sample[0] != row.generation or sample[1] != revision:
+            self._heap_sample = row.generation, revision, now, clock.position
+            return
+        elapsed = now - sample[2]
+        if elapsed < 3:
+            return
+        self._heap_sample = None
+        if not 2 <= clock.position - sample[3] <= elapsed + 1:
+            return
+        self._heap_checked = row.generation
+
+        def settled():
+            # Recheck after the queue drains. An input or another selection
+            # during a slow write should cost this generation its one chance.
+            import xbmc
+            from bobbi_platform.standard_session import matches_path
+            from bobbi_platform.standard_subtitle_ui import request_id
+            if (self.closed or self.host.stopping.is_set() or not self.host.check_profile()
+                    or not self.player.isPlayingVideo() or request_id(self.player) != row.request_id
+                    or not matches_path(row.data, self.player.getPlayingFile())
+                    or xbmc.getCondVisibility('Player.Paused | Player.Caching | Player.Seeking | '
+                                              'Player.Forwarding | Player.Rewinding | System.HasVisibleModalDialog')
+                    or self.session.current is not row or row.state != 'playing' or row.pending_stop
+                    or row.cancel.is_set() or not clock.live
+                    or revision != (self.stream_revision, self.last_seek[0])):
+                return False
+            images = getattr(self.host, 'images', None)
+            if images is not None:
+                images.cache.release_hot()
+            return True
+
+        self.history.trim_when_idle(settled, playing=True)
 
     def _publish_next_summary(self):
         try:
@@ -1094,6 +1144,7 @@ class StandardPlayback:
                         self.bound = request
                         self.bound_epoch = self.session.current.generation
                         self._prepare_after_start(self.session.current)
+                        self._trim_after_start(row)
                         from lib.services.startup_tracks import PlaybackSubtitleController
                         if row.tracks.controller is None:
                             row.tracks.controller = PlaybackSubtitleController(self.session.clock())

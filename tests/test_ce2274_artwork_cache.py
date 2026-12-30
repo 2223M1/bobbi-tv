@@ -64,6 +64,22 @@ def test_eight_mib_hot_lru_includes_disk_hits_and_refreshes_order(tmp_path):
     assert cache._hot_bytes == 8 * mib
 
 
+def test_playback_pressure_drops_only_idle_duplicate_artwork(tmp_path):
+    cache = images.ImageCache(tmp_path, transport=fetch)
+    for name in 'ab':
+        assert get(cache, name) == PNG
+    cache.inflight['c'] = images._Flight()
+    cache.release_hot()
+    assert cache._hot_bytes == 2 * len(PNG)
+    del cache.inflight['c']
+    cache.release_hot()
+    assert not cache._hot and cache._hot_bytes == 0
+    assert list(cache._disk.files) == [target(cache, name) for name in 'ab']
+    assert cache._disk.size == 2 * len(PNG) and not cache._disk.dirty
+    cache.transport = lambda *args: pytest.fail('cached images are still on disk')
+    assert get(cache, 'a') == PNG and cache._hot_bytes == len(PNG)
+
+
 def test_overwrite_deletion_and_restart_preserve_exact_quota(tmp_path):
     large = PNG[:8] + bytes(len(PNG)) + PNG[8:]
 

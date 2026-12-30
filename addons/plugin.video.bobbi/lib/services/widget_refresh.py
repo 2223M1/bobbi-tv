@@ -452,6 +452,21 @@ class WidgetRefreshService:
                 and not xbmc.getCondVisibility('System.HasVisibleModalDialog | Container.IsUpdating')
                 and _on_home() and xbmc.getSkinDir() == 'skin.bobbi.cinema' and self._profile_current())
 
+    def _picker_idle(self):
+        # A finished picker can remain over Home or a directory for minutes.
+        # Never use an arbitrary Python dialog ID as evidence of that window.
+        try:
+            import xbmcgui
+            from bobbi_platform.glass_settings import is_source_selector
+            dialog = xbmcgui.getCurrentWindowDialogId()
+            return (is_source_selector(dialog) and xbmc.getGlobalIdleTime() >= 2
+                    and xbmc.getInfoLabel(f'Window({dialog}).Property(source_loading)') == 'false'
+                    and not self.stop.is_set() and not self.monitor.abortRequested()
+                    and not self.player.isPlaying() and self._profile_current()
+                    and xbmc.getSkinDir() == 'skin.bobbi.cinema' and xbmcgui.getCurrentWindowDialogId() == dialog)
+        except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
+            return False
+
     def run(self):
         from bobbi_core.ui_properties import ServiceProperties
         from bobbi_platform.ce_memory import IdleHeap
@@ -461,7 +476,7 @@ class WidgetRefreshService:
             self._prime_shelves()
         except (AttributeError, ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError):
             kodilog('Home will use ordinary directories', level=xbmc.LOGDEBUG)
-        next_local_due = 0.0
+        next_local_due = next_picker_due = 0.0
         heap = IdleHeap()
         while not self.stop.is_set() and not monitor.abortRequested():
             try:
@@ -475,11 +490,16 @@ class WidgetRefreshService:
                 if (xbmc.getSkinDir() == 'skin.bobbi.cinema' and not player.isPlayingVideo()
                         and get_property(ServiceProperties.PAUSE_SERVICES) != 'true'):
                     now = monotonic()
-                    if now >= next_local_due and _on_home():
-                        self.refresh_dependencies()
-                        next_local_due = now + self.interval
-                        self._schedule_public(now)
-                        heap.check(self._home_idle)
+                    if now >= next_local_due:
+                        if _on_home():
+                            self.refresh_dependencies()
+                            next_local_due = now + self.interval
+                            self._schedule_public(now)
+                            heap.check(lambda: self._home_idle() or self._picker_idle())
+                        elif heap.threshold is not None and now >= next_picker_due:
+                            next_picker_due = now + self.interval
+                            if self._picker_idle():
+                                heap.check(self._picker_idle)
                     self.refresh_emby_realtime()
             except Exception as error:
                 kodilog('WidgetRefresh error: ' + type(error).__name__, level=xbmc.LOGERROR)

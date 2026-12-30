@@ -391,6 +391,10 @@ def _dialog_path(window_id):
     return None
 
 
+def is_source_selector(window_id):
+    return _dialog_path(window_id) in _CLASSIC_SELECTORS
+
+
 def _modal_window(surface):
     if (surface and len(surface) == 3 and isinstance(surface[2], str)
             and surface[2] != 'navigation' and surface[2] not in _CLASSIC_SELECTORS):
