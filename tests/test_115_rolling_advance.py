@@ -96,7 +96,9 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
                 assert state.intake.finish(RID, result, True)
             handoff(product, playback)
         state.row = actor.session.current
-        assert state.row.state == 'playing'
+        assert state.row.state == ('submitted' if route == 'successor' else 'playing')
+        if route == 'successor':
+            assert not state.row.clock.has_progress
         assert not actor.prepare_worker and not state.calls
 
     def sample(step=1.25, *, position=None):
@@ -107,6 +109,7 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
     def av():
         actor.player.onAVStarted()
         sample(.1)
+        assert state.row.state == 'playing' and state.row.clock.av_started
         assert not actor.prepare_worker and not state.calls
 
     def drain():
