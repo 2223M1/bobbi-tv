@@ -829,14 +829,14 @@ class StandardPlayback:
         self.prepared_request = body.get('request_id')
         self.prepared_session = from_host(self.host, body.get('account'))
         result = self.session.dispatch(body)
-        if (result.get('request_id') == body['request_id'] and body['account'].get('authenticated')
-                and getattr(self.history, 'profile_root', None)):
+        selected = result.get('request_id') == body['request_id']
+        if selected and body['account'].get('authenticated') and getattr(self.history, 'profile_root', None):
             # The old final report can leave the queue between the picker's
             # atomic disk snapshot and its reply. Retain only this account's
             # immutable reports for the lifetime of this selection.
             row = self.session.current
             row.preparation.pending_history = self.history.pending_episode({'_account': row.account})
-        if replacing and result.get('request_id') == body['request_id']:
+        if replacing and selected:
             # Kodi can Stat the old URL synchronously while it handles Stop.
             # Close its listener here, before that call can block the owner
             # tick which normally reaps the retired gate.

@@ -79,9 +79,40 @@ def test_episode_card_registration_returns_only_the_verified_files_position(prod
     row = actor.session.current
     assert '_episode_bookmark' not in row.data
     assert row.data.get('_resume_offset_seconds') == data.get('_resume_offset_seconds')
-    if selection in ('same', 'pending'):
+    if selection not in ('no_receipt', 'no_position'):
         assert not actor.session.observe(row.request_id, data['url'], 0, 2400)
         assert not row.clock.has_progress
+        row.recovery.picker = {'view': 'original'}
+        product.clock[0] += 21
+        actor.session.tick(playing=False)
+        assert row.recovery.picker == {'view': 'original'} and not row.recovery.episode
+
+
+@pytest.mark.parametrize('completed', [False, True])
+def test_write_finishing_between_picker_snapshot_and_registration_wins(product, case, completed):
+    from bobbi_platform.kodi import apply_registration
+    from lib.cinema.episode_resume import bookmark
+
+    actor, writer = product.actor, case.writer()
+    actor.history = writer
+    old = case.writer()
+    assert old.save(observed(600.5))
+    old.close()
+    assert writer.save(observed(720, completed=completed))
+    data = dict(episode(), autoplay=False, playnext_context=False)
+    product.account.update(data['_account'])
+    actor.host.preparation = SimpleNamespace(claim_video=lambda *_: ('a' * 64, 'c' * 32, ()))
+    actor.dispatch(dict(operation='select', request_id=data['request_id'], account=product.account))
+    row = actor.session.current
+    disk = bookmark(data, profile_root=writer.profile_root)
+    assert disk == 600.5 and len(row.preparation.pending_history) == 1
+    writer.close()  # Flush the accepted report while the picker is returning.
+    assert not writer.pending_episode(data)
+    reply = actor.dispatch(dict(operation='register', request_id=data['request_id'],
+                                data=dict(data, _episode_bookmark=disk)))
+    apply_registration(data, reply)
+    assert not row.preparation.pending_history and reply['accepted']
+    assert data.get('_resume_offset_seconds') == (None if completed else 720)
 
 
 @pytest.mark.parametrize('started', [False, True])

@@ -789,12 +789,16 @@ def manual_modal(window, base_modal):
             if not still_selected():
                 return False
             stage = 'register'
+            from bobbi_platform.kodi import apply_registration, resume_position
             registration = compact_standard_register_data(data, request_id=request_id)
-            if data.get('prepared_resource_id') and not data.get('autoplay') and not data.get('playnext_context'):
+            if (data.get('prepared_resource_id') and data.get('tv_data')
+                    and not data.get('autoplay') and not data.get('playnext_context')):
                 # Keep the disk read on the picker, away from the playback owner.
-                from lib.cinema.episode_resume import bookmark
-                root = getattr(getattr(window, 'prepared_session', None), 'root', None)
-                registration['_episode_bookmark'] = bookmark(data, profile_root=root)
+                registration['_episode_bookmark'] = None
+                if not data.get('_bobbi_start_over') and not any(resume_position(data)):
+                    from lib.cinema.episode_resume import bookmark
+                    root = getattr(getattr(window, 'prepared_session', None), 'root', None)
+                    registration['_episode_bookmark'] = bookmark(data, profile_root=root)
             accepted = _control(window, 'standard_playback', dict(operation='register', request_id=request_id,
                                                                   data=registration))
             if not accepted.get('accepted'):
@@ -802,7 +806,6 @@ def manual_modal(window, base_modal):
                     raise ValueError('PLAYBACK_REGISTRATION_REJECTED')
                 return False
             stage = 'handoff'
-            from bobbi_platform.kodi import apply_registration
             apply_registration(data, accepted)
             def ready():
                 return (still_selected() and (not manual or manual.current(data))
