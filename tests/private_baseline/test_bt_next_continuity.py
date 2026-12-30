@@ -6,7 +6,6 @@ import pytest
 from bobbi_core import preparation_client
 from bobbi_core.video_context import video_identity
 from lib.utils.player import bt_continuity
-from lib.utils.player.discovery_gate import DiscoveryGate
 
 
 @pytest.fixture
@@ -142,27 +141,6 @@ def test_cancellation_or_account_switch_during_lookup_cannot_publish_old_next(pr
     else: monkeypatch.setattr(preparation_client, 'resolve_entry', resolve)
     assert bt_continuity.choose_next(proved.current, proved.index, lambda: cancelled[0], fresh=True,
                                      session=proved.session) is None
-
-
-def test_bt_candidate_does_not_latch_discovery_before_cloud_generation_changes():
-    gate = DiscoveryGate()
-    published = []
-    token = gate.begin(0)
-    assert gate.finish(token, True, 0, lambda: published.append('bt'), provisional=True)
-    assert gate.begin(1) is None
-    token = gate.begin(2)
-    assert token is not None
-    assert gate.finish(token, True, 2, lambda: published.append('115'))
-    assert gate.begin(100) is None
-    assert published == ['bt', '115']
-
-
-def test_generation_change_rejects_late_provisional_discovery():
-    gate = DiscoveryGate()
-    old = gate.begin(0)
-    gate.wake('new-account:epoch:2')
-    assert not gate.finish(old, True, 1, lambda: pytest.fail('old publish'), provisional=True)
-    assert gate.begin(1) is not None
 
 
 @pytest.mark.parametrize('change', ['none', 'hash', 'id', 'path', 'bytes'])

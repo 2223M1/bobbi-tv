@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from test_standard_product import handoff, product, selected
+
 
 def observe(samples):
     path = Path(__file__).resolve().parents[1] / 'tools/ce_trial_remote.py'
@@ -40,41 +42,34 @@ def test_observation_keeps_gaps_and_does_not_promote_a_manual_selection(change):
     assert not settlement['causal_handoff_verified'] and not settlement['mutation_performed']
 
 
-def test_reserved_next_waits_for_public_video_end_not_an_old_or_manual_stop(monkeypatch):
-    import importlib.util
-    import sys
-    from pathlib import Path
-    from types import SimpleNamespace
-
-    clock = [20.0]
-    sends = [(20.15, 'other', '{"end":true}'), (20.4, 'xbmc', '{"end":false}'),
-             (20.6, 'xbmc', '{"end":true,"player":{"playerid":0},"item":{"type":"song"}}'),
-             (24.8, 'xbmc', '{"end":true,"item":{"type":"episode"}}')]
-
-    class Monitor:
-        def abortRequested(self):
-            return False
-
-        def waitForAbort(self, seconds):
-            clock[0] += seconds
-            while sends and sends[0][0] <= clock[0]:
-                _, sender, body = sends.pop(0)
-                self.onNotification(sender, 'Player.OnStop', body)
-            return False
-
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=Monitor))
-    path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/lib/utils/player/kodi_end_drain.py'
-    spec = importlib.util.spec_from_file_location('end_notice_for_test', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(module, 'monotonic', lambda: clock[0])
-    watch = module.VideoEndMonitor()
-    watch.onNotification('xbmc', 'Player.OnStop', '{"end":true}')
-    clock[0] = 23.2  # Old notice predates this terminal window.
-    assert watch.wait_for_reserved_next(23.2, lambda: False) == 'ready'
-    assert 25.9 <= clock[0] < 26.4
-    assert watch.wait_for_reserved_next(clock[0], lambda: True) == 'cancelled'
-    clock[0] += 5
-    start = clock[0]
-    assert watch.wait_for_reserved_next(start, lambda: False) == 'timeout'
-    assert abs((clock[0] - start) - 12) < 0.001
+@pytest.mark.parametrize('terminal', ['ENDED', 'STOPPED', 'ERROR', 'idle'])
+def test_resident_waits_for_matched_video_end_and_idle_before_handoff(product, terminal):
+    actor, state, now = product.actor, product.state, product.clock
+    data = selected(product)
+    actor.session.next_loader = lambda *_: dict(data, request_id='b' * 32, url='https://media.example/child')
+    handoff(product, data)
+    actor.session.worker.join(1)
+    state.position = 99.
+    actor.tick()
+    actor.player.onPlayBackEnded()  # An old callback while Kodi still plays.
+    actor.tick()
+    state.playing = False
+    actor.tick()
+    now[0] += .5
+    actor.tick()
+    assert len(state.opened) == 1 and not state.saved[-1]['completed']
+    if terminal == 'ENDED':
+        actor.player.onPlayBackEnded()
+    elif terminal == 'STOPPED':
+        actor.player.onPlayBackStopped()
+    elif terminal == 'ERROR':
+        actor.player.onPlayBackError()
+    actor.tick()
+    now[0] += .2
+    actor.tick()
+    assert len(state.opened) == 1
+    now[0] += .1
+    actor.tick()
+    actor.tick()
+    assert len(state.opened) == 1 + int(terminal == 'ENDED')
+    assert state.saved[-1]['completed'] == (terminal == 'ENDED')

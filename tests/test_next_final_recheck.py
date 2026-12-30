@@ -63,3 +63,59 @@ def test_optional_subtitle_lookup_never_delays_final_verified_next(product, monk
     monkeypatch.setattr(product.module, 'next_data', lambda *args, **kwargs: expected)
     monkeypatch.setattr(product.module, 'discover', lambda *args: pytest.fail('optional subtitles must be background'))
     assert product.actor.next_with_subtitle(data, lambda: False) == expected
+
+
+def test_provisional_bt_can_yield_to_cloud_only_after_resident_retry(actor):
+    session = actor.owner
+    data = begin(actor)
+    assert session.observe(data['request_id'], data['url'], 40, 100)
+    preview(session, dict(url='magnet:?cached', _next_recheck=True, _next_transport='bt'))
+    ready = dict(url='https://media.example/cloud', _next_transport='115', _next_cloud_verified=True)
+    calls = []
+
+    def load(current, cancelled):
+        calls.append(current.get('_continuation_final', False))
+        return ready
+
+    session.next_loader = load
+    actor.clock[0] += 4
+    session.tick(True)
+    assert not calls and session.worker is None
+    actor.clock[0] += 1
+    session.tick(True)
+    session.worker.join(1)
+    session.tick(True)
+    actor.clock[0] += 54
+    assert session.observe(data['request_id'], data['url'], 99, 100)
+    session.tick(True)
+    assert session.terminal(data['request_id'], 'ENDED')
+    actor.clock[0] += .3
+    session.tick(False)
+    assert calls == [False] and actor.opened == [ready]
+
+
+def test_same_request_id_cannot_import_the_previous_generations_preview(actor):
+    session = actor.owner
+    old = begin(actor)
+    release = Event()
+    checks = []
+
+    def late(current, cancelled):
+        release.wait(2)
+        checks.append(cancelled())
+        current['_continuation_order'] = []
+        return dict(url='https://media.example/stale')
+
+    session.next_loader = late
+    assert session.observe(old['request_id'], old['url'], 99, 100)
+    session.tick(True)
+    new = begin(actor, url='https://media.example/other')
+    assert session.observe(new['request_id'], new['url'], 99, 100)
+    release.set()
+    session.worker.join(1)
+    fresh = dict(url='https://media.example/new')
+    preview(session, fresh)
+    assert session.terminal(new['request_id'], 'ENDED')
+    actor.clock[0] += .3
+    session.tick(False)
+    assert checks == [True] and actor.opened == [fresh]
