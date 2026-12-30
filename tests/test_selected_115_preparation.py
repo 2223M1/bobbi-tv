@@ -62,7 +62,8 @@ def scene(tmp_path, monkeypatch):
     player = object.__new__(StandardPlayback)
     player.host, player.session, player.closed = host, StandardSession(accounts), False
     player.history = HistoryWriter(host.report, profile_root=tmp_path)
-    player.av_generation = 0
+    player.av_generation = player.stream_revision = 0
+    player.last_seek = (0, None)
     player.events = Queue(maxsize=64)
     player.next_display = SimpleNamespace(publish=lambda _: None)
     player.clear_subtitle_state = lambda: None
