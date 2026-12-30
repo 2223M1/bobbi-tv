@@ -384,7 +384,7 @@ def finish_home_listing(listing, rows, succeeded: bool, stopped, *, confirm=None
         listing.end_directory(succeeded=published, cache_to_disc=False)
 
 
-def _recent_batches(sources, load, current):
+def _recent_batches(sources, load, current, browsing):
     """One bounded read per source. Only the directory thread ever probes Kodi."""
     from queue import Empty, SimpleQueue
     from threading import Event, Thread
@@ -424,6 +424,12 @@ def _recent_batches(sources, load, current):
                     return
                 timeout = .05 if until is None else until - time.monotonic()
                 if timeout <= 0:
+                    # A focused row stays usable while Kodi fetches its replacement.
+                    # A subset could drop the selected path without refilling it
+                    # under the cursor. Finish these same bounded reads.
+                    if browsing():
+                        initial, until = False, None
+                        continue
                     break
                 try:
                     index, page = ready.get(timeout=timeout)
@@ -605,7 +611,7 @@ class EmbyHomeRailFence:
                 def load(source, rev, stop):
                     return self.recent_fetcher(binding, source, rev, per_source_limit, budget, stop, owned)
 
-                recent = _recent_batches(emby_sources, load, current)
+                recent = _recent_batches(emby_sources, load, current, self.listing.browsing_recent)
                 first = next(recent, None)
                 if first is None:
                     return outcome

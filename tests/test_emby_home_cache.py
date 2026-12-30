@@ -307,6 +307,34 @@ def test_multiple_stalled_accounts_leave_time_for_last_source(home, plugin):
     assert home.visit() == (5, 6., 0)
 
 
+@pytest.mark.parametrize('selected', ['a', 'b'])
+def test_focused_recent_refresh_does_not_replace_the_visible_row_with_a_subset(home, plugin, monkeypatch, selected):
+    home.save('b')
+    # The slow account can own the current item, or the one the next key
+    # will land on. Kodi can preserve either by path only if both exist.
+    plugin.info_labels.update({'System.CurrentControlID': '9825',
+                               'Container(9825).ListItem.Property(Bobbi.Emby.SourceId)': selected * 32})
+    monkeypatch.setattr('xbmc.getCondVisibility', lambda condition: condition == 'Window.IsActive(home)', raising=False)
+    monkeypatch.setattr('xbmc.getSkinDir', lambda: 'skin.bobbi.cinema', raising=False)
+    first = Event()
+    request = server_http.Session.request
+
+    def read(session, path, **kwargs):
+        if session.secret.endswith('b') and path == '/System/Info/Public':
+            assert first.wait(2)
+            Event().wait(.10)  # Outside the cold-list coalescing window.
+        result = request(session, path, **kwargs)
+        if session.secret.endswith('a') and path.endswith('/Items'):
+            first.set()
+        return result
+
+    monkeypatch.setattr(server_http.Session, 'request', read)
+    assert home.visit('recent')[::2] == (6, 2)
+    assert [item.properties['Bobbi.Emby.SourceId'] for _, item, _ in plugin.rows] == ['b' * 32, 'a' * 32]
+    assert home.visit('recent') == (0, 0., 2)
+    assert not plugin.calls and plugin.props['Bobbi.Rail.Revision.emby_recent'] == '1'
+
+
 @pytest.mark.parametrize('fast, change', [
     ('b', 'idle'), ('a', 'idle'), ('a', 'focused'), ('a', 'focus_arrives'),
     ('a', 'profile'), ('a', 'revision'), ('a', 'runtime'), ('a', 'account'),

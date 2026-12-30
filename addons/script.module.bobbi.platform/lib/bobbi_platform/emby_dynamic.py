@@ -346,6 +346,17 @@ class _KodiListingAdapter:
     def end_directory(self, *, succeeded: bool, cache_to_disc: bool = False):
         self._plugin.endOfDirectory(self.handle, succeeded=succeeded, cacheToDisc=cache_to_disc)
 
+    def browsing_recent(self):
+        from .home_rails_meta import HOME_RAIL_CONTROL_IDS
+        control = HOME_RAIL_CONTROL_IDS['emby_recent']
+        try:
+            label = self._xbmc.getInfoLabel
+            return (label('System.CurrentControlID') == str(control)
+                    and self._xbmc.getCondVisibility('Window.IsActive(home)') is True
+                    and bool(label(f'Container({control}).ListItem.Property(Bobbi.Emby.SourceId)')))
+        except (AttributeError, RuntimeError):
+            return False
+
     def can_refresh_recent(self):
         from .home_rails_meta import HOME_RAIL_CONTROL_IDS
         control = HOME_RAIL_CONTROL_IDS['emby_recent']
