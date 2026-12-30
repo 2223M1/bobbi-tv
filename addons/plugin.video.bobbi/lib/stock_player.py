@@ -52,6 +52,7 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
             xbmc.log(failure_log(error, data['request_id']), xbmc.LOGINFO)
             raise Cancelled('SELECTION_CHANGED') from None
         xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
+        episode = data.get('mode') in ('tv', 'anime', 'episode')
         reason = {
             'offline_timeout': (None, '等待 115 离线播放超时，已提交的任务会保留。请返回选源。',
                                 'Timed out waiting for 115. Submitted tasks are kept. Return to sources.'),
@@ -59,8 +60,12 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
                                     '115 could not prepare this file. Submitted tasks are kept. Return to sources.'),
             'metadata_timeout': (32010, '未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。',
                                  'Could not read the BT file list in time. Check seeds or choose another source.'),
-            'target_unresolved': (32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',
-                                  'No matching file was confirmed. Check the episode or choose another source.'),
+            'target_unresolved': ((32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',
+                                   'No matching file was confirmed. Check the episode or choose another source.')
+                                  if episode else (None, '无法确认所选正片，请换一个片源。',
+                                                   'Could not verify the selected feature. Choose another source.')),
+            'startup_timeout': (None, '播放器未及时确认起播，请重试或换源。',
+                                'Playback did not report a start in time. Retry or choose another source.'),
             'buffer_timeout': (32012, '所选文件缓冲超时，请检查做种情况或选择其他片源。',
                                'Buffering timed out. Check seeds or choose another source.'),
         }.get(error.category, (32013, 'BT 后台未能打开所选文件，请检查后台连接或选择其他片源。',

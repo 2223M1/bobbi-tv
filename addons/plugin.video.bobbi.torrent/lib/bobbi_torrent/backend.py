@@ -35,6 +35,20 @@ class BackendError(RuntimeError):
         self.diagnostic = diagnostic or {}
         super().__init__(code)
 
+    @property
+    def domain(self):
+        """Only known terminal categories can attribute a failed playback."""
+        if self.category in ('share_revoked', 'share_unavailable', 'source_identity_mismatch',
+                             'torrent_download_timeout', 'torrent_download_failed', 'metadata_timeout'):
+            return 'source'
+        if self.category in ('no_candidate', 'invalid_binding', 'target_unresolved',
+                             'selected_file_missing', 'identity_changed'):
+            return 'file_selection'
+        if self.category in ('preload_error', 'buffer_timeout'):
+            return 'file_buffer'
+        if self.category in ('fullscreen_denied', 'startup_timeout'):
+            return 'player_output'
+
 
 def validate_backend_config(value):
     keys = {'schema', 'endpoint', 'auth', 'metadata_seconds', 'buffering_seconds'}

@@ -4,7 +4,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit, parse_qs
 
-from bobbi_core.startup_failure import startup_message, failure_domain
 from bobbi_platform import home_preferences, emby_dynamic
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,13 +53,6 @@ def test_emby_display_requests_all_cuts_and_falls_back_only_when_the_reply_is_to
     rows, count = client.page_rows('view:recent',1,20,display=True)
     assert count == 1 and rows == [{'Id':'same'}] and len(calls) == 2
     assert 'AlternateMediaSources' not in calls[1] and 'MediaSources' not in calls[1]
-
-
-def test_failure_stages_do_not_claim_a_file_output_or_episode_without_evidence():
-    assert '集数' not in startup_message('target_unresolved') and '集数' in startup_message('target_unresolved',episode=True)
-    assert failure_domain('share_revoked')=='source' and failure_domain('buffer_timeout')=='file_buffer'
-    assert failure_domain('fullscreen_denied')=='player_output' and failure_domain('selected_file_missing')=='file_selection'
-    assert '缓冲' not in startup_message('startup_timeout') and failure_domain('unclassified') is None
 
 
 def test_file_page_does_not_visit_all_files_before_returning_the_first_two_pages(tmp_path):

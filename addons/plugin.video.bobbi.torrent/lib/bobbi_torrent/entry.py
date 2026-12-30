@@ -18,9 +18,7 @@ def failure_log(error, request_id=''):
     reason = error.code if isinstance(error, BackendError) else ''
     if not isinstance(reason, str) or not re.fullmatch(r'TORRENT_[A-Z_]{1,80}', reason):
         reason = 'TORRENT_RESOLVER_FAILED'
-    from bobbi_core.startup_failure import failure_domain
-    domain = (failure_domain(error.category) if isinstance(error, BackendError) and
-              error.category != 'torrserver_error' and reason != 'TORRENT_RESOLVER_FAILED' else None)
+    domain = error.domain if reason != 'TORRENT_RESOLVER_FAILED' else None
     detail = {'failure_domain': domain} if domain else {}
     if isinstance(request_id, str) and re.fullmatch('[0-9a-f]{32}', request_id):
         detail['request_id'] = request_id

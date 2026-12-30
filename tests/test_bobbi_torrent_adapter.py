@@ -779,6 +779,34 @@ def test_base32_transport_dimension_pack_pipeline_is_exact_and_unchanged_quality
     assert len([c for c in session.calls if '/stream?' in c[1]]) == 1
 
 
+@pytest.mark.parametrize('category,domain', [
+    ('share_revoked', 'source'), ('buffer_timeout', 'file_buffer'),
+    ('fullscreen_denied', 'player_output'), ('selected_file_missing', 'file_selection'),
+    ('unclassified', None), ('torrserver_error', None)])
+def test_actual_failure_log_only_attributes_confirmed_error_categories(category, domain):
+    line = failure_log(BackendError('TORRENT_FAILED', category))
+    assert json.loads(line.split('detail=')[1]).get('failure_domain') == domain
+
+
+@pytest.mark.parametrize('mode,category,expected,forbidden', [
+    ('tv', 'target_unresolved', '集数', '缓冲'),
+    ('movie', 'target_unresolved', '正片', '集数'),
+    ('movie', 'startup_timeout', '确认起播', '缓冲')])
+def test_picker_reports_only_the_observed_failure(monkeypatch, mode, category, expected, forbidden):
+    from bobbi_platform import i18n
+    from bobbi_platform.playback import UnsupportedPlayback
+    from bobbi_torrent import entry
+    from lib.stock_player import resolve_bt_selection
+    def abort(*args, **kwargs):
+        raise BackendError('TORRENT_FAILED', category)
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(log=lambda *_: None, LOGWARNING=2))
+    monkeypatch.setattr(i18n, 'tr', lambda code, zh, en, **kw: zh)
+    monkeypatch.setattr(entry, 'resolve_for_stock', abort)
+    with pytest.raises(UnsupportedPlayback) as message:
+        resolve_bt_selection(dict(mode=mode, request_id=RID), None, None, None)
+    assert expected in str(message.value) and forbidden not in str(message.value)
+
+
 def test_failure_log_has_closed_schema_and_never_exception_or_provider_text():
     error = BackendError('TORRENT_EXACT_FILE_UNRESOLVED', 'target_unresolved', dict(
         stage='selector', file_count=13, candidate_count=13, metadata_polls=1,
