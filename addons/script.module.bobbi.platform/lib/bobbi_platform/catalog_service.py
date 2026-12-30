@@ -58,6 +58,8 @@ class CatalogService:
         # scanner/account locks. Only _profile() may call back into the Host.
         revoked = self.profile_revoked
         self.registry = ProfileRegistryGate(root, lambda: not revoked.is_set())
+        from .catalog_keywords import IdleTitles
+        self.keywords = IdleTitles(self)
         self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
         try:
             self.index.recover()
@@ -75,8 +77,6 @@ class CatalogService:
         from .catalog_updates import ServerUpdates
         self.mounted = MountedCatalog(self)
         self.updates = ServerUpdates(self, directories)
-        from .catalog_keywords import IdleTitles
-        self.keywords = IdleTitles(self)
 
     def observe_server(self, source_id, generation, item_ids, added=()):
         return self.updates.observe(source_id, generation, item_ids, added)
@@ -124,6 +124,7 @@ class CatalogService:
         store = self._registry()
         try:
             directories = store.directories()
+            self.keywords.refresh(store.title_choices())
             self.index.retain_sources([row['id'] for row in directories] +
                 [source.id for source in store.sources(kind='vfs')])
             return directories
@@ -158,7 +159,7 @@ class CatalogService:
             store.close()
         return self.index.query(expected, source_names=source_names, **args)
 
-    def visible_sources(self, stamp=None):
+    def visible_sources(self, stamp=None, *, for_titles=False):
         """Resolve registered, currently owned sources with no directory or server IO."""
         from bobbi_core.catalog_query import VisibleSources, opaque
         from .pan_accounts import scope
@@ -170,8 +171,15 @@ class CatalogService:
         store = self.registry.open(read_only=True, timeout=.15)
         try:
             version = store.db.execute('PRAGMA data_version').fetchone()
+            # Filter before choosing a membership for a shared file. Ordinary
+            # wall reads neither check title permissions nor hide any sources.
+            default = self.keywords.profile_default() if for_titles else True
+            choices = store.title_choices() if for_titles else {}
             for row in store.directories():
                 provider = row['provider']
+                allowed = choices.get(row['id'], default) if provider == '115' else default
+                if not allowed:
+                    continue
                 if provider not in accounts:
                     try:
                         accounts[provider] = scope(self.pans.accounts.snapshot(provider), provider, authenticated=True)
@@ -180,7 +188,7 @@ class CatalogService:
                 current = accounts[provider]
                 if current and current['account_id'] == row['account_id']:
                     owners[row['id']], names[row['id']] = current, row['name']
-            paths = store.sources(kind='vfs')
+            paths = store.sources(kind='vfs') if default else ()
             mounts = self.mounted.port.mounts() if paths else ()
             for source in paths:
                 try:
@@ -894,11 +902,29 @@ class CatalogService:
             try:
                 rows = [row for row in store.directories() if (row['provider'], row['account_id']) ==
                         (expected['provider'], expected['account_id'])]
+                if expected['provider'] == '115':
+                    default = self.keywords.profile_default()
+                    revision = self.keywords.revision
+                    choices = store.title_choices()
             finally:
                 store.close()
-            return self.pans.accounts.run_if_current(expected, lambda: source_list([
-                dict(id=r['id'], name=r['name'], observation=self.source_observation(expected, r['id']))
-                for r in rows]))
+            def describe(row):
+                source = row['id']
+                item = dict(id=source, name=row['name'], observation=self.source_observation(expected, source))
+                if expected['provider'] == '115':
+                    item.update(title_match=choices.get(source, default), title_revision=revision)
+                return item
+            return self.pans.accounts.run_if_current(expected, lambda: source_list([describe(r) for r in rows]))
+        if (action == 'catalog_title_match' and expected['provider'] == '115'
+                and set(args) == {'source_id', 'enabled', 'revision'}):
+            def update(store):
+                if args['revision'] != self.keywords.revision:
+                    raise ValueError('CATALOG_AUTHORITY_CHANGED')
+                choices = store.set_title_choice(expected, args['source_id'], args['enabled'])
+                self.keywords.refresh(choices)
+                return dict(enabled=args['enabled'])
+            with self.lock:
+                return self._edit_directory(expected, update)
         if action == 'catalog_add' and set(args) == {'name', 'parent'}:
             row = self._edit_directory(expected, lambda store: store.save_directory(args['name'], expected, args['parent']))
             return dict(source_id=row['id'])
@@ -909,6 +935,8 @@ class CatalogService:
             with self.lock:
                 if self.worker is not None and self.worker.is_alive():
                     raise ValueError('CATALOG_SCAN_BUSY')
+                if expected['provider'] == '115':
+                    self.keywords.interrupt()
                 self._edit_directory(expected, lambda store: store.remove_directory(args['source_id']))
                 self._reconcile_sources()  # Observe the committed edit from the normal reader.
                 return dict(removed=True)

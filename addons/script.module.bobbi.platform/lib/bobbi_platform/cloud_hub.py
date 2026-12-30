@@ -33,12 +33,16 @@ def status():
         return dict(authenticated=None, preparation={'state': 'HOST_UNAVAILABLE'})
 
 
+def _cd2_ready(value):
+    return value.get('state') == 'RUNNING' and value.get('dependency') == 'READY' and value.get('ready') is True
+
+
 def cd2_label(value):
     en = is_english()
     state = value.get('state')
     if state == 'RUNNING':
         dependency = value.get('dependency')
-        if dependency == 'READY' and value.get('ready') is True:
+        if _cd2_ready(value):
             return 'Last check passed' if en else '最近检查通过'
         if dependency == 'CHECKING':
             return 'Checking in background' if en else '正在后台检查'
@@ -75,6 +79,7 @@ def cd2_details(value):
             'CD2 is not required for watching 115 share sources.\n'
             'Existing CD2 mounts can be browsed directly in "Library" without scanning a QR code. 115 share playback requires a one-time sign-in.\n'
             'Only 115 pre-staging requires signing in to the same 115 account in CloudDrive; other cloud mounts do not need 115 sign-in.\n'
+            'Quick Playback Preferences lets this profile prepare upcoming episodes during playback. This can use 115 quota and is separate from title matching and auto-play.\n'
             'If connection fails, check CloudDrive service and sign-in status first.\n\n'
             'This screen only displays background status and never creates transfer tasks. Check the source picker for file readiness.'
         )
@@ -82,6 +87,7 @@ def cd2_details(value):
             '观看 115 分享片源无需 CD2。\n'
             '已有 CD2 挂载可直接在“资料库”浏览，无需扫码。影院的 115 分享片源需单独登录一次。\n'
             '仅使用 115 提前存片时，需要在 CloudDrive 中登录与影院相同的 115 账号；其他网盘挂载不需要 115 登录。\n'
+            '可在“常用播放偏好”选择本档案是否在播放时后台准备后续剧集。这可能消耗 115 配额，与联网匹配片名、自动续播分别设置。\n'
             '连接失败时，先到 CloudDrive 检查服务和登录状态。\n\n'
             '本页只显示后台状态，不会创建转存任务。文件是否就绪，请以选源页为准。')
 
@@ -408,6 +414,10 @@ def _dispatch_action(action, dialog, value, mounts=()):
     if action == 'cd2':
         _configure_cd2(dialog, value)
         return CANCELLED
+    if action == 'playback_prefs':
+        import xbmc
+        xbmc.executebuiltin('RunScript(script.bobbi.setup,playback_prefs)')
+        return NAVIGATED
     if action == 'transport':
         return CHANGED if transport(dialog) else CANCELLED
     if action == 'native':
@@ -525,6 +535,9 @@ def show_outcome(dialog=None):
         ]
         if value['authenticated'] is True:
             rows.append(('offline', '115 Offline Tasks' if en else '115 离线任务'))
+            if _cd2_ready(value['preparation']):
+                rows.append(('playback_prefs', tr(None, '后台准备后续剧集 · 常用播放偏好（可能消耗 115 配额）',
+                                                 'Prepare next episodes · Playback preferences (may use 115 quota)')))
         if cd2_mounts.discover():
             rows.insert(0, ('mounted', 'Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码'))
         return tr(32075, '网盘账号与连接', 'Cloud Accounts & Connections'), rows, (value,)

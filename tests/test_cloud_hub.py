@@ -101,6 +101,26 @@ def test_running_owner_is_not_claimed_ready_without_dependency_check():
     assert '不会创建转存任务' in text and '文件是否就绪，请以选源页为准' in text
 
 
+@pytest.mark.parametrize('signed_in, ready', [(False, True), (True, False), (True, True)])
+def test_only_ready_115_links_to_existing_preferences_without_enabling_tasks(
+        signed_in, ready, monkeypatch, tmp_path):
+    builtins = []
+    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))
+    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(executebuiltin=builtins.append,
+                       Monitor=lambda: SimpleNamespace(abortRequested=lambda: False)))
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace())
+    preparation = dict(state='RUNNING', dependency='READY', ready=ready)
+    monkeypatch.setattr(cloud_hub, 'status', lambda: dict(authenticated=signed_in, preparation=preparation))
+    def select(title, rows):
+        return next((i for i, label in enumerate(rows) if '常用播放偏好' in label and '115 配额' in label), -1)
+    outcome = cloud_hub.show_outcome(SimpleNamespace(select=select))
+    if signed_in and ready:
+        assert outcome == cloud_hub.NAVIGATED
+        assert builtins == ['RunScript(script.bobbi.setup,playback_prefs)']
+    else:
+        assert outcome == cloud_hub.CANCELLED and not builtins
+
+
 @pytest.mark.parametrize('choices', [[-1], [1, -1], [4, -1]])
 def test_overview_cd2_and_refresh_are_read_only(monkeypatch, choices, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(tmp_path)))

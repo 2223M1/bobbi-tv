@@ -786,11 +786,18 @@ def manage_sources(expected, dialog, context=None):
         return open_library(dialog)
     sources = invoke('catalog_sources')['items']
     selected = dialog.select(_t(None, '索引来源（新增来源请在原文件目录操作）', 'Indexed Sources (add new folders while browsing files)'),
-        [row['name'] + ('\n' + source_status(row) if source_status(row) else '') for row in sources])
+        [plain_label(row['name']) + ('\n' + source_status(row) if source_status(row) else '') for row in sources])
     if not 0 <= selected < len(sources):
         return
     source = sources[selected]
-    choice = dialog.select(source['name'], [_t(None, '查看作品', 'View Works'), _t(None, '待整理工作台', 'Organize Workbench'), _t(None, '重新完整扫描', 'Run Full Rescan'), _t(None, '移除此索引来源', 'Remove Indexed Source')])
+    options = [_t(None, '查看作品', 'View Works'), _t(None, '待整理工作台', 'Organize Workbench'),
+               _t(None, '重新完整扫描', 'Run Full Rescan'), _t(None, '移除此索引来源', 'Remove Indexed Source')]
+    matching = source.get('title_match')
+    if type(matching) is bool:
+        options.append(_t(None, '联网匹配片名 · 已开启', 'Online title matching · On') if matching else
+                       _t(None, '联网匹配片名 · 已关闭', 'Online title matching · Off'))
+    name = plain_label(source['name'])
+    choice = dialog.select(name, options)
     binding.require_current()
     if choice in (0, 1):
         return _open_catalog(expected, source_id=source['id'],
@@ -800,6 +807,18 @@ def manage_sources(expected, dialog, context=None):
         dialog.ok(_t(None, '已提交扫描', 'Scan Submitted'), _t(None, '关闭此页面不影响后台任务。', 'Closing this screen does not interrupt background tasks.'))
     elif choice == 3 and dialog.yesno(_t(None, '移除此索引来源？', 'Remove Indexed Source?'), _t(None, '请先停止扫描。仅移除本机目录登记；网盘文件、观看历史和人工描述保留。', 'Stop active scans first. Removes only the local folder registration; cloud files, history, and manual descriptions are kept.')):
         invoke('catalog_remove', source_id=source['id'])
+    elif choice == 4 and type(matching) is bool:
+        message = (_t(None, '停止为此目录查询片名。已发出的查询无法撤回，已保存的匹配和人工整理会保留。',
+                      'Stop title searches for this folder. Sent requests cannot be recalled. Saved matches and manual edits are kept.')
+                   if matching else
+                   _t(None, '空闲时，仅将此目录及子目录的片名关键词发给 TMDb 匹配作品。不会发送目录路径、账号或媒体文件，也不会创建 115 云任务。',
+                      'When idle, send title keywords from this folder and its subfolders to TMDb. No paths, accounts, media files or 115 cloud tasks.'))
+        label = _t(None, '关闭', 'Turn off') if matching else _t(None, '开启', 'Turn on')
+        if dialog.yesno(name, message, yeslabel=label, nolabel=_t(None, '返回', 'Back')):
+            invoke('catalog_title_match', source_id=source['id'], enabled=not matching,
+                   revision=source['title_revision'])
+            dialog.notification(_t(None, '联网匹配片名', 'Online title matching'),
+                                _t(None, '已关闭', 'Off') if matching else _t(None, '已开启', 'On'))
 
 
 def manage(scope_check=None):

@@ -2,6 +2,7 @@
 from contextlib import closing
 import json
 from threading import Event
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -9,10 +10,14 @@ import pytest
 
 from bobbi_core import bounded_http, project_metadata
 from bobbi_core.catalog_match import exact_result, search_key
+from bobbi_platform import catalog_ui
 from bobbi_platform.catalog_keywords import IdleTitles, _lookup
+from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.libraries import Registry
 from test_local_catalog_source import files, local, scan
-from test_media_library_index import command
+from test_media_library_index import command, insert, ref
+from test_accounts import credential
+from test_pan_115_personal import drive
 
 
 def response(*rows):
@@ -28,6 +33,161 @@ def enable(owner, lookup):
     owner.keywords.path.write_text('{"tmdb":"title-only"}', encoding='utf8')
     owner.keywords = IdleTitles(owner, lookup)
     return owner.keywords
+
+
+@pytest.fixture
+def folders(tmp_path, drive):
+    """Two independent native 115 folders, no backend or network."""
+    with closing(CatalogService(tmp_path, drive.pans)) as owner:
+        for parent, title in [('41', 'Sample.Film'), ('42', 'Other.Film')]:
+            sid = owner.dispatch('catalog_add', dict(expected=drive.expected, name=title, parent=parent))['source_id']
+            item = ref(int(parent), drive.expected, title + '.2024.mkv', parent)
+            insert(owner.index, [item], sid, drive.expected)
+        yield owner, drive
+        assert not drive.wire.calls
+
+
+def sources(owner, expected):
+    return {row['name']: row for row in owner.dispatch('catalog_sources', dict(expected=expected))['items']}
+
+
+def choose(owner, expected, enabled, row=None):
+    row = row or sources(owner, expected)['Sample.Film']
+    return owner.dispatch('catalog_title_match', dict(expected=expected, source_id=row['id'],
+        revision=row['title_revision'], enabled=enabled))
+
+
+def run_idle(owner):
+    owner.keywords.tick(True)
+    owner.keywords.worker.join(3)
+    assert not owner.keywords.worker.is_alive()
+
+
+def test_remote_choice_applies_to_one_folder_only_and_survives_restart(folders):
+    owner, drive = folders
+    expected = drive.expected
+    owner.keywords.tick(True)
+    assert not owner.keywords.worker and not any(r['title_match'] for r in sources(owner, expected).values())
+    menus, messages, answers = [], [], iter([False, True])
+    def select(title, rows):
+        menus.append(rows)
+        return next(i for i, label in enumerate(rows) if label.startswith(('Sample.Film', '联网匹配片名')))
+    def confirm(title, message, **kwargs):
+        assert title == 'Sample.Film' and 'TMDb' in message and '115 云任务' in message
+        return next(answers)
+    dialog = SimpleNamespace(select=select, yesno=confirm, notification=lambda *args: messages.append(args))
+    context = (SimpleNamespace(require_current=lambda: None),
+               lambda action, **body: owner.dispatch(action, dict(expected=expected, **body)))
+    catalog_ui.manage_sources(expected, dialog, context)
+    assert not messages and not sources(owner, expected)['Sample.Film']['title_match']
+    catalog_ui.manage_sources(expected, dialog, context)
+    assert len(messages) == 1 and not owner.keywords.path.exists()
+    assert '已关闭' in menus[-1][-1]
+    owner.close()
+    with closing(CatalogService(owner.root, drive.pans)) as reopened:
+        assert {k: v['title_match'] for k, v in sources(reopened, expected).items()} == {
+            'Sample.Film': True, 'Other.Film': False}
+        calls = []
+        reopened.keywords.lookup = lambda title, attempt: calls.append(title) or response(MOVIE)
+        run_idle(reopened)
+        assert calls == ['sample film']
+        assert reopened.index.db.execute("SELECT count(*) FROM catalog_rows WHERE review_state='auto_matched'").fetchone()[0] == 1
+        choose(reopened, expected, False)
+        assert not sources(reopened, expected)['Sample.Film']['title_match']
+
+
+@pytest.mark.parametrize('change', ['off', 'off_on', 'remove_readd', 'account', 'same_account', 'profile'])
+def test_115_late_reply_cannot_survive_a_changed_choice_or_owner(folders, change):
+    owner, drive = folders
+    expected = drive.expected
+    choose(owner, expected, True)
+    stale = sources(owner, expected)['Sample.Film']
+    ready, release = Event(), Event()
+    def delayed(title, attempt):
+        ready.set()
+        assert release.wait(3)
+        return response(MOVIE)
+    owner.keywords.lookup = delayed
+    owner.keywords.tick(True)
+    try:
+        assert ready.wait(3)
+        if change in ('off', 'off_on'):
+            choose(owner, expected, False)
+            if change == 'off_on':
+                choose(owner, expected, True)
+        elif change == 'remove_readd':
+            owner.dispatch('catalog_remove', dict(expected=expected, source_id=stale['id']))
+            owner.dispatch('catalog_add', dict(expected=expected, name=stale['name'], parent='41'))
+            new = sources(owner, expected)[stale['name']]
+            assert new['id'] == stale['id'] and not new['title_match']
+        elif change == 'profile':
+            owner.profile_current = lambda: False
+        else:
+            if change == 'same_account':
+                drive.legacy.logout(drive.legacy.snapshot())
+            drive.legacy.install(credential('456' if change == 'account' else '123'), drive.legacy.snapshot())
+        with pytest.raises(ValueError):
+            choose(owner, expected, True, stale)
+    finally:
+        release.set()
+        owner.keywords.worker.join(3)
+    assert not owner.keywords.worker.is_alive()
+    assert not owner.index.db.execute("SELECT 1 FROM catalog_rows WHERE review_state='auto_matched'").fetchone()
+
+
+def test_legacy_permission_stays_global_unless_folder_opted_out(folders):
+    owner, drive = folders
+    expected = drive.expected
+    calls = []
+    enable(owner, lambda title, attempt: calls.append(title) or response())
+    assert all(row['title_match'] for row in sources(owner, expected).values())
+    choose(owner, expected, False)
+    run_idle(owner)
+    assert calls == ['other film']
+    assert owner.keywords.path.read_text() == '{"tmdb":"title-only"}'
+    owner.keywords.path.unlink()
+    owner.keywords.due = 0
+    run_idle(owner)
+    assert not any(row['title_match'] for row in sources(owner, expected).values())
+    assert calls == ['other film']
+
+
+def test_115_title_choice_rejects_other_folder_and_invalid_boolean(folders):
+    owner, drive = folders
+    expected = drive.expected
+    row = sources(owner, expected)['Sample.Film']
+    with pytest.raises(ValueError):
+        choose(owner, expected, 1, row)
+    drive.legacy.install(credential('456'), drive.legacy.snapshot())
+    other = drive.pans.accounts.snapshot('115')
+    with pytest.raises(ValueError):
+        choose(owner, other, True, row)
+    assert not owner.keywords.any_enabled
+
+
+def test_matching_uses_permitted_membership_even_when_another_folder_sorts_first(folders):
+    owner, drive = folders
+    low, high = sorted(sources(owner, drive.expected).values(), key=lambda item: item['id'])
+    item = ref(99, drive.expected, 'Shared.Movie.2024.mkv', '43')
+    for row in (low, high):
+        insert(owner.index, [item], row['id'], drive.expected)
+    choose(owner, drive.expected, True, high)
+    assert set(owner.visible_sources().owners) == {low['id'], high['id']}
+    visible = owner.visible_sources(for_titles=True)
+    assert set(visible.owners) == {high['id']}
+    page, _ = owner.index.keyword_batch(visible, '')
+    assert [(file, source) for file, source, _ in page] == [(item['id'], high['id'])]
+
+
+def test_older_release_removal_during_rollback_does_not_regrant_on_readd(folders):
+    owner, drive = folders
+    choose(owner, drive.expected, True)
+    sid = sources(owner, drive.expected)['Sample.Film']['id']
+    with closing(Registry(owner.root / 'libraries.sqlite3')) as store:
+        with store.db:
+            store.db.execute('DELETE FROM pan_directories WHERE id=?', (sid,))
+        assert store.save_directory('Same folder', drive.expected, '41')['id'] == sid
+    assert not owner.visible_sources(for_titles=True).owners
 
 
 @pytest.mark.parametrize('name', [

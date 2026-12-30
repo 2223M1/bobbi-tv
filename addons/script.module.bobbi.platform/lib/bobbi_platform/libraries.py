@@ -770,6 +770,27 @@ class Registry:
             self.directory(source_id)
             self.db.execute('DELETE FROM pan_directories WHERE id=?', (source_id,))
 
+    def title_choices(self):
+        """Only registered folders can override the legacy profile-wide setting."""
+        return {source: value == 'on' for source, value in self.db.execute(
+            "SELECT d.id,m.value FROM pan_directories d JOIN metadata m ON m.key='title_match:' || d.id LIMIT ?",
+            (MAX_SOURCES,))}
+
+    def set_title_choice(self, expected, source_id, enabled):
+        with self._directory_write():
+            row = self.directory(source_id)
+            if (type(enabled) is not bool or row['provider'] != '115' or expected['provider'] != '115'
+                    or row['account_id'] != expected['account_id']):
+                raise LibraryError('INVALID_SOURCE')
+            # Re-adding the same folder reuses its ID. A rollback may delete
+            # that registration through an older client unaware of this key.
+            self.db.execute("""CREATE TRIGGER IF NOT EXISTS forget_title_match
+                AFTER DELETE ON pan_directories BEGIN
+                DELETE FROM metadata WHERE key='title_match:' || OLD.id; END""")
+            self.db.execute('INSERT OR REPLACE INTO metadata VALUES(?,?)',
+                            ('title_match:' + source_id, 'on' if enabled else 'off'))
+            return self.title_choices()
+
     def download_directory(self, expected, parent=None, check=None):
         """Bind the configured account once. Removing the source opts out across restarts."""
         if expected['provider'] != '115' or expected['authenticated'] is not True:

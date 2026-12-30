@@ -7,6 +7,7 @@ import sqlite3
 from threading import Thread
 import time
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from bobbi_core.catalog_match import exact_result
 from .paths import file_stamp
@@ -56,16 +57,37 @@ class IdleTitles:
         self.worker = self.attempt = None
         self.due = 0
         self.interrupted = False
+        self.any_enabled, self.revision, self.running_revision = False, uuid4().hex, None
+
+    def refresh(self, choices):
+        """Called after a registry commit. A previous reply cannot survive off/on."""
+        # Scheduling hint only. Each request and publication re-reads the registry.
+        self.any_enabled = any(choices.values())
+        self.revision = uuid4().hex
+        self.interrupt()
+
+    def profile_default(self):
+        if self.permission and _permission(self.path) != self.permission:
+            self.permission = None
+            self.revision = uuid4().hex
+            self.interrupt()
+        return bool(self.permission)
 
     def tick(self, idle):
-        if not self.permission:
+        if not self.permission and not self.any_enabled:
             return
         if not idle or self.owner.playing():
             self.interrupt()
             return
-        if (self.owner.stop.is_set() or time.monotonic() < self.due
+        if (self.owner.stop.is_set()
                 or self.worker and self.worker.is_alive()
                 or self.owner.worker and self.owner.worker.is_alive()):
+            return
+        if self.running_revision != self.revision:
+            self.running_revision = self.revision
+            self.after, self.due = '', 0
+            self.cache.clear()
+        if time.monotonic() < self.due:
             return
         self.interrupted = False
         self.worker = Thread(target=self._run, name='bobbi-idle-titles', daemon=True)
@@ -90,16 +112,15 @@ class IdleTitles:
 
     def _cancelled(self):
         owner = self.owner
-        return (self.interrupted or owner.stop.is_set() or owner.profile_revoked.is_set() or owner.playing()
+        return (self.interrupted or self.running_revision != self.revision
+                or owner.stop.is_set() or owner.profile_revoked.is_set() or owner.playing()
                 or bool(owner.worker and owner.worker.is_alive()))
 
     def _check(self):
         self.owner._profile()
-        if self._cancelled() or not self.permission:
+        self.profile_default()
+        if self._cancelled():
             raise ValueError('CATALOG_MATCH_CANCELLED')
-        if _permission(self.path) != self.permission:
-            self.permission = None
-            raise ValueError('CATALOG_MATCH_DISABLED')
 
     def _run(self):
         try:
@@ -111,15 +132,16 @@ class IdleTitles:
         from bobbi_core.bounded_http import AttemptHandle
         owner = self.owner
         self._check()
-        visible = owner.visible_sources()
+        visible = owner.visible_sources(for_titles=True)
         page, following = owner.index.keyword_batch(visible, self.after)
         requested = False
         for file, source, key in page:
             self._check()
-            if key not in self.cache:
+            cache_key = (visible.stamp, key)
+            if cache_key not in self.cache:
                 if requested:
                     return 5
-                owner.visible_sources(visible.stamp)
+                owner.visible_sources(visible.stamp, for_titles=True)
                 self._check()
                 with AttemptHandle(deadline=time.monotonic() + 2, cancelled=self._cancelled) as attempt:
                     self.attempt = attempt
@@ -129,16 +151,18 @@ class IdleTitles:
                     finally:
                         self.attempt = None
                 self._check()
-                self.cache[key] = exact_result(key, response)
+                self.cache[cache_key] = exact_result(key, response)
                 requested = True
                 if len(self.cache) > 512:
                     self.cache.popitem(last=False)
-            found = self.cache[key]
+            found = self.cache[cache_key]
             if found:
-                owner.visible_sources(visible.stamp)
+                owner.visible_sources(visible.stamp, for_titles=True)
                 self._check()
                 expected = visible.owners[source]
-                owner.run_in_scope(expected, lambda: owner.index.suggest_title(expected, source, file, key, found))
+                # The 115 account lock serializes this final check with TV edits.
+                owner.run_in_scope(expected, lambda: not self._cancelled() and
+                                   owner.index.suggest_title(expected, source, file, key, found))
             self.after = file
         self.after = following
         return 5 if following else 1800
