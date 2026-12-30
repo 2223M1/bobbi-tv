@@ -2174,7 +2174,7 @@
       "status": "candidate",
       "evidence": {
         "path": "addons/script.module.bobbi.platform/lib/bobbi_platform/standard_session.py",
-        "symbol": "StandardSession.reserve_rolling"
+        "symbol": "StandardSession.reserve_preparation"
       },
       "note": "An observed start under the current profile can reserve one new opt-in advance operation."
     },
