@@ -659,9 +659,8 @@ def manual_modal(window, base_modal):
                 provider_files = source.debridType in PROVIDER_FILE_TYPES
             if source.type not in ('Direct', 'Stremio', 'Torrent') and not provider_files:
                 raise UnsupportedPlayback('暂不支持打开此片源，请选择其他片源。')
-            # Run discovery alongside selected URL resolution, not after the
-            # player starts. Same-share authority is independently revalidated.
-            subtitle_data = dict(window.item_information, source_title=getattr(source, 'title', ''))
+            subtitle_data = compact_subtitle_data(window.item_information)
+            subtitle_data['source_title'] = getattr(source, 'title', '')
             from lib.clients.catalog_providers import provider_for
             if provider_for(source):
                 if getattr(source, 'shareFailure', '') == 'share_revoked' and _retry_allowed(window):
@@ -677,9 +676,12 @@ def manual_modal(window, base_modal):
                         window.item_information.get('mode'), tv.get('season'), tv.get('episode')))
             manual = options.get('manual')
             match_subtitle = not manual and not options.get('subtitle_download')
-            if match_subtitle and source.type != 'Torrent':
+            prepared_direct = source.type == 'Direct' and bool(getattr(source, 'preparedResourceId', ''))
+            # Registration already carries the verified file's subtitle context.
+            # Skip a separate owner call while Kodi may still be stopping the previous video.
+            if match_subtitle and source.type != 'Torrent' and (not prepared_direct or '_share' in subtitle_data):
                 _control(window, 'standard_playback', dict(operation='subtitle_start', request_id=request_id,
-                                               data=compact_subtitle_data(subtitle_data)))
+                                               data=subtitle_data))
             if provider_files:
                 try:
                     data = _provider_file(window, source, options.get('pack_select', False), current_request)
@@ -749,7 +751,7 @@ def manual_modal(window, base_modal):
                     data = dict(source_data, **resolved)
                     for flag in ('magnet', 'is_pack', 'is_torrent', 'require_catalog_episode_binding'):
                         data.pop(flag, None)
-            elif source.type == 'Direct' and getattr(source, 'preparedResourceId', ''):
+            elif prepared_direct:
                 # resolve_selected below owns the fresh ID/path/size check and
                 # the only usable address. Do not issue a throwaway URL here.
                 data = window._ensure_playback_info(source, defer_prepared=True)
@@ -764,7 +766,7 @@ def manual_modal(window, base_modal):
                 data['_share_selection'] = tuple_hash(subtitle_data['_share'])
             data['title'] = data.get('title') or resolved_title
             from lib.services.standard_playback import resolve_selected
-            if manual or options.get('subtitle_download'):
+            if not match_subtitle:
                 data['_manual_subtitles'] = True
             stage = 'verify'
             data = resolve_selected(data, lambda: not still_selected(),

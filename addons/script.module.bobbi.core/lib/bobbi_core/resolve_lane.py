@@ -93,8 +93,13 @@ class ResolveLane:
                     verified = False
             except Exception:
                 verified = False
-            record['result'] = self._finish(record['plan'], verified)
-            record.update(state='done', expires=now + 2, verified=verified)
+            result = self._finish(record['plan'], verified)
+            expires = now + 2
+            if result.get('state') == 'ready' and result.get('qualification'):
+                # A lost reply can be polled for the full original verification
+                # window. Recheck the same proof instead of issuing another URL.
+                expires = max(expires, record['expires'])
+            record.update(state='done', result=result, expires=expires, verified=verified)
             self.future = self.active = None
         for key, record in list(self.records.items()):
             if record['expires'] <= now and key != self.active:

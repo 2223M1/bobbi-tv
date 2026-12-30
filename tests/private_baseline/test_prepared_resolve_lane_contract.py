@@ -51,8 +51,15 @@ def test_http_proof_survives_initial_finish_and_every_ready_poll_without_new_io(
     proof, result = finish_io(flow)
     assert proof == {'playback_url': URL}
     assert result['state'] == 'ready' and result['playback_url'] == URL
-    for _ in range(3):
+    # A lost reply can outlast the normal two-second result cache.
+    for now in (0.1, 2.2, 2.99):
+        flow.now[0] = now
         assert flow.lane.request(flow.request) == result
+    with pytest.raises(ValueError, match='retargeted'):
+        flow.lane.request(dict(flow.request, account='another'))
+    flow.now[0] = 3.0
+    flow.lane.tick()
+    assert not flow.lane.records
     assert flow.addresses == ['cloud-file']
     assert not flow.queue.ledger.get(flow.resource)['active_lease']
     assert URL not in str(document(flow.queue, 'account'))
@@ -120,6 +127,7 @@ def test_exact_resource_drift_rejects_late_or_cached_http_proof(flow, at_poll):
     if at_poll:
         flow.lane.tick()
         assert flow.lane.records[flow.request['verification_id']]['result']['playback_url'] == URL
+        flow.now[0] = 2.2
     item = flow.queue.ledger._get(flow.resource)
     item['suppressed'] = True
     flow.queue.ledger._save(item)
@@ -189,6 +197,47 @@ def test_real_session_client_lane_resolver_delivers_only_ephemeral_http_url(flow
     assert playback_path(snapshot['mount_root'], resolved) == URL
     assert snapshot == original and '_playback_url' not in entry
     assert len(calls) == 1 and flow.addresses == ['cloud-file']
+
+
+def test_prepared_picker_registers_subtitle_context_without_an_extra_owner_call(flow, monkeypatch):
+    from bobbi_platform.playback import Handoff, compact_subtitle_data
+    from bobbi_platform.standard_session import StandardSession
+    from lib import portable
+    from lib.clients.bobbi_library import to_source
+    from lib.gui.base_window import BaseWindow
+
+    session, data, snapshot, entry, _, calls = session_flow(flow)
+    session.load_index = lambda: deepcopy(snapshot)
+    session.prepare_fonts = lambda *_: {}
+    source = to_source(snapshot, entry)
+    window = BaseWindow('source_select.xml', '', playback_client=None)
+    window.item_information = dict(data, direct_playback_handoff=True)
+    window.prepared_session, window.position = session, 0
+    owner = StandardSession(SimpleNamespace(require_current=lambda *a, **k: None,
+                                           is_current=lambda account: account == ACCOUNT))
+    operations, opened, props = [], [], {}
+
+    def control(action, body):
+        if action == 'account_status':
+            return dict(ACCOUNT)
+        operations.append(body['operation'])
+        if body['operation'] == 'subtitle_start':
+            raise OSError('Local service temporarily unavailable')
+        return owner.dispatch(body)
+
+    window._picker_transport = (SimpleNamespace(is_current=lambda: True), None, control)
+    monkeypatch.setattr(portable.xbmc, 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: False))
+    monkeypatch.setattr(portable.xbmcgui, 'Window', lambda _: SimpleNamespace(
+        setProperty=props.__setitem__, getProperty=lambda key: props.get(key, '')))
+    monkeypatch.setattr(portable, 'standard_handoff', lambda identity, handle, ready:
+        Handoff(identity, handle, None, lambda url, item: opened.append(url), lambda url, data: data, ready))
+    assert portable.manual_modal(window, lambda: not operations and portable.queue_selected(window, source)), operations
+    assert operations == ['select', 'register', 'current']
+    assert len(calls) == 1 and flow.addresses == ['cloud-file'] and opened == [URL]
+    context = compact_subtitle_data(owner.current.data)
+    expected = compact_subtitle_data(dict(data, source_title=source.title))
+    assert {k: context[k] for k in expected} == expected
+    assert context['_torrent']['file']['id'] == 7
 
 
 @pytest.mark.parametrize('defer', [True, False])
