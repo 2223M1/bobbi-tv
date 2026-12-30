@@ -38,9 +38,9 @@ def _scan_hint(state, reason):
         if reason == 'SCAN_IDLE_PAUSED':
             return _t(None, '已暂停，空闲时自动续扫', 'Paused · Resumes when idle')
         if reason == 'SCAN_RESUMED_PARTIAL':
-            return _t(None, '已分批核对，保留旧记录', 'Checked in batches · Previous records kept')
+            return _t(None, '已分批核对，保留旧记录', 'Checked in batches')
     if state in ('interrupted', 'failed') and reason in ('ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
-        return _t(None, '请核对账号和目录权限后重扫', 'Check account and folder access, then rescan')
+        return _t(None, '请核对账号和目录权限后重扫', 'Check account and folder access')
     return ''
 
 
@@ -48,7 +48,7 @@ def _scan_label(row):
     return _scan_hint(row['state'], row.get('result_summary')) or _lbl(row['state'])
 
 
-def source_status(source):
+def source_status(source, *, compact=False):
     """One bounded source observation; task details still use the existing jobs UI."""
     observation = source.get('observation') or {}
     if not observation:
@@ -57,15 +57,24 @@ def source_status(source):
     counts = observation.get('counts') or {}
     offline = observation.get('availability') == 'source_unavailable'
     hint = '' if offline else _scan_hint(state, observation.get('scan_hint'))
-    lines = [hint or _lbl(state)]
+    total = observation.get('indexed_count', 0)
+    rescan = (not offline and not hint and observation.get('recheck_required')
+              and state not in ('none', 'queued', 'running', 'cancel_requested'))
+    action = _t(None, '来源离线，保留整理记录', 'Source offline, records kept') if offline else hint or _lbl(state)
+    if compact:
+        # DialogSelect has one line below the name. Per-run counts live in Jobs.
+        if rescan:
+            action = _t(None, '请重新扫描', 'Rescan needed')
+        if state != 'none' or total:
+            return action + _t(None, ' · 已收录 %s', ' · %s indexed') % total
+        return action
+    lines = [action]
     if observation.get('coverage') == 'partial':
         lines.append(_t(None, '部分结果', 'Partial results'))
     if state != 'none':
         lines.append(_t(None, '本次扫描 %s 项 / 发现 %s 文件 · 累计收录 %s', 'Scanned %s / Found %s files this time · %s indexed in total') % (
-            counts.get('scanned', 0), counts.get('discovered', 0), observation.get('indexed_count', 0)))
-    if offline:
-        lines.insert(0, _t(None, '来源离线，保留整理记录', 'Source offline, records kept'))
-    elif not hint and observation.get('recheck_required') and state not in ('none', 'queued', 'running', 'cancel_requested'):
+            counts.get('scanned', 0), counts.get('discovered', 0), total))
+    if rescan:
         lines.append(_t(None, '请重新扫描以更新文件状态', 'Rescan to update file status'))
     return ' · '.join(lines)
 
@@ -809,8 +818,8 @@ def manage_sources(expected, dialog, context=None):
         from .library_ui import open_library
         return open_library(dialog)
     sources = invoke('catalog_sources')['items']
-    selected = dialog.select(_t(None, '索引来源（新增来源请在原文件目录操作）', 'Indexed Sources (add new folders while browsing files)'),
-        ['\n'.join(filter(None, (plain_label(row['name']), source_status(row)))) for row in sources])
+    selected = dialog.select(_t(None, '索引来源 · 在原目录中添加', 'Sources · Add from Files'),
+        ['\n'.join(filter(None, (plain_label(row['name']), source_status(row, compact=True)))) for row in sources])
     if not 0 <= selected < len(sources):
         return
     source = sources[selected]

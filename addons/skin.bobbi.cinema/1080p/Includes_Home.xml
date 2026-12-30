@@ -484,7 +484,7 @@
     <value condition="$EXP[BobbiNoArt]">$VAR[LibraryTileHint]</value>
     <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
     <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
-    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
+    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$VAR[BobbiProgressAction]</value>
     <value condition="!String.IsEmpty(ListItem.Year)">$INFO[ListItem.Year]$INFO[ListItem.Genre, · ]</value>
     <value condition="!String.IsEmpty(ListItem.Genre)">$INFO[ListItem.Genre]</value>
     <value>$VAR[TitleSecondary]</value>
@@ -637,7 +637,7 @@
     <value condition="String.IsEqual(ListItem.Property(Bobbi.Library.Kind),personal_catalog)">$LOCALIZE[31942]</value>
     <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Library.Location)) | !String.IsEmpty(ListItem.Label2)">$VAR[BobbiLibraryLocation]</value>
     <value condition="ListItem.IsFolder">$LOCALIZE[31704]</value>
-    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
+    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$VAR[BobbiProgressAction]</value>
     <value>$LOCALIZE[31571]</value>
   </variable>
   <!-- on-device [TV-MA]-style outlined metadata badge (shared with detail page) -->

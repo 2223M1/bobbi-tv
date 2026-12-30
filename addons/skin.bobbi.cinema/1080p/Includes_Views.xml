@@ -98,7 +98,7 @@
     <value condition="Container.Content(seasons)">$INFO[ListItem.Year]$INFO[ListItem.Property(Bobbi.EpisodeCount),    共 , 集]</value>
     <value condition="!String.IsEmpty(ListItem.Episode) + !String.IsEqual(ListItem.Episode,-1)">$VAR[EpisodeCode]</value>
     <value condition="!String.IsEmpty(ListItem.Season) + !String.IsEqual(ListItem.Season,-1) + Container.Content(tvshows)">$VAR[SeasonLabel]$INFO[ListItem.Year,  ·  ]</value>
-    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$LOCALIZE[31705]</value>
+    <value condition="Integer.IsGreater(ListItem.Property(PercentPlayed),0) | Integer.IsGreater(ListItem.PercentPlayed,0)">$VAR[BobbiProgressAction]</value>
     <value>$VAR[YearGenre]</value>
   </variable>
   <variable name="WallTitle">

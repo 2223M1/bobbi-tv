@@ -86,6 +86,22 @@ def test_scan_guidance_matches_source_job_and_live_view(observer, monkeypatch, l
     assert 'rescan' not in offline.lower() and '重扫' not in offline
 
 
+def test_two_line_tv_picker_keeps_the_action_and_total_visible(observer, monkeypatch):
+    monkeypatch.setattr(i18n, 'current_locale', lambda: 'zh_cn')
+    rows = [
+        dict(name='电影', observation=dict(latest_state='completed', indexed_count=21)),
+        dict(name='115 · 云下载', observation=dict(latest_state='interrupted', coverage='partial',
+             scan_hint='SCAN_IDLE_PAUSED', recheck_required=True, indexed_count=803)),
+    ]
+    menus = []
+    context = SimpleNamespace(require_current=lambda: None), lambda op: dict(items=rows)
+    dialog = SimpleNamespace(select=lambda title, labels: menus.append((title, labels)) or -1)
+    catalog_ui.manage_sources(dict(observer.expected, provider='115'), dialog, context)
+    title, labels = menus[0]
+    assert len(title) <= 15
+    assert labels == ['电影\n扫描完成 · 已收录 21', '115 · 云下载\n已暂停，空闲时自动续扫 · 已收录 803']
+
+
 def test_return_closes_only_observer_not_background_task(observer):
     observer.responses=[job()];observer.cancel_at=1
     catalog_ui._watch_jobs({'provider':'quark'})

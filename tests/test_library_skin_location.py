@@ -29,3 +29,18 @@ def test_cast_role_remains_generic_not_library_specific():
     labels = [n.text for n in root.find("include[@name='CastTile']").iter('label')]
     assert '$INFO[ListItem.Label2]' in labels
     assert '$VAR[BobbiLibraryLocation]' not in labels
+
+
+def test_progress_caption_uses_the_file_action_when_kodi_clears_label2():
+    variables = ET.parse(SKIN / 'Variables.xml')
+    caption = variables.find("variable[@name='BobbiProgressAction']")
+    assert caption is not None
+    actions = caption.findall('value')
+    assert actions[0].text == '$INFO[ListItem.Property(Bobbi.Catalog.ActionLabel)]'
+    assert 'start_only' in actions[1].get('condition')
+    assert actions[-1].text == '$LOCALIZE[31705]' and not actions[-1].get('condition')
+    for name, filename in [('WallSubline', 'Includes_Views.xml'), ('HomeWideSubline', 'Includes_Home.xml'),
+                           ('LibraryTileHint', 'Includes_Home.xml')]:
+        labels = ET.parse(SKIN / filename).find(f"variable[@name='{name}']")
+        progress, = [v for v in labels.findall('value') if 'PercentPlayed' in v.get('condition', '')]
+        assert progress.text == '$VAR[BobbiProgressAction]'

@@ -115,6 +115,11 @@
     <value condition="!String.IsEmpty(ListItem.Property(PercentPlayed))">$INFO[ListItem.Property(PercentPlayed)]</value>
     <value>$INFO[ListItem.PercentPlayed]</value>
   </variable>
+  <variable name="BobbiProgressAction">
+    <value condition="!String.IsEmpty(ListItem.Property(Bobbi.Catalog.ActionLabel))">$INFO[ListItem.Property(Bobbi.Catalog.ActionLabel)]</value>
+    <value condition="String.IsEqual(ListItem.Property(Bobbi.File.State),start_only)">$LOCALIZE[31851]</value>
+    <value>$LOCALIZE[31705]</value>
+  </variable>
   <expression name="IsKodiDefaultIcon">String.IsEmpty(ListItem.Icon) | String.StartsWith(ListItem.Icon,Default) | String.Contains(ListItem.Icon,DefaultFolder) | String.Contains(ListItem.Icon,DefaultFile) | String.Contains(ListItem.Icon,DefaultHardDisk) | String.Contains(ListItem.Icon,DefaultAddSource) | String.Contains(ListItem.Icon,DefaultAddon) | String.Contains(ListItem.Icon,DefaultVideo) | String.Contains(ListItem.Icon,DefaultPlaylist) | String.Contains(ListItem.Icon,DefaultMusic) | String.Contains(ListItem.Icon,DefaultPicture) | String.Contains(ListItem.Icon,DefaultProgram) | String.Contains(ListItem.Icon,DefaultNetwork) | String.Contains(ListItem.Icon,DefaultIcon)</expression>
   <expression name="BobbiIsRetry">String.Contains(ListItem.Label,加载失败) | String.Contains(ListItem.Label,选择重试) | String.Contains(ListItem.Label,Load failed) | String.Contains(ListItem.Label,Select to retry)</expression>
   <expression name="BobbiIsCategoryGrid">Container.Content(genres) | Container.Content(years) | Container.Content(studios) | Container.Content(countries) | String.Contains(Container.FolderPath,tmdb_genres) | String.Contains(Container.FolderPath,tmdb_years) | String.Contains(Container.FolderPath,tmdb_networks) | String.Contains(Container.FolderPath,tmdb_lang) | String.Contains(Container.FolderPath,Anime_Genres) | String.Contains(Container.FolderPath,Anime_Years)</expression>
