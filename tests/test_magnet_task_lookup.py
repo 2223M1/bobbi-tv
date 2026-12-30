@@ -8,8 +8,9 @@ from bobbi_core.magnet_file import resolve_file
 from bobbi_core.preparation_host import ScopedProvider
 from bobbi_platform.pan_accounts import PanError
 from bobbi_platform.pan_http import OFFLINE_115
-from test_cold_magnet_115 import cold
+from test_cold_magnet_115 import TOTAL, card, choose, cold
 from test_pan_115_personal import drive
+from test_portable_picker import picker
 from test_selected_115_preparation import ACCOUNT, DEST, HASH, RID, scene
 
 
@@ -28,7 +29,7 @@ def _tick(scene):
     magnet.complete(action, magnet.perform(action))
 
 
-@pytest.mark.parametrize('case', ['success', 'partial', 'stale', 'quota', 'wrong_page', 'bad_code', 'invalid_id'])
+@pytest.mark.parametrize('case', ['success', 'partial', 'stale', 'quota', 'wrong_page', 'bad_code', 'invalid_id', 'busy'])
 def test_native_tasks_are_one_bounded_private_page(drive, case):
     row = dict(info_hash=HASH.upper(), file_id='123', wp_path_id=456, status=2,
                url='private:fixture', pick_code='hidden', name='secret')
@@ -43,6 +44,8 @@ def test_native_tasks_are_one_bounded_private_page(drive, case):
         reply.update(errcode=5)
     if case == 'invalid_id':
         row.update(file_id=True)
+    if case == 'busy':
+        row.update(status=1, display_percent=24.5)
     scope = drive.legacy.snapshot()
     def read(url, query):
         assert url == OFFLINE_115 and query == dict(ac='task_lists', page=1, page_size=1000)
@@ -55,10 +58,28 @@ def test_native_tasks_are_one_bounded_private_page(drive, case):
         assert drive.pans.magnet_tasks(scope) == [dict(status=2, info_hash=HASH, file_id='123', parent_id='456')]
     elif case == 'invalid_id':
         assert drive.pans.magnet_tasks(scope) == [dict(status=None, info_hash=HASH)]
+    elif case == 'busy':
+        assert drive.pans.magnet_tasks(scope) == [dict(status=1, info_hash=HASH, progress_percent=24.5)]
     else:
         with pytest.raises(PanError):
             drive.pans.magnet_tasks(scope)
     assert not drive.pans.offline_tickets
+
+
+@pytest.mark.parametrize('status', [None, 0, 1, 3])
+def test_account_task_blocks_an_add_even_when_the_configured_folder_has_no_match(scene, cold, picker, status):
+    call, _ = choose(scene, picker, card())
+    ticket = call('standard_playback', dict(operation='torrent_reserve', request_id=RID,
+                                            selection_identity='bt:' + HASH))
+    intent = dict(request_id=RID, source_info_hash=HASH, media=scene.intent['media'],
+                  generation=ticket['generation'], release_bytes=TOTAL)
+    cold.jobs.clear()
+    cold.provider.magnet_tasks = lambda: [dict(info_hash=HASH, status=status)]
+    cold.provider.space = lambda _: pytest.fail('known task must not approach submission')
+    assert scene.client.magnet(intent, status=False)['state'] == 'pending'
+    _tick(scene)
+    assert scene.client.magnet(intent, status=True)['state'] == ('pending' if status in (0, 1) else 'unavailable')
+    assert not cold.sent and not scene.service.worker.followup
 
 
 def test_prefetch_joins_independent_io_without_grant_and_consumes_only_a_live_match(scene, cold):

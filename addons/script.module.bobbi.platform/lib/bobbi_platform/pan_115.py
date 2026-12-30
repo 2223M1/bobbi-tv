@@ -185,7 +185,14 @@ class Client:
             # Do not expose names, pick codes, URLs or deletion capabilities.
             item = dict(info_hash=digest.lower(), status=None)
             result.append(item)
-            if type(row.get('status')) is int and row['status'] == 2:
+            if type(row.get('status')) is not int:
+                continue
+            if row['status'] in (0, 1, 3):
+                item.update(status=row['status'])
+                progress = row.get('display_percent', row.get('percentDone'))
+                if type(progress) in (int, float) and 0 <= progress <= 100:
+                    item.update(progress_percent=progress)
+            elif row['status'] == 2:
                 try:
                     root, parent = decimal(row.get('file_id')), decimal(row.get('wp_path_id'))
                 except PanError:

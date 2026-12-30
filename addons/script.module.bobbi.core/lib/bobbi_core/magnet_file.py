@@ -20,11 +20,12 @@ def matching_tasks(provider, destination, source, *, foreground=True):
         if foreground:
             raise
         native = None
-    if native is not None:
-        rows = [row for row in native if row['info_hash'] == source]
-        if len(rows) > 1 or rows and rows[0]['status'] == 2:
-            return rows
-    return [row for row in provider.offline_tasks(destination) if row['info_hash'] == source]
+    rows = [row for row in native or () if row['info_hash'] == source]
+    if len(rows) > 1 or rows and rows[0]['status'] is not None:
+        return rows
+    # A known hash with unusable IDs may still have a valid CD2 mapping.
+    # A folder miss cannot turn that positive account hit into write permission.
+    return [row for row in provider.offline_tasks(destination) if row['info_hash'] == source] or rows
 
 
 def _directories(provider, root, cancelled, target=''):
