@@ -162,11 +162,11 @@ def test_exact_end_seek_keeps_the_bookmark_and_never_synthesizes_completion(epis
                                   'lost_sample', 'paused', 'stop', 'error', 'changed', 'disable', 'expired',
                                   'rewind', 'after_stop', 'quota', 'zero', 'returns', 'stale_landing',
                                   'read_error', 'idle_gap', 'early_remote', 'focus_only',
-                                  'late_seek', 'late_pause', 'late_av'])
+                                  'late_seek', 'late_pause', 'late_av', 'late_frame', 'drift'])
 def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monkeypatch, case):
     e = episodes
     e.state.total = 1480.94
-    e.move(3.538)
+    e.move(3.336 if case == 'late_frame' else 3.538)
     row = e.session.current
     condition = e.view.osd.kodi.getCondVisibility
     def visible(key):
@@ -184,7 +184,7 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
         e.view.tap('stop_after')
     if case == 'quota':
         row.next_episode.auto_count = 1
-    e.actor.player.onPlayBackSeek(1480940, 1477402)
+    e.actor.player.onPlayBackSeek(1480940, 1477401 if case == 'late_frame' else 1477402)
     for i in range(73):
         e.clock[0] += .31 if case == 'slow' else .11
         if i == 9:
@@ -210,7 +210,8 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
                 e.state.playing = False
                 e.actor.tick()
                 e.state.playing = True
-        e.move(0 if case == 'zero' and i == 11 else 3.538)
+        position = 3.539 if case == 'drift' and i == 11 else 3.538
+        e.move(0 if case == 'zero' and i == 11 else position)
         e.view.osd.process()
     if case != 'missed_frame':
         for _ in range(40 if case == 'stale_landing' else 1):
@@ -231,7 +232,7 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
         e.actor.player.onPlayBackError()
     if case != 'early_remote':
         e.actor.player.onPlayBackEnded()
-    if case.startswith('late_') and case != 'late_open':
+    if case in ('late_seek', 'late_pause', 'late_av'):
         e.actor.tick()
         if case == 'late_seek':
             e.actor.player.onPlayBackSeek(1000, -1479940)
@@ -245,10 +246,11 @@ def test_a_slow_end_drag_is_an_input_decision_not_a_watched_clock(episodes, monk
             e.session.worker.join(1)
         e.clock[0] += .1
     assert not any(s['completed'] for s in e.state.saved)
-    assert len(e.state.opened) == 1 + (case in ('matched', 'slow', 'missed_frame'))
+    automatic = case in ('matched', 'slow', 'missed_frame', 'late_frame')
+    assert len(e.state.opened) == 1 + automatic
     if case in ('rpc', 'stale_control', 'late_open', 'early_remote', 'focus_only'):
         assert row.recovery.episode and row.recovery.episode[1].detail == 'confirm_tail'
-    if case in ('matched', 'slow', 'missed_frame'):
+    if automatic:
         assert e.state.saved[-1]['current_time'] == 3.538
         assert e.state.saved[-1]['terminal_reason'] == 'STOP'
 

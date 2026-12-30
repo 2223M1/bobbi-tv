@@ -68,7 +68,7 @@ class _TailSeek:
         elif self.landing is not None:
             if position != self.landing[1]:
                 self.held_at = None
-        elif abs(position - duration) <= .001 and position > self.origin:
+        elif abs(round(position * 1000) - round(duration * 1000)) <= 1 and position > self.origin:
             self.landing = now, position
         elif position > 0 and self.origin_ms is not None and abs(round(position * 1000) - self.origin_ms) <= 1:
             # Kodi computes the offset at the command, up to a decoded

@@ -32,11 +32,15 @@ def test_seek_sliders_bind_native_progress_and_capability(name):
         # Seek owns the native progress binding. A second binding overwrites
         # the dragging value before the user lets go.
         assert slider.find('info') is None
-        marker = control(document(name), 6687)
+        root = document(name)
+        marker = control(root, 6687)
         assert 'String.IsEqual(Control.GetLabel(87),100%)' in marker.findtext('visible')
         assert 'Integer.IsLess(Player.Progress,100)' in marker.findtext('visible')
         assert marker.findtext('label') == '$LOCALIZE[31941]'
         assert marker.findtext('animation') == 'Hidden'
+        for label in root.findall(".//control[@type='label']"):
+            if label is not marker and label.findtext('top') == marker.findtext('top'):
+                assert '!Control.IsVisible(6687)' in label.findtext('visible')
     assert slider.findtext('action') == 'seek'
     assert slider.findtext('enable') == 'Player.SeekEnabled'
     assert not any(slider.findall(tag) for tag in ('onleft', 'onright', 'onclick'))
