@@ -1223,7 +1223,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
                 def local_library():
                     if manager.scope_cancelled() or monotonic() >= manager.deadline:
                         return []
-                    return find_sources(searchable_index(prepared_session),
+                    return find_sources(searchable_index(prepared_session, cancelled=manager.scope_cancelled),
                         ids.get('tmdb_id'), mode, season, episode)
                 manager.submit_task('115-local-index', '115-local-index', local_library, local=True)
         if manager.retrying and ready_setup:

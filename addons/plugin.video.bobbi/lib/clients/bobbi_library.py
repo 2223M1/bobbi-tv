@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 from urllib.parse import urlencode
 
 INDEX_LIMIT = 4 * 1024 * 1024
@@ -165,7 +166,33 @@ def _load_session_index(session, *, defer_account_check=False):
     return merged, account_verified
 
 
-def searchable_index(session):
+def _picker_health(session, cancelled):
+    """A starting provider can become ready while other sources arrive."""
+    from bobbi_core.prepared_retry import transient_read_failure
+    for index, delay in enumerate((0, .12, .28)):
+        if delay and not cancelled():
+            time.sleep(delay)
+        if cancelled():
+            raise RuntimeError('SEARCH_CANCELLED')
+        try:
+            health = session.call('ping', {})
+        except OSError as error:
+            if index < 2 and transient_read_failure(error):
+                continue
+            raise
+        if health.get('state') == 'STARTING' and health.get('account') in (None, session.account):
+            continue
+        if health.get('account') != session.account or health.get('state') != 'RUNNING':
+            return False
+        dependency = health.get('dependency') or {}
+        if dependency.get('ready') is True:
+            return True
+        if dependency.get('state') not in ('CHECKING', 'UNVERIFIED'):
+            return False
+    return False
+
+
+def searchable_index(session, *, cancelled=lambda: False):
     """The ready shelf is historical. A source picker needs a live transport."""
     if load_index is not _DEFAULT_LOAD_INDEX:
         data = load_index(session=session)
@@ -187,11 +214,9 @@ def searchable_index(session):
     ready = False
     if has_qualified:
         try:
-            health = session.call('ping', {})
-            # PreparedSession.call('ping') already verified account_status inside host_call.
+            ready = _picker_health(session, cancelled)
+            # The captured Host has revalidated the account before ping.
             account_verified = True
-            ready = (health.get('state') == 'RUNNING' and health.get('account') == session.account
-                     and (health.get('dependency') or {}).get('ready') is True)
         except (AttributeError, OSError, RuntimeError, ValueError, TypeError):
             ready = False
     if has_legacy and not account_verified:

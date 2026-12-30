@@ -255,3 +255,31 @@ def test_router_am6b_streaming_search_bypasses_prepare_catalog():
     assert route.bypass_prepare_catalog is True
     assert route.ensure_tmdb is False
     assert route.group == 'am6b_fast'
+
+
+def test_live_picker_retries_only_an_unsettled_read_on_the_same_session(monkeypatch):
+    from lib.clients import bobbi_library as library
+    from types import SimpleNamespace
+    delays = []
+    monkeypatch.setattr(library.time, 'sleep', delays.append)
+    monkeypatch.setattr(library, 'load_index', lambda **kw: dict(titles=[dict(sources=[dict(state='qualified')])]))
+    session = SimpleNamespace(account='original')
+    def available(*steps, cancel=lambda: False):
+        replies = iter(steps)
+        def read(method, args):
+            assert (method, args) == ('ping', {})
+            state = next(replies)
+            if state == 'timeout':
+                raise TimeoutError()
+            return dict(state='RUNNING', account='changed' if state == 'changed' else 'original',
+                        dependency=dict(state=state, ready=state in ('ready', 'changed')))
+        session.call = read
+        delays.clear()
+        return bool(library.searchable_index(session, cancelled=cancel)['titles'])
+
+    assert available('CHECKING', 'ready') and delays == [.12]
+    assert available('timeout', 'UNVERIFIED', 'ready') and delays == [.12, .28]
+    assert not available('changed') and not delays
+    assert not available('DEPENDENCY_UNAVAILABLE') and not delays
+    assert not available('CHECKING', cancel=lambda: bool(delays))
+    assert not available('timeout', 'timeout', 'timeout')
