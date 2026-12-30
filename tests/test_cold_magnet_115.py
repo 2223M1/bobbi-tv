@@ -700,9 +700,10 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
     assert not cold.sent and not service.queue.due()
 
 
+@pytest.mark.parametrize('queryless', [False, True])
 @pytest.mark.parametrize('initial_visibility', [False, True])
 def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_sibling(
-        scene, picker, cold, monkeypatch, initial_visibility):
+        scene, picker, cold, monkeypatch, initial_visibility, queryless):
     from bobbi_core.prepared_subtitles import PreparedSubtitles, magnet_lookup
     from bobbi_platform import kodi
     from lib.services import startup_tracks
@@ -711,6 +712,11 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
     service, player = scene.service, scene.player
     actor = player.session
     reads, bodies, history, online, attached = [], {}, [], [], []
+    if queryless:
+        download = cold.qualifier.download_url
+        cold.qualifier.download_url = lambda provider, item: (download(provider, item)
+            if item['path'].endswith('.ass') else
+            'http://127.0.0.1:19798/static/http/127.0.0.1:19798/False/' + item['file_id'] + '?fixture=1')
     for video in cold.files[:]:
         for script in ('tc', 'sc'):
             key = video['file_id'] + '-' + script
@@ -735,7 +741,7 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         if method == 'Player.GetActivePlayers':
             return [dict(playerid=1, type='video')]
         if method == 'Player.GetItem':
-            return dict(item=dict(file=data['url']))
+            return dict(item=dict(file=data['url'].partition('?')[0] if queryless else data['url']))
         assert method == 'Player.GetProperties'
         if initial_visibility and episode == 3:
             return dict(subtitles=[dict(index=0, language='jpn', isdefault=True), dict(index=1, language='jpn')],
@@ -749,8 +755,10 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
     monkeypatch.setattr(kodi, 'rpc', rpc)
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(notification=lambda *a, **k: None))
     player.host.subtitle_candidates = lambda: online.append(True)
+    tag = SimpleNamespace(getUniqueID=lambda _: request)
     player.player = SimpleNamespace(isPlaying=lambda: False, isPlayingVideo=lambda: True, setSubtitles=attached.append,
-        getPlayingFile=lambda: data['url'], getPlayingItem=lambda: SimpleNamespace(getProperty=lambda _: request))
+        getPlayingFile=lambda: data['url'], getVideoInfoTag=lambda: tag, getPlayingItem=lambda: SimpleNamespace(
+            getProperty=lambda _: request, getPath=lambda: data['url'], getVideoInfoTag=lambda: tag))
     player.av_generation = player.stream_revision = 0
     actor.history, actor.clock = history.append, cold.clock
     actor.next_loader, actor.open_next = player.next_with_subtitle, player.open_next
@@ -785,6 +793,24 @@ def test_cold_magnet_and_continuation_read_only_the_current_episodes_simplified_
         player.dispatch(dict(operation='subtitle_start', request_id=request,
                              data=dict(_account=scene.scope, _cd2_lookup=('wrong',))))
         player.bound, player.bound_epoch = request, row.generation
+        if queryless:
+            from lib.services.native_streams import LocalProjection
+            label = data['url'].partition('?')[0]
+            view = LocalProjection.capture(row, label)
+            assert view and view.current(player, row)
+            assert LocalProjection.capture(row, label + 'other') is None
+            proof, row.source.magnet_projection = row.source.magnet_projection, None
+            assert not view.current(player, row)
+            row.source.magnet_projection = proof
+            data['size'] += 1
+            assert not view.current(player, row)
+            data['size'] -= 1
+            data['url'] += 'other'
+            assert not view.current(player, row)
+            data['url'] = view.path
+            tag.getUniqueID = lambda _: 'other'
+            assert not view.current(player, row)
+            tag.getUniqueID = lambda _: request
         tracks = startup_tracks.PlaybackSubtitleController(cold.clock())
         tracks.observe(player, row)
         if opening:

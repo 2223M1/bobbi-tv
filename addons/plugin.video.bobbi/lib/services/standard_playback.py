@@ -869,6 +869,10 @@ class StandardPlayback:
         if row and row.data.get('prepared_resource_id'):
             from bobbi_core.prepared_transport import bind_playback
             bind_playback(row, getattr(self.host, 'preparation', None))
+        elif row and row.data.get('resolved_backend') == 'cloud_magnet_115':
+            # Both registration paths consume a one-use resident grant first.
+            from lib.services.native_streams import magnet_projection
+            row.source.magnet_projection = magnet_projection(row)
 
     def _attach_seek_gate(self, row, receipt):
         if row.data.get('selection_policy') == 'exact':

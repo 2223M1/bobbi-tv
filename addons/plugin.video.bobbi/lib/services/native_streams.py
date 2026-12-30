@@ -53,6 +53,27 @@ def mounted_ass_scripts(session, rows, marker):
     return {}
 
 
+def magnet_projection(row):
+    """Freeze the exact CD2 member only after the resident consumed its magnet grant."""
+    from bobbi_core.prepared_transport import checked_url, exact_local_request
+    from bobbi_core.prepared_subtitles import magnet_lookup
+    from bobbi_core.preparation_client import source_media
+    data = row.data
+    try:
+        if (data.get('resolved_backend') != 'cloud_magnet_115' or not exact_local_request(row)
+                or row.cancel.is_set() or row.state not in ('submitted', 'playing')
+                or data.get('transient_url') is not True or data.get('_torrent') or data.get('prepared_resource_id')
+                or not re.match(r'http://127\.0\.0\.1:[0-9]+/static/http/', checked_url(data['url']))
+                or not re.fullmatch('[0-9a-f]{40}', data['info_hash'])
+                or type(data['size']) is not int or data['size'] <= 0):
+            return None
+        media = source_media(data)
+        return (magnet_lookup(data), row.generation, row.account['account_id'], row.account['epoch'],
+                data['filename'], data['size'], media['kind'], media['tmdb_id'], media['season'], media['episode'])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+
 class LocalProjection(NamedTuple):
     """A queryless GetItem label is never enough to control the player."""
     label: str
@@ -72,6 +93,10 @@ class LocalProjection(NamedTuple):
         if data.get('prepared_resource_id'):
             proof = row.preparation.binding
             if not re.match(r'http://127\.0\.0\.1:[0-9]+/static/http/', base) or not verified_playback(row):
+                return None
+        elif data.get('resolved_backend') == 'cloud_magnet_115':
+            proof = row.source.magnet_projection
+            if not proof or proof != magnet_projection(row):
                 return None
         elif data.get('resolved_backend') == 'local_torrserver' and exact_local_request(row):
             from lib.cinema.frontend_contract import history_torrent_identity, local_stream_path
@@ -94,7 +119,7 @@ class LocalProjection(NamedTuple):
         item = player.getPlayingItem()
         if item.getProperty('bobbi.standard.request') != self.request or item.getPath() != self.path:
             return False
-        if row.preparation.binding and (
+        if (row.preparation.binding or row.source.magnet_projection) and (
                 item.getVideoInfoTag().getUniqueID('bobbi_request') != self.request
                 or player.getVideoInfoTag().getUniqueID('bobbi_request') != self.request):
             return False

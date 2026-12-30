@@ -171,6 +171,7 @@ class _SourceSelection:
     intent: dict | None = None
     origin: str | None = None
     verified_successor: bool = False
+    magnet_projection: tuple | None = None
 
     def matches(self, digest):
         return (self.ticket == 'bt:' + digest
