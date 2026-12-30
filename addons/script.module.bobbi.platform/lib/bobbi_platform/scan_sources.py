@@ -16,6 +16,7 @@ from bobbi_core import typed_ref
 from bobbi_core.disc_media import disc_entry, disc_root
 from bobbi_core.filename_semantics import STRONG
 from bobbi_core.file_ref import from_selected
+from bobbi_core.server_ref import MAX_ITEM_FILES
 from . import cd2_mounts
 from .libraries import ProfileRegistryGate, joined_path, VIDEO_EXTENSIONS, MAX_DIRECTORY_ITEMS
 from .pan_providers import descriptor
@@ -54,8 +55,35 @@ class NativePort:
     """Source-specific account CAS and native pagination proof, no traversal."""
     mounted = False
 
-    def __init__(self, pans):
+    def __init__(self, pans, index=None, source=None):
         self.pans = pans
+        self.index, self.source = index, source
+
+    def _page_files(self, expected, files):
+        # Directory proof always counts item IDs. A listing with a different
+        # Part or a missing sibling must still traverse the full item.
+        if not files or self.index is None:
+            return {}
+        candidates = {}
+        for item, (row, description) in files.items():
+            if not description or not row['name'].lower().endswith(tuple(VIDEO_EXTENSIONS)):
+                continue
+            # Episode IDs identify the video, not the parent show. Re-read a
+            # sparse listing instead of erasing the last server match.
+            ids = description['ids']
+            if description['item_type'] == 'episode':
+                if 'series_tmdb' not in ids or description['season'] is None or description['episode'] is None:
+                    continue
+            elif 'tmdb' not in ids:
+                continue
+            ref = from_selected(expected, row, 'item:' + item)
+            candidates[item] = dict(directory=None, reference=ref, description=description)
+        if not candidates:
+            return {}
+        server = next(iter(candidates.values()))['reference']['namespace']
+        known = self.index.server_members(expected, [self.source], server, candidates)
+        return {'item:' + key: row for key, row in candidates.items()
+                if key not in known or known[key] == {row['reference']['id']}}
 
     def scan(self, expected, task, cancel, **budget):
         return self.pans.scan_operation(expected, task, **budget)
@@ -89,7 +117,8 @@ class NativePort:
                 dirs_115.clear()
             operation._single_dir_window = None
         rows = result['items']
-        if type(rows) is not list or len(rows) > 20:
+        limit = MAX_ITEM_FILES if hasattr(operation, 'server_roots') else 20
+        if type(rows) is not list or len(rows) > limit:
             raise ValueError('SCAN_INVALID_PAGE')
         meta = getattr(operation, '_last_scan_page_meta', None)
         operation._last_scan_page_meta = None
@@ -110,11 +139,15 @@ class NativePort:
                 from_adapter=(inferred_115_total is not None),
             )
         entries = []
+        inline = self._page_files(expected, result.get('catalog_files'))
+        excluded = bool(result.get('excluded_versions'))
         descriptions = result.get('catalog_descriptions', {})
         if type(descriptions) is not dict or set(descriptions) - {row.get('file_id') for row in rows}:
             raise ValueError('SCAN_INVALID_PAGE')
         for row in rows:
-            if row.get('directory') is True:
+            if row.get('leaf_container') and row['file_id'] in inline:
+                entries.append(inline[row['file_id']])
+            elif row.get('directory') is True:
                 entries.append(dict(
                     directory=row[descriptor(expected['provider']).parent_field],
                     reference=None,
@@ -123,13 +156,15 @@ class NativePort:
             else:
                 reference = (from_selected(expected, row, parent)
                     if any(row.get('name', '').lower().endswith(ext) for ext in VIDEO_EXTENSIONS) else None)
+                if reference is None and row.get('server_id'):
+                    excluded = True
                 entry = dict(directory=None, reference=reference)
                 if reference is not None and row['file_id'] in descriptions:
                     entry['description'] = descriptions[row['file_id']]
                 entries.append(entry)
         return dict(items=entries, signature=tuple((r.get('file_id'), r.get('directory')) for r in rows),
                     has_more=has_more, next_cursor=result.get('next_cursor'),
-                    excluded_versions=bool(result.get('excluded_versions')),
+                    excluded_versions=excluded,
                     declared_total=declared_total,
                     **({'catalog_parents': result.get('catalog_parents', ())}
                        if getattr(operation, 'server_roots', ()) else {}))

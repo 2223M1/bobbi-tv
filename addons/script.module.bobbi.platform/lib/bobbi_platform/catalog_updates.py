@@ -119,7 +119,7 @@ class ServerUpdates:
                             return
                         owner.task, owner.max_queue = task, 1
                     repairing = expected['provider'] in PROVIDERS and owner.index.needs_server_scan(expected, source)
-                    owner._scan(task, NativePort(owner.pans), parent, expected, repairing=repairing)
+                    owner._scan(task, NativePort(owner.pans, owner.index, source), parent, expected, repairing=repairing)
                 return
             with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
                 rows = {r['id']: r for r in store.directories() if r['provider'] in PROVIDERS}
@@ -210,8 +210,8 @@ class ServerUpdates:
             if not eligible:
                 return
 
-            def postpone(offset):
-                if not owner.playing() and (self.idle or not idle_only):
+            def postpone(offset, *, budget=False):
+                if not budget and not owner.playing() and (self.idle or not idle_only):
                     return False
                 rest = eligible[offset:]
                 with owner.lock:
@@ -229,38 +229,41 @@ class ServerUpdates:
                     owner.operation = operation
                 for offset, item in enumerate(eligible):
                     operation.server_roots = roots if items[item] else ()
-                    page = 1
-                    while True:
-                        owner._profile()
-                        if postpone(offset):
+                    owner._profile()
+                    if postpone(offset):
+                        return
+                    operation.check()
+                    try:
+                        result = port.page(operation, expected, 'item:' + item, 1, None)
+                    except ValueError as error:
+                        if str(error) == 'PAN_BUDGET_EXHAUSTED' and offset:
+                            # A batch of large version sets may need another turn.
+                            # Never requeue the first item on an exhausted deadline.
+                            postpone(offset, budget=True)
                             return
-                        operation.check()
-                        try:
-                            result = port.page(operation, expected, 'item:' + item, page, None)
-                        except ValueError as error:
-                            if str(error) not in ('PAN_SERVER_NOT_FOUND', 'PAN_FILE_CHANGED', 'PAN_MEDIA_UNSUPPORTED'):
-                                raise
-                            break  # A pushed folder or a vanished item cannot hide a sibling.
-                        owner._profile()
-                        if postpone(offset):
+                        if str(error) not in ('PAN_SERVER_NOT_FOUND', 'PAN_FILE_CHANGED', 'PAN_MEDIA_UNSUPPORTED',
+                                              'PAN_REPLY_INVALID'):
+                            raise
+                        continue  # A pushed folder or a vanished item cannot hide a sibling.
+                    owner._profile()
+                    if postpone(offset):
+                        return
+                    if result['has_more'] or not result['items'] or result.get('excluded_versions'):
+                        continue
+
+                    def publish(current):
+                        active = registered(current)
+                        parents = result.get('catalog_parents', ()) if items[item] else ()
+                        admitted = {key: task for key, task in completed.items()
+                                    if active.get(key) == directories[key] and directories[key] in parents}
+                        owner.index.refresh_server(expected, active, item, result['items'],
+                                                   server_id=server_id, admitted=admitted)
+
+                    with owner.lock:
+                        owner._live_profile()
+                        if owner.stop.is_set() or operation.cancelled.is_set():
                             return
-
-                        def publish(current):
-                            active = registered(current)
-                            parents = result.get('catalog_parents', ()) if items[item] else ()
-                            admitted = {key: task for key, task in completed.items()
-                                        if active.get(key) == directories[key] and directories[key] in parents}
-                            owner.index.refresh_server(expected, active, item, result['items'],
-                                                       server_id=server_id, admitted=admitted)
-
-                        with owner.lock:
-                            owner._live_profile()
-                            if owner.stop.is_set() or operation.cancelled.is_set():
-                                return
-                            owner.pans.servers.run_in_registry(expected, publish, read_only=True)
-                        if not result['has_more'] or not result['items']:
-                            break
-                        page += 1
+                        owner.pans.servers.run_in_registry(expected, publish, read_only=True)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError, sqlite3.Error):
             # An event is an optional hint. A later event or explicit scan can
             # retry. Never infer deletion or log transport exceptions here.

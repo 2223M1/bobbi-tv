@@ -3,6 +3,7 @@ import json
 import re
 
 PROVIDERS = frozenset(('plex', 'jellyfin', 'emby'))
+MAX_ITEM_FILES = 256
 
 
 def identifier(value):

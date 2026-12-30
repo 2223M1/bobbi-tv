@@ -181,15 +181,66 @@ def _add_versions(scene, count):
             scene.wire.media.append(dict(Id=str(i), Protocol='File', Path=f'/movies/{i}.mkv', Size=8))
 
 
-def test_added_movie_can_publish_all_versions_across_two_detail_pages(scene):
+def test_rich_server_listing_skips_details_without_hiding_another_version(scene):
+    source = _films_root(scene)
+    plex = scene.provider == 'plex'
+    listing = '/library/sections/1/all' if plex else '/Users/user1/Items'
+    detail = '/library/metadata/9' if plex else listing + '/item1'
+    request = scene.wire.request
+    reads = []
+
+    def respond(path, **kwargs):
+        value = request(path, **kwargs)
+        if path == detail:
+            reads.append(path)
+        elif path == listing:
+            # A list response can be thinner than the original item.
+            if plex:
+                value['MediaContainer']['Metadata'][0].update(
+                    scene.wire.claims, librarySectionID=1, Media=scene.wire.media[:1])
+            else:
+                fields = kwargs['query']['Fields'].split(',')
+                assert 'MediaSources' in fields and 'ParentId' in fields
+                assert ('AlternateMediaSources' in fields) == (scene.provider == 'emby')
+                value['Items'][0].update(scene.wire.claims, ParentId='library1', ServerId='server1',
+                                         MediaSources=scene.wire.media[:1])
+        return value
+
+    _add_versions(scene, 1)
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert (job['state'], obs['present_count']) == ('completed', 2)
+    scene.wire.request = respond
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert obs['present_count'] == 2 and reads == [detail]
+    scene.wire.media.pop()
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert obs['present_count'] == 1 and reads == [detail, detail]
+    reads.clear()
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert (job['state'], job['counts']['pages'], obs['present_count']) == ('completed', 2, 1)
+    assert not reads and not scene.pans.play_tickets
+
+
+def test_listed_item_with_no_files_keeps_previous_versions(scene):
+    source = _films_root(scene)
+    assert _run_once(scene.service, scene.expected, source)[1]['present_count'] == 1
+    scene.wire.media.clear()
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert (job['result_summary'], obs['present_count']) == ('SERVER_VERSIONS_EXCLUDED', 1)
+
+
+def test_added_movie_publishes_all_versions_from_one_detail_response(scene):
     scan(scene)
     _add_versions(scene, 20)
+    scene.wire.calls.clear()
     item = (scene.item_id,)
     assert scene.service.observe_server(scene.expected['source_id'], scene.expected['generation'], item, item)
     scene.service.worker.join(5)
     assert not scene.service.worker.is_alive()
     card, = scene.service.dispatch('catalog_wall', {})['items']
     assert card['variant_count'] == 21
+    detail = '/library/metadata/9' if scene.provider == 'plex' else '/Users/user1/Items/item1'
+    assert sum(path == detail for path, _ in scene.wire.calls) == 1
     assert not scene.pans.play_tickets
 
 

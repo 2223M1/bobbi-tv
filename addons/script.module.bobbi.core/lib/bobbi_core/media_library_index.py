@@ -728,11 +728,12 @@ class MediaIndex:
                 return row['id'], row['source'], json.loads(row['scope'])
 
     def needs_server_scan(self, expected, source):
-        """Only restore evidence lost by old writers. Never resume a canceled job."""
+        """Only an independent complete pass can turn a resumed traversal into coverage."""
         with self.lock:
             row = self.db.execute('SELECT scope,reason FROM scan_results WHERE source=?', (source,)).fetchone()
             if row:
-                return row['reason'] == 'SCAN_RECHECK_REQUIRED' and json.loads(row['scope']) == expected
+                return (row['reason'] in ('SCAN_RECHECK_REQUIRED', 'SCAN_RESUMED_PARTIAL')
+                        and json.loads(row['scope']) == expected)
             return self.db.execute('SELECT 1 FROM memberships m JOIN objects o ON o.id=m.file '
                 'WHERE m.source=? AND m.available=1 AND o.provider=? AND o.account=? LIMIT 1',
                 (source, expected['provider'], expected['account_id'])).fetchone() is not None
@@ -1091,19 +1092,26 @@ class MediaIndex:
 
     def indexed_server_items(self, expected, sources, server_id, item_ids):
         """An event cannot grant permission to enumerate another server item."""
+        found = self.server_members(expected, sources, server_id, item_ids)
+        return tuple(item for item in item_ids if item in found)
+
+    def server_members(self, expected, sources, server_id, item_ids):
+        """All known file identities for a single bounded server page."""
         if not sources or not item_ids:
-            return ()
+            return {}
         provider, account = expected['provider'], expected['account_id']
         keys = {catalog_query.opaque(provider, account, server_id, 'item:' + item): item for item in item_ids}
         with self.lock:
-            rows = self.db.execute('SELECT DISTINCT p.group_key FROM catalog_rows p INDEXED BY catalog_rows_group '
+            rows = self.db.execute('SELECT p.group_key,p.id FROM catalog_rows p INDEXED BY catalog_rows_group '
                 'JOIN memberships m ON m.file=p.id JOIN catalog_sources s ON s.source=m.source '
                 'WHERE p.provider=? AND p.account=? AND p.namespace=? AND m.available=1 AND s.active=1 '
                 'AND p.group_key IN (' + ','.join('?' for _ in keys) + ') '
                 'AND m.source IN (' + ','.join('?' for _ in sources) + ')',
                 (provider, account, server_id, *keys, *sources))
-            found = {keys[row[0]] for row in rows}
-            return tuple(item for item in item_ids if item in found)
+            found = {}
+            for key, file in rows:
+                found.setdefault(keys[key], set()).add(file)
+            return found
 
     def completed_server_scans(self, expected, sources):
         """The most recent scan must be complete under this exact credential epoch."""
@@ -1184,11 +1192,11 @@ class MediaIndex:
 
     def refresh_server(self, expected, sources, item, rows, *, server_id=None, admitted=None):
         """Publish verified observations. A push cannot withdraw a file or complete a scan."""
-        from .server_ref import parts
+        from .server_ref import MAX_ITEM_FILES, parts
         from .server_description import checked
         if not sources or not rows:
             return
-        if len(rows) > 20:
+        if len(rows) > MAX_ITEM_FILES:
             raise ValueError('CATALOG_BATCH_INVALID')
         with self.transaction():
             changed = False

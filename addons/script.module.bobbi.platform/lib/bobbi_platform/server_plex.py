@@ -131,11 +131,13 @@ class Client:
         if (len(rows) != 1 or _id(rows[0].get('ratingKey')) != entry or not self._local(rows[0])
                 or value.get('identifier', _LIBRARY) != _LIBRARY):
             raise PanError('PAN_FILE_CHANGED')
-        if value.get('librarySectionID') is not None:
-            section = _id(value['librarySectionID'])
-            if _id(rows[0].setdefault('librarySectionID', section)) != section:
-                raise PanError('PAN_FILE_CHANGED')
+        self._bind_section(rows[0], value.get('librarySectionID'))
         return rows[0]
+
+    @staticmethod
+    def _bind_section(row, section):
+        if section is not None and _id(row.setdefault('librarySectionID', section)) != _id(section):
+            raise PanError('PAN_FILE_CHANGED')
 
     def _item(self, entry):
         result = metadata.card(self._metadata(entry, detail=True), detail=True)
@@ -162,8 +164,15 @@ class Client:
             if item.get('parentRatingKey'):
                 yield 'season:' + section + ':' + _id(item['parentRatingKey'])
 
-    def _files(self, entry, descriptions=None, progress=None, *, parents=None):
-        item = self._metadata(entry)
+    def _files(self, entry, descriptions=None, progress=None, *, parents=None, item=None):
+        if item is None:
+            item = self._metadata(entry)
+            parent = getattr(getattr(self.session, 'operation', None), 'direct_parent', None)
+            if parent and item.get('librarySectionID') is not None and parent not in self._parents(item):
+                raise PanError('PAN_PAGE_EXPIRED')
+        if descriptions is not None:
+            if any(not _rows(media, 'Part') for media in _rows(item, 'Media')):
+                raise PanError('PAN_REPLY_INVALID')
         if parents is not None:
             parents.update(self._parents(item))
         if progress is not None:
@@ -183,6 +192,25 @@ class Client:
             if descriptions is not None:
                 descriptions[fid] = description
         return result
+
+    def _page_files(self, parent, section, rows):
+        files = {}
+        for row in rows:
+            if not self._local(row):
+                raise PanError('PAN_PAGE_EXPIRED')
+            self._bind_section(row, section)
+            if row.get('type') not in ('movie', 'episode') or parent not in self._parents(row):
+                continue
+            try:
+                key = _id(row['ratingKey'])
+                descriptions = {}
+                versions = self._files(key, descriptions, item=row)
+                if len(versions) == 1:
+                    selected, _ = versions[0]
+                    files[key] = selected, descriptions[selected['file_id']]
+            except (TypeError, ValueError):
+                continue  # A thin listing still has a full ratingKey route.
+        return files
 
     def _hub(self, view, offset, size):
         # These PMS hubs use count/limit instead of Container paging. Keep a
@@ -385,6 +413,8 @@ class Client:
                 result['catalog_parents'] = tuple(sorted(parents.intersection(requested)))
             if descriptions is not None:
                 result['catalog_descriptions'] = {row['file_id']: descriptions[row['file_id']] for row in result['items']}
+                if not files:
+                    result['excluded_versions'] = {'unverified': 1}
             return result
         section_match = re.fullmatch(r'section:([A-Za-z0-9_-]{1,128}):(movie|show)', parent)
         show_match = re.fullmatch(r'show:([A-Za-z0-9_-]{1,128}):([A-Za-z0-9_-]{1,128})', parent)
@@ -407,6 +437,9 @@ class Client:
         else:
             raise PanError('PAN_DIRECTORY_UNAVAILABLE')
         offset = (page - 1) * size
+        scan_files = is_scan and child_prefix == 'item:' and callable(getattr(operation, 'frontier_verifier', None))
+        if scan_files:
+            extra_query['includeGuids'] = 1
         value = _container(self.session.request('/library/sections/' + section + '/all', query={
             'type': plex_type, 'X-Plex-Container-Start': offset, 'X-Plex-Container-Size': size, **extra_query}))
         rows = _rows(value, 'Metadata', size)
@@ -419,7 +452,12 @@ class Client:
                       directory=True, size=0, **leaf) for row in rows]
         has_more = offset + len(rows) < total
         scan_page_proof(self.session, parent, items, page=page, size=size, total=total, has_more=has_more)
-        return dict(items=items, has_more=has_more)
+        result = dict(items=items, has_more=has_more)
+        if scan_files:
+            if value.get('identifier', _LIBRARY) != _LIBRARY:
+                raise PanError('PAN_PAGE_EXPIRED')
+            result['catalog_files'] = self._page_files(parent, section, rows)
+        return result
 
     def resolve_original(self, selected):
         self._identity()

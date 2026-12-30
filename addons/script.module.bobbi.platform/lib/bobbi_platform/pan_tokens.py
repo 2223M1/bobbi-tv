@@ -164,6 +164,12 @@ def local_listing(session, parent, rows, page, size, *, invalid='PAN_PAGE_EXPIRE
     items, more = rows[offset:offset + size], offset + size < total
     operation = getattr(session, 'operation', None)
     if getattr(operation, 'kind', None) == 'scan':
+        if parent.startswith('item:') and hasattr(operation, 'server_roots'):
+            # A single-item notification already has the complete upstream
+            # response. Never publish its first slice and re-fetch the rest.
+            if offset:
+                raise PanError(invalid)
+            return dict(items=rows, has_more=False)
         if parent == 'root' or callable(getattr(operation, 'frontier_verifier', None)):
             scan_page_proof(session, parent, items, page=page, size=size, total=total, has_more=more)
         elif more or offset:

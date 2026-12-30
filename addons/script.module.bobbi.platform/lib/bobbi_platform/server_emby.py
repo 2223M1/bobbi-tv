@@ -276,21 +276,23 @@ class Client:
             raise PanError('PAN_DIRECTORY_UNAVAILABLE')
         return path + '/Items', query
 
-    def page_rows(self, parent, page, size, *, display=False, episode_order=False, recent=False):
+    def page_rows(self, parent, page, size, *, display=False, episode_order=False, recent=False, scan_files=False):
         """One bounded page without an index or per-row lookups."""
         page_number(page, size)
         offset = (page - 1) * size
         path, query = self._page_request(parent, offset, size, episode_order, recent)
-        with_versions = display and query is not None and parent != 'view:genres'
+        with_versions = (display or scan_files) and query is not None and parent != 'view:genres'
         if display and query is not None:
             # Jellyfin validates ItemFields as an enum. UserData and RunTimeTicks
             # are DTO properties, not field names accepted by that binder.
             query.update(Fields='Overview,Genres,ProviderIds', EnableUserData='true',
                          EnableImageTypes='Primary', ImageTypeLimit=1)
         if with_versions:
-            fields = query['Fields'] + ',MediaSources'
+            fields = ('Overview,ProviderIds,ParentId' if scan_files else query['Fields']) + ',MediaSources'
             if self.provider == 'emby':
                 fields += ',AlternateMediaSources'
+            if scan_files:
+                fields += ',PartCount' if self.provider == 'emby' else ',MediaSourceCount'
             try:
                 value = self.session.request(path, query=dict(query, Fields=fields))
             except ReplyTooLarge:
@@ -371,6 +373,37 @@ class Client:
                         parents.add('folder:' + _id(row.get('Id')))
         return tuple(sorted(parents.intersection(requested)))
 
+    def _description(self, item):
+        ids = item.get('ProviderIds')
+        ids = {key.lower(): value for key, value in ids.items() if key in ('Tmdb', 'Imdb', 'Tvdb')} if type(ids) is dict else {}
+        from bobbi_core.resume_identity import server_work
+        series = server_work(item) if item.get('Type') == 'Episode' else None
+        return observed(self.provider, item['Id'],
+            item_type='movie' if item.get('Type') == 'Movie' else 'episode' if item.get('Type') == 'Episode' else None,
+            title=item.get('Name'), overview=item.get('Overview'), year=item.get('ProductionYear'),
+            series_title=item.get('SeriesName'), season=item.get('ParentIndexNumber'),
+            episode=item.get('IndexNumber'), ids=ids, series_tmdb=series[1] if series else None)
+
+    def _page_files(self, parent, rows):
+        """Use a complete single version; ambiguous entries retain the detail path."""
+        files = {}
+        for row in rows:
+            if row.get('ServerId') not in (None, self.saved['server_id']):
+                raise PanError('PAN_PAGE_EXPIRED')
+            if (row.get('Type') not in ('Movie', 'Episode') or row.get('IsFolder') is not False
+                    or not row.get('ServerId') or row.get('ParentId') != parent[7:]
+                    or row.get('PartCount', 1) != 1 or row.get('MediaSourceCount', 1) != 1
+                    or row.get('AlternateMediaSources') or type(row.get('MediaSources')) is not list
+                    or len(row['MediaSources']) != 1 or type(row['MediaSources'][0]) is not dict
+                    or row['MediaSources'][0].get('ItemId', row['Id']) != row['Id']):
+                continue
+            try:
+                key = row['Id']
+                files[key] = self._file(key, row['MediaSources'][0]), self._description(row)
+            except (TypeError, ValueError):
+                continue
+        return files
+
     def list_files(self, parent='root', page=1, size=10):
         page_number(page, size)
         self._identity(user_scoped_read=True)
@@ -386,7 +419,8 @@ class Client:
             total = len(rows)
             result = local_listing(self.session, parent, rows, page, size, invalid='PAN_REPLY_INVALID')
         else:
-            rows, total = self.page_rows(parent, page, size)
+            scan_files = is_scan and parent.startswith('folder:') and callable(getattr(operation, 'frontier_verifier', None))
+            rows, total = self.page_rows(parent, page, size, scan_files=scan_files)
             items = [
                 dict(
                     file_id=('folder:' if row.get('IsFolder') is True else 'item:') + _id(row.get('Id')),
@@ -400,20 +434,22 @@ class Client:
             has_more = offset + len(items) < total
             scan_page_proof(self.session, parent, items, page=page, size=size, total=total, has_more=has_more)
             result = dict(items=items, has_more=has_more)
+            if scan_files:
+                result['catalog_files'] = self._page_files(parent, rows)
         if is_scan:
             result['declared_total'] = total
         if excluded:
             result['excluded_versions'] = excluded
         if is_item and is_scan:
-            ids = item.get('ProviderIds')
-            ids = {key.lower(): value for key, value in ids.items() if key in ('Tmdb', 'Imdb', 'Tvdb')} if type(ids) is dict else {}
-            from bobbi_core.resume_identity import server_work
-            series = server_work(item) if item.get('Type') == 'Episode' else None
-            description = observed(self.provider, entry,
-                item_type='movie' if item.get('Type') == 'Movie' else 'episode' if item.get('Type') == 'Episode' else None,
-                title=item.get('Name'), overview=item.get('Overview'), year=item.get('ProductionYear'),
-                series_title=item.get('SeriesName'), season=item.get('ParentIndexNumber'),
-                episode=item.get('IndexNumber'), ids=ids, series_tmdb=series[1] if series else None)
+            if item.get('ServerId', self.saved['server_id']) != self.saved['server_id']:
+                raise PanError('PAN_ACCOUNT_ID_INVALID')
+            directory = getattr(operation, 'direct_parent', None) or ''
+            if (directory.startswith('folder:') and item.get('ParentId') not in (None, directory[7:])
+                    and not self._verified_roots(item, (directory,))):
+                raise PanError('PAN_PAGE_EXPIRED')
+            if not excluded and (not rows or item.get('MediaSourceCount', len(rows)) != len(rows)):
+                result['excluded_versions'] = {'unverified': 1}
+            description = self._description(item)
             result['catalog_descriptions'] = {row['file_id']: description for row in result['items']}
             requested = getattr(operation, 'server_roots', ())
             if requested:

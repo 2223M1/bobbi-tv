@@ -117,14 +117,21 @@ class Accounts:
                         pass  # Each consumer still checks its captured full scope.
         return value
 
-    def snapshot(self, provider, *, registry_timeout=WORKER_WAIT, authorize=False):
+    def _read_binding(self, provider, timeout, authorize):
         if provider not in dict(SERVER_PROVIDERS):
             raise PanError('PAN_PROVIDER_INVALID')
-        store = self._registry(timeout=registry_timeout, authorize=authorize)
-        try:
-            value, _ = self._snapshot(store, provider)
-        finally:
-            store.close()
+        # Network workers can make many checks per page. Share the Range
+        # reader, not a credential or transaction. Zero-wait owners stay separate.
+        if authorize and timeout == WORKER_WAIT:
+            try:
+                return self.registry.sample(lambda store: self._snapshot(store, provider), authorize=True)
+            except RegistryBusy:
+                raise OSError('Account storage temporarily unavailable') from None
+        with closing(self._registry(timeout=timeout, authorize=authorize)) as store:
+            return self._snapshot(store, provider)
+
+    def snapshot(self, provider, *, registry_timeout=WORKER_WAIT, authorize=False):
+        value, _ = self._read_binding(provider, registry_timeout, authorize)
         return self._notify(value)
 
     def display_scopes(self):
@@ -247,8 +254,7 @@ class Accounts:
 
     def credentials(self, expected):
         expected = scope(expected, authenticated=True)
-        with closing(self._registry(authorize=True)) as store:
-            current, saved = self._snapshot(store, expected['provider'])
+        current, saved = self._read_binding(expected['provider'], WORKER_WAIT, True)
         if self._notify(current) != expected:
             raise PanError('PAN_ACCOUNT_CHANGED')
         return saved

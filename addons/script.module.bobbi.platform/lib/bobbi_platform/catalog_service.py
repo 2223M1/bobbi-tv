@@ -434,7 +434,7 @@ class CatalogService:
             if not defer and self.worker and self.worker.is_alive():
                 raise ValueError('CATALOG_SCAN_BUSY')
             source = self._source(source_id, expected)
-            return self._admit(NativePort(self.pans), expected, source_id, source['parent'])
+            return self._admit(NativePort(self.pans, self.index, source_id), expected, source_id, source['parent'])
 
     def start_mounted_scan(self, authority):
         self._profile()
@@ -645,6 +645,7 @@ class CatalogService:
                                     lparent = lnode['node_key']
                                     lpage = lnode['next_page']
                                     lcursor = lnode['cursor']
+                                    operation.direct_parent = root_parent if lnode['depth'] == 1 else None
                                     lres = port.page(operation, expected, lparent, lpage, lcursor)
                                     excluded_versions |= lres.get('excluded_versions') is True
                                     safe()
