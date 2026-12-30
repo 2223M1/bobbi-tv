@@ -862,7 +862,7 @@
       "resources/language_packs/provenance.json": "ef6c2702fd4fecdd0910a2b058ea5cfe1ee02357d4e8672f24a5873ce0470d98",
       "resources/language_packs/resource.language.zh_cn-11.0.105.zip": "3afd256581ffb40c6439c8f55f00db747459d97b0e664f97b84aab6a81821a9a",
       "resources/renderer/ce-armhf/libbobbi_liquid_glass.so": "f7a4367e9b6dfc2db8c0b8386aea0363ce4319d0a6249a78fbddfdf6b35d68d7",
-      "resources/renderer/glass_assets.json": "7aa1366a41b4b20f0a443c6df40b66dea65a62f0b85f6b2b450335b02d4688d7",
+      "resources/renderer/glass_assets.json": "2d153aace0a328b157139cb0e6337f91da6e681c94c7c7a562ced76bdc748612",
       "resources/skins/Default/1080i/account-login.xml": "9a2eb01ef8d6a4eac869462c5bbcd4bb90adff47fe3a1739a12fa74818aafee2",
       "resources/skins/Default/1080i/source-picker.xml": "a2d11157eb06bdb76e71a318fbcc5521e99f66ca93f018dd44df806a6c6f6272"
     },
@@ -977,7 +977,7 @@
       "1080p/Timers.xml": "9ca0e7716842f9692155f7584dd76a611e147eb322452159a8a2e7081cab920f",
       "1080p/Variables.xml": "c14ab7393c0f19e3a657b87bed6ef43f6174b363eb82b5d1afcac2a7f4051c21",
       "1080p/VideoFullScreen.xml": "22c0b53cec515dad1ad5c46223afd6e99990b774c1fa6243143aa5f7f47cac1c",
-      "1080p/VideoOSD.xml": "3c8a16ca66219f4e5c5cd81ab3f81db3752a66a58b76d8916183ae77501d3072",
+      "1080p/VideoOSD.xml": "d6507c9b4b5d238c63edc3640d88d71a6d674e0f6eb32b65506279fb6ec5efa3",
       "1080p/VideoOSDBookmarks.xml": "b61da6b261171f6310ae213eb6066b5933e4aeaef1dc0ea744b7f8e89cab663d",
       "addon.xml": "510bcef922734e20098d2a80d23cdd67b968f884cb73b880287279cd6151b557",
       "backgrounds/media-overlay.jpg": "c74612b7e5529cbbf0297e304ca70a6839dc986e8024b9e2f7d970b1ac5f192f",

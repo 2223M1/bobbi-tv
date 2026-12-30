@@ -143,7 +143,8 @@
           <label>$LOCALIZE[31941]</label>
           <font>CardSub22</font><textcolor>text</textcolor><align>center</align><aligny>center</aligny>
           <visible>Control.HasFocus(87) + Integer.IsLess(Player.Progress,100) + String.IsEqual(Control.GetLabel(87),100%)</visible>
-          <animation effect="fade" start="100" end="0" delay="1200" time="110" reversible="false">Hidden</animation>
+          <animation effect="fade" start="100" end="0" delay="1200" time="110" reversible="false" condition="!Skin.HasSetting(BobbiReduceMotion)">Hidden</animation>
+          <animation effect="fade" start="100" end="100" delay="1200" time="0" reversible="false" condition="Skin.HasSetting(BobbiReduceMotion)">Hidden</animation>
         </control>
         <!-- Native seek already supplies Player.Progress except during a drag.
              An extra info binding would overwrite the user's target every frame. -->

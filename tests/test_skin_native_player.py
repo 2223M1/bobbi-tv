@@ -37,7 +37,15 @@ def test_seek_sliders_bind_native_progress_and_capability(name):
         assert 'String.IsEqual(Control.GetLabel(87),100%)' in marker.findtext('visible')
         assert 'Integer.IsLess(Player.Progress,100)' in marker.findtext('visible')
         assert marker.findtext('label') == '$LOCALIZE[31941]'
-        assert marker.findtext('animation') == 'Hidden'
+        # The hint must survive release in both modes. Reduced motion
+        # preserves reading time without any opacity transition.
+        fade, still = marker.findall('animation')
+        assert fade.text == still.text == 'Hidden'
+        assert fade.get('condition') == '!' + still.get('condition')
+        assert still.get('condition') == 'Skin.HasSetting(BobbiReduceMotion)'
+        assert fade.get('delay') == still.get('delay') == '1200'
+        assert int(fade.get('time')) > 0 and still.get('time') == '0'
+        assert still.get('start') == still.get('end') == '100'
         for label in root.findall(".//control[@type='label']"):
             if label is not marker and label.findtext('top') == marker.findtext('top'):
                 assert '!Control.IsVisible(6687)' in label.findtext('visible')
