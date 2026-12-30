@@ -1096,6 +1096,8 @@ class StandardPlayback:
             # the batch on the owner, ignoring only duplicate end signals.
             if not self.events.empty() and self._terminal_events(self.player.isPlaying()):
                 return False
+            if parent and parent.state == 'continued' and not parent.clock.tail_current(self.revision()):
+                return False
             pending = getattr(self.host, 'owner_work_pending', None)
             if (self.host.stopping.is_set() or pending and pending()
                     or parent and (parent.cancel.is_set() or session.current is not parent)):
@@ -1206,6 +1208,9 @@ class StandardPlayback:
                 continue
             if kind != 'ENDED':
                 interrupted = True
+            if kind in ('SEEK', 'PAUSE') and row.state in ('ended', 'continued'):
+                self.session.retire('CANCELLED')
+                continue
             if kind == 'SEEK' and row.clock:
                 # A new seek wins even if its end event closes the OSD before
                 # it can revoke an older, still pending episode button.
@@ -1229,7 +1234,12 @@ class StandardPlayback:
             return
         self._subtitles()
         playing = self.player.isPlaying()
+        row = self.session.current
+        if playing and row and row.state == 'playing' and row.inactive:
+            row.clock.gap()  # Resuming after an idle sample breaks a held seek.
         self._terminal_events(playing)
+        if row and row.state == 'ended' and not row.clock.tail_current(self.revision()):
+            self.session.retire('CANCELLED')
         for gate in tuple(getattr(self, 'seek_gates', ())):
             if not gate.current():
                 gate.stop()
@@ -1237,8 +1247,7 @@ class StandardPlayback:
                     self.seek_gates.remove(gate)
         if playing:
             row = self.session.current
-            if row and row.state == 'playing':
-                row.clock.gap()  # Restored only by another matched clock sample.
+            unmatched = row.clock if row and row.state == 'playing' else None
             try:
                 revision = self.revision()
                 url = self.player.getPlayingFile()
@@ -1261,6 +1270,7 @@ class StandardPlayback:
                         capture_start(self, row)
                     if self.session.observe(request, url, position, duration, revision=revision,
                                             av_started_at=self.av_started_at, av_generation=self.av_generation):
+                        unmatched = None
                         self.bound = request
                         self.bound_epoch = self.session.current.generation
                         self._prepare_after_start(self.session.current)
@@ -1271,6 +1281,9 @@ class StandardPlayback:
                         row.tracks.controller.observe(self, row)
             except RuntimeError:
                 pass  # Opening/seeking is not evidence of end or error.
+            finally:
+                if unmatched:
+                    unmatched.gap()
         playing = self.player.isPlaying()
         row = self.session.current
         if not playing:

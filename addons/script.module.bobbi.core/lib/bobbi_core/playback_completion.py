@@ -133,6 +133,8 @@ class PlaybackClock:
 
     def gap(self):
         self.live = False
+        if self._seek:
+            self._seek.held_at = None
 
     def seek(self, at, revision, target_ms, offset_ms):
         """A native request, not a position sample. Supersede any older intent."""
@@ -161,6 +163,16 @@ class PlaybackClock:
         jump = self._seek
         return bool(jump and jump.exact and jump.revision == revision
                     and (0 <= now - jump.at <= 3 or jump.slider and jump.held(now)))
+
+    def tail_current(self, revision):
+        """A newly selected stream cannot consume an earlier seek decision."""
+        return self._seek is None or self._seek.revision == revision
+
+    def awaiting_idle(self, now, revision):
+        """Keep an early end for one terminal decision, including a possible offer."""
+        jump = self._seek
+        return (self.finishing(now, revision) or self.skipped_tail(now, revision)
+                or bool(jump and jump.revision == revision and jump.held(now)))
 
     def accept_slider(self, now, revision):
         """The user requested the end in this visit, independent of a future EOF."""

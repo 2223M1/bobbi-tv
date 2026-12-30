@@ -294,7 +294,7 @@ class _EarlyTerminal:
         # a new stream, or loss of the end evidence that correlated it.
         return self.kind != 'ENDED' or (
             revision == self.revision and 0 <= now - self.at <= 3 and self.position == clock.position
-            and (clock.skipped_tail(now, revision) or clock.finishing(now, revision)))
+            and clock.awaiting_idle(now, revision))
 
 
 @dataclass(slots=True, eq=False, repr=False, kw_only=True)
@@ -868,16 +868,14 @@ class StandardSession:
         if not self.current_request(request):
             return False
         now = self.clock()
-        skipped = bool(kind == 'ENDED' and row.clock and row.clock.skipped_tail(now, revision)
-                       and episode_ref(row.data))
         if playing:
             if row.state == 'playing' and (kind in ('STOPPED', 'ERROR')
-                    or not row.pending_stop and (skipped or row.clock.finishing(now, revision))):
+                    or not row.pending_stop and kind == 'ENDED' and row.clock.awaiting_idle(now, revision)):
                 row.pending_stop = _EarlyTerminal(kind, revision, now, row.clock.position)
             return False
         pending, row.pending_stop = row.pending_stop, None
         if pending and kind == 'ENDED' and pending.kind != 'ENDED':
-            kind, skipped = pending.kind, False
+            kind = pending.kind
         if row.state == 'ended' and kind in ('STOPPED', 'ERROR'):
             term_reason = 'STOP' if kind == 'STOPPED' else 'ERROR'
             self.retire(term_reason)
@@ -888,6 +886,7 @@ class StandardSession:
         # Standard Ended can also mean an early read failure. A recent observed
         # end position is required; a percent threshold alone is not EOF.
         natural = kind == 'ENDED' and row.clock.at_end(now, revision)
+        skipped = bool(kind == 'ENDED' and row.clock.skipped_tail(now, revision) and episode_ref(row.data))
         reason = 'NATURAL_EOF' if natural else ('STOP' if kind == 'STOPPED' or skipped else 'ERROR')
         ask = (kind == 'ENDED' and not natural and not skipped and row.clock.confirm_tail(now, revision)
                and episode_ref(row.data) and self._allows_next(row) and self._verified_for_next(row))
