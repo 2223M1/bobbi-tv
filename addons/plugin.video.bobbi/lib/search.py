@@ -1420,17 +1420,17 @@ def _run_progressive_source_entry(params, query, ids, mode, media_type, tv_data,
     home, token = Window(10000), uuid4().hex
     key = 'Bobbi.SourceSearch'
     monitor = xbmc.Monitor()
-    def current():
-        return not monitor.abortRequested() and home.getProperty(key) == token and pump.scope_current()
+    def owns_window():
+        return not monitor.abortRequested() and home.getProperty(key) == token
     try:
         if not pump.scope_current():
             return False
         home.setProperty(key, token)
-        if not pump.reserve_window(current, monitor.waitForAbort):
-            if current():
+        if not pump.reserve_window(owns_window, monitor.waitForAbort):
+            if owns_window() and pump.scope_current():
                 notification('上次搜索仍在结束，请稍后重试。')
             return False
-        pump.window_current = current
+        pump.window_current = owns_window
         pump.start()
         close_busy_dialog()
         initial = [source for _, source in session.snapshot()['entries']]

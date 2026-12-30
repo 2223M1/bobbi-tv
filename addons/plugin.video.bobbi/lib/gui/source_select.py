@@ -324,14 +324,16 @@ class SourceSelect(BaseWindow):
     def _run_progressive_window(self):
         # Uses the existing WindowXMLDialog.show and ControlList's native
         # SendThreadMessage binding, as SearchStatusWindow already does.
+        from functools import partial
         from threading import Event
+        from lib.portable import search_visit_current
         self._source_ready, self._source_closed = Event(), Event()
         self._next_source_batch = self._navigation_until = 0.0
         opened = monotonic()
         self._auto_select_deadline = opened + 30.0
         opening_deadline = opened + 10.0
         monitor = xbmc.Monitor()
-        current = getattr(self.source_pump, 'window_current', lambda: True)
+        current = partial(search_visit_current, self.source_pump)
         if not current():
             return
         try:
@@ -375,9 +377,14 @@ class SourceSelect(BaseWindow):
                 self.setFocus(self.display_list)
 
     def onAction(self, action):
+        action_id = action.getId()
+        # Native arrows already moved. Only a pending list bind needs the
+        # control id to distinguish a source move from a header move.
+        if action_id in (3, 4) and not getattr(self, '_cursor_after_bind', None):
+            return self.handle_action(action_id)
         # WindowXML can dispatch the native click before its SELECT callback.
         # Pair those within one dispatch, never arm the following list click.
-        if action.getId() == 7:
+        if action_id == 7:
             if getattr(self, '_clicked_first', False):
                 self._clicked_first = False
                 return

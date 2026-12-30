@@ -191,19 +191,23 @@ def resolve_torrent(source, still_selected, information=None, force_picker=False
     return identity, details
 
 
-def selection_current(window):
-    """Query completion is not cancellation of a displayed source selection."""
-    transport = _transport(window)
-    if transport is not None and (not transport[0] or not transport[0].is_current()):
-        return False
-    pump = getattr(window, 'source_pump', None)
+def search_visit_current(pump):
     # A replacement search claims the Home token before it takes the old
     # admission slot. A completed query or a closed picker alone remains valid.
     visit = getattr(pump, 'window_current', None)
     if visit is not None and not visit():
         return False
     check = getattr(pump, 'scope_current', None)
-    return (check is None or check()) and not getattr(getattr(window, 'source_session', None), 'cancelled', False)
+    return check is None or check()
+
+
+def selection_current(window):
+    """Query completion is not cancellation of a displayed source selection."""
+    transport = _transport(window)
+    if transport is not None and (not transport[0] or not transport[0].is_current()):
+        return False
+    return (search_visit_current(getattr(window, 'source_pump', None))
+            and not getattr(getattr(window, 'source_session', None), 'cancelled', False))
 
 
 def _control(window, action, body, *, timeout=None):

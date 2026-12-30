@@ -24,6 +24,48 @@ _fallback = search._build_title_fallback_queries
 _aliases = search._cinema_catalog_aliases
 
 
+@pytest.mark.parametrize('lost', ['skin', 'window'])
+def test_picker_checks_scope_once_per_window_visit_and_rechecks_after_wait(shared, monkeypatch, lost):
+    props, checks = {}, []
+    skin = ['skin.bobbi.cinema']
+    monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: checks.append('skin') or skin[0])
+    monkeypatch.setattr(portable.xbmcgui, 'Window', lambda _: SimpleNamespace(
+        setProperty=props.__setitem__, getProperty=lambda key: checks.append('window') or props.get(key, '')))
+    monkeypatch.setattr(ProgressiveSearch, 'start', lambda self: None)
+    monkeypatch.setattr(search, 'close_busy_dialog', lambda: None)
+
+    def wait(_):
+        if lost == 'skin':
+            skin[0] = 'skin.estuary'
+        else:
+            props['Bobbi.SourceSearch'] = 'replaced'
+        return False
+
+    monkeypatch.setattr(search.xbmc, 'Monitor', lambda: SimpleNamespace(
+        abortRequested=lambda: False, waitForAbort=wait))
+
+    def choose(*args, source_pump, source_session, **kw):
+        source_session.indexed_transport = (source_pump.current.__self__, None, None)
+        picker = SourceSelect.__new__(SourceSelect)
+        picker.source_pump, picker.source_session = source_pump, source_session
+        picker.sources, picker._selection_locked = [], False
+        picker.show = lambda: picker._source_ready.set()
+        picker._refresh_progressive_sources = lambda: pytest.fail('refresh after losing the visit')
+        checks.clear()
+        assert portable.selection_current(picker)
+        assert checks == ['window', 'skin']
+        picker._run_progressive_window()
+        skin[0] = 'skin.bobbi.cinema'
+        assert picker._source_closed.is_set()
+        assert source_session.cancelled == (lost == 'skin')
+        assert not portable.selection_current(picker)
+        return True
+
+    monkeypatch.setattr(search, 'show_source_select', choose)
+    assert search._run_progressive_source_entry({}, 'Fixture', {'tmdb_id': 123}, 'tv', 'tv',
+        {'season': 1, 'episode': 1}, False, '', 'default', 'localized_first', 2020, False, {}, [])
+
+
 def test_leaving_cinema_revokes_search_even_if_skin_returns(shared, monkeypatch):
     skin = ['skin.bobbi.cinema']
     monkeypatch.setattr(search.xbmc, 'getSkinDir', lambda: skin[0])

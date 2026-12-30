@@ -93,6 +93,50 @@ def test_navigation_does_not_delay_revocation_of_this_picker(picker, monkeypatch
     assert picker._source_closed.is_set() and not picker.picks
 
 
+def test_native_arrows_keep_the_last_card_without_polling_focus(picker, monkeypatch):
+    session, control = picker.source_session, picker.display_list
+    session.limit = 65
+    session.publish(session.epoch, 'initial', [release(str(i), 66 - i) for i in range(65)])
+    reads = []
+
+    def step(clock):
+        assert len(control.gui_items) == 65 and clock.focus == 1000
+        picker.getFocusId = lambda: reads.append(clock.focus) or clock.focus
+        for key in [4] * 64 + [3] * 20:
+            control.position += 1 if key == 4 else -1
+            picker.onAction(SimpleNamespace(getId=lambda: key))
+        assert control.position == 44 and picker._source_interacted
+        picker.onAction(OK)
+        picker.onClick(1000)
+        picker.close()
+
+    run_picker(picker, monkeypatch, step)
+    assert picker.picks == [picker.list_sources[44].guid]
+    assert len(reads) == 0
+
+
+@pytest.mark.parametrize('key,start,expected', [(3, 1, 'a'), (4, 0, 'b')])
+def test_arrow_between_ok_and_click_never_transfers_the_old_press(picker, monkeypatch, key, start, expected):
+    control = picker.display_list
+    picker.source_session.publish(picker.source_session.epoch, 'initial', [release('a', 20), release('b')])
+
+    def step(clock):
+        if not picker.last_error:
+            control.position = start
+            picker.onAction(OK)
+            control.position = 1 - start
+            picker.onAction(SimpleNamespace(getId=lambda: key))
+            picker.onClick(1000)
+            assert picker.last_error and not picker.picks
+            return
+        picker.onAction(OK)
+        picker.onClick(1000)
+        picker.close()
+
+    run_picker(picker, monkeypatch, step)
+    assert picker.picks == [expected]
+
+
 def test_remote_repeats_do_not_rebind_until_quiet_then_keep_the_last_native_card(picker, monkeypatch):
     session, control = picker.source_session, picker.display_list
     session.limit = 10
@@ -230,7 +274,13 @@ def test_move_in_front_of_queued_bind_tracks_the_card_on_screen(picker, monkeypa
     picker._refresh_progressive_sources()
     control.position = 1  # Kodi moved to b before applying the pending bind.
     target = control.gui_items[1]
-    picker.handle_action(4, 1000)
+    picker.action_exitkeys_id = {92}
+    picker.getFocusId = lambda: 1300
+    queued = control.queue[:]
+    picker.onAction(SimpleNamespace(getId=lambda: 3))
+    assert control.queue == queued  # A header move must not queue a source selection.
+    picker.getFocusId = lambda: 1000
+    picker.onAction(SimpleNamespace(getId=lambda: 4))
     control.dispatch()
     assert control.getSelectedItem() is target
     picker.onAction(OK)
