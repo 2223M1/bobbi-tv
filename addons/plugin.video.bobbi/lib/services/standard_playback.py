@@ -348,6 +348,11 @@ def next_data(current, cancelled, *, session=None, host=None):
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
     same_pack = current.get('_continuation_same_pack') is True
+    is_final = bool(current.get('_continuation_final'))
+    options = {}
+    if is_final and current.get('_continuation_direction'):
+        from lib.services.standard_osd import choose_episode_version
+        options['pick_version'] = lambda labels: None if cancelled() else choose_episode_version(labels)
     if current.get('resolved_backend') == 'cloud_magnet_115':
         from lib.utils.player.direct_continuity import episode_data
         from lib.utils.player.continuity import specials_visible
@@ -365,7 +370,6 @@ def next_data(current, cancelled, *, session=None, host=None):
             return None
         from bobbi_platform import owned_playback as op
         owned_next = deepcopy(current['_owned_next'])
-        is_final = bool(current.get('_continuation_final'))
         req_id = uuid4().hex
         host_call = None
         if is_final and host is not None and hasattr(host, '_dispatch'):
@@ -373,10 +377,6 @@ def next_data(current, cancelled, *, session=None, host=None):
                 if host.stopping.is_set() or (hasattr(host, 'check_profile') and not host.check_profile()):
                     raise OSError('PROFILE_CHANGED')
                 return host._dispatch(action, body)
-        options = {}
-        if is_final and current.get('_continuation_direction'):
-            from lib.services.standard_osd import choose_episode_version
-            options['pick_version'] = lambda labels: None if cancelled() else choose_episode_version(labels)
         res = op.resolve_owned_next_result(
             current,
             owned_next,
@@ -411,7 +411,10 @@ def next_data(current, cancelled, *, session=None, host=None):
     if is_catalog_source(current):
         if same_pack:
             return None
-        data, _ = next_direct_data(current, cancelled)
+        data, reason = next_direct_data(current, cancelled)
+        if not data:
+            from bobbi_core.prepared_continuity import failed_step
+            return failed_step(current, reason.lower())
         previous = current.get('_continuation_direct_source')
         if data and previous is not None and data['direct_source'] != previous:
             return None  # The original candidate disappeared; do not resolve its replacement.
@@ -430,8 +433,8 @@ def next_data(current, cancelled, *, session=None, host=None):
             # captions or reserve a stream on the strength of a countdown.
             candidate = choose_next(current, index, cancelled, session=session, same_pack_only=True)
             return dict(candidate, _next_recheck=True) if candidate and not cancelled() else None
-        data = (choose_next(current, index, cancelled, fresh=bool(current.get('_continuation_final')), fresh_budget=3.0,
-                            session=session)
+        data = (choose_next(current, index, cancelled, fresh=is_final, fresh_budget=3.0,
+                            session=session, **options)
                 if applies(current) else next_cloud_data(current, index))
     if not data or cancelled():
         return None

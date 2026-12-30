@@ -64,7 +64,7 @@ def attach(owner, monitor):
 def choose_episode_version(labels):
     """Run on the existing resolver worker, never on the player callback thread."""
     import xbmcgui
-    return xbmcgui.Dialog().select('Choose version' if is_english() else '选择版本', labels)
+    return xbmcgui.Dialog().select('Choose version' if is_english() else '选择版本', labels, 15000)
 
 
 def _intro_enabled():
@@ -312,7 +312,7 @@ class StockOSD:
             pass  # A superseded read must not interrupt playback or open another window.
 
     def _handle(self, method):
-        if method is _AV_START or method in ('retire', 'Hide', 'Refresh'):
+        if self.changing and (method is _AV_START or method in ('retire', 'Hide', 'Refresh')):
             # OnStop is also emitted at natural EOF and can precede the player
             # callback. Dismiss the UI, let the matching terminal decide.
             self._cancel_episode(closing=method == 'retire' or method == 'Hide' and not self.owner.player.isPlaying())
@@ -535,9 +535,11 @@ class StockOSD:
 
     def _cancel_episode(self, *, closing=False):
         if self.changing:
-            row = self.owner.session.current
-            if not closing and (not row or row.state != 'ended'):
-                self.owner.session.cancel_change()
+            session = self.owner.session
+            if closing and session.change:
+                session.change.detached = True
+            elif not closing:
+                session.cancel_change()
             self.changing = None
             if self._ours():
                 self._clear(Keys.PREPARING, Keys.EPISODE_STATUS)
@@ -558,8 +560,10 @@ class StockOSD:
         direction, revision = self.changing
         owner, video, token = self.owner, self.video, self.scope
         row = owner.session.current
-        if row and (row.state == 'ended' or row.inactive or row.pending_stop):
+        if row and row.state == 'ended':
             self._cancel_episode(closing=True)
+            return
+        if owner.session.change and row and (row.inactive or row.pending_stop):
             return
 
         def require():
@@ -587,6 +591,8 @@ class StockOSD:
             status = owner.open_next(result.candidate, direction=direction, require_current=require)
             if status in ('submitted', 'submission_unknown'):
                 self.video = None
+                if self.window.getProperty(Keys.TAP_SCOPE) == token and self.gui.getCurrentWindowDialogId() == 12901:
+                    self.kodi.executebuiltin('Dialog.Close(videoosd)')
                 if status == 'submission_unknown':
                     self._reject('pending')
             elif status != 'cancelled':

@@ -40,6 +40,7 @@ class _NextLookup(Thread):
         self.owner, self.data, self.final = owner, data, final
         self.loader, self.cancelled = loader, cancelled
         self.result, self.done, self.deadline = None, False, deadline
+        self.detached = False
 
     @property
     def resolution(self):
@@ -964,7 +965,10 @@ class StandardSession:
     def _advance_change(self, row, playing):
         job = self.change
         if (row.pending_stop and row.pending_stop.kind != 'ENDED'
-                or row.state == 'playing' and self.clock() >= job.deadline and row.inactive):
+                or row.state == 'playing' and self.clock() >= job.deadline and (row.inactive or job.detached)):
+            self.cancel_change()
+            return
+        if row.state == 'playing' and job.detached and not row.inactive and not row.pending_stop:
             self.cancel_change()
             return
         if row.state == 'playing' and (row.inactive or row.pending_stop):
