@@ -220,6 +220,7 @@ class _Preparation:
     """Each request has at most one background preparation attempt."""
 
     binding: PlaybackBinding | None = None
+    pending_history: tuple = ()  # Borrowed until registration, never part of a playback payload.
     state: Literal['open', 'closed', 'reserved', 'admitted'] = 'open'
     advance_request: str | None = None
     intent: dict | None = None
@@ -272,6 +273,7 @@ class _Recovery:
     blocked: bool = False
     expired: bool = False
     failure: str | None = None
+    step: int | None = None  # Only a staged episode has an adjacent-episode recovery.
     episode: tuple[int, NextResolution] | None = None
 
     def block(self):
@@ -513,6 +515,7 @@ class StandardSession:
         row = self.current
         if row:
             self.cancel_change()
+            row.preparation.pending_history = ()
             row.recovery.episode = None
             if reason != 'UNCONFIRMED_START':
                 row.recovery.picker = None
@@ -546,6 +549,7 @@ class StandardSession:
         """Prepare a file, including its one-use receipts, without retiring the viewer's current movie."""
         check_media(data)
         child = self._selection(data['request_id'], data['_account'])
+        child.recovery.step = direction or 1
         parent = self.current
         if parent and parent.account == child.account and parent.data.get('_owned_source'):
             from .owned_playback import next_selection_identity
@@ -1119,9 +1123,9 @@ class StandardSession:
             # Never stop a player or save an invented position on timeout.
             row.recovery.expired = not playing
             self.retire('UNCONFIRMED_START')
-            if (not playing and row.clock.expected_av and not row.recovery.blocked and episode_ref(row.data)):
+            if (not playing and row.recovery.step and not row.recovery.blocked and episode_ref(row.data)):
                 row.recovery.picker = None
-                row.recovery.episode = 1, NextResolution('error', detail='unconfirmed_start')
+                row.recovery.episode = row.recovery.step, NextResolution('error', detail='unconfirmed_start')
                 if self.discard:
                     self.discard(row.data)
             return

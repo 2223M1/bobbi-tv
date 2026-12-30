@@ -80,9 +80,11 @@ class HistoryWriter:
 
     def pending_episode(self, data):
         """Read through the same 32 + 1 write slots on an immediate return."""
+        resource = data.get('prepared_resource_id')
         with self.admission:
             return tuple(job['latest'] for job in self._jobs.values()
-                         if job['latest'].get('prepared_resource_id') == data['prepared_resource_id']
+                         if job['latest'].get('prepared_resource_id')
+                         and (not resource or job['latest']['prepared_resource_id'] == resource)
                          and job['latest'].get('_account') == data['_account'])
 
     def diagnose(self, code):
@@ -778,9 +780,11 @@ class StandardPlayback:
                 data['subtitles_path'] = [candidate['file']]
         result = self.session.register(request, data)
         if result['accepted']:
+            pending, row.preparation.pending_history = row.preparation.pending_history, ()
             self._bind_prepared(row)
             if row.preparation.binding and row.rolling_episode and '_episode_bookmark' in body['data']:
-                self._resume_selected(row, result, resume)
+                row.clock.expected_av = self.av_generation + 1
+                self._resume_selected(row, result, resume, pending)
             if data.get('_pan_file') is True and data.get('_file_history'):
                 row.facts_av = self.av_generation + 1
                 read = getattr(getattr(self.host, 'file_history', None), 'track_choices', None)
@@ -793,17 +797,17 @@ class StandardPlayback:
                 self._attach_seek_gate(row, result)
         return result
 
-    def _resume_selected(self, row, receipt, position):
+    def _resume_selected(self, row, receipt, position, before):
         from bobbi_platform.kodi import resume_position
         if row.data.get('_bobbi_start_over') or any(resume_position(row.data)):
             return
         # A terminal report not yet on disk wins, even when it says 'completed'.
-        pending = self.history.pending_episode(row.data)
+        pending = self.history.pending_episode(row.data) or tuple(
+            r for r in before if r['prepared_resource_id'] == row.data['prepared_resource_id'])
         if pending:
             from lib.cinema.episode_resume import bookmark
             position = bookmark(row.data, pending=pending)
         if type(position) in (float, int) and 0 < position < 864000:
-            row.clock.expected_av = self.av_generation + 1
             row.data['_resume_offset_seconds'] = receipt['resume_seconds'] = position
 
     def _select(self, body):
@@ -825,6 +829,13 @@ class StandardPlayback:
         self.prepared_request = body.get('request_id')
         self.prepared_session = from_host(self.host, body.get('account'))
         result = self.session.dispatch(body)
+        if (result.get('request_id') == body['request_id'] and body['account'].get('authenticated')
+                and getattr(self.history, 'profile_root', None)):
+            # The old final report can leave the queue between the picker's
+            # atomic disk snapshot and its reply. Retain only this account's
+            # immutable reports for the lifetime of this selection.
+            row = self.session.current
+            row.preparation.pending_history = self.history.pending_episode({'_account': row.account})
         if replacing and result.get('request_id') == body['request_id']:
             # Kodi can Stat the old URL synchronously while it handles Stop.
             # Close its listener here, before that call can block the owner
