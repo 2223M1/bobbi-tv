@@ -11,6 +11,7 @@ import pytest
 
 from bobbi_platform.emby_ws_client import EmbyInvalidationHub
 from bobbi_core.media_library_index import MAX_JOBS
+from bobbi_platform.catalog_service import CatalogService
 from bobbi_platform.host import Host
 from bobbi_platform.libraries import Registry
 from bobbi_platform.scan_sources import NativePort
@@ -315,6 +316,131 @@ def test_listener_only_queues_events_while_playing_and_coalesces_into_one_lookup
     drain(scene)
     assert not host.server_inbox
     assert sum(endpoint == path for endpoint, _ in scene.wire.calls) == 1
+    assert len(scene.service.dispatch('catalog_wall', {})['items']) == 2
+
+
+def idle_turn(service):
+    service.updates.flush(idle=True)
+    if service.worker:
+        service.worker.join(5)
+        assert not service.worker.is_alive()
+
+
+def offline_addition(scene):
+    item, endpoint = new_film(scene, nested=True)
+    scan(scene)
+    request = scene.wire.request
+
+    def include_new(path, **kwargs):
+        data = request(path, **kwargs)
+        if path == '/library/sections/1/all':
+            page = data['MediaContainer']
+            page['Metadata'][0].update(type='movie')
+            page['Metadata'].insert(0, dict(ratingKey=item, title='New Movie', type='movie'))
+            page['totalSize'] = 2
+        elif path == '/Users/user1/Items':
+            data['Items'][0].update(Type='Movie')
+            data['Items'].insert(0, dict(Id=item, Name='New Movie', IsFolder=False, Type='Movie'))
+            data['TotalRecordCount'] = 2
+        return data
+
+    scene.wire.request = include_new
+    return endpoint
+
+
+def test_idle_reopen_finds_a_missed_notification_without_rescanning_or_refreshing_known_items(scene):
+    endpoint = offline_addition(scene)
+    jobs = scene.index.jobs(scene.expected)
+    scene.service.close()
+    scene.wire.calls.clear()
+    host = Host(scene.root)
+    host._pans = lambda: scene.pans
+    host.idle_probe = lambda: True
+    try:
+        host._tick_catalog()  # A player still owns the screen.
+        assert host.index_worker is None and not scene.wire.calls
+        host.playing = False
+        for _ in range(4):
+            host.idle_check = 0
+            host._tick_catalog()
+            for worker in (host.index_worker, host.catalog and host.catalog.worker):
+                if worker:
+                    worker.join(5)
+                    assert not worker.is_alive()
+        owner = host.catalog
+        cards = owner.dispatch('catalog_wall', {})['items']
+        assert sorted(r['metadata_key'] for r in cards) == ['tmdb:movie:42', 'tmdb:movie:70']
+        assert owner.index.jobs(scene.expected) == jobs
+        paths = [path for path, _ in scene.wire.calls]
+        assert paths.count(endpoint) == 1
+        assert '/library/metadata/9' not in paths and '/Users/user1/Items/item1' not in paths
+        queries = [args['query'] for path, args in scene.wire.calls
+                   if path in ('/Users/user1/Items', '/library/sections/1/all')]
+        assert len(queries) == 1
+        if scene.provider == 'plex':
+            assert queries[0]['type'] == 1 and queries[0]['sort'] == 'addedAt:desc'
+        else:
+            assert queries[0]['ParentId'] == 'library1' and queries[0]['Recursive'] == 'true'
+        assert not scene.pans.play_tickets
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize('change', ['continue', 'cancel', 'remove', 'logout'])
+def test_second_confirmed_scan_has_one_persistent_job_until_idle_or_revocation(scene, monkeypatch, change):
+    service, expected = scene.service, scene.expected
+    first = scene.directory['id']
+    new_film(scene)
+    second = scene.directory['id']
+    started, release = Event(), Event()
+    page = NativePort.page
+
+    def blocked(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+        return page(*args, **kwargs)
+
+    monkeypatch.setattr(NativePort, 'page', blocked)
+    service.start_scan(expected, first)
+    try:
+        assert started.wait(5)
+        task = service.start_scan(expected, second)['task_id']
+        assert service.start_scan(expected, second)['task_id'] == task
+        assert service.index.waiting_scan() == (task, second, expected)
+        if change == 'cancel':
+            assert service.dispatch('catalog_cancel', dict(expected=expected, task_id=task))['state'] == 'canceled'
+    finally:
+        release.set()
+        drain(scene)
+    if change == 'remove':
+        service.dispatch('catalog_remove', dict(expected=expected, source_id=second))
+    elif change == 'logout':
+        scene.accounts.logout(expected)
+    service.close()
+    scene.wire.calls.clear()
+    with closing(CatalogService(scene.root, scene.pans)) as owner:
+        idle_turn(owner)
+        assert owner.index.waiting_scan() is None
+        row, = owner.index.jobs(expected, task=task)['items']
+        if change == 'continue':
+            assert row['state'] == 'completed' and row['counts']['discovered'] == 1
+        else:
+            assert row['state'] in ('canceled', 'interrupted') and not scene.wire.calls
+
+
+def test_idle_rechecks_a_legacy_directory_after_its_only_proof_was_evicted(scene):
+    endpoint = offline_addition(scene)
+    index = scene.index
+    with index.transaction():
+        index.db.execute('DELETE FROM scans')
+        index.db.execute('DELETE FROM scan_results')
+    scene.wire.calls.clear()
+    idle_turn(scene.service)
+    assert not scene.wire.calls
+    idle_turn(scene.service)
+    row, = index.jobs(scene.expected)['items']
+    assert row['state'] == 'completed' and row['counts']['discovered'] == 2
+    assert any(path == endpoint for path, _ in scene.wire.calls)
     assert len(scene.service.dispatch('catalog_wall', {})['items']) == 2
 
 

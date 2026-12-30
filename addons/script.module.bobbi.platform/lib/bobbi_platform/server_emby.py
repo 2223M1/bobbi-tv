@@ -228,19 +228,26 @@ class Client:
                 excluded[reason] = excluded.get(reason, 0) + 1
         return rows, excluded
 
-    def _page_request(self, parent, offset, size, episode_order):
+    def _page_request(self, parent, offset, size, episode_order, recent=False):
         user = self.saved['user_id']
         path = '/Users/' + user
+        query = dict(StartIndex=offset, Limit=size, EnableTotalRecordCount='true')
+        if recent:
+            if parent.startswith('folder:'):
+                query['ParentId'] = _id(parent[7:])
+            elif parent != 'root':
+                raise PanError('PAN_DIRECTORY_UNAVAILABLE')
+            parent = 'view:recent'
         if parent == 'root':
             return path + '/Views', None
-        query = dict(StartIndex=offset, Limit=size, EnableTotalRecordCount='true')
         if parent.startswith('folder:'):
             query.update(ParentId=_id(parent[7:]), Recursive='false')
             if episode_order:
                 query.update(IncludeItemTypes='Episode', SortBy='ParentIndexNumber,IndexNumber,SortName',
                              SortOrder='Ascending')
             return path + '/Items', query
-        if not parent.startswith('view:') or getattr(getattr(self.session, 'operation', None), 'kind', None) == 'scan':
+        if not parent.startswith('view:') or (not recent and getattr(
+                getattr(self.session, 'operation', None), 'kind', None) == 'scan'):
             raise PanError('PAN_DIRECTORY_UNAVAILABLE')
         view = parent[5:]
         if view == 'nextup':
@@ -269,11 +276,11 @@ class Client:
             raise PanError('PAN_DIRECTORY_UNAVAILABLE')
         return path + '/Items', query
 
-    def page_rows(self, parent, page, size, *, display=False, episode_order=False):
+    def page_rows(self, parent, page, size, *, display=False, episode_order=False, recent=False):
         """One bounded page without an index or per-row lookups."""
         page_number(page, size)
         offset = (page - 1) * size
-        path, query = self._page_request(parent, offset, size, episode_order)
+        path, query = self._page_request(parent, offset, size, episode_order, recent)
         with_versions = display and query is not None and parent != 'view:genres'
         if display and query is not None:
             # Jellyfin validates ItemFields as an enum. UserData and RunTimeTicks
@@ -298,7 +305,7 @@ class Client:
             total = len(rows)
         else:
             total = number(value.get('TotalRecordCount'))
-        if parent == 'root':
+        if parent == 'root' and not recent:
             if total != len(rows):
                 raise PanError('PAN_REPLY_INVALID')
             rows = rows[offset:offset + size]
@@ -308,6 +315,12 @@ class Client:
         if parent == 'view:genres':
             rows = [dict(row, Type='Genre', IsFolder=True) for row in rows]
         return rows, total
+
+    def recent_ids(self, parent, page, size):
+        self._identity(user_scoped_read=True)
+        rows, total = self.page_rows(parent, page, size, recent=True)
+        return tuple(_id(row['Id']) for row in rows if row.get('Type') in ('Movie', 'Episode')
+                     and row.get('ServerId', self.saved['server_id']) == self.saved['server_id']), total
 
     def season_episode_page(self, season_id, page, size):
         """Paginated season episode listing explicitly ordered by ParentIndexNumber,IndexNumber,SortName."""

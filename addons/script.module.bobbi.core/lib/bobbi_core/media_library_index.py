@@ -150,14 +150,18 @@ class MediaIndex:
         the old outcome immediately, even before its first batch is committed.
         """
         fields = 'id,source,scope,state,cancel_requested,pages,scanned,discovered,reason,updated'
-        self.db.execute(f'''CREATE TABLE IF NOT EXISTS scan_results AS
-            SELECT {fields} FROM scans WHERE rowid IN (
-                SELECT max(rowid) FROM scans GROUP BY source)
-                AND source IN (SELECT source FROM catalog_sources WHERE active=1)
-                AND state NOT IN ('queued','running')
-                AND (state!='completed' OR EXISTS (
-                    SELECT 1 FROM memberships m WHERE m.source=scans.source
-                    AND m.generation=scans.id AND m.available=1))''')
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='scan_results'").fetchone():
+            self.db.execute(f'''CREATE TABLE scan_results AS
+                SELECT {fields} FROM scans WHERE rowid IN (
+                    SELECT max(rowid) FROM scans GROUP BY source)
+                    AND source IN (SELECT source FROM catalog_sources WHERE active=1)
+                    AND state NOT IN ('queued','running')''')
+            # Old empty scans and a remove/re-add can look identical. A
+            # pre-upgrade success without a surviving member needs new proof.
+            self.db.execute("""UPDATE scan_results SET state='interrupted', reason='SCAN_RECHECK_REQUIRED'
+                WHERE state='completed' AND NOT EXISTS (
+                    SELECT 1 FROM memberships m WHERE m.source=scan_results.source
+                    AND m.generation=scan_results.id AND m.available=1)""")
         self.db.execute('CREATE UNIQUE INDEX IF NOT EXISTS result_source ON scan_results(source)')
         # An older installation may have removed a directory during rollback.
         self.db.execute('DELETE FROM scan_results WHERE source IN (SELECT source FROM catalog_sources WHERE active=0)')
@@ -648,7 +652,8 @@ class MediaIndex:
         # Mark interrupted active tasks with SERVICE_RESTART; committed frontier
         # batches with matching scope/batch proof can resume as partial.
         with self.transaction():
-            self.db.execute("UPDATE scans SET state='interrupted',reason='SERVICE_RESTART',updated=? WHERE state IN ('queued','running')", (self.now(),))
+            self.db.execute("UPDATE scans SET state='interrupted',reason='SERVICE_RESTART',updated=? "
+                            "WHERE state IN ('queued','running') AND reason!='SCAN_WAITING'", (self.now(),))
             self.db.execute('DELETE FROM temp.scan_point_observations')
 
     def retain_sources(self, sources):
@@ -663,6 +668,9 @@ class MediaIndex:
                 [(source,) for source in sources])
             # Directory ids are stable across remove/re-add. Keep corrections
             # and job history, but the next registration needs its own scan.
+            self.db.execute("UPDATE scans SET state='canceled',reason='CANCEL_CONFIRMED',updated=? "
+                            "WHERE state='queued' AND reason='SCAN_WAITING' AND source NOT IN "
+                            "(SELECT source FROM catalog_sources WHERE active=1)", (self.now(),))
             self.db.execute('DELETE FROM scan_results WHERE source NOT IN '
                             '(SELECT source FROM catalog_sources WHERE active=1)')
             if sources:
@@ -694,12 +702,32 @@ class MediaIndex:
             raise ValueError('CATALOG_ACCOUNT_MISMATCH')
         return result
 
-    def _reserve_scan(self):
-        if self.db.execute("SELECT 1 FROM scans WHERE state IN ('queued','running')").fetchone():
-            raise ValueError('CATALOG_SCAN_BUSY')
-        self.db.execute('DELETE FROM temp.scan_point_observations')
+    def waiting_scan(self):
+        with self.lock:
+            row = self.db.execute("SELECT id,source,scope FROM scans WHERE state='queued' "
+                                  "AND reason='SCAN_WAITING' ORDER BY rowid LIMIT 1").fetchone()
+            if row:
+                return row['id'], row['source'], json.loads(row['scope'])
+
+    def needs_server_scan(self, expected, source):
+        """Only restore evidence lost by old writers. Never resume a canceled job."""
+        with self.lock:
+            row = self.db.execute('SELECT scope,reason FROM current_scans WHERE source=?', (source,)).fetchone()
+            if row:
+                return row['reason'] == 'SCAN_RECHECK_REQUIRED' and json.loads(row['scope']) == expected
+            return self.db.execute('SELECT 1 FROM memberships m JOIN objects o ON o.id=m.file '
+                'WHERE m.source=? AND m.available=1 AND o.provider=? AND o.account=? LIMIT 1',
+                (source, expected['provider'], expected['account_id'])).fetchone() is not None
+
+    def _reserve_scan(self, waiting=False):
+        if not waiting:
+            if self.db.execute("SELECT 1 FROM scans WHERE state IN ('queued','running') AND reason!='SCAN_WAITING'").fetchone():
+                raise ValueError('CATALOG_SCAN_BUSY')
+            self.db.execute('DELETE FROM temp.scan_point_observations')
+        # At most one active or queued task for each of the 32 registered roots.
         self.db.execute('DELETE FROM scans WHERE id IN ('
-            f'SELECT id FROM scans ORDER BY {SCAN_RECENCY} LIMIT -1 OFFSET ?)', (MAX_JOBS - 1,))
+            "SELECT id FROM scans ORDER BY state IN ('queued','running') DESC, rowid DESC LIMIT -1 OFFSET ?)",
+            (MAX_JOBS - 1,))
         self.db.execute('DELETE FROM scan_batches WHERE task NOT IN (SELECT id FROM scans)')
 
     def start(self, source, expected):
@@ -714,21 +742,29 @@ class MediaIndex:
                  'queued', 0, 0, 0, 0, '{}', '', self.now()))
         return task
 
-    def start_resumable(self, source, expected, root_parent, *, resumable=True):
+    def start_resumable(self, source, expected, root_parent, *, resumable=True, waiting=False):
         identifier(source)
         if type(root_parent) is not str or len(root_parent) > 4096:
             raise ValueError('CATALOG_SOURCE_INVALID')
         provider, account = catalog_query.scope_key(expected)[:2]
         scope_digest = hashlib.sha256(encode([expected, root_parent]).encode()).hexdigest()
         with self.transaction():
+            active = self.db.execute("SELECT id,scope,reason FROM scans WHERE source=? "
+                                     "AND state IN ('queued','running')", (source,)).fetchone()
+            fstate = self.frontier_db.execute('SELECT * FROM scan_state WHERE source=?', (source,)).fetchone()
+            if active:
+                if ((waiting or active['reason'] == 'SCAN_WAITING') and fstate
+                        and fstate['last_task'] == active['id'] and fstate['scope_digest'] == scope_digest
+                        and json.loads(active['scope']) == expected):
+                    return active['id']
+                raise ValueError('CATALOG_SCAN_BUSY')
             prior = self.db.execute(
                 'SELECT id,state,reason FROM scans WHERE provider=? AND account=? AND source=? '
                 f'ORDER BY {SCAN_RECENCY} LIMIT 1',
                 (provider, account, source),
             ).fetchone()
-            fstate = self.frontier_db.execute('SELECT * FROM scan_state WHERE source=?', (source,)).fetchone()
             batch_consistent = fstate is not None and self._frontier_batch_consistent(fstate)
-            self._reserve_scan()
+            self._reserve_scan(waiting)
             can_resume = False
             if (
                 resumable
@@ -757,7 +793,7 @@ class MediaIndex:
             now = self.now()
             self.db.execute('INSERT INTO scans VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (task, source, encode(expected), provider, account,
-                 'queued', 0, 0, 0, 0, '{}', '', now))
+                 'queued', 0, 0, 0, 0, '{}', 'SCAN_WAITING' if waiting else '', now))
             with self.frontier_db:
                 if can_resume:
                     self._rewind_unproven_nodes(source, fstate['scan_generation'])
@@ -910,14 +946,17 @@ class MediaIndex:
             row = self._scan(task)
             if row['state'] != 'queued':
                 raise ValueError('CATALOG_TASK_TERMINAL')
-            self.db.execute("UPDATE scans SET state='running',updated=? WHERE id=?", (self.now(), task))
+            self.db.execute("UPDATE scans SET state='running',reason='',updated=? WHERE id=?", (self.now(), task))
 
     def cancel(self, task, expected):
         with self.transaction():
             return self._request_cancel(self._scan(task, expected))
 
     def _request_cancel(self, row):
-        if row['state'] not in TERMINAL:
+        if row['state'] == 'queued' and row['reason'] == 'SCAN_WAITING':
+            self.db.execute("UPDATE scans SET state='canceled',reason='CANCEL_CONFIRMED',"
+                            "cancel_requested=1,updated=? WHERE id=?", (self.now(), row['id']))
+        elif row['state'] not in TERMINAL:
             self.db.execute('UPDATE scans SET cancel_requested=1,updated=? WHERE id=?', (self.now(), row['id']))
         return scan_snapshot(self._scan(row['id']))
 

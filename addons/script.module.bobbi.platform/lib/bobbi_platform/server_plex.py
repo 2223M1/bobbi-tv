@@ -233,6 +233,40 @@ class Client:
                     items.setdefault(ident, row)
         return list(items.values())[offset:offset + size], len(items)
 
+    def recent_ids(self, parent, page, size):
+        """Request local video identifiers only within the registered PMS root."""
+        page_number(page, size)
+        self._identity()
+        offset = (page - 1) * size
+        query = {'X-Plex-Container-Start': offset, 'X-Plex-Container-Size': size, 'sort': 'addedAt:desc'}
+        section = None
+        if parent == 'root':
+            path = '/library/recentlyAdded'
+        else:
+            kind, section, key = parent.split(':')
+            section = _id(section)
+            if kind == 'section' and key in ('movie', 'show'):
+                path = '/library/sections/' + section + '/all'
+                query['type'] = 1 if key == 'movie' else 4
+            elif kind in ('show', 'season'):
+                path = '/library/metadata/' + _id(key) + ('/allLeaves' if kind == 'show' else '/children')
+            else:
+                raise PanError('PAN_DIRECTORY_UNAVAILABLE')
+        rows, total = self._page(path, query, section, offset, size)
+        return tuple(_id(row['ratingKey']) for row in rows
+                     if self._local(row) and row.get('type') in ('movie', 'episode')), total
+
+    def _page(self, path, query, section, offset, size):
+        container = _container(self.session.request(path, query=query))
+        rows = _rows(container, 'Metadata', size)
+        total = number(container.get('totalSize', container.get('size', len(rows))))
+        if (container.get('identifier', _LIBRARY) != _LIBRARY
+                or section and str(container.get('librarySectionID', section)) != section
+                or number(container.get('offset', 0)) != offset
+                or offset > total or len(rows) != min(size, total - offset)):
+            raise PanError('PAN_REPLY_INVALID')
+        return rows, total
+
     def page_rows(self, parent, page, size, *, display=False, episode_order=False):
         """One bounded page of authenticated video rows, without detail fan-out."""
         page_number(page, size)
@@ -259,14 +293,7 @@ class Client:
                 query.update(type=18)
             else:
                 raise PanError('PAN_DIRECTORY_UNAVAILABLE')
-            container = _container(self.session.request(path, query=query))
-            rows = _rows(container, 'Metadata', size)
-            total = number(container.get('totalSize', container.get('size', len(rows))))
-            if (container.get('identifier', _LIBRARY) != _LIBRARY
-                    or section and str(container.get('librarySectionID', section)) != section
-                    or number(container.get('offset', 0)) != offset
-                    or offset > total or len(rows) != min(size, total - offset)):
-                raise PanError('PAN_REPLY_INVALID')
+            rows, total = self._page(path, query, section, offset, size)
         cards = [card for row in rows if self._local(row) and (card := metadata.card(row))]
         if len({card['Id'] for card in cards}) != len(cards):
             raise PanError('PAN_REPLY_INVALID')

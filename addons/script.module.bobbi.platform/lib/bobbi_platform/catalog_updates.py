@@ -1,27 +1,35 @@
 """Bounded server hints share the foreground scanner's worker and publication locks."""
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextlib import closing
 import sqlite3
 from threading import Event, Thread
+import time
 
 from bobbi_core.media_library_index import identifier
 from bobbi_core.server_ref import PROVIDERS, identifier as server_item
 from .scan_sources import NativePort
 
+# Match a websocket batch. A new nested item can cost an identity read,
+# a user check, the item itself and its ancestors.
+PAGE = 16
+
 
 class ServerUpdates:
-    def __init__(self, owner):
+    def __init__(self, owner, directories):
         self.owner = owner
         self.pending = OrderedDict()
+        pending = any(r['provider'] in PROVIDERS for r in directories) or owner.index.waiting_scan()
+        self.due, self.idle = (0 if pending else float('inf')), False
+        self.folders = deque()
 
     def _queue(self, source_id, generation, item_ids, added):
-        if not isinstance(item_ids, (tuple, list)) or not 1 <= len(item_ids) <= 16:
+        if not isinstance(item_ids, (tuple, list)) or not 1 <= len(item_ids) <= PAGE:
             return False
         try:
             identifier(source_id)
             identifier(generation, 64)
             items = tuple(server_item(item) for item in item_ids)
-            if not isinstance(added, (tuple, list)) or len(added) > 16 or not set(added).issubset(items):
+            if not isinstance(added, (tuple, list)) or len(added) > PAGE or not set(added).issubset(items):
                 return False
         except (TypeError, ValueError):
             return False
@@ -43,10 +51,13 @@ class ServerUpdates:
         self.flush()
         return True
 
-    def flush(self, inbox=None):
+    def flush(self, inbox=None, *, idle=None):
         """An idle Host tick only admits pending work. No polling thread or IO."""
         owner = self.owner
-        if not (inbox or self.pending) or owner.playing() or not owner.lock.acquire(blocking=False):
+        if idle is not None:
+            self.idle = idle
+        due = idle and time.monotonic() >= self.due
+        if not (inbox or self.pending or due) or owner.playing() or not owner.lock.acquire(blocking=False):
             return
         try:
             if owner.stop.is_set() or owner.profile_revoked.is_set():
@@ -54,23 +65,110 @@ class ServerUpdates:
             if inbox:
                 for _ in range(len(inbox)):
                     self._queue(*inbox.popleft())
-            if not self.pending or owner.worker and owner.worker.is_alive():
+            if owner.worker and owner.worker.is_alive():
                 return
-            source, generation, _ = next(iter(self.pending))
-            keys = [key for key in self.pending if key[:2] == (source, generation)][:16]
-            items = {key[2]: self.pending[key] for key in keys}
+            if self.pending:
+                source, generation, _ = next(iter(self.pending))
+                keys = [key for key in self.pending if key[:2] == (source, generation)][:PAGE]
+                target, args = self._run, (owner, source, generation, {key[2]: self.pending[key] for key in keys})
+            elif due:
+                keys = ()
+                target, args = self._idle_turn, ()
+            else:
+                return
             owner.task, owner.cancel_event = None, Event()
-            owner.worker = Thread(target=self._run, args=(owner, source, generation, items),
+            owner.worker = Thread(target=target, args=args,
                                   daemon=True, name='bobbi-catalog-update')
             try:
                 owner.worker.start()
             except RuntimeError:
                 owner.worker = None
                 return
-            for item in items:
-                self.pending.pop((source, generation, item))
+            for key in keys:
+                self.pending.pop(key)
         finally:
             owner.lock.release()
+
+    def _idle_turn(self):
+        """Run one confirmed request or inspect one page of a registered library."""
+        owner = self.owner
+        self.due = time.monotonic() + 300
+        try:
+            owner._profile()
+            if owner.playing() or not self.idle or owner.stop.is_set():
+                self.due = 0
+                return
+            waiting = owner.index.waiting_scan()
+            if waiting:
+                self.due = 0
+                task, source, expected = waiting
+                try:
+                    owner._guard(expected)
+                    parent = owner._source(source, expected)['parent']
+                except (ValueError, OSError, RuntimeError, sqlite3.Error):
+                    owner.index.finish(task, 'interrupted', 'CATALOG_AUTHORITY_CHANGED')
+                else:
+                    with owner.lock:
+                        if owner.stop.is_set() or owner.playing() or not self.idle:
+                            return
+                        owner.task, owner.max_queue = task, 1
+                    owner._scan(task, NativePort(owner.pans), parent, expected)
+                return
+            with closing(owner.registry.open(read_only=True, timeout=.15)) as store:
+                rows = {r['id']: r for r in store.directories() if r['provider'] in PROVIDERS}
+            if not self.folders:
+                self.folders.extend((key, 1) for key in rows)
+            if self.folders:
+                source, page = self.folders.popleft()
+                if source in rows:
+                    self._recent(rows[source], page)
+            with owner.lock:
+                if self.due:  # An explicit request made during IO goes first.
+                    delay = 1800 if rows else float('inf')
+                    self.due = time.monotonic() + (1 if self.folders else delay)
+        except (ValueError, OSError, RuntimeError, KeyError, TypeError, sqlite3.Error):
+            # Give the next directory a turn even if this server is offline.
+            if self.folders:
+                self.due = time.monotonic() + 1
+        finally:
+            with owner.lock:
+                owner.operation = None
+
+    def _recent(self, row, page):
+        owner = self.owner
+        source, parent = row['id'], row['parent']
+        expected = owner.pans.accounts.snapshot(row['provider'])
+        if not expected['authenticated'] or expected['account_id'] != row['account_id']:
+            return
+        if not owner.index.completed_server_scans(expected, [source]):
+            if owner.index.needs_server_scan(expected, source):
+                owner.start_scan(expected, source)
+            return
+        if parent.startswith('item:'):
+            return
+        with closing(owner.registry.open(read_only=True, timeout=.15)) as registry:
+            server, generation = registry.source_snapshot(expected['source_id'])
+            if generation != expected['generation'] or registry.directory(source) != row:
+                return
+        with owner.pans.scan_operation(expected, max_pages=1, max_items=PAGE, max_requests=6, seconds=8) as operation:
+            with owner.lock:
+                if not self.idle or owner.stop.is_set() or owner.playing():
+                    return
+                owner.operation = operation
+            items, total = owner.pans.recent_server_ids(expected, parent, page, PAGE, operation)
+        owner._profile()
+        if owner.playing() or not self.idle:
+            self.folders.appendleft((source, page))
+            self.due = 0
+            return
+        known = owner.index.indexed_server_items(expected, [source], server.metadata['server_id'], items)
+        added = tuple(item for item in items if item not in known)
+        if added:
+            owner.observe_server(expected['source_id'], generation, added, added)
+        # No absence inference. Only newly observed ids go through the same
+        # authenticated detail + ancestor checks used for a websocket event.
+        if added and page * PAGE < min(total, 12000):
+            self.folders.append((source, page + 1))
 
     @staticmethod
     def _run(owner, source_id, generation, items):
@@ -110,8 +208,8 @@ class ServerUpdates:
                 return True
 
             port = NativePort(owner.pans)
-            with owner.pans.scan_operation(expected, max_pages=16, max_items=320,
-                                           max_requests=48, seconds=20) as operation:
+            with owner.pans.scan_operation(expected, max_pages=PAGE, max_items=320,
+                                           max_requests=4 * PAGE, seconds=20) as operation:
                 with owner.lock:
                     if owner.stop.is_set():
                         return

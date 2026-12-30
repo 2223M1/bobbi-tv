@@ -61,7 +61,7 @@ class CatalogService:
         self.index = MediaIndex(root / 'media-index.sqlite3', file_facts=file_facts)
         try:
             self.index.recover()
-            self._reconcile_sources()
+            directories = self._reconcile_sources()
         except BaseException:
             self.index.close()
             raise
@@ -74,7 +74,7 @@ class CatalogService:
         from .mounted_catalog import MountedCatalog
         from .catalog_updates import ServerUpdates
         self.mounted = MountedCatalog(self)
-        self.updates = ServerUpdates(self)
+        self.updates = ServerUpdates(self, directories)
         from .catalog_keywords import IdleTitles
         self.keywords = IdleTitles(self)
 
@@ -123,8 +123,10 @@ class CatalogService:
         # on next service opening. FileRefs, mappings and history are retained.
         store = self._registry()
         try:
-            self.index.retain_sources([row['id'] for row in store.directories()] +
+            directories = store.directories()
+            self.index.retain_sources([row['id'] for row in directories] +
                 [source.id for source in store.sources(kind='vfs')])
+            return directories
         finally:
             store.close()
 
@@ -419,8 +421,8 @@ class CatalogService:
         self._profile()
         expected = self._guard(expected)
         with self.lock:
-            if self.stop.is_set() or self.worker is not None and self.worker.is_alive():
-                raise ValueError('CATALOG_SCAN_BUSY')
+            if self.stop.is_set():
+                raise ValueError('CATALOG_SERVICE_CLOSED')
             source = self._source(source_id, expected)
             return self._admit(NativePort(self.pans), expected, source_id, source['parent'])
 
@@ -438,14 +440,19 @@ class CatalogService:
     def _admit(self, port, expected, source_id, parent):
         # Called under the sole worker lock; each port supplies its own CAS.
         self._live_profile()
+        waiting = bool(self.worker and self.worker.is_alive())
         task = port.publish(
             expected,
             lambda: (
                 self.index.start(source_id, expected)
                 if port.mounted
-                else self.index.start_resumable(source_id, expected, parent, resumable=True)
+                else self.index.start_resumable(source_id, expected, parent, waiting=waiting)
             ),
         )
+        if waiting or expected.get('provider') in dict(SERVER_PROVIDERS):
+            self.updates.due = 0
+        if waiting:
+            return dict(task_id=task)
         self.task, self.cancel_event, self.max_queue = task, Event(), 1
         try:
             self.worker = Thread(target=self._scan, args=(task, port, parent, expected), name='bobbi-library-scan', daemon=True)
@@ -565,7 +572,9 @@ class CatalogService:
                     while True:
                         safe(local=True)
                         peek = self.index.frontier_peek(task)
-                        if peek is None or peek['empty']:
+                        if peek is None:
+                            raise ValueError('SCAN_INVALID_PAGE')
+                        if peek['empty']:
                             break
                         node = peek['node']
                         is_leaf = bool(node['leaf'])

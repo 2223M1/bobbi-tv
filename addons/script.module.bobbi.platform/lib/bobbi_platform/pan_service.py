@@ -493,6 +493,14 @@ class PanService:
             self._prune()
         return dict(cancelled=True)
 
+    def recent_server_ids(self, expected, parent, page, size, operation):
+        if expected['provider'] not in SERVERS or operation.expected != expected:
+            raise PanError('PAN_SCOPE_INVALID')
+        with self._using_client(expected, operation) as client:
+            items, total = client.recent_ids(parent, page, size)
+        operation.consume_page(len(items))
+        return items, total
+
     def list_for_scan(self, expected, parent, page=1, cursor=None, *, operation, size=20):
         expected = scope(expected, authenticated=True)
         if (operation.expected != expected or type(size) is not int or not 1 <= size <= 20

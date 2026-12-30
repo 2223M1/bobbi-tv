@@ -162,10 +162,11 @@ def test_leaving_the_skin_only_drops_browse_subscriptions_and_cancels_the_idle_r
     active_session = object()
     titles = SimpleNamespace(interrupt=lambda: observations.append('titles'))
     host = SimpleNamespace(idle=True, idle_check=60, emby_sessions=active_session,
-                           catalog=SimpleNamespace(keywords=titles),
+                           catalog=SimpleNamespace(keywords=titles, updates=SimpleNamespace(idle=True)),
                            emby_invalidation=SimpleNamespace(retain_ws_listeners=observations.append))
     Host.leave_home(host)
     assert observations == ['titles', set()] and host.emby_sessions is active_session
+    assert not host.catalog.updates.idle
     assert host.idle is False and host.idle_check == 0
     host.catalog = host.emby_invalidation = None
     Host.leave_home(host)

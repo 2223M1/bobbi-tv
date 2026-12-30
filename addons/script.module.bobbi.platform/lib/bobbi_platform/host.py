@@ -68,6 +68,7 @@ class Host:
         self.catalog = None  # Opt-in personal directory index; no startup IO.
         self.catalog_open = Lock()
         self.server_inbox, self.index_worker = deque(maxlen=64), None
+        self.check_saved_index = True
         self.downloads = None
         self.playback_accounts = None
         self.pan_unsubscribe = lambda: None
@@ -290,6 +291,7 @@ class Host:
         if getattr(self, 'downloads', None) is not None:
             self.downloads.interrupt()
         if self.catalog is not None:
+            self.catalog.updates.idle = False
             self.catalog.keywords.interrupt()
         if self.emby_invalidation is not None:
             self.emby_invalidation.retain_ws_listeners(set())
@@ -908,13 +910,17 @@ class Host:
                 self.idle = False
             self.idle_check = now + (1.0 if (self.idle and not getattr(self, 'playing', True)) else .5)
             catalog = getattr(self, 'catalog', None)
-            if not getattr(self, 'playing', True):
+            playing = getattr(self, 'playing', True)
+            if catalog is not None:
+                catalog.updates.flush(getattr(self, 'server_inbox', None), idle=self.idle and not playing)
+            elif not playing:
                 inbox = getattr(self, 'server_inbox', None)
-                if catalog is not None:
-                    catalog.updates.flush(inbox)
-                elif inbox and not self.stopping.is_set() and not (self.index_worker and self.index_worker.is_alive()):
-                    self.index_worker = Thread(target=self._open_existing_index, name='bobbi-catalog-open', daemon=True)
-                    self.index_worker.start()
+                cold = self.idle and getattr(self, 'check_saved_index', False)
+                if (cold or inbox) and not self.stopping.is_set() and not (self.index_worker and self.index_worker.is_alive()):
+                    self.check_saved_index = False
+                    if inbox or (self.root / 'media-index.sqlite3').is_file():
+                        self.index_worker = Thread(target=self._open_existing_index, name='bobbi-catalog-open', daemon=True)
+                        self.index_worker.start()
             if catalog is not None:
                 catalog.keywords.tick(self.idle)
             if getattr(self, 'downloads', None) is not None:
