@@ -155,6 +155,32 @@ def scan_page_proof(session, parent, items, *, page, size, total=None, has_more=
     operation._single_dir_window = (parent, total, count, ids) if has_more else None
 
 
+def local_listing(session, parent, rows, page, size, *, invalid='PAN_PAGE_EXPIRED'):
+    """Slice a complete server reply without trusting a changed list on the next read."""
+    offset, total = (page - 1) * size, len(rows)
+    ids = [row['file_id'] for row in rows]
+    if offset > total or len(set(ids)) != total:
+        raise PanError(invalid)
+    items, more = rows[offset:offset + size], offset + size < total
+    operation = getattr(session, 'operation', None)
+    if getattr(operation, 'kind', None) == 'scan':
+        if parent == 'root' or callable(getattr(operation, 'frontier_verifier', None)):
+            scan_page_proof(session, parent, items, page=page, size=size, total=total, has_more=more)
+        elif more or offset:
+            # Sibling movie versions can be interleaved. Keep one digest per
+            # unfinished leaf of this operation, never the rows or their paths.
+            from bobbi_core.typed_ref import digest
+            pending = getattr(operation, '_version_pages', {})
+            stamp = digest(ids)
+            previous = pending.pop(parent, None)
+            if previous is not None and previous != (offset, stamp):
+                raise PanError('PAN_PAGE_EXPIRED')
+            if more:
+                pending[parent] = (offset + size, stamp)
+                operation._version_pages = pending
+    return dict(items=items, has_more=more)
+
+
 def listing(rows, total, page, size, convert, *, has_total=True, session=None, parent=None):
     if type(rows) is not list or len(rows) > size:
         raise PanError('PAN_REPLY_INVALID')

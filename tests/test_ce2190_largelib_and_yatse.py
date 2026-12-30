@@ -561,22 +561,30 @@ def test_cap02_plex_hierarchical_tv_fixture_traverses_show_season_episode_withou
         base = f'http://127.0.0.1:{srv.server_port}'
         plex = PlexClient({'provider': 'plex', 'location': base, 'token': 'tok', 'user_token': 'utok', 'server_id': 'pms1'})
         plex.session.operation = SimpleNamespace(
-            kind='scan',
+            kind='directory',
             consume_request=lambda: None,
             check=lambda: None,
             deadline=time.monotonic() + 30.0,
             clock=time.monotonic,
         )
 
+        # Browsing permits arbitrary jumps. An adapter-only scan needs prior page evidence.
         shows = plex.list_files('section:2:show', 350, 10)
         assert shows['items'][-1]['file_id'] == 'show:2:sh3500' and not shows['has_more']
+        browsed = plex.list_files('season:2:se3500', 10, 10)
+        assert set(browsed) == {'items', 'has_more'}
+        assert set(browsed['items'][0]) == {'file_id', 'name', 'directory', 'size'}
+        plex.session.operation.kind = 'scan'
+        with pytest.raises(PanError, match='PAN_PAGE_EXPIRED'):
+            plex.list_files('section:2:show', 350, 10)
         seasons = plex.list_files('show:2:sh3500', 1, 10)
         assert seasons['items'][0]['file_id'] == 'season:2:se3500' and not seasons['has_more']
+        assert not seasons['items'][0].get('leaf_container')
         for page in range(1, 11):
             eps = plex.list_files('season:2:se3500', page, 10)
         assert eps['items'][-1]['file_id'] == 'item:350000' and not eps['has_more']
-        # Completed scan directories pop their progress entry (zero unbounded retained state)
-        assert plex.session.operation._server_pages == {}
+        assert all(row['leaf_container'] for row in eps['items'])
+        assert plex.session.operation._single_dir_window is None
     finally:
         srv.shutdown()
         srv.server_close()

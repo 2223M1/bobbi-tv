@@ -1,5 +1,5 @@
 """Regression suite for R11 (SRC-R2-02 & REV-07): leaf separation and resumable frontier."""
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from threading import Event
 import pytest
 
@@ -10,6 +10,7 @@ from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_service import PanService
 from bobbi_platform.server_accounts import Accounts
 from bobbi_platform.server_emby import Client
+from test_server_descriptions import scene, scan
 
 
 class _EmbyScanWire:
@@ -112,6 +113,127 @@ def _run_once(catalog, expected, dir_id, timeout=60):
     job = catalog.index.jobs(expected, task=task)['items'][0]
     obs = catalog.index.source_observation(expected, dir_id)
     return job, obs
+
+
+def _films_root(scene):
+    with closing(Registry(scene.root / 'libraries.sqlite3')) as registry:
+        return registry.save_directory('Films', scene.expected, 'root')['id']
+
+
+def test_server_scan_only_withdraws_a_movie_after_consistent_pages(scene):
+    """Both pages can be individually valid even as the server changes the total."""
+    plex = scene.provider == 'plex'
+    listing = '/library/sections/1/all' if plex else '/Users/user1/Items'
+    detail = '/library/metadata/' if plex else listing + '/'
+    request = scene.wire.request
+    source = _films_root(scene)
+
+    def respond(path, **kwargs):
+        if path == listing:
+            scene.wire.operation.consume_request()
+            offset = kwargs['query']['X-Plex-Container-Start' if plex else 'StartIndex']
+            total = last_total if offset else first_total
+            keys = list(range(offset + 1, min(total, offset + 20) + 1))
+            if offset and repeat:
+                keys[-1] = 1
+            if plex:
+                rows = [dict(ratingKey=str(i), title=f'Film {i}') for i in keys]
+                return dict(MediaContainer=dict(librarySectionID=1, offset=offset, totalSize=total, Metadata=rows))
+            return dict(Items=[dict(Id=str(i), Name=f'Film {i}', IsFolder=False) for i in keys], TotalRecordCount=total)
+        if path.startswith(detail):
+            scene.wire.operation.consume_request()
+            key = path.rsplit('/', 1)[-1]
+            if plex:
+                row = dict(ratingKey=key, type='movie', title='Film ' + key, Media=scene.wire.media,
+                           Guid=[dict(id='tmdb://' + key)])
+                return dict(MediaContainer=dict(librarySectionID=1, Metadata=[row]))
+            return dict(Id=key, Type='Movie', Name='Film ' + key, MediaSources=scene.wire.media, ProviderIds=dict(Tmdb=key))
+        return request(path, **kwargs)
+
+    scene.wire.request = respond
+    for first_total, last_total, repeat in [(22, 22, False), (22, 21, False), (22, 22, True), (21, 21, False)]:
+        job, obs = _run_once(scene.service, scene.expected, source)
+        if first_total != last_total or repeat:
+            assert (job['state'], job['result_summary'], obs['coverage']) == ('interrupted', 'PAN_PAGE_EXPIRED', 'partial')
+        else:
+            assert (job['state'], obs['coverage']) == ('completed', 'complete')
+        assert (obs['present_count'], obs['absent_count']) == (first_total, 22 - first_total)
+        cards = scene.service.dispatch('catalog_wall', dict(query=dict(text='Film 22')))['items']
+        assert [card['metadata_key'] for card in cards] == (['tmdb:movie:22'] if first_total == 22 else [])
+
+
+def test_server_movies_are_leaves_but_library_sections_count_as_directories(scene, monkeypatch):
+    source = _films_root(scene)
+    monkeypatch.setattr(cs_mod, 'MAX_DIRECTORIES', 2)
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert (job['state'], obs['present_count']) == ('completed', 1)
+    monkeypatch.setattr(cs_mod, 'MAX_DIRECTORIES', 1)
+    job, obs = _run_once(scene.service, scene.expected, source)
+    assert (job['result_summary'], obs['present_count']) == ('SCAN_DIRECTORY_LIMIT', 1)
+
+
+def _add_versions(scene, count):
+    for i in range(200, 200 + count):
+        if scene.provider == 'plex':
+            part = dict(id=str(i), key=f'/library/parts/{i}/456/file.mkv', size=8, file=f'/movies/{i}.mkv')
+            scene.wire.media.append(dict(id=str(i), Part=[part]))
+        else:
+            scene.wire.media.append(dict(Id=str(i), Protocol='File', Path=f'/movies/{i}.mkv', Size=8))
+
+
+def test_added_movie_can_publish_all_versions_across_two_detail_pages(scene):
+    scan(scene)
+    _add_versions(scene, 20)
+    item = (scene.item_id,)
+    assert scene.service.observe_server(scene.expected['source_id'], scene.expected['generation'], item, item)
+    scene.service.worker.join(5)
+    assert not scene.service.worker.is_alive()
+    card, = scene.service.dispatch('catalog_wall', {})['items']
+    assert card['variant_count'] == 21
+    assert not scene.pans.play_tickets
+
+
+def test_server_leaf_version_pages_must_describe_the_same_movie_files(scene):
+    source = _films_root(scene)
+    _add_versions(scene, 21)
+    request = scene.wire.request
+    detail = '/library/metadata/9' if scene.provider == 'plex' else '/Users/user1/Items/item1'
+
+    def respond(path, **kwargs):
+        nonlocal reads
+        value = request(path, **kwargs)
+        if path == detail:
+            reads += 1
+            media = (value['MediaContainer']['Metadata'][0]['Media'] if scene.provider == 'plex'
+                     else value['MediaSources'])
+            if reads == 2 and fault == 'reorder':
+                media[0], media[-1] = media[-1], media[0]
+            if reads == 2 and fault == 'shrink':
+                media.pop()
+        return value
+
+    scene.wire.request = respond
+    for fault in (None, 'shrink', 'reorder'):
+        reads = 0
+        job, obs = _run_once(scene.service, scene.expected, source)
+        assert reads == 2
+        assert (obs['present_count'], obs['absent_count']) == (22, 0)
+        if fault:
+            assert (job['state'], job['result_summary']) == ('interrupted', 'PAN_PAGE_EXPIRED')
+        else:
+            assert job['state'] == 'completed'
+
+
+def test_interleaved_version_pages_release_each_finished_movie():
+    from types import SimpleNamespace
+    from bobbi_platform.pan_tokens import local_listing
+    session = SimpleNamespace(operation=SimpleNamespace(kind='scan'))
+    for page in (1, 2):
+        for i in range(20):
+            rows = [dict(file_id=f'file-{i}-{j}') for j in range(21)]
+            result = local_listing(session, f'item:{i}', rows, page, 20)
+            assert result['has_more'] == (page == 1)
+            assert len(session.operation._version_pages) == (i + 1 if page == 1 else 19 - i)
 
 
 @pytest.mark.parametrize('count', [1022, 1023])

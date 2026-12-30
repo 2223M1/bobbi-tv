@@ -70,7 +70,6 @@ class NativePort:
         return not self.pans.accounts.is_current(expected)
 
     def page(self, operation, expected, parent, page, cursor, *, frontier_check=None):
-        operation.frontier_managed = True
         operation._last_scan_page_meta = None
         operation.frontier_verifier = frontier_check
         inferred_115_total = None
@@ -83,12 +82,7 @@ class NativePort:
                 if parent in dirs_115 and isinstance(dirs_115[parent], tuple) and dirs_115[parent]:
                     inferred_115_total = dirs_115[parent][0]
                 dirs_115.clear()
-            for attr in ('_server_pages', '_single_dir_window'):
-                transient = getattr(operation, attr, None)
-                if isinstance(transient, dict):
-                    transient.clear()
-                elif transient is not None:
-                    setattr(operation, attr, None)
+            operation._single_dir_window = None
         rows = result['items']
         if type(rows) is not list or len(rows) > 20:
             raise ValueError('SCAN_INVALID_PAGE')

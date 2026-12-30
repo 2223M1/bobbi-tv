@@ -43,12 +43,7 @@ def _clear_scan_transient(operation):
     dirs_115 = getattr(operation, '_115_directories', None)
     if isinstance(dirs_115, dict):
         dirs_115.clear()
-    for attr in ('_server_pages', '_single_dir_window'):
-        transient = getattr(operation, attr, None)
-        if isinstance(transient, dict):
-            transient.clear()
-        elif transient is not None:
-            setattr(operation, attr, None)
+    operation._single_dir_window = None
 
 
 def history_summary(service, expected, offset=0, limit=5, history=None, catalog=None):
@@ -202,7 +197,6 @@ def prepare_file_play(service, ref, expected, request_id, publish=None, *,
                                 max_items=step_max_pages * SCAN_PAGE_SIZE,
                                 max_requests=REQUEST_BUDGET, seconds=STEP_SECONDS, kind='scan') as operation:
         operation.owner_request_id = request_id
-        operation.frontier_managed = True
 
         def _verify_page(_v_parent, raw_items, *, page, size, total=None, has_more=False, from_adapter=False):
             ids = {row.get('file_id') for row in raw_items}

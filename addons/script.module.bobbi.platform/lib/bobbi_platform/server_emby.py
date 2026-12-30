@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlencode, urlsplit
 from bobbi_core.server_ref import identifier, file_id, parts
 from bobbi_core.server_description import observed
 from .pan_accounts import PanError
-from .pan_tokens import number, text, page_number
+from .pan_tokens import local_listing, number, text, page_number, scan_page_proof
 from .server_http import ReplyTooLarge, Session, address, at_origin, token
 from .server_online import ServerEvent
 
@@ -377,13 +377,14 @@ class Client:
         offset = (page - 1) * size
         excluded = {}
         operation = getattr(self.session, 'operation', None)
-        is_scan = operation is not None and operation.kind == 'scan'
-        if parent.startswith('item:'):
+        is_scan = getattr(operation, 'kind', None) == 'scan'
+        is_item = parent.startswith('item:')
+        if is_item:
             entry = _id(parent[5:])
             item = self._item(entry)
             rows, excluded = self._versions(entry, item)
             total = len(rows)
-            items = rows[offset:offset + size]
+            result = local_listing(self.session, parent, rows, page, size, invalid='PAN_REPLY_INVALID')
         else:
             rows, total = self.page_rows(parent, page, size)
             items = [
@@ -396,28 +397,14 @@ class Client:
                 )
                 for row in rows
             ]
-        if offset > total or len({row['file_id'] for row in items}) != len(items):
-            raise PanError('PAN_REPLY_INVALID')
-        if is_scan:
-            verifier = getattr(operation, 'frontier_verifier', None)
-            if callable(verifier):
-                verifier(parent, items, page=page, size=size, total=total, has_more=offset + len(items) < total, from_adapter=True)
-            elif not getattr(operation, 'frontier_managed', False):
-                progress = getattr(operation, '_server_pages', {})
-                previous, ids = progress.get(parent), {row['file_id'] for row in items}
-                if previous and (previous[0] != total or previous[1] != offset or ids & previous[2]):
-                    raise PanError('PAN_PAGE_EXPIRED')
-                if offset + len(items) < total:
-                    progress[parent] = (total, offset + len(items), ids | (previous[2] if previous else set()))
-                else:
-                    progress.pop(parent, None)
-                operation._server_pages = progress
-        result = dict(items=items, has_more=offset + len(items) < total)
+            has_more = offset + len(items) < total
+            scan_page_proof(self.session, parent, items, page=page, size=size, total=total, has_more=has_more)
+            result = dict(items=items, has_more=has_more)
         if is_scan:
             result['declared_total'] = total
         if excluded:
             result['excluded_versions'] = excluded
-        if parent.startswith('item:') and operation is not None and operation.kind == 'scan':
+        if is_item and is_scan:
             ids = item.get('ProviderIds')
             ids = {key.lower(): value for key, value in ids.items() if key in ('Tmdb', 'Imdb', 'Tvdb')} if type(ids) is dict else {}
             from bobbi_core.resume_identity import server_work
@@ -427,7 +414,7 @@ class Client:
                 title=item.get('Name'), overview=item.get('Overview'), year=item.get('ProductionYear'),
                 series_title=item.get('SeriesName'), season=item.get('ParentIndexNumber'),
                 episode=item.get('IndexNumber'), ids=ids, series_tmdb=series[1] if series else None)
-            result['catalog_descriptions'] = {row['file_id']: description for row in items}
+            result['catalog_descriptions'] = {row['file_id']: description for row in result['items']}
             requested = getattr(operation, 'server_roots', ())
             if requested:
                 result['catalog_parents'] = self._verified_roots(item, requested)

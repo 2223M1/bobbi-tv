@@ -7,7 +7,7 @@ from bobbi_core.server_ref import file_id, parts
 from bobbi_core.server_description import observed
 from . import plex_metadata as metadata
 from .pan_accounts import PanError
-from .pan_tokens import number, text, page_number
+from .pan_tokens import local_listing, number, text, page_number, scan_page_proof
 from .plex_metadata import ident as _id, rows as _rows
 from .server_http import PLEX_ACCOUNT, Session, address
 from .server_online import ServerEvent
@@ -30,13 +30,6 @@ def _container(value):
     if type(value) is not dict or type(value.get('MediaContainer')) is not dict:
         raise PanError('PAN_REPLY_INVALID')
     return value['MediaContainer']
-
-
-def _local_page(rows, page, size):
-    offset = (page - 1) * size
-    if offset > len(rows) or len({row['file_id'] for row in rows}) != len(rows):
-        raise PanError('PAN_PAGE_EXPIRED')
-    return dict(items=rows[offset:offset + size], has_more=offset + size < len(rows))
 
 
 def notification(message, user_id):
@@ -374,18 +367,20 @@ class Client:
     def list_files(self, parent='root', page=1, size=10):
         page_number(page, size)
         self._identity()
+        operation = getattr(self.session, 'operation', None)
+        is_scan = getattr(operation, 'kind', None) == 'scan'
         if parent == 'root':
             rows = _rows(_container(self.session.request('/library/sections')), 'Directory')
-            return _local_page([dict(file_id='section:' + _id(row.get('key')) + ':' + row['type'],
+            sections = [dict(file_id='section:' + _id(row.get('key')) + ':' + row['type'],
                 name=text(row.get('title')), directory=True, size=0)
-                for row in rows if row.get('type') in ('movie', 'show')], page, size)
+                for row in rows if row.get('type') in ('movie', 'show')]
+            return local_listing(self.session, parent, sections, page, size)
         if re.fullmatch(r'item:[A-Za-z0-9_-]{1,128}', parent):
-            operation = getattr(self.session, 'operation', None)
-            descriptions = {} if operation is not None and operation.kind == 'scan' else None
+            descriptions = {} if is_scan else None
             requested = getattr(operation, 'server_roots', ()) if descriptions is not None else ()
             parents = set() if requested else None
             files = self._files(parent[5:], descriptions, parents=parents)
-            result = _local_page([row for row, _ in files], page, size)
+            result = local_listing(self.session, parent, [row for row, _ in files], page, size)
             if requested:
                 result['catalog_parents'] = tuple(sorted(parents.intersection(requested)))
             if descriptions is not None:
@@ -419,23 +414,11 @@ class Client:
         if (str(value.get('librarySectionID')) != section or number(value.get('offset', 0)) != offset
                 or offset > total or len(rows) != min(size, total - offset)):
             raise PanError('PAN_REPLY_INVALID')
+        leaf = {'leaf_container': True} if is_scan and child_prefix == 'item:' else {}
         items = [dict(file_id=child_prefix + _id(row.get('ratingKey')), name=text(row.get('title')),
-                      directory=True, size=0) for row in rows]
-        if len({row['file_id'] for row in items}) != len(items):
-            raise PanError('PAN_REPLY_INVALID')
+                      directory=True, size=0, **leaf) for row in rows]
         has_more = offset + len(rows) < total
-        operation = getattr(self.session, 'operation', None)
-        if operation is not None and operation.kind == 'scan':
-            progress = getattr(operation, '_server_pages', {})
-            previous = progress.get(parent)
-            ids = {row['file_id'] for row in items}
-            if previous and (previous[0] != total or previous[1] != offset or ids & previous[2]):
-                raise PanError('PAN_PAGE_EXPIRED')
-            if has_more:
-                progress[parent] = (total, offset + len(rows), ids | (previous[2] if previous else set()))
-            else:
-                progress.pop(parent, None)
-            operation._server_pages = progress
+        scan_page_proof(self.session, parent, items, page=page, size=size, total=total, has_more=has_more)
         return dict(items=items, has_more=has_more)
 
     def resolve_original(self, selected):
