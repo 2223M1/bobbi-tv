@@ -67,21 +67,33 @@ def magnet_media(owner, choice, clock=monotonic):
         return None
     start = clock()
     deadline = start + MANUAL_WINDOW
-    status = False
+    status = renewed = retry = False
     failed_reads = 0
     task = {}
     with owner.show_progress(cloud=True):
         while clock() < deadline:
             owner.progress('offline', task or {'state': 'lookup'})
             try:
-                reply = session.magnet(intent, status=status)
+                if retry:
+                    retry = False  # An uncertain acknowledgement permits status reads only.
+                    reply = session.call('magnet_retry', intent)
+                else:
+                    reply = session.magnet(intent, status=status)
                 failed_reads = 0
                 if owner.active() != ticket:
                     raise BackendError('TORRENT_SUPERSEDED', 'superseded')
                 if (reply.get('request_id') != owner.request_id
                         or reply.get('source_info_hash') != data['info_hash']):
                     break
-                if reply.get('state') == 'retired' or reply.get('state') == 'missing' and not intent['release_bytes']:
+                if reply.get('state') == 'login_required':
+                    if renewed or not owner.renew_115:
+                        break
+                    owner.renew_login(ticket, clock, deadline)
+                    status = renewed = retry = True
+                    start, task = clock(), {}
+                    continue
+                if not renewed and (reply.get('state') == 'retired'
+                        or reply.get('state') == 'missing' and not intent['release_bytes']):
                     return None  # A verified BT table must authorize any new transfer.
                 if reply.get('state') == 'ready':
                     if (type(reply['bytes']) is not int or reply['bytes'] <= 0

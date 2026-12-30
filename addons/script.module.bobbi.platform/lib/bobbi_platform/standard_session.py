@@ -485,9 +485,9 @@ class StandardSession:
         """Pin one explicit pre-play choice. A retry cannot change its file or media."""
         from bobbi_core.source_intent import checked_body
         intent = body.get('intent')
-        if body.get('method') in ('manual_magnet', 'magnet_status'):
+        if body.get('method') in ('manual_magnet', 'magnet_status', 'magnet_retry'):
             from bobbi_core.manual_magnet import authorize
-            return authorize(row, intent, status=body['method'] == 'magnet_status')
+            return authorize(row, intent, status=body['method'] != 'manual_magnet')
         if (row.state != 'selected' or body.get('method') != 'prepare_selected'
                 or not isinstance(intent, dict) or intent.get('purpose') != 'manual'
                 or intent.get('request_id') != row.request_id):

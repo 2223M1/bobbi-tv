@@ -63,8 +63,8 @@ class _LoginAdapter:
 _refresh_account_view = refresh_account_view
 
 
-def renew_offline_login(dialog, monitor, send, expected):
-    """One attended renewal for the same 115 user, without leaving the task list."""
+def renew_offline_login(dialog, monitor, send, expected, *, selected=None, cancelled=lambda: False):
+    """One attended renewal for this 115 account and the interrupted read."""
     from .account_manager import account_id
     from .i18n import action_labels
     from .pan_115_accounts import legacy_scope, projected
@@ -75,22 +75,24 @@ def renew_offline_login(dialog, monitor, send, expected):
 
     class Visit:
         def abortRequested(self):
-            return monitor.abortRequested() or not binding.is_current()
+            return monitor.abortRequested() or not binding.is_current() or cancelled()
 
         def waitForAbort(self, delay):
-            return monitor.waitForAbort(delay) or not binding.is_current()
+            return monitor.waitForAbort(delay) or not binding.is_current() or cancelled()
 
     visit = Visit()
 
     def current():
         return (not visit.abortRequested() and projected(send('account_status', {})) == expected
-                and not visit.abortRequested())
+                and (selected is None or selected()) and not visit.abortRequested())
 
     if not current():
         return False
-    if dialog.yesno(tr(None, '115 登录已失效', '115 Sign-In Expired'),
-                    tr(None, '用原账号扫码登录并重新读取离线任务？',
-                       'Scan with the same account and reload offline tasks?'),
+    message = (tr(None, '用原账号扫码登录，再查一次所选片源的 115 任务？',
+                  'Scan with the same account to check this source on 115 again?')
+               if selected else tr(None, '用原账号扫码登录并重新读取离线任务？',
+                                   'Scan with the same account and reload offline tasks?'))
+    if dialog.yesno(tr(None, '115 登录已失效', '115 Sign-In Expired'), message,
                     *action_labels('扫码登录', 'Sign In')) is not True:
         return False
     client = choose_client(dialog, binding.root())

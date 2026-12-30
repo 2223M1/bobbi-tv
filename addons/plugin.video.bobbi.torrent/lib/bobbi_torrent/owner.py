@@ -26,6 +26,7 @@ class Owner:
         self._show_dialog = False
         self.force_picker = False
         self.offline_data = None
+        self.renew_115 = None
         self.torrent_policy = None
         self.ready_probe = None
         self.prepared_session = prepared_session
@@ -238,6 +239,29 @@ class Owner:
         answer = dialog.yesno(title, message, **options)
         self.active()  # A newer selection/stop while the dialog was up wins.
         return answer
+
+    def renew_login(self, ticket, clock, deadline):
+        """Release the progress modal and keep the same selection through the QR."""
+        self.check_cancelled()
+        self._close_progress()
+
+        def current():
+            return clock() < deadline and self.active() == ticket
+
+        def cancelled():
+            return clock() >= deadline or self.cancelled()
+
+        try:
+            success = self.renew_115(current, cancelled)
+        except BackendError:
+            raise
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError, KeyError, AttributeError):
+            self.active()
+            raise BackendError('TORRENT_OFFLINE_LOGIN_FAILED', 'offline_login') from None
+        if not current():
+            raise BackendError('TORRENT_OFFLINE_TIMEOUT', 'offline_timeout')
+        if success is not True:
+            raise BackendError('TORRENT_CANCELLED', 'cancelled')
 
     def choose_file(self, files):
         import xbmcgui

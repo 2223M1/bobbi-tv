@@ -663,10 +663,11 @@ class Session:
             self._idle_backoff = 1.0
             self.next_work = 0
             self.next_publish = 0
-        if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'resolve', 'catalog_resolve') and not self.readiness.ready:
+        if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'magnet_retry',
+                      'resolve', 'catalog_resolve') and not self.readiness.ready:
             return dict(state='unavailable', reason='cloud_dependency_not_ready', dependency=self.readiness.snapshot())
-        if method in ('manual_magnet', 'magnet_status'):
-            return self.magnet.request(body, status=method == 'magnet_status')
+        if method in ('manual_magnet', 'magnet_status', 'magnet_retry'):
+            return self.magnet.request(body, status=method != 'manual_magnet', retry=method == 'magnet_retry')
         if method in ('prepare_selected', 'prepare', 'advance'):
             if method == 'prepare_selected' and (not isinstance(body, dict) or body.get('purpose') != 'manual'):
                 raise ValueError('PREPARATION_MANUAL_REQUIRED')

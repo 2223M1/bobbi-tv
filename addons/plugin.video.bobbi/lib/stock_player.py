@@ -35,7 +35,8 @@ def _restore_bt_position(history, data):
             data[key] = history[key]
 
 
-def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False, offline_115=False):
+def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file=False, offline_115=False,
+                         renew_115=None):
     """Consume the adapter URL once. Kodi only receives a resolved playable file."""
     from bobbi_torrent.entry import resolve_for_stock, failure_log
     from bobbi_torrent.backend import BackendError
@@ -46,6 +47,8 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
 
     try:
         options = {'offline_115': True} if offline_115 else {}
+        if offline_115 and renew_115:
+            options['renew_115'] = renew_115
         media = resolve_for_stock(data, call, cancelled, prepared_session, choose_file=choose_file, **options)
     except BackendError as error:
         if error.category in ('cancelled', 'aborted', 'superseded'):
@@ -54,6 +57,8 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
         xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
         episode = data.get('mode') in ('tv', 'anime', 'episode')
         reason = {
+            'offline_login': (None, '未能确认原 115 账号的登录状态，请返回选源。',
+                              'Could not verify the original 115 account. Return to sources.'),
             'offline_timeout': (None, '等待 115 离线播放超时，已提交的任务会保留。请返回选源。',
                                 'Timed out waiting for 115. Submitted tasks are kept. Return to sources.'),
             'offline_unavailable': (None, '115 暂时无法准备所选文件，已提交的任务会保留。请返回选源。',

@@ -152,16 +152,27 @@ class ManualMagnet:
         return (self.intent is body and self.clock() < self.lookup_end and self.clock() < self.expires
                 and self.current(body))
 
-    def request(self, body, *, status):
+    def request(self, body, *, status, retry=False):
         checked(body)
         now = self.clock()
-        if body != self.intent:
+        if retry:
+            # Only the interrupted read can resume. Never recreate an expired
+            # selection or restore a write permission consumed by the first IO.
+            if (body != self.intent or now >= self.expires or self.renewed
+                    or self.reply.get('state') != 'login_required'):
+                return dict(state='unavailable')
+            self.renewed = True
+            self.submittable = False
+            self.due = now
+            self.reply = dict(state='pending')
+        elif body != self.intent:
             if status or self.intent and body['request_id'] == self.intent['request_id']:
                 return dict(state='unavailable')
             with self._lock:
                 self._grant = None
                 self._pack = self._next = None
             self.intent = deepcopy(body)
+            self.renewed = False
             self.observation = None
             self.reply = dict(state='pending')
             self.due, self.expires = now, now + MANUAL_WINDOW

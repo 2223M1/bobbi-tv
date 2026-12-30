@@ -655,8 +655,21 @@ def manual_modal(window, base_modal):
                         source_data['_offline_choice'] = options['offline_choice']
                     def bt_call(action, body, *, timeout=None):
                         return _control(window, action, body, timeout=timeout)
+                    def renew_115(current, cancelled):
+                        from bobbi_platform.account_dialog import profile_dialog
+                        from bobbi_platform.cloud_ui import renew_offline_login
+                        from bobbi_platform.pan_115_accounts import projected
+                        transport = _transport(window)
+                        if not transport or not transport[0] or not callable(transport[2]):
+                            return False
+                        def selected():
+                            return (current() and window.prepared_session is prepared
+                                    and _offline_candidate(window, source) == options['offline_choice'])
+                        return renew_offline_login(profile_dialog(xbmcgui.Dialog(), transport[0]),
+                            monitor, transport[2], projected(prepared.account), selected=selected, cancelled=cancelled)
                     data = resolve_bt_selection(source_data, bt_call, lambda: not still_selected(), prepared,
-                                                choose_file=options.get('pack_select', False), offline_115=offline)
+                                                choose_file=options.get('pack_select', False), offline_115=offline,
+                                                renew_115=renew_115 if offline else None)
                     identity = selected_identity(data.get('url') or data['prepared_resource_id'])
                 elif offline:
                     raise UnsupportedPlayback('无法确认这条磁力，请返回选源。')
