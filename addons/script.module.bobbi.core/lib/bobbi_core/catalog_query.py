@@ -596,9 +596,14 @@ class CatalogQuery:
         if query['source_id']:
             conditions.append('EXISTS(SELECT 1 FROM memberships f WHERE f.file=p.id AND f.source=' + bind(query['source_id']) + ')')
         if query['text']:
-            # Both strings are already NFKC/casefold. Filter literal text
-            # before expensive membership checks, including '%' and '_'.
-            conditions.insert(0, 'instr(p.search_text,' + bind(query['text']) + ')>0')
+            # A title typed with spaces can occur in a dotted release name.
+            # Keep punctuation typed by the viewer literal, including % and _.
+            text = query['text']
+            terms = [text]
+            if ' ' in text:
+                terms.extend(text.replace(' ', mark) for mark in ('.', '_', '-'))
+            matches = ['instr(p.search_text,' + bind(term) + ')>0' for term in terms]
+            conditions.insert(0, '(' + ' OR '.join(matches) + ')')
         parent = query['parent_entity_id']
         if parent:
             parent_arg = bind(parent)

@@ -60,6 +60,24 @@ def test_unknown_and_multiepisode_files_never_default_to_first_season(index):
     assert all(row['review_state'] == 'ambiguous' for row in rows)
 
 
+def test_space_separated_title_finds_cloud_release_separators_without_wildcards(index):
+    names = ('Movie.Title.S01E02.mkv', 'Movie_Title.1080p.mkv', 'Movie-Title.mkv',
+             'Movie Title.mp4', 'Movie.Other.Title.mkv', 'MovieXTitle.mkv')
+    files = [ref(i, name=name) for i, name in enumerate(names, 1)]
+    insert(index, files)
+    def matching(text):
+        page = index.query(scope(), query=dict(view='files', text=text), limit=2)
+        rows = list(page['items'])
+        while page['next_cursor']:
+            page = index.query(scope(), query=dict(view='files', text=text), cursor=page['next_cursor'], limit=2)
+            rows.extend(page['items'])
+        return [r['entity_id'] for r in rows]
+    found = matching('MOVIE Title')
+    assert sorted(found) == sorted(f['id'] for f in files[:4])
+    assert matching('Movie_Title') == [files[1]['id']]
+    assert not matching('Movie%Title')
+
+
 def test_10k_scalar_search_pagination_has_zero_reference_decodes(index, monkeypatch):
     task = index.start('a' * 32, scope())
     index.begin(task)
