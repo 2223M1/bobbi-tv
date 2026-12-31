@@ -529,7 +529,7 @@
       "lib/bobbi_core/deployment.py": "c06de2224651d1f9f5cf717a0bfbc035c18763367fe0388df3768b58d9d215ed",
       "lib/bobbi_core/direct_cloud.py": "4eb1a5db62709f705a263e86858f4983fc4c3b5c17e640ae3643cbdc8eddfbce",
       "lib/bobbi_core/direct_cloud_client.py": "83a04925f32947053569d2967f7014b833ea756debc0954460b648ea2fbe09de",
-      "lib/bobbi_core/direct_cloud_io.py": "594c86e6b33e1afb3f6f1da7c5757cbfff55b69147d520490f442d312fcbd9b6",
+      "lib/bobbi_core/direct_cloud_io.py": "9cfea2dd83178cde903b927ac9066a423a83a18abffdeb9c3ba037d22592b874",
       "lib/bobbi_core/directory_episode.py": "2191de67756ec9353b0d6c71f6e1f7fd2049d13fc2d1af1afc67b7dd0c996797",
       "lib/bobbi_core/disc_media.py": "b5f72171da9f469168f9bc2f8b5ee8f2383e38c5d07d3d90a09781f11bb6172b",
       "lib/bobbi_core/discovery_playback.py": "d923baa272be9c1f168049aa2688e5e8b1cb104ef919af26851c845f52101bdf",
