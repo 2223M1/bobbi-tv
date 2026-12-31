@@ -92,7 +92,7 @@ def test_pin_and_density_persist_immediately_then_allow_replacement_and_removal(
     settings = {}
     first = prefs.HOME_RAIL_KEYS.index('pinned_1')
     count = len(prefs.HOME_RAIL_KEYS)
-    pin = home_pins.Pin('wall', '', '影视海报库 · 最近添加')
+    pin = home_pins.Pin('wall', '', '资料库 · 最近添加')
     assert editor(settings, [first, count, -1], pin)
     assert settings == {'BobbiPinned1': True, 'BobbiPinned1Kind': 'wall', 'BobbiPinned1Title': pin.title,
                         'BobbiCompactHome': True}

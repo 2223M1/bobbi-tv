@@ -253,8 +253,8 @@ def label(summary, *, english=False):
     value = checked({key: summary[key] for key in FIELDS})
     labels = {
         'unavailable': ('', ''),
-        'preparing': ('正在准备下一集', 'Preparing next episode'),
-        'ready': ('同版下一集已就绪', 'Next episode ready'),
+        'preparing': ('正在加载下一集', 'Loading next episode'),
+        'ready': ('下一集已就绪', 'Next episode ready'),
         'needs_selection': ('下一集需要选择版本', 'Choose a version'),
         'complete': ('已到最后一集', 'Last episode'),
         'error': ('下一集暂时无法播放', 'Next episode unavailable'),
@@ -271,7 +271,7 @@ def label(summary, *, english=False):
     if summary.get('choice') == 'ask':
         text = ('还在看吗？', 'Still watching?')[english]
     if summary.get('choice') == 'confirmed':
-        text = ('已确认继续连播', 'Autoplay confirmed')[english]
+        text = ('继续连播', 'Autoplay on')[english]
     if text and value['next_media_ref']:
         if part := re.search(r':p([1-9][0-9]{0,2})$', value['next_media_ref']):
             return ('Up next · Part ' if english else '即将播放 · 第 ') + part[1] + ('' if english else ' 卷')

@@ -11,9 +11,9 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 msgctxt "#32000"
-msgid "MDsub Library"
-msgstr "漫迪片库"
+msgid "MDsub"
+msgstr "漫迪 MDsub"
 
 msgctxt "#32001"
-msgid "Show MDsub public sources in Cinema source selection"
-msgstr "在影院选源中显示漫迪片库来源"
+msgid "Show MDsub anime in the source list"
+msgstr "在选源列表显示漫迪动画"

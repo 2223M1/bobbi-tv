@@ -192,9 +192,9 @@ def offer_lives_export(dialog, raw_bytes: bytes, diag: dict, export_dir, *, oper
         return None
     if not dialog.yesno(
         'Export Live Playlist?' if en else '导出直播订阅列表？',
-        (f'Detected {lives_cnt} live subscription entries (entry count, not channel count). Probe format and export a standalone M3U8 file without modifying PVR settings?'
+        (f'Found {lives_cnt} live subscriptions. Export as M3U8?'
          if en else
-         f'检测到 {lives_cnt} 个直播入口（仅代表入口数，非频道数）。是否探测格式并导出独立 M3U8 文件（不自动修改 PVR 设置）？'),
+         f'发现 {lives_cnt} 个直播订阅，导出为 M3U8？'),
     ):
         return None
     idx = lives_subs[0].get('index', 0)
@@ -221,9 +221,9 @@ def offer_lives_export(dialog, raw_bytes: bytes, diag: dict, export_dir, *, oper
     if exported:
         dialog.ok(
             'Live Playlist Exported' if en else '直播列表已导出',
-            (f"Probed {exported['channel_count']} channel entries and saved to:\n{exported['path']}"
+            (f"Exported {exported['channel_count']} channels\n{exported['path']}"
              if en else
-             f"已探测到 {exported['channel_count']} 个频道条目，已保存至：\n{exported['path']}"),
+             f"已导出 {exported['channel_count']} 个频道\n{exported['path']}"),
         )
     return exported
 
@@ -272,9 +272,9 @@ def _read_subscription(dialog, url):
 def _import_error(dialog, diag):
     message = localized_message(diag.get('error_code')) or localized_message('T4_CONFIG')
     if diag.get('error_code') == 'INVALID_DOCUMENT':
-        message = tr(None, '未读到 TVBox 配置。请复制单条订阅的完整网址，或选择配置文件。',
-                     'No TVBox configuration found. Copy one full subscription URL or choose a config file.')
-    dialog.ok(tr(None, '未导入 TVBox 站点', 'No TVBox Sites Imported'), message)
+        message = tr(None, '请输入完整订阅网址或选择配置文件。',
+                     'Enter a full subscription link or select a file.')
+    dialog.ok(tr(None, '未导入订阅', 'Subscription not imported'), message)
 
 
 def saved_services(store):
@@ -306,8 +306,8 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
 
     def wrong_service():
         dialog.ok(tr(None, '需要 T3 服务地址', 'T3 service URL needed'),
-                  tr(None, '这是 TVBox 订阅网址。请填写已运行并配置了这些站点的 T3 服务地址。',
-                     'This is a subscription URL. Enter the URL of a running T3 service with these sites.'))
+                  tr(None, '请输入运行这些站点的 T3 服务地址。',
+                     'Enter the T3 service address for these sites.'))
 
     def add_address(kind, prompt, *, suggestion='', saved=''):
         nonlocal location, diag
@@ -331,8 +331,8 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
             if kind == 'bridge_url' and (addresses or {}).get(kind):
                 u = urlsplit(address)
                 body = u.scheme + '://' + u.netloc + '\n' + tr(
-                    None, '现在只读取站点列表。\n搜索时会发送站点标识和搜索词。',
-                    'Read the site list now.\nSearches send site IDs and search terms.')
+                    None, '搜索时会将搜索词发送到此服务。',
+                    'Search terms will be sent to this service.')
                 if not dialog.yesno(tr(None, '读取手机指定的 T3 服务？', 'Read the T3 service from your phone?'), body):
                     return
             if kind == 'base':
@@ -346,8 +346,8 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                     if getattr(exc, 'code', None) == 'T4_BRIDGE_SUBSCRIPTION':
                         return wrong_service()
                     dialog.ok(tr(None, '无法读取 T3 服务', 'Cannot read the T3 service'),
-                              tr(None, '请检查服务地址和连接。仍可导入其他站点。',
-                                 'Check the service address and connection. You can still import other sites.'))
+                              tr(None, '请检查服务地址和网络连接。',
+                                 'Check the service address and connection.'))
                     return
                 if registered is None:
                     return
@@ -357,7 +357,7 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                 raise LibraryError(checked.get('error_code'))
             if kind == 'bridge_url' and not any(s['protocol'] in ('t3bridge', 'spider') for s in checked['importable_sites']):
                 dialog.ok(tr(None, '没有匹配的站点', 'No matching sites'),
-                          tr(None, '请确认 T3 服务已安装同一份订阅。', 'Check that the T3 service has the same subscription.'))
+                          tr(None, '请在 T3 添加相同订阅。', 'Add the same subscription to T3.'))
                 return
             if kind == 'alist_url' and not any(s['protocol'] == 'alist' for s in checked['importable_sites']):
                 raise LibraryError('T4_URL')
@@ -369,8 +369,8 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
         options.update(updated)
 
     if not location and diag.get('missing_base_count'):
-        add_address('base', tr(None, '%d 个站点使用相对地址。输入原配置的完整网址，留空跳过',
-                               '%d relative sites · Enter the original config URL or leave blank') % diag['missing_base_count'])
+        add_address('base', tr(None, '%d 个站点需要原配置网址（可留空）',
+                               'Original link for %d sites (optional)') % diag['missing_base_count'])
     if diag.get('collection_count'):
         options = [(_clean_label(name) + ' · ' + urlsplit(url).netloc, url)
                    for name, url in t4.collection(raw_bytes, location)]
@@ -388,10 +388,10 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                               services=services)
     if diag.get('alist_needs_server'):
         hint = '' if (addresses or {}).get('alist_url') else t4.preview(raw_bytes, location).alist_https_hint
-        prompt = (tr(None, 'AList / OpenList · %d 个目录。仅在信任且支持 HTTPS 时确认，可改内网 IP 或留空跳过',
-                     'AList / OpenList · %d folders. Confirm only if trusted and HTTPS works, edit or clear to skip.')
-                  if hint else tr(None, '为 %d 个无法直连的目录填写 AList / OpenList 地址（内网 IP 或 HTTPS，留空跳过）',
-                                  'AList / OpenList URL for %d unreachable folders (LAN IP or HTTPS, optional)'))
+        prompt = (tr(None, '%d 个目录的 AList 或 OpenList 地址（可留空）',
+                     'AList or OpenList address for %d folders (optional)')
+                  if hint else tr(None, '%d 个目录的 AList 或 OpenList 地址（可留空）',
+                                  'AList or OpenList address for %d folders (optional)'))
         add_address('alist_url', prompt % diag['alist_needs_server'], suggestion=hint)
     if diag.get('pending_spiders'):
         from .local_spider import installed_sites
@@ -418,12 +418,12 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
             return None
         if action == 'skip' and not ready:
             dialog.ok(tr(None, '订阅已读取', 'Subscription read'),
-                      tr(None, '没有可用的直连站点。Bobbi 不执行订阅中的 Android 插件或脚本。请连接支持这些站点的 T3 服务，或换用含直连站点的配置。',
-                         'No direct sites are available. Bobbi does not run Android plugins or scripts from subscriptions. Connect a matching T3 service or choose a configuration with direct sites.'))
+                      tr(None, '请连接 T3 服务，或换用支持直连的订阅。',
+                         'Connect to T3 or choose a subscription with direct links.'))
             return None
         if action != 'skip':
-            add_address('bridge_url', tr(None, 'T3 服务地址（支持 /api/sites，请勿填订阅网址）',
-                                         'T3 service URL (supports /api/sites)'),
+            add_address('bridge_url', tr(None, 'T3 服务地址',
+                                         'T3 service address'),
                         saved='' if action == 'connect' else action)
         if not diag.get('can_save'):
             return None
@@ -471,9 +471,9 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         tr(32094, '小雅 / TVBox（T3 / T4）', 'Xiaoya / TVBox (T3 / T4)'),
         [
             ('Enter Subscription URL (supports Yatse paste)' if en else '输入订阅网址（支持 Yatse 粘贴）', 'url'),
-            ('Select Local / USB / Shared JSON File' if en else '选择本机 / U盘 / 共享 JSON 文件', 'file'),
+            ('Select a JSON file' if en else '选择 JSON 配置文件', 'file'),
             ('Upload a configuration file via Phone QR' if en else '手机扫码上传配置文件', 'phone'),
-            ('Connect Native WebDAV / AList or Emby Server Instead' if en else '改连原生 WebDAV / AList 或 Emby 媒体服', 'native_handoff'),
+            ('Connect WebDAV, AList or a media server' if en else '连接 WebDAV、AList 或媒体服务器', 'native_handoff'),
         ],
     )
     if not method:
@@ -488,7 +488,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
         from . import library_ui
         target = _pick(
             dialog,
-            'Select Native Connection Type' if en else '选择原生连接方式',
+            'Choose how to connect' if en else '选择连接方式',
             [
                 ('WebDAV / AList Cloud' if en else 'WebDAV / AList 网盘', 'webdav'),
                 ('Emby / Jellyfin Media Server' if en else 'Emby / Jellyfin 媒体服务器', 'server'),
@@ -502,7 +502,7 @@ def add(dialog, vfs, store, previous=None, *, _handoff=None):
                                      kind_key='webdav' if target == 'webdav' else 'media_server')
     subscription = ''
     if method == 'url':
-        location = dialog.input('Enter TVBox Config URL (saved locally only)' if en else '输入 TVBox 配置网址（仅本机保存）')
+        location = dialog.input('Enter TVBox subscription address' if en else '输入 TVBox 订阅网址')
         if not location:
             return False
         subscription = _subscription_address(dialog, location)
@@ -569,7 +569,7 @@ def manage(dialog, vfs, store, source, *, _handoff=None):
         return add(dialog, vfs, store, source, _handoff=_handoff)
     if action == 'remove' and dialog.yesno(
         'Remove TVBox Source?' if en else '移除 TVBox 来源？',
-        'Remote config and media are untouched.' if en else '不会修改远端配置或媒体。',
+        'Remove the subscription from this device?' if en else '从这台设备移除订阅？',
     ):
         if store.get(source.id) != source:
             raise LibraryError('T4_CHANGED')
@@ -747,7 +747,7 @@ def _search_subscription(handle, params, dialog, source, generation, root, item,
                                          properties={'Bobbi.NextPage': 'true'}))
             if error:
                 retries.append(item(tr(None, '重试 · ', 'Retry · ') + label, target, True,
-                                    label2=localized_message(error) or tr(None, '没有收到有效结果', 'No valid response')))
+                                    label2=localized_message(error) or tr(None, '暂无搜索结果', 'No results')))
     if not rows and not retries:
         rows.append(item(tr(None, '没有匹配结果 · 重新搜索', 'No matches · Search again'),
                          _route(action='t4_search', source=source.id, rev=generation, site='all', edit='1'),

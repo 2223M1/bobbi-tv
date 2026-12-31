@@ -81,107 +81,107 @@ def _save_navigation(expected, stack):
 def _failure(error):
     code = str(error) if isinstance(error, PanError) else ''
     if code == 'PAN_115_OFFLINE_WRONG_USER':
-        return tr(None, '扫码账号与原账号不一致，未切换账号。请用原账号重新扫码。',
-                  'The scanned account differs from the saved one. Scan again with the original account.')
+        return tr(None, '账号不符，请用原账号扫码。',
+                  'Scan with the original account.')
     if code == 'PAN_115_OFFLINE_UNAUTHORIZED':
-        return tr(None, '115 仍未授权读取离线任务，请稍后再试。',
-                  '115 still denied access to offline tasks. Please try again later.')
+        return tr(None, '请稍后再查看 115 离线任务。',
+                  'Check 115 offline tasks later.')
     if is_english():
         return {
-            'PAN_EMBY_DIRECT_AUTH_REQUIRED': 'This media requires private credentials or has no direct same-origin URL for Kodi. No transcoding or public sharing occurred.',
-            'PAN_SERVER_UNAUTHORIZED': 'Server rejected sign-in. Check your username, password, or token.',
-            'PAN_SERVER_FORBIDDEN': 'This user does not have permission to access the item.',
-            'PAN_SERVER_NOT_FOUND': 'Server endpoint not found. Check the URL and path prefix.',
-            'PAN_SERVER_RESUME_UNAVAILABLE': 'Server watch history is for reference only; choose Play from Start explicitly.',
-            'PAN_MULTIPART_RESUME_UNAVAILABLE': 'Multi-part media does not support chaining or auto-resume yet; select parts individually.',
-            'PAN_MEDIA_UNSUPPORTED': 'Only finite direct files are supported; live TV, multi-part chaining, transcoding, and HLS are not enabled.',
-            'PAN_ACCOUNT_CHANGED': 'Account changed; please reopen this cloud drive.',
-            'PAN_CREDENTIALS_CHANGED': 'Account changed; please reopen this cloud drive.',
-            'PAN_LOGIN_REQUIRED': 'Sign-in expired; scan the QR code again in Cloud Management.',
-            'PAN_QR_EXPIRED': 'QR code expired; please scan again.',
-            'PAN_ATTEMPT_EXPIRED': 'QR code expired; please scan again.',
-            'PAN_QR_FINISHED': 'This QR session has ended; reopen sign-in to try again.',
-            'PAN_LOGIN_FAILED': 'Sign-in did not complete; waiting stopped. Please try again later.',
-            'PAN_QR_EXCHANGE_FAILED': 'Cloud provider did not complete QR authorization; please scan again.',
-            'PAN_CREDENTIALS_INVALID': 'Incomplete sign-in data returned; existing saved account was kept.',
-            'PAN_ACCOUNT_ID_INVALID': 'Incomplete sign-in data returned; existing saved account was kept.',
-            'PAN_API_REJECTED': 'Cloud provider rejected the request; please try again later.',
-            'PAN_HTTP_REJECTED': 'Cloud service is temporarily rejecting connections; please try again later.',
-            'PAN_REPLY_INVALID': 'Cloud response could not be verified safely; operation stopped.',
-            'PAN_CHALLENGE_REQUIRED': 'Additional verification is required. Complete verification in the official app first, then scan again.',
-            'PAN_CRYPTO_UNAVAILABLE': 'Required sign-in component is missing; repair via Cinema Setup and retry.',
-            'PAN_ROUTE_REJECTED': 'This account region is not adapted yet; credentials were not sent to an unknown host.',
-            'PAN_REDIRECT_REJECTED': 'Cloud requested an unverified redirect; request stopped and saved sign-in is kept.',
-            'PAN_DOWNLOAD_ORIGIN_REJECTED': 'Download origin failed verification; playback stopped and saved sign-in is kept.',
-            'PAN_LOGIN_BUSY': 'Another QR sign-in is already active; close the existing QR window first.',
-            'PAN_FILE_CHANGED': 'File changed; refresh the folder and select again.',
-            'PAN_PLAY_EXPIRED': 'Selection expired; return to the folder and select the file again.',
-            'PAN_SELECTION_CANCELLED': 'Selection expired; return to the folder and select the file again.',
-            'PAN_PAGE_EXPIRED': 'Folder pagination expired; refresh the folder and try again.',
-            'PAN_INCOMPLETE_PAGE': 'Cloud returned an incomplete page; refresh the folder and try again.',
-            'PAN_ITEM_TOO_LARGE': 'Item metadata exceeded local safety limits and cannot be displayed; file was not deleted.',
-            'PAN_RATE_LIMITED': 'Cloud service rate-limited the request; retry this folder shortly.',
-            'PAN_BUDGET_EXHAUSTED': 'Read time or request budget reached; retry this position.',
-        }.get(code, 'Connection or API temporarily unavailable; saved sign-in is kept.')
+            'PAN_EMBY_DIRECT_AUTH_REQUIRED': 'Cannot play directly. Choose another version.',
+            'PAN_SERVER_UNAUTHORIZED': 'Check your username and password.',
+            'PAN_SERVER_FORBIDDEN': 'This account cannot play the video.',
+            'PAN_SERVER_NOT_FOUND': 'Check the server address and path.',
+            'PAN_SERVER_RESUME_UNAVAILABLE': 'Cannot resume. Play from the beginning.',
+            'PAN_MULTIPART_RESUME_UNAVAILABLE': 'Cannot resume. Select the part again.',
+            'PAN_MEDIA_UNSUPPORTED': 'Choose a different version to play.',
+            'PAN_ACCOUNT_CHANGED': 'Account changed. Reopen the drive.',
+            'PAN_CREDENTIALS_CHANGED': 'Account changed. Reopen the drive.',
+            'PAN_LOGIN_REQUIRED': 'Sign-in expired. Scan again.',
+            'PAN_QR_EXPIRED': 'QR code expired. Scan again.',
+            'PAN_ATTEMPT_EXPIRED': 'QR code expired. Scan again.',
+            'PAN_QR_FINISHED': 'Scan again to sign in.',
+            'PAN_LOGIN_FAILED': 'Sign-in failed. Try again later.',
+            'PAN_QR_EXCHANGE_FAILED': 'Sign-in failed. Scan again.',
+            'PAN_CREDENTIALS_INVALID': 'Incomplete sign-in details. Sign in again.',
+            'PAN_ACCOUNT_ID_INVALID': 'Incomplete sign-in details. Sign in again.',
+            'PAN_API_REJECTED': 'Request declined. Try again later.',
+            'PAN_HTTP_REJECTED': 'Drive unavailable. Try again later.',
+            'PAN_REPLY_INVALID': 'Invalid drive response. Try again later.',
+            'PAN_CHALLENGE_REQUIRED': 'Verify in the drive app, then scan again.',
+            'PAN_CRYPTO_UNAVAILABLE': 'Missing sign-in component. Reinstall Bobbi TV.',
+            'PAN_ROUTE_REJECTED': 'Sign-in unavailable in this region.',
+            'PAN_REDIRECT_REJECTED': 'Drive address unavailable. Try again later.',
+            'PAN_DOWNLOAD_ORIGIN_REJECTED': 'Invalid playback link. Choose the video again.',
+            'PAN_LOGIN_BUSY': 'Close the other QR code window.',
+            'PAN_FILE_CHANGED': 'File changed. Refresh the folder.',
+            'PAN_PLAY_EXPIRED': 'Choose the file again.',
+            'PAN_SELECTION_CANCELLED': 'Choose the file again.',
+            'PAN_PAGE_EXPIRED': 'Refresh the drive folder.',
+            'PAN_INCOMPLETE_PAGE': 'Refresh the drive folder.',
+            'PAN_ITEM_TOO_LARGE': 'File information too long. Choose another file.',
+            'PAN_RATE_LIMITED': 'Too many requests. Try again later.',
+            'PAN_BUDGET_EXHAUSTED': 'Request timed out. Try again.',
+        }.get(code, 'Drive unavailable. Try again later.')
     if code == 'PAN_EMBY_DIRECT_AUTH_REQUIRED':
-        return '此原片需要私密凭据，或没有可直接交给 Kodi 的同源原片地址。未转码、未公开分享。'
+        return '无法直连，请更换播放版本。'
     if code in ('PAN_SERVER_UNAUTHORIZED', 'PAN_SERVER_FORBIDDEN', 'PAN_SERVER_NOT_FOUND'):
-        return {'PAN_SERVER_UNAUTHORIZED': '服务器拒绝登录，请检查用户名、密码或令牌。',
-                'PAN_SERVER_FORBIDDEN': '用户没有此项目的访问权限。',
-                'PAN_SERVER_NOT_FOUND': '服务器接口不存在，请核对地址及服务前缀。'}[code]
+        return {'PAN_SERVER_UNAUTHORIZED': '登录失败，请检查账号和密码。',
+                'PAN_SERVER_FORBIDDEN': '此账号无权播放该影片。',
+                'PAN_SERVER_NOT_FOUND': '请检查服务器地址和路径。'}[code]
     if code == 'PAN_SERVER_RESUME_UNAVAILABLE':
-        return '服务器观看记录仅供查看，尚不能核验文件内容是否被替换；请明确选择从头播放，不继承旧进度。'
+        return '无法续播，请从头播放。'
     if code == 'PAN_MULTIPART_RESUME_UNAVAILABLE':
-        return '这是多分卷媒体，尚未支持串联或自动续播；请回到服务器目录逐卷选择。'
+        return '无法续播，请重新选择分卷。'
     if code == 'PAN_MEDIA_UNSUPPORTED':
-        return '当前仅支持有限原文件直放；直播、分卷串联、转码与 HLS 尚未开放。'
+        return '此版本无法播放，请更换版本。'
     if code in ('PAN_ACCOUNT_CHANGED', 'PAN_CREDENTIALS_CHANGED'):
-        return '账号已变更，请重新打开此网盘。'
+        return '账号已切换，请重新打开网盘。'
     if code == 'PAN_LOGIN_REQUIRED':
-        return '登录已失效，请在网盘管理重新扫码。'
+        return '登录已过期，请重新扫码。'
     if code in ('PAN_QR_EXPIRED', 'PAN_ATTEMPT_EXPIRED'):
-        return '二维码已失效，请重新扫码。'
+        return '二维码已过期，请重新扫码。'
     if code == 'PAN_QR_FINISHED':
-        return '本次扫码已结束，请重新打开登录。'
+        return '请重新扫码登录。'
     if code == 'PAN_LOGIN_FAILED':
-        return '本次登录未完成，已停止等待。请稍后重试。'
+        return '登录失败，请稍后重试。'
     if code == 'PAN_QR_EXCHANGE_FAILED':
-        return '网盘未完成本次扫码授权，请重新扫码。'
+        return '登录失败，请重新扫码。'
     if code in ('PAN_CREDENTIALS_INVALID', 'PAN_ACCOUNT_ID_INVALID'):
-        return '网盘返回的登录信息不完整，本次未替换已保存的账号。'
+        return '登录信息不全，请重新登录。'
     if code == 'PAN_API_REJECTED':
-        return '网盘未接受本次请求，请稍后重试。'
+        return '网盘拒绝请求，请稍后重试。'
     if code == 'PAN_HTTP_REJECTED':
-        return '网盘服务暂不接受连接，请稍后重试。'
+        return '网盘连接失败，请稍后重试。'
     if code == 'PAN_REPLY_INVALID':
-        return '网盘返回的信息无法安全识别，本次操作已停止。'
+        return '网盘数据有误，请稍后重试。'
     if code == 'PAN_CHALLENGE_REQUIRED':
-        return '网盘要求额外验证，请先在官方 App 完成验证，再重新扫码。'
+        return '请在网盘应用完成验证后重新扫码。'
     if code == 'PAN_CRYPTO_UNAVAILABLE':
-        return '缺少登录组件，请通过影院安装入口修复组件后重试。'
+        return '缺少登录组件，请重新安装波比 TV。'
     if code == 'PAN_ROUTE_REJECTED':
-        return '此账号的网盘分区尚未适配，未向未知地址发送登录信息。'
+        return '此账号所在地区暂不支持登录。'
     if code == 'PAN_REDIRECT_REJECTED':
-        return '网盘要求跳转到尚未适配的地址，本次请求已停止；已保存的登录保留。'
+        return '网盘地址不可用，请稍后重试。'
     if code == 'PAN_DOWNLOAD_ORIGIN_REJECTED':
-        return '网盘返回的下载地址未通过校验，本次播放已停止；已保存的登录保留。'
+        return '播放地址无效，请重新选片。'
     if code == 'PAN_LOGIN_BUSY':
-        return '已有扫码任务，请先关闭原来的扫码窗口。'
+        return '请先关闭已有的扫码窗口。'
     if code == 'PAN_FILE_CHANGED':
-        return '文件已变化，请刷新目录后重新选择。'
+        return '文件已更改，请刷新目录。'
     if code in ('PAN_PLAY_EXPIRED', 'PAN_SELECTION_CANCELLED'):
-        return '本次选择已失效，请回到目录重新选择文件。'
+        return '请重新选择文件。'
     if code == 'PAN_PAGE_EXPIRED':
-        return '此目录分页已失效，请刷新目录后重试。'
+        return '请刷新网盘目录。'
     if code == 'PAN_INCOMPLETE_PAGE':
-        return '网盘返回的分页条数不完整，请刷新目录后重试。'
+        return '请刷新网盘目录。'
     if code == 'PAN_ITEM_TOO_LARGE':
-        return '此文件信息超出本地消息上限，无法安全显示；文件未被删除。'
+        return '文件信息过长，请选择其他文件。'
     if code == 'PAN_RATE_LIMITED':
-        return '网盘暂时限流，请稍后重试当前位置。'
+        return '请求频繁，请稍后重试。'
     if code == 'PAN_BUDGET_EXHAUSTED':
-        return '本次读取已达到时间或调用上限，请重试当前位置。'
-    return '连接或接口暂不可用，已保存的登录不会被清除。'
+        return '读取超时，请重试。'
+    return '网盘连接失败，请稍后重试。'
 
 
 def _status(servers=False):
@@ -318,7 +318,7 @@ def _read_directory(body, title, monitor, action='pan_list_files', *, send=None)
                 progress = xbmcgui.DialogProgress()
                 progress.create(
                     ('Reading · ' if is_english() else '正在读取 · ') + title,
-                    tr(None, '可按返回取消，不影响已保存的登录。', 'Press Back to cancel; saved sign-in is unaffected.'),
+                    tr(None, '按返回键取消', 'Press Back to cancel'),
                 )
         if monitor.abortRequested() or progress is not None and progress.iscanceled():
             return None
@@ -339,7 +339,7 @@ def open_offline_tasks(dialog):
     try:
         row = next(item for item in _status() if item['provider'] == '115')
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, StopIteration):
-        dialog.ok(title, tr(None, '无法核对 115 账号，请稍后重试。', 'Could not verify the 115 account.'))
+        dialog.ok(title, tr(None, '请重新登录 115。', 'Sign in to 115 again.'))
         return
     if not row['account']['authenticated']:
         dialog.ok(title, tr(None, '请先登录 115。', 'Sign in to 115 first.'))
@@ -351,12 +351,12 @@ def _delete_offline_task(task, expected, delete_files, dialog, monitor, send):
     from http.client import HTTPException
     if delete_files:
         title = tr(None, '删除任务及文件', 'Delete Task and Files')
-        warning = tr(None, '将同时删除 115 网盘中该任务的全部文件，可能包含整季或多部影片。确认删除？',
-                     'Delete the task and all its files from 115? This may include a whole season or several movies.')
+        warning = tr(None, '删除此任务及其在 115 的全部文件？可能包含整季或多部影片。',
+                     'Delete this task and all its files on 115? This may include a season or several movies.')
     else:
         title = tr(None, '仅删除任务', 'Delete Task Only')
-        warning = tr(None, '将移除这条离线任务，保留已保存到 115 网盘的文件。确认删除？',
-                     'Remove this offline task and keep files already saved to 115?')
+        warning = tr(None, '仅移除离线任务？115 网盘中的文件会保留。',
+                     'Remove just the task? Files on 115 will be kept.')
     if (dialog.yesno(title, warning + '\n' + task['name'],
                      nolabel=tr(None, '取消', 'Cancel'), yeslabel=title) is not True
             or monitor.abortRequested()):
@@ -370,14 +370,14 @@ def _delete_offline_task(task, expected, delete_files, dialog, monitor, send):
             raise PanError('PAN_REPLY_INVALID')
     except (ValueError, OSError, RuntimeError, TypeError, KeyError, HTTPException) as error:
         if isinstance(error, PanError) and str(error) in ('PAN_SELECTION_CANCELLED', 'PAN_FILE_CHANGED'):
-            message = tr(None, '任务已变化或选择已过期，未提交删除。请重新核对任务。',
-                         'The task changed or the selection expired. No deletion was sent.')
+            message = tr(None, '任务已更改，请刷新列表。',
+                         'Task changed. Refresh the list.')
         else:
-            message = tr(None, '未能确认删除结果。请先核对 115 任务和网盘文件，本次不会自动重试。',
-                         'Deletion unconfirmed. Check your 115 tasks and files. No automatic retry.')
+            message = tr(None, '删除结果未知，请刷新任务和网盘文件。',
+                         'Deletion status unknown. Refresh tasks and files.')
     else:
-        message = tr(None, '115 已接收删除请求，请核对任务列表和网盘文件。',
-                     '115 accepted the request. Check the task list and files in your drive.')
+        message = tr(None, '已提交删除请求，请刷新列表。',
+                     'Deletion requested. Refresh the list.')
     if not monitor.abortRequested():
         dialog.ok(title, message)
 
@@ -521,7 +521,7 @@ def browse(row, dialog):
             labels.append('Refresh Folder' if en else '刷新当前目录')
             actions.append('refresh')
             if not parent.startswith('view:'):
-                labels.append('Add Folder to Library' if en else '将此目录加入片库')
+                labels.append('Add to library' if en else '加入资料库')
                 actions.append('catalog')
             excluded = result.get('excluded_versions', {})
             if en:
@@ -580,7 +580,7 @@ def browse(row, dialog):
             code = str(error) if isinstance(error, PanError) else ''
             if code in ('PAN_PAGE_EXPIRED', 'PAN_INCOMPLETE_PAGE'):
                 if dialog.select(
-                    ('Folder Pagination Expired · ' if en else '目录分页已失效 · ') + title,
+                    ('Refresh folder · ' if en else '请刷新目录 · ') + title,
                     ['Refresh Folder', 'Back to Cloud Management'] if en else ['刷新目录', '返回网盘管理'],
                 ) == 0:
                     current.update(page=1, positions={1: dict(page=1, cursor='')}, refresh=True, focus=0)
@@ -616,9 +616,9 @@ def choose_files(dialog):
         rows = [r for r in all_rows if 'list_files' in r['capabilities'] and r['account']['authenticated']]
         if mounted:
             labels = (
-                (['Use Existing CD2 Mount · No QR Needed'] + [provider_display_name(r['provider']) + ' · Native Sign-In' for r in rows] + ['Native Cloud Sign-In / Manage'])
+                (['Open CD2'] + [provider_display_name(r['provider']) for r in rows] + ['Manage drives'])
                 if en else
-                (['使用已有 CD2 网盘 · 无需扫码'] + [NAMES[r['provider']] + ' · 原生登录' for r in rows] + ['原生网盘登录 / 管理'])
+                (['打开 CD2 网盘'] + [NAMES[r['provider']] for r in rows] + ['管理网盘'])
             )
             choice = dialog.select(tr(32088, '我的网盘文件', 'My Cloud Files'), labels)
             if not 0 <= choice < len(labels):
@@ -644,8 +644,8 @@ def choose_files(dialog):
         if cd2_mounts.discover():
             from .library_ui import open_existing_cd2
             if dialog.select(
-                tr(None, '原生连接不可用，已有挂载不受影响', 'Native Cloud Unavailable; Existing Mounts Unaffected'),
-                (['Use Existing CD2 Mount · No QR Needed', 'Back'] if en else ['使用已有 CD2 网盘 · 无需扫码', '返回']),
+                tr(None, '网盘连接失败', 'Cannot connect to the drive'),
+                (['Open CD2', 'Back'] if en else ['打开 CD2 网盘', '返回']),
             ) == 0:
                 return open_existing_cd2(dialog)
 
@@ -673,8 +673,8 @@ def _manual_login(row, dialog, monitor):
             return
         binding.require_current()
         progress = xbmcgui.DialogProgress()
-        progress.create(title, tr(None, '正在向网盘确认账号，可按返回取消。',
-                                  'Verifying the account with the provider. Press Back to cancel.'))
+        progress.create(title, tr(None, '正在验证账号',
+                                  'Verifying account'))
 
         class Window:
             @property
@@ -702,11 +702,11 @@ def _manual_login(row, dialog, monitor):
             progress.close()
             progress = None
         if runner is not None and runner.commit_sent:
-            message = tr(None, '未收到保存回执，请在网盘管理确认当前账号。',
-                         'Save was not confirmed. Check the current account in Cloud Management.')
+            message = tr(None, '保存超时，请刷新查看。',
+                         'Save timed out. Refresh to check.')
         else:
-            message = tr(None, '网盘账号未通过核验，未保存此次输入。请检查登录信息或改用扫码。',
-                         'Account verification did not finish. Check your sign-in details or scan a QR code.')
+            message = tr(None, '登录失败，请检查账号或扫码登录。',
+                         'Check your account or scan the QR code.')
         dialog.ok(title, message)
     finally:
         if progress is not None:
@@ -734,9 +734,9 @@ def _manage_provider(dialog, row, monitor):
             actions.append(('logout', 'Sign Out of This Cloud Drive' if en else '退出此网盘'))
         if not actions:
             dialog.ok(
-                tr(None, '当前能力尚不可用', 'No Available Action'),
-                tr(None, '此网盘尚未接入登录，已列出的目录或播放能力需要先有有效账号。',
-                   'Sign-in is not wired for this provider; folder and playback access require a valid account.'),
+                tr(None, '暂时无法登录', 'Sign-in unavailable'),
+                tr(None, '请先在网盘管理中登录。',
+                   'Sign in under Cloud drives.'),
             )
             return
         keys = [key for key, _ in actions]
@@ -760,14 +760,14 @@ def _manage_provider(dialog, row, monitor):
                 return True
         elif dialog.yesno(
             (f'Sign Out of {disp_name}?' if en else '退出 ' + NAMES[provider] + '？'),
-            tr(None, '仅移除此网盘在本机保存的登录，取消待登录任务；其他网盘和云端文件保留。',
-               'Removes only the saved local sign-in for this drive and cancels pending QR sessions; other drives and cloud files are kept.'),
+            tr(None, '退出此网盘账号并取消扫码登录？',
+               'Sign out of this drive and cancel QR sign-in?'),
         ):
             try:
                 call('pan_logout', {'expected': row['account']})
             except (ValueError, OSError, RuntimeError):
                 dialog.ok(
-                    tr(None, '未确认退出结果', 'Sign-Out Outcome Unconfirmed'),
+                    tr(None, '请刷新账号状态', 'Refresh account status'),
                     tr(None, '请重新打开网盘管理查看状态。', 'Reopen Cloud Management to check current status.'),
                 )
 
@@ -795,30 +795,30 @@ def manage(dialog, *, first_rows=None):
             first_rows = None
         except (ValueError, OSError, RuntimeError, KeyError, TypeError):
             dialog.ok(
-                tr(None, '原生网盘后台暂不可用', 'Native Cloud Service Unavailable'),
-                tr(None, '原有 115 和 CD2 入口保持不变，请稍后再试。',
-                   'Existing 115 and CD2 entries remain available; please try again later.'),
+                tr(None, '无法连接网盘', 'Cannot connect to cloud drives'),
+                tr(None, '请稍后重试。',
+                   'Try again later.'),
             )
             if mounted:
                 from .library_ui import open_existing_cd2
                 if dialog.select(
-                    tr(None, '已有挂载不受原生登录影响', 'Existing Mounts Unaffected by Native Sign-In'),
-                    (['Use Existing CD2 Mount · No QR Needed', 'Back'] if en else ['使用已有 CD2 网盘 · 无需扫码', '返回']),
+                    tr(None, '已连接 CD2', 'CD2 mounts'),
+                    (['Open CD2', 'Back'] if en else ['打开 CD2 网盘', '返回']),
                 ) == 0:
                     return open_existing_cd2(dialog)
             return
         rows = [row for row in all_rows if row['capabilities']]
         labels = [
             provider_display_name(row['provider']) + ' · ' +
-            (('Sign-in saved' if en else '已保存登录') if row['account']['authenticated']
-             else ('Not signed in' if en else '原生未登录'))
+            (('Signed in' if en else '已登录') if row['account']['authenticated']
+             else ('Not signed in' if en else '未登录'))
             for row in rows
         ]
         labels.append('Available Cloud Drive Actions' if en else '各网盘可用操作')
         if mounted:
-            labels.append('Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码')
+            labels.append('Open CD2' if en else '打开 CD2 网盘')
         keys = [row['provider'] for row in rows] + ['scope'] + (['mounted'] if mounted else [])
-        choice = select_returning(dialog, tr(32087, '原生网盘账号', 'Native Cloud Accounts'),
+        choice = select_returning(dialog, tr(32087, '网盘账号', 'Cloud accounts'),
                                   labels, keys, previous)
         if choice < 0 or choice >= len(labels):
             return
@@ -831,7 +831,7 @@ def manage(dialog, *, first_rows=None):
         if choice == len(rows):
             features = (
                 ('qr_login', '扫码登录', 'QR sign-in'), ('list_files', '浏览个人文件', 'Browse files'),
-                ('personal_play', '播放原文件', 'Play original files'), ('share_play', '分享播放', 'Play shares'),
+                ('personal_play', '播放视频', 'Play original files'), ('share_play', '分享播放', 'Play shares'),
             )
             lines = []
             for row in all_rows:
@@ -841,10 +841,8 @@ def manage(dialog, *, first_rows=None):
                     actions.append('Offline tasks' if en else '离线任务')
                 lines.append(provider_display_name(row['provider']) + ' · ' +
                              ((' / ' if en else '、').join(actions) or ('Unavailable' if en else '暂无可用操作')))
-            note = ('Saved sign-in can expire. CD2 / WebDAV mounts are independent: browse an existing '
-                    'mount without scanning again. Detecting a mount does not verify its account or files.'
-                    if en else '已保存的登录可能过期。原生登录与 CD2 / WebDAV 挂载相互独立。'
-                    '使用已有挂载无需在这里再次扫码；发现挂载不代表账号已验证或文件可读。')
+            note = ('Sign in to a drive or browse files with CD2.'
+                    if en else '选择网盘登录，或打开 CD2 浏览文件。')
             dialog.textviewer(labels[len(rows)], '\n'.join(lines) + '\n\n' + note)
             continue
         if _manage_provider(dialog, rows[choice], monitor):

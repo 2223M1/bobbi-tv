@@ -116,7 +116,7 @@ def login_dialog(root, prefix, title=None, instruction=None, monitor=None):
         window = None
         try:
             window = create('', title, instruction)
-            window.message = _tr(32002, '正在准备二维码，可按返回取消。', 'Preparing QR code; press Back to cancel.')
+            window.message = _tr(32002, '正在准备二维码', 'Preparing QR code')
             window.show()
             runner = LoginRunner(window, monitor)
             yield window, runner, image
@@ -149,9 +149,9 @@ def failure_details(runner, error, provider):
     phase_map = {
         'prepare': (32005, '准备二维码', 'Preparing QR code'),
         'confirm': (32006, '等待手机确认', 'Waiting for phone confirmation'),
-        'exchange': (32007, '获取登录信息', 'Fetching sign-in token'),
-        'identity': (32008, '核验登录信息', 'Verifying account identity'),
-        'commit': (32009, '保存登录', 'Saving sign-in'),
+        'exchange': (32007, '正在登录', 'Signing in'),
+        'identity': (32008, '正在验证账号', 'Verifying account'),
+        'commit': (32009, '正在保存', 'Saving'),
         'complete': (32010, '完成', 'Completed'),
         'cancelled': (32011, '已取消', 'Cancelled'),
     }
@@ -237,5 +237,5 @@ def create(image, title=None, instruction=None):
     window.qr_command = None
     window.title = resolved_title
     window.image = str(image)
-    window.message = _tr(32004, '请在手机上确认登录。', 'Confirm sign-in on your phone.')
+    window.message = _tr(32004, '请在手机上完成登录。', 'Finish signing in on your phone.')
     return window

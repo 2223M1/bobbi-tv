@@ -16,8 +16,8 @@ from test_accounts import credential
 @pytest.mark.parametrize('code', ['PAN_REDIRECT_REJECTED', 'PAN_DOWNLOAD_ORIGIN_REJECTED'])
 def test_rejected_destination_has_specific_nonsecret_guidance(code):
     message = pan_ui._failure(PanError(code))
-    assert '地址' in message and '未' in message
-    assert '登录' in message
+    assert '地址' in message and ('无效' in message or '不可用' in message)
+    assert '登录' not in message and ('重试' in message or '选片' in message)
     assert message != pan_ui._failure(OSError('private network details'))
     assert 'private' not in pan_ui._failure(PanError(code + ' private token'))
 
@@ -144,11 +144,11 @@ def test_kodi_close_failure_cannot_skip_native_cancel(ui):
 
 
 @pytest.mark.parametrize('code,message', [
-    ('PAN_API_REJECTED', '网盘未接受本次请求'),
-    ('PAN_HTTP_REJECTED', '网盘服务暂不接受连接'),
-    ('PAN_REPLY_INVALID', '网盘返回的信息无法安全识别'),
-    ('PAN_CHALLENGE_REQUIRED', '额外验证'),
-    ('PAN_ACCOUNT_CHANGED', '账号已变更'),
+    ('PAN_API_REJECTED', '网盘拒绝请求'),
+    ('PAN_HTTP_REJECTED', '网盘连接失败'),
+    ('PAN_REPLY_INVALID', '网盘数据有误'),
+    ('PAN_CHALLENGE_REQUIRED', '完成验证'),
+    ('PAN_ACCOUNT_CHANGED', '账号已切换'),
 ])
 def test_terminal_login_error_is_not_repolled_or_replaced_by_expiry(ui, monkeypatch, code, message):
     original = pan_ui.call
@@ -164,7 +164,7 @@ def test_terminal_login_error_is_not_repolled_or_replaced_by_expiry(ui, monkeypa
     assert pan_ui.login(ui.row, ui.dialog) is False
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_cancel']
     assert ui.polls == 1 and message in ui.toasts[-1][1]
-    assert '二维码已失效' not in repr(ui.messages)
+    assert '二维码已过期' not in repr(ui.messages)
     assert not any('正在重试' in status for status in ui.statuses)
 
 
@@ -201,7 +201,7 @@ def test_login_transport_retries_are_bounded_and_never_commit_on_exhaustion(ui, 
         'pan_login_begin', 'pan_login_poll', 'pan_login_poll', 'pan_login_poll', 'pan_login_cancel']
     assert sum('正在重试' in status for status in ui.statuses) == 2
     assert 'fixture-sensitive' not in repr(ui.messages + ui.statuses)
-    assert '二维码已失效' not in repr(ui.messages)
+    assert '二维码已过期' not in repr(ui.messages)
 
 
 @pytest.mark.parametrize('error', [PanError('PAN_API_REJECTED'), TimeoutError('fixture-sensitive')])
@@ -237,13 +237,13 @@ def test_unknown_login_failure_stops_without_retry_or_exception_text(ui, monkeyp
     assert pan_ui.login(ui.row, ui.dialog) is False
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_cancel']
     assert 'fixture-sensitive' not in repr(ui.messages + ui.statuses)
-    assert '二维码已失效' not in repr(ui.messages)
+    assert '二维码已过期' not in repr(ui.messages)
     assert not any('正在重试' in status for status in ui.statuses)
 
 
 @pytest.mark.parametrize('state,message', [
-    ('failed', '本次登录未完成'), ('account_changed', '账号已变更'),
-    ('cancelled', '本次扫码已结束'), ('unexpected', '连接'),
+    ('failed', '登录失败'), ('account_changed', '账号已切换'),
+    ('cancelled', '请重新扫码登录'), ('unexpected', '连接'),
 ])
 def test_terminal_login_state_does_not_invent_qr_expiry(ui, monkeypatch, state, message):
     original = pan_ui.call
@@ -256,7 +256,7 @@ def test_terminal_login_state_does_not_invent_qr_expiry(ui, monkeypatch, state, 
     assert pan_ui.login(ui.row, ui.dialog) is False
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_cancel']
     assert message in ui.toasts[-1][1]
-    assert '二维码已失效' not in repr(ui.messages)
+    assert '二维码已过期' not in repr(ui.messages)
 
 
 def test_browse_baidu_navigates_paths_and_never_plays(ui, monkeypatch):

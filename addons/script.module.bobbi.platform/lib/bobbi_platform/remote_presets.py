@@ -126,7 +126,7 @@ def choose(dialog, host, extras):
         options[0] = (t('自定义按键', 'Custom keys'), before)
         active = 0
     elif active is None:
-        options.insert(0, (t('保留已安装预设', 'Keep installed preset'), before))
+        options.insert(0, (t('当前按键预设', 'Current preset'), before))
         active = 0
     if not host.unlocked():
         return

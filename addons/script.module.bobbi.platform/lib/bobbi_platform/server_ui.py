@@ -48,7 +48,7 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         from bobbi_core.source_intake import address as recognize
         detected, location = recognize(location)
         if detected in ('emby', 'jellyfin', 'plex') and detected != provider:
-            dialog.ok(label, _t(None, '地址与所选服务器类型不符，请核对。', 'Check the server type for this address.'))
+            dialog.ok(label, _t(None, '请检查服务器类型和地址。', 'Check the server type and address.'))
             return False
     location = server_location(location.strip())
     origin = urlsplit(location)
@@ -109,7 +109,7 @@ def connected(dialog, store, provider, current, *, receipt=None, source_id=None,
     source, (_, _, revision) = store.server_binding(provider)
     if (not source or not source.password or
             (source.id != source_id if source_id else receipt != Accounts._scope(source, revision))):
-        dialog.ok(dict(SERVER_PROVIDERS)[provider], _t(None, '账号已变更，请重新登录。', 'Account changed. Sign in again.'))
+        dialog.ok(dict(SERVER_PROVIDERS)[provider], _t(None, '账号已切换，请重新登录。', 'Account changed. Sign in again.'))
         return False
     current()
     dialog.notification(dict(SERVER_PROVIDERS)[provider], _t(None, '已连接', 'Connected'))
@@ -145,10 +145,10 @@ def activate_server_account(dialog, store, source):
         target, generation = store.source_snapshot(source.id)
     except Exception as error:
         from .library_ui import message
-        dialog.ok(_t(None, '未能切换账号', 'Could Not Switch Account'), message(error))
+        dialog.ok(_t(None, '账号切换失败', 'Cannot switch accounts'), message(error))
         return False
     if target != source or target.kind != 'media_server' or target.metadata.get('provider') != provider:
-        dialog.ok(_t(None, '未能切换账号', 'Could Not Switch Account'), _t(None, '此连接已变更，请返回刷新后再试。', 'This connection changed; go back to refresh and try again.'))
+        dialog.ok(_t(None, '账号切换失败', 'Cannot switch accounts'), _t(None, '此连接已变更，请返回刷新后再试。', 'This connection changed; go back to refresh and try again.'))
         return False
     try:
         rows = [row for row in _status(servers=True) if row['provider'] == provider]
@@ -200,7 +200,7 @@ def manage(dialog, store, source):
     if before[0] != source:
         return CANCELLED
     options = [
-        _t(None, '浏览在线片库', 'Browse Online Library') if source.password else
+        _t(None, '浏览在线资料库', 'Browse online library') if source.password else
         _t(None, '浏览与选择扫描目录', 'Browse & Select Folders to Scan'),
         _t(None, '重新登录', 'Sign In Again'),
         _t(None, '移除服务器连接', 'Remove Server Connection'),
@@ -219,8 +219,8 @@ def manage(dialog, store, source):
         return CHANGED if add(dialog, store, source, current=current) else CANCELLED
     if choice == 2 and dialog.yesno(
             _t(None, '移除服务器连接？', 'Remove server connection?'),
-            _t(None, '移除本机连接并撤销播放权限。已整理的片库、观看记录和服务器文件保留。',
-               'This removes local access. Your library edits, history and files on the server stay.'),
+            _t(None, '移除本机连接？服务器上的文件和观看记录会保留。',
+               'Disconnect this server? Its files and watch history will be kept.'),
             *action_labels('移除', 'Remove')):
         current()
         store.remove(source.id, expected_snapshot=before)

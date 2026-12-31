@@ -210,7 +210,7 @@ class LoginRunner:
     def run(self, adapter, render_qr):
         if not self._start():
             return False
-        self.window.set_status(tr(None, '正在准备二维码，可按返回取消。',
+        self.window.set_status(tr(None, '正在准备二维码',
                                   'Preparing a QR code. Press Back to cancel.'))
         try:
             state = self._wait(adapter.begin, 20)
@@ -228,8 +228,8 @@ class LoginRunner:
         if self._cancelled():
             return False
         self.phase = 'confirm'
-        self.window.set_status(tr(None, '扫码后请在手机确认。可按返回取消。',
-                                  'Scan the code, then confirm on your phone. Press Back to cancel.'))
+        self.window.set_status(tr(None, '扫码后在手机上确认登录。',
+                                  'Scan and confirm on your phone.'))
         failures = 0
         while self._pause():
             try:
@@ -260,18 +260,18 @@ class LoginRunner:
                 return self._commit(adapter)
             if status == 'retry':
                 self.window.set_status({
-                    'confirm': tr(None, '手机确认结果尚未返回，正在重试。可按返回取消。',
-                                  'Waiting for phone confirmation. Retrying. Press Back to cancel.'),
-                    'exchange': tr(None, '正在重试获取登录信息。尚未保存账号。',
-                                   'Retrying sign-in exchange. No account has been saved.'),
-                    'identity': tr(None, '正在重试核对账号。尚未保存登录。',
-                                   'Retrying account verification. Sign-in has not been saved.'),
+                    'confirm': tr(None, '等待手机确认',
+                                  'Waiting for phone confirmation'),
+                    'exchange': tr(None, '正在重试登录',
+                                   'Retrying sign-in'),
+                    'identity': tr(None, '正在重试账号验证',
+                                   'Retrying account verification'),
                 }.get(self.phase, tr(None, '连接超时，正在重试。可按返回取消。',
                                     'Connection timed out. Retrying. Press Back to cancel.')))
             elif status == 'scanned':
-                self.window.set_status(tr(None, '已扫码，请在手机上确认登录。可按返回取消。',
-                                          'Code scanned. Confirm sign-in on your phone. Press Back to cancel.'))
+                self.window.set_status(tr(None, '已扫码，请在手机上确认。',
+                                          'Code scanned. Confirm on your phone.'))
             else:
-                self.window.set_status(tr(None, '扫码后请在手机确认。可按返回取消。',
-                                          'Scan the code, then confirm on your phone. Press Back to cancel.'))
+                self.window.set_status(tr(None, '扫码后在手机上确认登录。',
+                                          'Scan and confirm on your phone.'))
         return False

@@ -1,4 +1,4 @@
-<addon id="script.module.bobbi.core" name="AM6B Shared Core" version="0.1.143" provider-name="AM6B local adaptation">
+<addon id="script.module.bobbi.core" name="波比 TV · 核心服务" version="0.1.143" provider-name="AM6B local adaptation">
   <requires>
     <import addon="xbmc.python" version="3.0.1" />
     <import addon="script.module.requests" version="2.31.0" />
@@ -7,9 +7,10 @@
   </requires>
   <extension point="xbmc.python.module" library="lib" />
   <extension point="xbmc.addon.metadata">
-    <summary lang="zh_CN">AM6B 资源身份、云任务、字幕字体与播放归属共享核心</summary>
-    <summary lang="en_GB">Shared AM6B resource identity and preparation policies</summary>
-    <description lang="en_GB">Extracted existing policies with one implementation and unchanged persistent identity semantics. No service auto-start, skin or playback entry point.</description>
+    <summary lang="zh_CN">管理片源、字幕和观看进度</summary>
+    <summary lang="en_GB">Sources, subtitles and watch history</summary>
+    <description lang="en_GB">Match sources and subtitles and track playback progress in Bobbi TV.</description>
+    <description lang="zh_CN">为波比 TV 匹配片源和字幕，记录播放进度。</description>
     <license></license>
     <platform>all</platform>
   </extension>

@@ -381,7 +381,7 @@ def test_no_playback_does_not_create_provider_or_load(tmp_path):
 
 
 def test_missing_personal_key_has_useful_message():
-    assert 'API Key' in ui._failure(RuntimeError('PROVIDER_NOT_CONFIGURED'))
+    assert 'API 密钥' in ui._failure(RuntimeError('PROVIDER_NOT_CONFIGURED'))
     assert '播放器不支持' in ui._failure(RuntimeError('READ_ONLY_RPC_UNAVAILABLE'))
 
 

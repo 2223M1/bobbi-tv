@@ -29,7 +29,7 @@ def test_video_fence_through_real_start_history_restart_and_readonly_catalog(sce
     assert reopened.get(scene.file['id'])['version'] == 1
     assert reopened.media_facts([scene.file])[scene.file['id']]['playback_start']['facts']['video'] == VIDEO
     text = media_facts_text(card(scene))
-    assert '启动时：1 条音轨 · 1 条字幕' in text and '视频：1920 × 1080 · hevc' in text
+    assert '音轨 1 · 字幕 1' in text and '视频：1920 × 1080 · hevc' in text
     assert not any(k in text for k in ('未知', 'HDR', '转码', 'SECRET', opaque(scene.file)))
     assert '选中音轨：aac' in text and '选中字幕：zho' in text
     assert b'SECRET' not in before and b'currentvideostream' not in before
@@ -100,7 +100,7 @@ def test_replaced_same_file_id_never_displays_old_video_as_current(scene, field,
     facts = scene.files.media_facts([replacement])[replacement['id']]
     assert facts['duration_seconds'] == duration and facts['playback_start']['facts']['video'] == VIDEO
     text = media_facts_text(dict(media_facts=facts, observation_key=opaque(replacement)))
-    assert text == '文件记录已变化，旧播放信息不适用'
+    assert text == '文件已更改'
     for old in ('0:01:40', '1920 × 1080', 'hevc', 'aac', 'zho', '待重新核验'):
         assert old not in text
 

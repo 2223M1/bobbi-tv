@@ -182,7 +182,7 @@ def _label(candidate):
 def _failure(error):
     reason = str(getattr(error, "reason", str(error)))
     if reason == "PROVIDER_NOT_CONFIGURED":
-        return _tr(32006, "请在插件设置中填写 API Key", "Enter your API Key in add-on settings.")
+        return _tr(32006, "请在插件设置中填写 API 密钥", "Enter your API Key in add-on settings.")
     if reason == "READ_ONLY_RPC_UNAVAILABLE":
         return _tr(32007, "播放器不支持字幕搜索", "This player cannot search for subtitles.")
     if reason in {"NO_ACTIVE_PLAYBACK", "DURATION_UNAVAILABLE"}:

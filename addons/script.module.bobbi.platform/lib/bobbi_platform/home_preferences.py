@@ -406,7 +406,7 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
             chosen_title = titles[chosen_key]
             is_vis = chosen_key in visible
             if english:
-                vis_action = 'Hide from Navigation' if is_vis else 'Add to Navigation'
+                vis_action = 'Hide from sidebar' if is_vis else 'Add to sidebar'
                 ops = [(vis_action, 'toggle')]
                 if pick > n_fixed:
                     ops.append(('Move Up', 'up'))
@@ -414,7 +414,7 @@ def manage_home_spaces(dialog, get_bool, get_string, set_bool, set_string, reset
                     ops.append(('Move Down', 'down'))
                 ops.append(('Back to Sidebar', 'back'))
             else:
-                vis_action = '从导航栏隐藏' if is_vis else '添加到导航栏'
+                vis_action = '从侧边栏隐藏' if is_vis else '添加到侧边栏'
                 ops = [(vis_action, 'toggle')]
                 if pick > n_fixed:
                     ops.append(('上移一位', 'up'))
@@ -480,5 +480,5 @@ def reset_home_spaces(dialog=None):
         if is_english_ui(xbmc.getInfoLabel):
             dialog.notification('Bobbi TV', 'Sidebar reset')
         else:
-            dialog.notification('波比 TV', '已恢复默认导航空间')
+            dialog.notification('波比 TV', '侧边栏已还原')
     return True

@@ -47,7 +47,7 @@ def test_real_directory_projection_multi_membership_legacy_and_stable_renames(tm
             options=labels.memberships(['shared:'+a,'shared:'+b,'main:1','main:2'],labels.directory(cache))
             assert set(fields['sourceLibraries']) <= options.keys()
             assert len(options)==3 and '自选服务主库' in options.values()
-            assert '改名后的片库' in options.values() and '未返回名称' in str(options)
+            assert '改名后的片库' in options.values() and '未命名共享库 · 1' in options.values()
             assert 'private' not in str(options) and a not in str(options)
             assert cat.fields(cat._finish(cache,[fixture_row('shared:'+a)],spec)[0])['url']==original['url']
 
@@ -59,7 +59,7 @@ def test_legacy_cache_does_not_claim_unknown_names_and_other_libraries_remain_se
         directory(cache,[dict(shareCode='notShownInMenu',version=1),dict(shareCode='disappeared',version=1,isPublic=False)])
     opts=catalog_options(obj)
     assert len(opts)==2 and '自选服务主库' in opts.values()
-    assert '未返回名称' in str(opts) and 'notShownInMenu' not in str(opts)
+    assert '未命名共享库 · 1' in opts.values() and 'notShownInMenu' not in str(opts)
 
 
 def stream(title,libs):

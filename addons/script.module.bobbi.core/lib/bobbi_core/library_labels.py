@@ -3,7 +3,6 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections import Counter
 
 
 def visible_name(value):
@@ -85,27 +84,51 @@ def directory(cache):
                 result[origin] = public_name(dict(item, name=alias)) or public_name(item)
     except (ValueError, KeyError, TypeError, AttributeError):
         result = {}
-    counts = Counter(v.casefold() for v in result.values() if v)
-    cache._library_directory = (scope, result, counts)
+    # Compute once, even for a search returning many files from one library.
+    labels = _numbered({ref(scope, key): name or '未命名共享库' for key, name in result.items()})
+    cache._library_directory = (scope, result, labels)
     return cache._library_directory
 
 
+def display_headings(names):
+    """Disambiguate missing or duplicate headings without showing tracking IDs."""
+    labels = {}
+    for key, name in names.items():
+        suffix = key[:8].upper()
+        placeholder = re.fullmatch(r'(补充共享库|腾讯文档源库) ' + suffix + r'（未返回名称）', name)
+        if placeholder:
+            name = '未命名共享库'
+        elif name.endswith(' · ' + suffix):
+            name = name.removesuffix(' · ' + suffix)
+        labels[key] = name
+    return _numbered(labels)
+
+
+def _numbered(labels):
+    grouped = {}
+    for key in sorted(labels):
+        grouped.setdefault(labels[key].casefold(), []).append(key)
+    result = {}
+    for keys in grouped.values():
+        for i, key in enumerate(keys, 1):
+            label = labels[key]
+            if len(keys) > 1 or label == '未命名共享库':
+                label += ' · ' + str(i)
+            result[key] = label
+    return result
+
+
 def memberships(origins, lookup):
-    scope, names, counts = lookup
+    scope, _, labels = lookup
     result = {}
     for origin in origins:
         if origin.startswith('main:'):
             origin, name = 'main', '自选服务主库'
         elif origin.startswith('shared:'):
-            name = names.get(origin, '')
+            name = labels.get(ref(scope, origin), '未命名共享库')
         else:
             continue
         key = ref(scope, origin)
-        suffix = key[:8].upper()
-        if not name:
-            name = '共享库 ' + suffix + '（未返回名称）'
-        elif counts.get(name.casefold(), 0) > 1:
-            name += ' · ' + suffix
         result[key] = name
     return dict(sorted(result.items(), key=lambda item: (item[1].casefold(), item[0])))
 

@@ -52,20 +52,20 @@ def read_installed_notes(changelog_path=None, installed_version=None):
     en = is_english()
     version = str(installed_version if installed_version is not None else installed_plugin_version()).strip()
     path = Path(changelog_path) if changelog_path is not None else default_changelog_path()
-    base_heading = tr(32095, '关于波比 TV 与版本说明', 'About bobbi TV & Release Notes')
+    base_heading = tr(32095, '关于波比 TV 与版本说明', 'About Bobbi TV & Release Notes')
     heading = base_heading + ((' · ' + version) if version else '')
     if en:
         header_line = (
-            'Installed Version · ' + (version or 'Unknown version')
-            + '\nSource · Bundled offline package (check "Cinema Setup · Updates & Recovery" for online updates)\n\n'
+            'Version · ' + (version or 'Unknown version')
+            + '\n\n'
         )
-        missing_line = 'Local release notes for the installed version are missing or unreadable.'
+        missing_line = 'Release notes unavailable.'
     else:
         header_line = (
-            '当前已安装版本 · ' + (version or '未知版本')
-            + '\n说明来源 · 本机已安装离线包（在线新版本请到“影院设置 · 更新与恢复”检查）\n\n'
+            '当前版本 · ' + (version or '未知版本')
+            + '\n\n'
         )
-        missing_line = '当前已安装版本的本地说明文件缺失或暂不可读。'
+        missing_line = '暂无版本说明。'
     if path is None:
         return {
             'available': False,
@@ -95,9 +95,9 @@ def read_installed_notes(changelog_path=None, installed_version=None):
     matched = (not version) or (version in text)
     if not matched:
         mismatch_note = (
-            'Note · No dedicated entry for installed version ' + version + ' was found in local notes; showing bundled offline changelog.\n\n'
+            'No notes for ' + version + '. Showing earlier releases.\n\n'
             if en else
-            '提示 · 本地说明文件未找到当前已安装版本 ' + version + ' 的专门条目，以下为随包离线记录。\n\n'
+            '暂无 ' + version + ' 的说明，以下为其他版本记录。\n\n'
         )
     else:
         mismatch_note = ''

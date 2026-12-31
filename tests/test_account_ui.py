@@ -313,7 +313,7 @@ def test_commit_failure_or_uncertain_receipt_is_not_retried_or_refreshed(context
     assert ui.login() is False
     assert len(mutations(context)) == 1
     assert not context.builtins
-    assert context.dialogs[-1][0] == '未确认退出结果' if operation == 'logout' else '刷新' in context.toasts[-1][1]
+    assert context.dialogs[-1][0] == '请刷新账号状态' if operation == 'logout' else '刷新' in context.toasts[-1][1]
     assert all('没有修改已有登录' not in str(row) for row in context.dialogs)
     expected = None if operation == 'logout' else NEW
     assert context.current == (expected if committed else OLD)

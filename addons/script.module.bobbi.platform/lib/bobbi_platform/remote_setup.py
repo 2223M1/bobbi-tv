@@ -9,7 +9,7 @@ def _details(state, t):
         return t('未知', 'Unknown') if value is None else t('开', 'On') if value else t('关', 'Off')
 
     return '\n'.join((
-        t('手机连接同一网络，在 Yatse 或 Official Kodi Remote 中添加 Kodi。',
+        t('连接同一网络。\n在 Yatse 或 Official Kodi Remote 添加 Kodi。',
           'Connect to the same network and add Kodi in Yatse or Official Kodi Remote.'),
         'IP  {}    MAC  {} (WOL)'.format(state.ip or '—', state.mac or '—'),
         '{} {}  ·  {}  ·  {}'.format('HTTPS' if state.ssl else 'HTTP', state.port or '—', flag(state.http),
@@ -23,7 +23,7 @@ def _details(state, t):
 
 def _commands(t):
     return '\n'.join((
-        t('在 Android Yatse 的自定义指令中添加 Built-In，逐条输入完整指令。部分功能需要 Unlocker。',
+        t('在 Yatse 中添加 Built-In 指令。\n部分功能需要 Unlocker。',
           'In Yatse for Android, add each command as a Built-In, including parentheses. Some features require Unlocker.'),
         t('也可直接用电视菜单和手机键盘。', 'You can also use the TV menus and phone keyboard.'),
         '',

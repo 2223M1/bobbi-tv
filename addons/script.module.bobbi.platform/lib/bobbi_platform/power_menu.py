@@ -228,7 +228,7 @@ def show_display_adaptation(dialog, *, get_info=None, rpc_call=None, execute=Non
         if pick == 0:
             dialog.ok(heading, status + '\\n' + label('显示模式 ', 'Display mode ') + snap['screen_mode'])
         elif pick == 1:
-            dialog.ok(rows[1], label('请在电视上开启点对点显示（Just Scan）或关闭过扫描。仍有裁切时，选择“屏幕校准”。',
+            dialog.ok(rows[1], label('开启点对点显示（Just Scan）。\n画面仍有裁切时，选择“屏幕校准”。',
                                      'Turn on Just Scan or disable overscan on the TV. If the edges are still cropped, use Screen calibration.'))
         elif pick == 2:
             execute('ActivateWindow(SystemSettings)')

@@ -5,9 +5,10 @@ from bobbi_core.project_metadata import tmdb_key, ATTRIBUTION
 
 class MetadataCredits(xbmcgui.WindowXMLDialog):
     def onInit(self):
+        from bobbi_platform.i18n import tr
         self.getControl(100).setText(
-            ('已提供波比 TV 专用个人非商业应用配置，无需申请或登录 TMDb。'
-             if tmdb_key() else '缺少维护者应用配置，请安装完整私人发行包。')
+            (tr(None, '影片和剧集资料由 TMDb 提供。', 'Movie and series information from TMDb.')
+             if tmdb_key() else tr(None, '请重新安装波比 TV 以获取影视资料。', 'Reinstall Bobbi TV to load metadata.'))
             + '\n\n' + ATTRIBUTION + '\n\nhttps://www.themoviedb.org')
 
     def onClick(self, control_id):

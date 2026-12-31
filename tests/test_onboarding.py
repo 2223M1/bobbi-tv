@@ -24,10 +24,10 @@ def test_steps_never_ask_for_box_model_or_claim_ready_cinema():
 
 
 def test_status_explains_limit_in_plain_language():
-    assert '选择视频试播' in summary({'standard_playback': True})
+    assert '试播' in summary({'standard_playback': True})
     assert '可以正常播放' not in summary({'standard_playback': True})
-    assert '无法连接播放器' in summary({})
-    assert '重新导出' in engine_message('ENGINE_AUTH_REJECTED')
+    assert '播放器连接失败' in summary({})
+    assert '重新配对' in engine_message('ENGINE_AUTH_REJECTED')
     assert 'unknown-secret-detail' not in engine_message('unknown-secret-detail')
 
 

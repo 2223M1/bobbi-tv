@@ -72,18 +72,18 @@ def start_add(paste=None):
 def setup(local, mounted):
     t = _menu_text()
     search = Row('discover', t('查找媒体服务器', 'Find media servers'),
-                 t('在当前网络查找 Emby、Jellyfin 和 Plex', 'Find Emby, Jellyfin and Plex on this network'), 'search')
+                 t('查找 Emby、Jellyfin 或 Plex', 'Find Emby, Jellyfin or Plex'), 'search')
     shared = Row('browse_zeroconf', t('浏览附近的共享', 'Find nearby shares'),
-                 t('通过 Kodi 发现 SMB、NFS 或 WebDAV 目录', 'Browse SMB, NFS or WebDAV with Kodi'), 'drive-outline')
+                 t('浏览 SMB、NFS 或 WebDAV', 'Browse SMB, NFS or WebDAV'), 'drive-outline')
     phone = Row('phone_catalog', t('从手机上传文件', 'Upload a file from your phone'),
-                t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV'), 'control-center')
+                t('扫码上传资料库或订阅文件', 'Scan to send a library or subscription'), 'control-center')
     paste = Row('paste', t('粘贴地址或分享码', 'Paste a link or code'),
-                t('支持 Yatse 和 Kodi 官方遥控器的手机键盘', 'Use the Yatse or official Kodi Remote keyboard'), 'plus')
+                t('使用 Yatse 或 Kodi 遥控器输入', 'Type with Yatse or Kodi Remote'), 'plus')
     file = Row('file', t('从文件导入', 'Import a file'),
-               t('选择片库表格或订阅文件', 'Choose a library spreadsheet or subscription file'), 'download')
+               t('选择资料库或订阅文件', 'Choose a library or subscription file'), 'download')
     dav = Row('webdav', t('连接网盘目录', 'Connect a cloud folder'), 'WebDAV · AList · OpenList', 'cloud-outline')
     cd2 = Row('cd2', t('使用已挂载的网盘', 'Use a mounted drive'),
-              t('通过 CD2 打开，无需再次登录', 'Use CD2 without signing in again'), 'drive')
+              t('通过 CD2 浏览文件', 'Browse files with CD2'), 'drive')
     network = Row('browse_smb', t('浏览家庭共享', 'Browse shared folders'), 'Windows · NAS · SMB', 'drive')
     nfs = Row('browse_nfs', t('浏览网络文件夹', 'Browse network folders'), 'Linux · NAS · NFS', 'drive-outline')
     groups = [
@@ -100,8 +100,8 @@ def setup(local, mounted):
                  *((cd2,) if mounted else ()), dav)),
         Section('folder', t('文件夹', 'Folders'), t('选择存放影片的文件夹。', 'Choose the folder containing your videos.'), 'folder',
                 (Row('local_folder', t('本机或 U 盘', 'Local or USB'), t('浏览设备上的文件夹', 'Browse folders on this device'), 'folder'),
-                 network, nfs, Row('smb', t('手动连接 SMB', 'Enter an SMB address'), t('输入主机名和共享目录', 'Enter the host and share name'), 'plus'),
-                 Row('nfs', t('手动连接 NFS', 'Enter an NFS address'), t('输入主机名和导出目录', 'Enter the host and export path'), 'plus'))),
+                 network, nfs, Row('smb', t('手动连接 SMB', 'Enter an SMB address'), t('输入设备地址和共享目录', 'Enter the address and share name'), 'plus'),
+                 Row('nfs', t('手动连接 NFS', 'Enter an NFS address'), t('输入设备地址和共享路径', 'Enter the address and share path'), 'plus'))),
     ]
     if local:
         groups.append(Section('local', t('本机扩展', 'Extensions'), t('已在本机安装并启用。', 'Installed and enabled on this device.'), 'puzzle',
@@ -112,7 +112,7 @@ def setup(local, mounted):
         Row('saved_shares', t('查找 Kodi 已保存的共享', 'Find saved Kodi shares'), 'SMB · NFS · WebDAV', 'search'),
         Row('source_library', t('连接源库', 'Connect a source library'), t('将源库加入影片搜索', 'Include the library in searches'), 'search'),
         Row('t4', t('小雅与 TVBox', 'Xiaoya and TVBox'), t('添加订阅或选择配置文件', 'Add a subscription or select a file'), 'stack'),
-        Row('share_code', t('使用分享码', 'Use a library code'), t('从 WebDAV 导入共享片库', 'Import a shared library from WebDAV'), 'person'),
+        Row('share_code', t('使用分享码', 'Use a library code'), t('从 WebDAV 导入资料库', 'Import a library from WebDAV'), 'person'),
         Row('manual', t('手动设置', 'Manual setup'), t('查看全部连接方式', 'See all connection types'), 'gear'))))
     return groups
 
@@ -124,8 +124,8 @@ def library(sources, cards, active_ids, online):
               t('粘贴地址、用手机添加或查找服务器', 'Paste a link, use your phone or find a server'), 'plus')
     browse = Row('open', tr(32083, '打开资料库', 'Open Library'),
                  t('浏览影片、剧集和文件夹', 'Browse movies, TV shows and folders'), 'stack')
-    tasks = Row('tasks', tr(32084, '片库索引与任务', 'Library Index & Tasks'),
-                t('更新片库，查看扫描进度', 'Update your library and check scan progress'), 'refresh')
+    tasks = Row('tasks', tr(32084, '资料库扫描', 'Library scans'),
+                t('扫描资料库并查看进度', 'Scan the library and view progress'), 'refresh')
     saved = []
     for source in sources:
         if source.kind == 'media_server':
@@ -143,13 +143,13 @@ def library(sources, cards, active_ids, online):
         elif source.kind == 't4':
             kind, icon = 'TVBox', 'stack'
         else:
-            kind, icon = t('直链片库', 'Direct catalog'), 'film'
+            kind, icon = t('直链资料库', 'Direct links'), 'film'
         if cards.get(source.id, (False, ''))[0]:
             kind += t(' · 已收藏', ' · Favourite')
         saved.append(Row('source:' + source.id, source.name, kind, icon))
     if online:
         saved.append(Row('online', online.name, t('源库', 'Source Library'), 'search'))
-    groups = [Section('main', t('片库管理', 'Manage Library'),
+    groups = [Section('main', t('管理资料库', 'Manage library'),
                       t('选择要浏览或管理的内容。', 'Choose what to browse or manage.') if saved else
                       t('添加第一个来源，即可在这里浏览影片。', 'Add a source to start browsing here.'),
                       'stack', (browse, add, tasks) if saved else (add, browse, tasks))]

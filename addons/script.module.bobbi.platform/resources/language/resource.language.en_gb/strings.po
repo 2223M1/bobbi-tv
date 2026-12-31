@@ -19,7 +19,7 @@ msgid "Scan with the 115 Life app"
 msgstr ""
 
 msgctxt "#32002"
-msgid "Preparing QR code; press Back to cancel."
+msgid "Preparing QR code"
 msgstr ""
 
 msgctxt "#32003"
@@ -27,7 +27,7 @@ msgid "Cancel"
 msgstr ""
 
 msgctxt "#32004"
-msgid "Confirm on your phone after scanning. Cancelling keeps the current account."
+msgid "Finish signing in on your phone."
 msgstr ""
 
 msgctxt "#32005"
@@ -39,15 +39,15 @@ msgid "Waiting for phone confirmation"
 msgstr ""
 
 msgctxt "#32007"
-msgid "Fetching sign-in token"
+msgid "Signing in"
 msgstr ""
 
 msgctxt "#32008"
-msgid "Verifying account identity"
+msgid "Verifying account"
 msgstr ""
 
 msgctxt "#32009"
-msgid "Saving sign-in"
+msgid "Saving"
 msgstr ""
 
 msgctxt "#32010"
@@ -63,67 +63,67 @@ msgid "Sign-in"
 msgstr ""
 
 msgctxt "#32013"
-msgid "Save receipt confirmed"
+msgid "Signed in"
 msgstr ""
 
 msgctxt "#32014"
-msgid "Save receipt pending"
+msgid "Save timed out. Refresh to check."
 msgstr ""
 
 msgctxt "#32015"
-msgid "Not submitted for save yet"
+msgid "Not saved"
 msgstr ""
 
 msgctxt "#32016"
-msgid "%s (%s); %s."
+msgid "%s · %s · %s"
 msgstr ""
 
 msgctxt "#32017"
-msgid "Open bobbi Helper and tap \"Start\" first, then return and retry."
+msgid "Open Bobbi Helper and select Start."
 msgstr ""
 
 msgctxt "#32018"
-msgid "Local Helper timed out. Open Helper to check its status, then retry."
+msgid "Helper timed out. Try again."
 msgstr ""
 
 msgctxt "#32019"
-msgid "Pairing expired. Export a new pairing file in Helper and import it again."
+msgid "Pairing expired. Pair again."
 msgstr ""
 
 msgctxt "#32020"
-msgid "Port is occupied by another app or an unsupported helper. Open Helper to check status."
+msgid "Port in use. Check Helper settings."
 msgstr ""
 
 msgctxt "#32021"
-msgid "Helper settings are incompatible with this version. Stop and restart Helper, then retry."
+msgid "Restart Helper."
 msgstr ""
 
 msgctxt "#32022"
-msgid "Helper and Cinema versions do not match. Install the matching release and retry."
+msgid "Install the matching version of Helper."
 msgstr ""
 
 msgctxt "#32023"
-msgid "Timed out waiting for source metadata. Retry or pick another source manually."
+msgid "Timed out. Retry or change sources."
 msgstr ""
 
 msgctxt "#32024"
-msgid "No playable video file found in this source. Please pick another source."
+msgid "No video found. Try another source."
 msgstr ""
 
 msgctxt "#32025"
-msgid "Invalid pairing file. Use the file exported by bobbi Helper on this device."
+msgid "Choose the pairing file from Bobbi Helper."
 msgstr ""
 
 msgctxt "#32026"
-msgid "Source hash mismatch; resolution stopped. Refresh and select a source again."
+msgid "Source changed. Select it again."
 msgstr ""
 
 msgctxt "#32027"
-msgid "Missing verifiable torrent hash. Refresh and select a source again."
+msgid "Incomplete torrent details. Choose another source."
 msgstr ""
 
 msgctxt "#32028"
-msgid "Could not connect or resolve this source. Open Helper to check status and retry."
+msgid "Connection failed. Check Helper and try again."
 msgstr ""
 
 msgctxt "#32029"
@@ -135,11 +135,11 @@ msgid "Connected"
 msgstr ""
 
 msgctxt "#32031"
-msgid "Paired, check"
+msgid "Paired"
 msgstr ""
 
 msgctxt "#32032"
-msgid "Not paired"
+msgid "Not connected"
 msgstr ""
 
 msgctxt "#32033"
@@ -147,15 +147,15 @@ msgid "Re-pair"
 msgstr ""
 
 msgctxt "#32034"
-msgid "Start/retry"
+msgid "Start Helper"
 msgstr ""
 
 msgctxt "#32035"
-msgid "Retry check"
+msgid "Connection failed. Try again."
 msgstr ""
 
 msgctxt "#32036"
-msgid "Check config"
+msgid "Check settings"
 msgstr ""
 
 msgctxt "#32037"
@@ -163,7 +163,7 @@ msgid "Unavailable"
 msgstr ""
 
 msgctxt "#32038"
-msgid "Check status"
+msgid "Configured"
 msgstr ""
 
 msgctxt "#32039"
@@ -175,7 +175,7 @@ msgid "%d sources"
 msgstr ""
 
 msgctxt "#32041"
-msgid "Kept folder"
+msgid "Folder added"
 msgstr ""
 
 msgctxt "#32042"
@@ -219,7 +219,7 @@ msgid "Posters & Search"
 msgstr ""
 
 msgctxt "#32052"
-msgid "Enter bobbi Cinema"
+msgid "Enter Bobbi Cinema"
 msgstr ""
 
 msgctxt "#32053"
@@ -231,15 +231,15 @@ msgid "Check & Diagnostics"
 msgstr ""
 
 msgctxt "#32055"
-msgid "About bobbi TV"
+msgid "About Bobbi TV"
 msgstr ""
 
 msgctxt "#32056"
-msgid "Cannot connect to the player right now. Restart Kodi and check again."
+msgid "Player unavailable. Restart Kodi."
 msgstr ""
 
 msgctxt "#32057"
-msgid "Player connection is ready for test playback. You can skip BT setup when using 115 or local libraries."
+msgid "Player connected. Choose a video to test playback."
 msgstr ""
 
 msgctxt "#32060"
@@ -263,11 +263,11 @@ msgid "Stop local BT"
 msgstr ""
 
 msgctxt "#32065"
-msgid "BT Ready"
+msgid "BT ready"
 msgstr ""
 
 msgctxt "#32066"
-msgid "BT sources will start automatically when selected; no pairing needed."
+msgid "Starts when you choose a BT source"
 msgstr ""
 
 msgctxt "#32067"
@@ -311,11 +311,11 @@ msgid "Cloud Advanced Management"
 msgstr ""
 
 msgctxt "#32077"
-msgid "Search Sources · Default & Custom Sources"
+msgid "Search providers"
 msgstr ""
 
 msgctxt "#32078"
-msgid "Media Server · Experimental"
+msgid "Media servers"
 msgstr ""
 
 msgctxt "#32081"
@@ -331,11 +331,11 @@ msgid "Open Library"
 msgstr ""
 
 msgctxt "#32084"
-msgid "Library Index & Tasks"
+msgid "Library scans"
 msgstr ""
 
 msgctxt "#32085"
-msgid "Current Library Management"
+msgid "Manage library"
 msgstr ""
 
 msgctxt "#32086"
@@ -343,7 +343,7 @@ msgid "Scan Tasks"
 msgstr ""
 
 msgctxt "#32087"
-msgid "Native Cloud Accounts"
+msgid "Cloud accounts"
 msgstr ""
 
 msgctxt "#32088"
@@ -367,7 +367,7 @@ msgid "Connect Source Library"
 msgstr ""
 
 msgctxt "#32093"
-msgid "Source Library API or JSON URL"
+msgid "Source library or JSON link"
 msgstr ""
 
 msgctxt "#32094"
@@ -375,7 +375,7 @@ msgid "Xiaoya / TVBox (T3 / T4)"
 msgstr ""
 
 msgctxt "#32095"
-msgid "About bobbi TV & Release Notes"
+msgid "About Bobbi TV & Release Notes"
 msgstr ""
 
 msgctxt "#32096"
@@ -391,15 +391,15 @@ msgid "WebDAV Cloud"
 msgstr ""
 
 msgctxt "#32099"
-msgid "Local / USB / Saved Folder"
+msgid "Device, USB or saved folders"
 msgstr ""
 
 msgctxt "#32100"
-msgid "Import Direct-Link Catalog"
+msgid "Import direct links"
 msgstr ""
 
 msgctxt "#32101"
-msgid "Existing CD2 Mount (No QR Needed)"
+msgid "Open CD2"
 msgstr ""
 
 msgctxt "#32102"
@@ -407,7 +407,7 @@ msgid "Source Library URL"
 msgstr ""
 
 msgctxt "#32103"
-msgid "Media Server · Plex / Jellyfin / Emby"
+msgid "Media servers"
 msgstr ""
 
 msgctxt "#32104"
@@ -431,7 +431,7 @@ msgid "Save Unencrypted Connection?"
 msgstr ""
 
 msgctxt "#32109"
-msgid "HTTP sends username and password in plaintext. Use only on a trusted home network; use HTTPS for remote access."
+msgid "HTTP sends sign-in details in plain text. Use HTTPS for remote access."
 msgstr ""
 
 msgctxt "#32110"
@@ -439,21 +439,21 @@ msgid "Background Tasks"
 msgstr ""
 
 msgctxt "#32111"
-msgid "Live Task Status"
+msgid "View progress"
 msgstr ""
 
 msgctxt "#32112"
-msgid "Phone Management"
+msgid "Phone management"
 msgstr ""
 
 msgctxt "#32113"
-msgid "Organize Workbench"
+msgid "To organize"
 msgstr ""
 
 msgctxt "#32115"
-msgid "Manage Indexed Sources"
+msgid "Manage scan folders"
 msgstr ""
 
 msgctxt "#32116"
-msgid "Your account stays on this device. Cancel to keep your current account.[CR]Signing in does not copy or delete any files."
+msgid "Scan to sign in.[CR]Press Back to cancel."
 msgstr ""

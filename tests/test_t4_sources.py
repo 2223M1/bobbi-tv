@@ -288,6 +288,6 @@ def test_existing_add_source_entry_previews_origins_and_keeps_old_subscription(t
         data[0] = sample('03')
         assert not library_ui.add_source(dialog, None, source_db)
         assert source_db.source_snapshot(saved[0].id) == saved
-        assert '没有可用' in outcomes[-1][1]
+        assert '连接 T3 服务' in outcomes[-1][1]
     finally:
         source_db.close()

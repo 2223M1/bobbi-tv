@@ -727,7 +727,7 @@ def test_quota_and_explicit_responses_do_not_control_the_current_player(episodes
     if response.startswith('confirm'):
         e.view.tap('continue_next')
         assert e.props[K.NEXT_CHOICE] == 'confirmed'
-        assert '已确认' in e.props[K.NEXT_LABEL]
+        assert '继续连播' in e.props[K.NEXT_LABEL]
     if response.endswith('stop'):
         e.view.tap('stop_after')
         assert K.NEXT_CARD not in e.props and e.props[K.NEXT_CHOICE] == 'stop'

@@ -358,7 +358,7 @@ def test_history_version_link_uses_current_scope_and_keeps_original_resume(page)
     navigation = dict(parse_qsl(urlsplit(item.properties['Bobbi.Catalog.Variants']).query))
     assert navigation['view'] == 'files' and navigation['parent_entity_id'] == 'f'*64
     assert navigation['provider'] == 'quark' and 'file_ref' not in navigation
-    assert '人工备注' in item.label2 and '上次播放此文件' in item.label2
+    assert '备注：' in item.label2 and '上次播放' in item.label2
     assert any(label == '查看此作品的文件版本' for label, _ in item.menu)
 
 

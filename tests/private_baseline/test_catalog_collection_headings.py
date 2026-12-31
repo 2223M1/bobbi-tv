@@ -15,8 +15,17 @@ def test_packaged_headings_match_directory_authority_and_never_consume_file_rows
     spec=importlib.util.spec_from_file_location('catalog_heading_tool',root/'tools/build_catalog_headings.py')
     builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
     expected=builder.build(builder.ASSETS/'catalog.sqlite3')
-    assert expected==headings()
-    assert len(expected)==len(set(expected.values()))
+    displayed = headings()
+    assert set(expected) == set(displayed)
+    assert len(displayed) == len(set(displayed.values()))
+    placeholders = [key for key, value in expected.items() if '未返回名称' in value]
+    assert len(placeholders) == 30
+    assert sum(expected[key].startswith('补充共享库') for key in placeholders) == 29
+    assert all(displayed[key].startswith('未命名共享库 · ') for key in placeholders)
+    for key, name in expected.items():
+        if key not in placeholders and not name.endswith(' · ' + key[:8].upper()):
+            assert displayed[key] == name
+        assert key[:8].upper() not in displayed[key]
     assert '2267部2160p remux FGT' in membership('left-4')[ref('qqdocs','left-4')]
     title=membership('left-45')[ref('qqdocs','left-45')]
     assert '蓝光原盘+蓝光压制+HD高清' in title and '1.62PB' in title
@@ -34,3 +43,13 @@ def test_a_cell_is_not_a_collection_or_a_movie_filter_identity():
     assert ids==[libs]*3
     src.sourceLibraries={}
     assert list(source_libraries(src).values())==['腾讯文档目录']
+
+
+def test_picker_hides_spreadsheet_locations_without_changing_identity():
+    from bobbi_catalog.catalog import fields
+    for origin, cell in [('1!B815', 'E4'), ('user:directory:123', 'supp-11')]:
+        source = fields(dict(fid='1234', cell=cell, name='Film.mkv', origin=origin, size=123))
+        assert cell not in source['subindexer'] and origin not in source['subindexer']
+        assert source['guid'] == 'qqdocs:' + cell + ':1234'
+        assert source['url'] == 'am6bqqdocs://' + cell + '/1234'
+        assert source['title'] == 'Film.mkv' and source['size'] == 123

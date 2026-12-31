@@ -17,26 +17,26 @@ def message(error):
         pass
     en = is_english()
     if code == 'SOURCE_URL':
-        return ('Enter an HTTPS source-library API URL or JSON catalog URL without embedded credentials.'
-                if en else '请填写 HTTPS 源库接口地址，或片库 JSON 网址，不要带账号密码。')
+        return ('Enter the HTTPS address of a source library or JSON file.'
+                if en else '请输入源库或 JSON 资料库的 HTTPS 地址。')
     if code in ('SOURCE_FORMAT', 'RESPONSE_SCHEMA', 'API_REJECTED', 'HTTP_404',
                 'INVALID_DOCUMENT', 'REDIRECT'):
-        return ('Unsupported source-library URL. Enter a supported source-library API URL or a bobbi-library-v1 JSON URL.'
-                if en else '此地址不是支持的源库。请填写源库接口地址或 bobbi-library-v1 片库 JSON 网址。')
+        return ('Check the source library or JSON file address.'
+                if en else '地址无效，请检查源库或 JSON 文件网址。')
     if code in ('HTTP_401', 'HTTP_403', 'AUTH_REAUTHORIZE'):
-        return ('The source library refused access. Confirm your permissions with the provider.'
-                if en else '源库拒绝了连接，请向提供者确认访问权限。')
+        return ('Ask the provider for access.'
+                if en else '请向源库提供者申请访问权限。')
     if code in ('HTTP_429', 'AUTH_RETRY_LATER'):
-        return ('Too many requests; please try again later. Existing source is kept.'
-                if en else '请求太频繁，请稍后重试。原来源保留。')
+        return ('Too many requests. Try again later.'
+                if en else '请求频繁，请稍后重试。')
     if code in ('RESPONSE_LIMIT', 'CATALOG_TOO_LARGE'):
-        return ('Catalog is too large. Each direct-link catalog supports up to 2 MB and 2000 items.'
-                if en else '片库过大。直链片库每份最多 2 MB、2000 个条目。')
+        return ('Limit each library to 2 MB and 2,000 items.'
+                if en else '每份资料库最多 2 MB、2000 项。')
     if code == 'CRYPTO_UNAVAILABLE':
-        return ('Required connection component is missing. Repair using the full release package and retry.'
-                if en else '缺少连接组件，请用完整安装包修复后重试。')
-    return ('Cannot connect right now. Check the URL and network, then retry. Existing source is kept.'
-            if en else '暂时连不上，请检查网址和网络后重试。原来源保留。')
+        return ('Missing component. Reinstall Bobbi TV.'
+                if en else '缺少组件，请重新安装波比 TV。')
+    return ('Check the address and connection.'
+            if en else '请检查网址和网络连接。')
 
 
 def operation(action, *, heading=None, message_text=None, timeout=18):
@@ -55,7 +55,7 @@ def operation(action, *, heading=None, message_text=None, timeout=18):
     progress = xbmcgui.DialogProgress()
     progress.create(
         heading or tr(32092, '连接源库', 'Connect Source Library'),
-        message_text or tr(None, '正在读取，可以取消。', 'Reading; press Back to cancel.'),
+        message_text or tr(None, '正在连接', 'Connecting'),
     )
     monitor = xbmc.Monitor()
     worker = Thread(target=work, name='bobbi-source-check', daemon=True)
@@ -82,7 +82,7 @@ def add(dialog, store, previous=None, *, source_store=None, address=''):
     source_store = source_store or (previous.owner if previous is not None else capture())
     starting = source_store.current()
     value = address or dialog.input(
-        tr(32093, '源库接口或片库 JSON 网址', 'Source Library API or JSON URL'),
+        tr(32093, '源库或 JSON 文件网址', 'Source library or JSON link'),
         defaultt=previous.endpoint if previous else '',
     )
     if not value:
@@ -99,8 +99,8 @@ def add(dialog, store, previous=None, *, source_store=None, address=''):
             source_store.require_current()
             store.save(imported)
             dialog.ok(
-                tr(None, '片库已导入', 'Catalog Imported'),
-                (tr(None, '共 %d 个视频，可到“资料库”打开。', '%d videos imported; open them in "Library".')
+                tr(None, '资料库已导入', 'Library imported'),
+                (tr(None, '已添加 %d 个视频', 'Added %d videos')
                  % len(imported.items)),
             )
         else:
@@ -117,12 +117,12 @@ def add(dialog, store, previous=None, *, source_store=None, address=''):
             source_store.save(endpoint)
             dialog.ok(
                 tr(None, '源库已连接', 'Source Library Connected'),
-                tr(None, '现在会一起搜索这套片源。共享目录将在空闲时加载。',
-                   'Searches will now include this source library. Shared catalogs load when idle.'),
+                tr(None, '搜索时将包含此来源。',
+                   'Search now includes this source.'),
             )
         return True
     except Exception as error:
-        dialog.ok(tr(None, '未能添加源库', 'Could Not Add Source Library'), message(error))
+        dialog.ok(tr(None, '添加源库失败', 'Cannot add library'), message(error))
         return False
 
 
@@ -133,7 +133,7 @@ def browse_titles(dialog, source, row):
     while source.owner.current() == source:
         result = library_titles(source, row['key'], page)
         if not result or (not result[0] and not page):
-            dialog.ok(row['name'], tr(None, '本机尚未索引这个库的影片。', 'There are no locally indexed titles for this library yet.'))
+            dialog.ok(row['name'], tr(None, '暂无影片，请稍后刷新。', 'No titles yet. Refresh later.'))
             return False
         titles, more = result
         labels = []
@@ -169,14 +169,14 @@ def browse_public(dialog, source):
     while source.owner.current() == source:
         rows = catalog_rows(source)
         if not rows:
-            dialog.ok(title, tr(None, '当前还没有可浏览的公开库缓存。', 'There are no cached public libraries to browse yet.'))
+            dialog.ok(title, tr(None, '暂无公开源库。', 'No public libraries yet.'))
             return
         def info(row):
             parts = [row['name']]
             if row.get('alias'):
                 parts.append(tr(None, '本机别名', 'Local name'))
             if 'shareType' in row:
-                parts.append(tr(None, '持续更新', 'Subscription') if row['shareType'] == 2 else tr(None, '快照', 'Snapshot'))
+                parts.append(tr(None, '持续更新', 'Subscription') if row['shareType'] == 2 else tr(None, '单次分享', 'One-time share'))
             if 'itemCount' in row:
                 parts.append(tr(None, '库内 %d 部', '%d titles in library') % row['itemCount'])
             return ' · '.join(parts)
@@ -210,7 +210,7 @@ def browse_public(dialog, source):
             except (OSError, RuntimeError, ValueError, sqlite3.Error):
                 ok = False
             if not ok:
-                dialog.ok(title, tr(None, '名称未保存。请检查来源和名称后重试。', 'Name was not saved. Check the source and name and try again.'))
+                dialog.ok(title, tr(None, '保存失败，请检查名称后重试。', 'Check the name and try again.'))
 
 
 def manage(dialog, store, source):
@@ -229,13 +229,13 @@ def manage(dialog, store, source):
                     tr(None, '搜索影片时会一起查找这套片源。', 'This source library will be queried when searching for titles.'),
                 )
         except Exception as error:
-            dialog.ok(tr(None, '未能连接源库', 'Could Not Connect Source Library'), message(error))
+            dialog.ok(tr(None, '连接源库失败', 'Cannot connect to library'), message(error))
     elif choice == 1:
         return add(dialog, store, source)
     elif choice == 2 and dialog.yesno(
         tr(None, '移除来源？', 'Remove Source?'),
-        tr(None, '此后不再连接这套源库。网盘账号和媒体文件保留。',
-           'Stops connecting to this source library. Cloud accounts and media files are kept.'),
+        tr(None, '从搜索中移除此源库？',
+           'Remove this library from search?'),
     ):
         if source_store.current() != source:
             return False

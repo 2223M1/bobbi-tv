@@ -83,7 +83,7 @@ def test_mount_removed_before_navigation_does_not_save(context, monkeypatch):
     monkeypatch.setattr(cd2_mounts, 'discover', lambda: next(calls))
     assert library_ui.open_existing_cd2(context.dialog) is False
     assert context.store.sources() == () and context.builtins == []
-    assert context.shown[-1][0] == 'CD2 挂载已变化'
+    assert context.shown[-1][0] == 'CD2 目录已更改'
 
 
 def test_multiple_mounts_require_choice_and_keep_other_sources(context, monkeypatch):
@@ -123,17 +123,17 @@ def test_cd2_entry_is_independent_of_share_login_and_closes_parent(context, monk
     monkeypatch.setattr(cloud_ui, 'login', lambda: pytest.fail('CD2 must not start QR login'))
     context.selections = [0]
     assert cloud_hub.show(context.dialog) is True
-    assert len(context.shown) == 1 and '无需扫码' in context.shown[0][1][0]
+    assert len(context.shown) == 1 and '打开 CD2 网盘' in context.shown[0][1][0]
     assert '115 分享播放' in context.shown[0][1][1]
     assert len(context.builtins) == 1
 
 
 def test_no_mount_never_claims_cd2_login_or_adds_source(context):
     assert library_ui.open_existing_cd2(context.dialog) is False
-    assert context.shown[-1][0] == '未发现 CD2 挂载'
+    assert context.shown[-1][0] == '找不到 CD2 网盘'
     assert context.store.sources() == () and context.builtins == []
 
 
 def test_share_login_requirement_remains_explicit():
     text = cloud_hub.cd2_details({'state': 'NOT_CONFIGURED'})
-    assert '无需扫码' in text and '分享片源需单独登录一次' in text
+    assert '已挂载的 CD2 可在资料库浏览' in text and '播放分享请登录 115' in text

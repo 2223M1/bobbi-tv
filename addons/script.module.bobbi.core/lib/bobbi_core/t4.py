@@ -688,7 +688,7 @@ def diagnose_config(raw: bytes, base_url: str = '', *, bridge_url='', alist_url=
     except LibraryError as exc:
         diag.update(error_code=exc.code, importable_sites=[], type4_sites=[], pending_spiders=[],
                     summary_zh={'T4_CONFIG': '缺少有效的站点列表或站点数量超过上限。',
-                                'T4_DUPLICATE': '站点标识重复，请检查配置。',
+                                'T4_DUPLICATE': '站点重复，请检查配置。',
                                 'T4_LIMIT': '配置大小、层级或站点数量超过上限。',
                                 'T4_URL': '请使用 HTTPS 或局域网地址。'}.get(exc.code, '请选择有效的 TVBox JSON 配置。'))
         return diag

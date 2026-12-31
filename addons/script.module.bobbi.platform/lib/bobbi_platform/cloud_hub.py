@@ -50,7 +50,7 @@ def cd2_label(value):
             return 'Cloud account mismatch' if en else '网盘账号不一致'
         if dependency == 'DEPENDENCY_UNAVAILABLE':
             return 'Connection failed, check sign-in' if en else '连接失败，请检查登录'
-        return 'Connection not checked yet' if en else '尚未检查连接'
+        return 'Check connection' if en else '连接待检查'
     if en:
         return {
             'NOT_CONFIGURED': 'Not configured (optional)',
@@ -74,22 +74,14 @@ def cd2_label(value):
 
 def cd2_details(value):
     if is_english():
-        return (
-            '115 Pre-stage (CD2) · ' + cd2_label(value) + '\n\n'
-            'CD2 is not required for watching 115 share sources.\n'
-            'Existing CD2 mounts can be browsed directly in "Library" without scanning a QR code. 115 share playback requires a one-time sign-in.\n'
-            'Only 115 pre-staging requires signing in to the same 115 account in CloudDrive; other cloud mounts do not need 115 sign-in.\n'
-            'Quick Playback Preferences lets this profile prepare upcoming episodes during playback. This can use 115 quota and is separate from title matching and auto-play.\n'
-            'If connection fails, check CloudDrive service and sign-in status first.\n\n'
-            'This screen only displays background status and never creates transfer tasks. Check the source picker for file readiness.'
-        )
-    return ('115 提前存片（CD2） · ' + cd2_label(value) + '\n\n'
-            '观看 115 分享片源无需 CD2。\n'
-            '已有 CD2 挂载可直接在“资料库”浏览，无需扫码。影院的 115 分享片源需单独登录一次。\n'
-            '仅使用 115 提前存片时，需要在 CloudDrive 中登录与影院相同的 115 账号；其他网盘挂载不需要 115 登录。\n'
-            '可在“常用播放偏好”选择本档案是否在播放时后台准备后续剧集。这可能消耗 115 配额，与联网匹配片名、自动续播分别设置。\n'
-            '连接失败时，先到 CloudDrive 检查服务和登录状态。\n\n'
-            '本页只显示后台状态，不会创建转存任务。文件是否就绪，请以选源页为准。')
+        return ('115 preload (CD2) · ' + cd2_label(value) + '\n\n'
+                'Sign in to 115 for shared videos or browse CD2 in Library.\n'
+                'To preload, use the same 115 account in CloudDrive and Bobbi TV.\n'
+                'Turn on Preload next episode in Playback preferences.')
+    return ('115 预加载（CD2） · ' + cd2_label(value) + '\n\n'
+            '播放分享请登录 115。已挂载的 CD2 可在资料库浏览。\n'
+            '预加载请在 CloudDrive 和波比 TV 登录同一 115 账号。\n'
+            '在“播放偏好”中开启“预加载下一集”。')
 
 
 def transport(dialog):
@@ -99,10 +91,10 @@ def transport(dialog):
     root = private_path(xbmcvfs.translatePath, 'config.json').parent
     mode = load(root)
     selected = dialog.select(
-        tr(None, '115 读取方式 · 重启 Kodi 后生效', '115 Read Mode · Takes Effect After Restart'),
+        tr(None, '115 读取方式', '115 streaming mode'),
         [
-            tr(None, '整块读取（兼容模式）', 'Block Read (Compatible Mode)'),
-            tr(None, '边下载边读取', 'Progressive Stream Read'),
+            tr(None, '兼容模式', 'Compatibility mode'),
+            tr(None, '边下边播', 'Progressive playback'),
         ],
         preselect=1 if mode else 0,
     )
@@ -110,8 +102,8 @@ def transport(dialog):
         save(root, selected == 1)
         dialog.ok(
             tr(None, '已保存', 'Saved'),
-            tr(None, '重启 Kodi 后生效，不影响当前播放。两种方式都保持原画质和原音轨。',
-               'Takes effect after restarting Kodi without affecting active playback. Both modes preserve original video and audio.'),
+            tr(None, '重启 Kodi 后生效。',
+               'Restart Kodi to apply.'),
         )
         return True
     return False
@@ -120,42 +112,23 @@ def transport(dialog):
 def account_label(value):
     if is_english():
         return {True: 'Signed in', False: 'Not signed in', None: 'Service unavailable'}[value['authenticated']]
-    return {True: '已保存登录', False: '未登录', None: '后台暂不可用'}[value['authenticated']]
+    return {True: '已登录', False: '未登录', None: '后台暂不可用'}[value['authenticated']]
 
 
 def connection_details(value, mounts):
-    """Read-only projection; never enumerate cloud folders or expose credentials."""
     if is_english():
-        mount_str = ('%d found' % len(mounts)) if mounts else 'None found'
-        return (
-            '115 Share Playback · ' + account_label(value) + '\n'
-            '115 Pre-stage (CD2) · ' + cd2_label(value['preparation']) + '\n'
-            'Local CD2 Mounts · ' + mount_str + '\n\n'
-            '115 supports local QR sign-in, switching, and sign-out with one active share-playback account at a time. '
-            'A saved sign-in does not guarantee the session is still valid or that every source is playable.\n\n'
-            'Other cloud drives can be used via existing CloudDrive mounts or added to "Library" via WebDAV / SMB. '
-            'See "Native Multi-Cloud" for built-in QR and native drive support. '
-            'Multiple connections can be saved, checked, edited, or removed independently without signing out of 115.\n\n'
-            'CD2 mounts and 115 share sign-in are independent; detecting a mount does not prove its account or files are readable. '
-            'Remote CD2 instances can still be added over WebDAV / SMB.\n\n'
-            'Refreshing reads local status only and never re-authenticates, scans drives, transfers, or deletes files.'
-        )
-    return ('115 分享播放 · ' + account_label(value) + '\n'
-            '115 提前存片（CD2） · ' + cd2_label(value['preparation']) + '\n'
-            '本机 CD2 挂载 · ' + ('发现 %d 个' % len(mounts) if mounts else '未发现') + '\n\n'
-            '115 支持本机扫码登录，可重新登录、切换或退出；同时使用一个分享播放账号。'
-            '已保存登录不代表账号仍有效，也不代表所有片源都能播放。\n\n'
-            '其他网盘可在 CloudDrive 中登录后使用已有挂载，或通过 WebDAV / SMB 添加到“资料库”。'
-            '能否连接取决于对应服务。扫码登录、浏览个人文件及各网盘支持的操作，请看“原生多网盘”。'
-            '可以保存多个连接，并分别检查、修改或移除，不需要退出 115。\n\n'
-            'CD2 挂载与 115 分享登录相互独立；发现挂载不代表已验证其中账号或文件可读。'
-            '未发现本机挂载时，远程 CD2 仍可通过 WebDAV / SMB 使用。\n\n'
-            '刷新状态只读取本机后台状态，不会重新登录、扫描网盘、转存或删除文件。'
-            '检查连接需在“资料库”中主动选择。')
+        return ('115 · ' + account_label(value) + '\n'
+                '115 preload (CD2) · ' + cd2_label(value['preparation']) + '\n'
+                'CD2 drives · %d\n\n' % len(mounts) +
+                'Open files in Library or add a remote drive via WebDAV or SMB.')
+    return ('115 · ' + account_label(value) + '\n'
+            '115 预加载（CD2） · ' + cd2_label(value['preparation']) + '\n'
+            'CD2 网盘 · %d 个\n\n' % len(mounts) +
+            '在“资料库”中浏览文件，或通过 WebDAV、SMB 添加远程网盘。')
 
 
 def _configure_cd2(dialog, value):
-    dialog.textviewer(tr(None, '115 提前存片（CD2）', '115 Pre-stage (CD2)'), cd2_details(value['preparation']))
+    dialog.textviewer(tr(None, '115 预加载（CD2）', '115 preload (CD2)'), cd2_details(value['preparation']))
 
 
 def _manage_library():
@@ -231,8 +204,8 @@ def _devices_summary():
     except Exception:
         paired = False
     if is_english():
-        return 'Helper paired · Temporary phone QR' if paired else 'BT Helper & temporary phone QR'
-    return '助手已配对 · 手机临时授权' if paired else 'BT 助手与手机临时授权'
+        return 'Helper paired · Phone connection' if paired else 'BT Helper and phone connection'
+    return '助手已配对 · 手机连接' if paired else 'BT 助手与手机连接'
 
 
 def _manage_service_item(dialog, service_key):
@@ -281,8 +254,8 @@ def _manage_service_item(dialog, service_key):
             ('pm_remove_auth', 'Premiumize · Remove Authorization' if en else 'Premiumize · 移除授权'),
             ('oc_auth', 'Offcloud · Authorize' if en else 'Offcloud · 授权登录'),
             ('oc_remove_auth', 'Offcloud · Remove Authorization' if en else 'Offcloud · 移除授权'),
-            ('offcloud_info', 'Offcloud · Account Info' if en else 'Offcloud · 查看账户详情'),
-            ('easynews_info', 'Easynews · Account Info' if en else 'Easynews · 查看账户详情'),
+            ('offcloud_info', 'Offcloud · Account Info' if en else 'Offcloud · 查看账号详情'),
+            ('easynews_info', 'Easynews · Account Info' if en else 'Easynews · 查看账号详情'),
         ]),
     }
     title, authed, actions = specs[service_key]
@@ -303,8 +276,8 @@ def _manage_services_domain(dialog):
             ('service:simkl', 'Simkl · ' + (('Authorized' if _plugin_flag('simkl_authenticated') else 'Not signed in') if en else ('已授权' if _plugin_flag('simkl_authenticated') else '未登录'))),
             ('service:stremio', 'Stremio · ' + (('Signed in' if _plugin_flag('stremio_loggedin') else 'Not signed in / custom add-ons') if en else ('已登录' if _plugin_flag('stremio_loggedin') else '未登录或仅自定义源'))),
             ('service:nuvio', 'Nuvio · ' + (('Signed in' if _plugin_flag('nuvio_authenticated') else 'Not signed in') if en else ('已登录' if _plugin_flag('nuvio_authenticated') else '未登录'))),
-            ('service:debrid', ('Debrid Services · Real-Debrid / AllDebrid / TorBox / PM' if en else 'Debrid 与加速服务 · Real-Debrid / AllDebrid / TorBox / PM')),
-            ('service:search_sources', tr(32077, '检索源管理 · 默认源增删 / 子站点 / 自定义源', 'Search Sources · Default & Custom Sources')),
+            ('service:debrid', ('Debrid services' if en else '下载加速服务')),
+            ('service:search_sources', tr(32077, '管理搜索来源', 'Search providers')),
         ]
         return tr(32071, '用户服务', 'User Services'), rows, (None, ())
     return _menu_loop(dialog, build)
@@ -314,9 +287,9 @@ def _open_media_servers_view(dialog):
     import xbmc
     if not xbmc.getCondVisibility('System.HasAddon(plugin.video.bobbi.library)'):
         dialog.ok(
-            tr(None, '片库组件未安装', 'Library Add-on Not Installed'),
-            tr(None, '请用波比 TV 完整安装包修复，已保存的服务器连接保留。',
-               'Repair using the full bobbi TV release bundle; saved server connections are kept.'),
+            tr(None, '缺少资料库组件', 'Library unavailable'),
+            tr(None, '请重新安装波比 TV。',
+               'Reinstall Bobbi TV.'),
         )
         return CANCELLED
     xbmc.executebuiltin('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/?action=root&kind=media_server,return)')
@@ -345,8 +318,8 @@ def _manage_servers_domain(dialog):
             states = store.server_directory()
             servers = [source for source, _ in states]
             rows = [
-                ('+ Add Media Server · Emby / Jellyfin / Plex' if en else '＋ 添加媒体服务器 · Emby / Jellyfin / Plex'),
-                ('Browse All Media Servers' if en else '浏览全部媒体服务器'),
+                ('Add media server' if en else '＋ 添加媒体服务器'),
+                ('Browse servers' if en else '浏览媒体服务器'),
             ]
             for src, is_active in states:
                 prov = provider_labels.get(src.metadata.get('provider'), 'Media Server' if en else '媒体服务器')
@@ -389,9 +362,9 @@ def _manage_devices_domain(dialog):
         en = is_english()
         rows = [
             ('device:helper', ('BT Helper & Engine · ' if en else 'BT 助手与下载后台 · ') + _devices_summary()),
-            ('device:paste', 'Paste a link or code · Yatse or Kodi Remote' if en else '粘贴地址或分享码 · 支持 Yatse 和 Kodi 遥控器'),
-            ('device:import_phone', 'Upload Library or T4 Config via Phone · Confirm to open temporary QR' if en else '手机上传片库或 T4 配置 · 需确认后开启临时扫码'),
-            ('device:info', 'Phone & Device Security Info' if en else '手机与设备安全说明'),
+            ('device:paste', 'Paste a link or share code' if en else '粘贴地址或分享码'),
+            ('device:import_phone', 'Upload from phone' if en else '从手机上传文件'),
+            ('device:info', 'Phone connection help' if en else '手机连接说明'),
         ]
         return tr(32074, '设备与手机', 'Devices & Phone'), rows, (None, ())
     return _menu_loop(dialog, build)
@@ -404,7 +377,7 @@ def _dispatch_action(action, dialog, value, mounts=()):
         return NAVIGATED if open_existing_cd2(dialog) else CANCELLED
     if action == 'status':
         dialog.textviewer(
-            tr(None, '网盘状态与支持范围', 'Cloud Status & Support Scope'),
+            tr(None, '网盘状态', 'Cloud drive status'),
             connection_details(value, mounts),
         )
         return CANCELLED
@@ -459,9 +432,9 @@ def _dispatch_action(action, dialog, value, mounts=()):
         return NAVIGATED
     if action == 'device:info':
         dialog.ok(
-            tr(None, '设备与手机权限范围', 'Device & Phone Permission Scope'),
-            tr(None, '打开菜单不会开启端口或创建会话。所有手机扫码管理均限定在当前选定功能，关闭二维码窗口即刻撤销。',
-               'Opening menus never opens ports or creates sessions. Every phone QR session is scoped strictly to the selected task and revoked immediately when closed.'),
+            tr(None, '手机连接', 'Phone connection'),
+            tr(None, '关闭二维码即可断开手机连接。',
+               'Close the QR code to disconnect the phone.'),
         )
         return CANCELLED
     return CANCELLED
@@ -504,14 +477,14 @@ def details_outcome(dialog):
         value = status()
         mounts = cd2_mounts.discover()
         rows = [
-            ('status', 'Status & Support Scope' if en else '状态与支持范围'),
+            ('status', 'Drive status' if en else '网盘状态'),
             ('account', ('115 Account · ' + account_label(value) + ' · Sign In / Switch / Sign Out') if en else ('115 账号 · ' + account_label(value) + ' · 登录 / 切换 / 退出')),
-            ('library', 'Multi-Cloud / NAS Connections · Add / Check / Edit / Remove' if en else '多网盘 / NAS 连接 · 添加 / 检查 / 修改 / 移除'),
-            ('cd2', ('115 Pre-stage (CD2) · ' if en else '115 提前存片（CD2） · ') + cd2_label(value['preparation'])),
+            ('library', 'Cloud drives and NAS' if en else '网盘与 NAS'),
+            ('cd2', ('115 preload (CD2) · ' if en else '115 预加载（CD2） · ') + cd2_label(value['preparation'])),
             ('transport', 'Advanced · 115 Read Mode' if en else '高级 · 115 读取方式'),
             ('refresh', 'Refresh Status' if en else '刷新状态'),
-            ('native', 'Native Multi-Cloud · Sign-In & Verification' if en else '原生多网盘 · 接入与验证'),
-            ('preparation_tasks', '115 Preparation Tasks · Read-Only Live Status' if en else '115 准备任务 · 只读实时状态'),
+            ('native', 'Cloud accounts' if en else '网盘账号'),
+            ('preparation_tasks', '115 task progress' if en else '115 任务进度'),
         ]
         return tr(32076, '网盘详细管理', 'Cloud Advanced Management'), rows, (value, mounts)
     return _menu_loop(dialog, build)
@@ -529,19 +502,19 @@ def show_outcome(dialog=None):
         account = account_label(value)
         rows = [
             ('account', ('115 Share Playback · ' if en else '115 分享播放 · ') + account),
-            ('cd2', ('115 Pre-stage (CD2) · ' if en else '115 提前存片（CD2） · ') + cd2_label(value['preparation'])),
+            ('cd2', ('115 preload (CD2) · ' if en else '115 预加载（CD2） · ') + cd2_label(value['preparation'])),
             ('library', 'Library · Multi-Cloud / NAS' if en else '资料库 · 多网盘 / NAS'),
             ('details', 'Advanced Management' if en else '详细管理'),
             ('refresh', 'Refresh Status' if en else '刷新状态'),
-            ('files', 'My Files · Native Cloud' if en else '我的文件 · 原生网盘'),
+            ('files', 'My cloud files' if en else '我的网盘文件'),
         ]
         if value['authenticated'] is True:
             rows.append(('offline', '115 Offline Tasks' if en else '115 离线任务'))
             if _cd2_ready(value['preparation']):
-                rows.append(('playback_prefs', tr(None, '后台准备后续剧集 · 常用播放偏好（可能消耗 115 配额）',
-                                                 'Prepare next episodes · Playback preferences (may use 115 quota)')))
+                rows.append(('playback_prefs', tr(None, '预加载下一集',
+                                                 'Preload next episode')))
         if cd2_mounts.discover():
-            rows.insert(0, ('mounted', 'Use Existing CD2 Mount · No QR Needed' if en else '使用已有 CD2 网盘 · 无需扫码'))
+            rows.insert(0, ('mounted', 'Open CD2' if en else '打开 CD2 网盘'))
         return tr(32075, '网盘账号与连接', 'Cloud Accounts & Connections'), rows, (value,)
     return _menu_loop(dialog, build)
 

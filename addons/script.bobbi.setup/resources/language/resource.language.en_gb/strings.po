@@ -11,7 +11,7 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 msgctxt "#32000"
-msgid "bobbi TV · Cinema Setup"
+msgid "Bobbi TV · Cinema Setup"
 msgstr ""
 
 msgctxt "#32001"
@@ -115,7 +115,7 @@ msgid "Select Pairing File Exported by Helper"
 msgstr ""
 
 msgctxt "#32027"
-msgid "Not Connected Yet"
+msgid "Not connected"
 msgstr ""
 
 msgctxt "#32028"
@@ -159,7 +159,7 @@ msgid "Playback in Progress"
 msgstr ""
 
 msgctxt "#32039"
-msgid "Stop playback manually before starting test playback."
+msgid "Stop playback first."
 msgstr ""
 
 msgctxt "#32040"
@@ -167,7 +167,7 @@ msgid "Select Video for Test Playback"
 msgstr ""
 
 msgctxt "#32041"
-msgid "bobbi Playback Test"
+msgid "Bobbi TV playback test"
 msgstr ""
 
 msgctxt "#32042"
@@ -195,11 +195,11 @@ msgid "Search & Advanced Settings"
 msgstr ""
 
 msgctxt "#32048"
-msgid "Setup Incomplete"
+msgid "Setup incomplete"
 msgstr ""
 
 msgctxt "#32049"
-msgid "Open \"bobbi TV · Get Started\" and finish recovery before entering Cinema."
+msgid "Open Get Started to finish setup."
 msgstr ""
 
 msgctxt "#32050"
@@ -263,27 +263,27 @@ msgid "Quick Playback Preferences"
 msgstr ""
 
 msgctxt "#32075"
-msgid "Auto-Play Next Episode"
+msgid "Autoplay next episode"
 msgstr ""
 
 msgctxt "#32076"
-msgid "Silent Resume (Skip Prompt)"
+msgid "Resume automatically"
 msgstr ""
 
 msgctxt "#32077"
-msgid "Show Skip Intro Button"
+msgid "Show Skip Intro"
 msgstr ""
 
 msgctxt "#32079"
-msgid "Auto-Match & Download Subtitles"
+msgid "Download subtitles automatically"
 msgstr ""
 
 msgctxt "#32080"
-msgid "Auto-Select Source & Play"
+msgid "Choose a source automatically"
 msgstr ""
 
 msgctxt "#32081"
-msgid "Prepare next episodes (may use 115 quota)"
+msgid "Preload next episode"
 msgstr ""
 
 msgctxt "#32082"
@@ -295,7 +295,7 @@ msgid "Off"
 msgstr ""
 
 msgctxt "#32084"
-msgid "Open Full bobbi Add-on Settings..."
+msgid "All playback settings"
 msgstr ""
 
 msgctxt "#32085"
@@ -363,11 +363,11 @@ msgid "Mute"
 msgstr ""
 
 msgctxt "#32101"
-msgid "Navigation and alerts only. Music and video volume stays the same."
+msgid "Adjust navigation sound volume"
 msgstr ""
 
 msgctxt "#32102"
-msgid "Left or right to adjust. OK to save. Back to cancel."
+msgid "Use Left and Right, then press OK to save."
 msgstr ""
 
 msgctxt "#32103"
@@ -387,11 +387,11 @@ msgid "USB, remotes & profile backup"
 msgstr ""
 
 msgctxt "#32114"
-msgid "Switch back to the previous Kodi skin"
+msgid "Return to Kodi"
 msgstr ""
 
 msgctxt "#32115"
-msgid "Remove Bobbi TV and launcher"
+msgid "Uninstall Bobbi TV"
 msgstr ""
 
 msgctxt "#32117"
@@ -463,7 +463,7 @@ msgid "Check your subtitle service and try again."
 msgstr ""
 
 msgctxt "#32134"
-msgid "Try one alternative if a source fails"
+msgid "Switch sources when playback fails"
 msgstr ""
 
 msgctxt "#32135"

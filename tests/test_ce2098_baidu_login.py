@@ -23,10 +23,11 @@ def test_delayed_oninit_keeps_latest_qr_and_status(monkeypatch, early_controls):
             assert not use_cache
             self.image = value
         def setLabel(self, value, **kwargs): self.label = value
+        def setVisible(self, value): self.visible = value
     class Window:
         def __init__(self, *args):
             self.ready = early_controls
-            self.controls = {key: Control() for key in (100, 101, 102, 103, 9001)}
+            self.controls = {key: Control() for key in (100, 101, 102, 103, 9001, 9002, 9003)}
         def setProperty(self, name, value):
             assert name == 'bobbi.label.32116' and value
 
@@ -45,6 +46,8 @@ def test_delayed_oninit_keeps_latest_qr_and_status(monkeypatch, early_controls):
     window.onInit()
     assert window.controls[101].image == '/fixture/fresh-qr.png'
     assert window.controls[103].label == '请确认'
+    assert window.controls[9002].label == '刷新二维码'
+    assert window.controls[9003].label == '切换扫码端' and not window.controls[9003].visible
     window.set_image('/fixture/newer-qr.png')
     window.onInit()
     assert window.controls[101].image == '/fixture/newer-qr.png'

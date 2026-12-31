@@ -31,8 +31,8 @@ def preview(dialog, before, incoming, *, remote=False):
         toast(dialog, incoming.name, _t('内容已是最新', 'Already up to date.'))
         return None
     if before is not None and (rename or diff['changed'] or diff['removed']):
-        choices=[(_t('保留远端，只添加新条目','Keep remote entries; add new entries only') if remote
-                  else _t('保留本机，只添加新条目','Keep local entries; add new entries only')),
+        choices=[(_t('仅添加到远端','Add new items to server') if remote
+                  else _t('仅添加到本机','Add new items to device')),
                  _t('替换为导入版本','Replace with imported version')]
         summary = _t('新增 %d · 更新 %d · 移除 %d', 'Add %d · Update %d · Remove %d')
         picked=dialog.select(summary % tuple(len(diff[key]) for key in ('added', 'changed', 'removed')), choices)
@@ -164,14 +164,14 @@ def transfer(dialog,store,*,source=None,current=lambda:None,code=''):
         portable(source)
         ident=source.id
     else:
-        code=code or dialog.input(_t('输入 WebDAV 片库分享码','Enter the WebDAV catalog code')).strip()
+        code=code or dialog.input(_t('WebDAV 资料库分享码','WebDAV library code')).strip()
         if not code:return False
         if not re.fullmatch('B1-[0-9a-fA-F]{32}',code):raise LibraryError('INVALID_VALUE')
         ident=code[3:].lower();local=snapshot(store,ident)
         if local[0] is not None and local[0].kind!='catalog':raise LibraryError('CATALOG_AUTHORITY_CHANGED')
     hosts=[r for r in store.sources() if r.kind=='vfs' and urlsplit(r.location).scheme=='davs']
     if not hosts:
-        dialog.ok('WebDAV',_t('先在“添加来源”中配置自己的 HTTPS WebDAV 目录。','First configure your HTTPS WebDAV folder under Add Source.'));return False
+        dialog.ok('WebDAV',_t('请先添加 HTTPS WebDAV 目录。','First configure your HTTPS WebDAV folder under Add Source.'));return False
     i=dialog.select(_t('选择分享目录','Choose a shared folder'),[r.name for r in hosts])
     if not 0<=i<len(hosts):return False
     h=hosts[i];hs=snapshot(store,h.id)
@@ -187,5 +187,5 @@ def transfer(dialog,store,*,source=None,current=lambda:None,code=''):
     chosen=source if remote==source else preview(dialog,remote,source,remote=True)
     if chosen is None:return False
     check();dav.publish(chosen,remote,tag,check);check()
-    dialog.ok(_t('WebDAV 片库分享码','WebDAV catalog code'),share_code(ident))
+    dialog.ok(_t('WebDAV 资料库分享码','WebDAV library code'),share_code(ident))
     return False  # Upload did not edit the local Registry.
