@@ -2445,14 +2445,6 @@ msgctxt "#90249"
 msgid "Your personal Jackgram API token for authentication."
 msgstr "Tu token de API personal de Jackgram para autenticación."
 
-msgctxt "#90250"
-msgid "Subtitles Found"
-msgstr "Subtitulos encontrados"
-
-msgctxt "#90251"
-msgid "There are already downloaded subtitles for this video.\nDo you want to use the existing subtitles?"
-msgstr "Ya hay subtitulos descargados para este video.\nQuieres usar los subtitulos existentes?"
-
 msgctxt "#90252"
 msgid "No subtitles found"
 msgstr "No se encontraron subtitulos"
@@ -2460,14 +2452,6 @@ msgstr "No se encontraron subtitulos"
 msgctxt "#90253"
 msgid "No subtitles selected"
 msgstr "No se seleccionaron subtitulos"
-
-msgctxt "#90254"
-msgid "Translate Subtitles"
-msgstr "Traducir subtitulos"
-
-msgctxt "#90255"
-msgid "Do you want to also translate the selected subtitles?"
-msgstr "Quieres traducir tambien los subtitulos seleccionados?"
 
 msgctxt "#90256"
 msgid "Select Subtitle to Download"
@@ -3509,14 +3493,6 @@ msgctxt "#90626"
 msgid "Log Out"
 msgstr "Cerrar sesion"
 
-msgctxt "#90627"
-msgid "Use Existing"
-msgstr "Usar existentes"
-
-msgctxt "#90628"
-msgid "Download New"
-msgstr "Descargar nuevos"
-
 msgctxt "#90629"
 msgid "Playback Failed"
 msgstr "Error de reproduccion"
@@ -3644,14 +3620,6 @@ msgstr "Elemento seleccionado"
 msgctxt "#90665"
 msgid "Subtitle No. %d"
 msgstr "Subtitulo num. %d"
-
-msgctxt "#90666"
-msgid "Free DeepL usage available!\nCharacters left in free quota: %s\nCharacters to translate: %s\n\nDo you want to proceed with the translation?"
-msgstr "Hay uso gratuito de DeepL disponible.\nCaracteres restantes en la cuota gratuita: %s\nCaracteres a traducir: %s\n\n¿Quieres continuar con la traduccion?"
-
-msgctxt "#90667"
-msgid "Free DeepL Usage"
-msgstr "Uso gratuito de DeepL"
 
 msgctxt "#90668"
 msgid "Total characters to translate: %s\nEstimated cost: $%.2f USD\n\nDo you want to proceed with the translation?"

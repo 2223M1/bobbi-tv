@@ -1,4 +1,4 @@
-"""User-confirmed manual subtitles for the current stock Kodi file and track selection."""
+"""Manual subtitle picks for the current stock Kodi file and track selection."""
 import re
 
 
@@ -11,7 +11,7 @@ def request_id(player):
 
 
 class SubtitleVisit:
-    """Pin asynchronous lookup and final confirmation to one owner observation."""
+    """Pin asynchronous lookup and final loading to one owner observation."""
 
     def __init__(self, player, call, expected=''):
         self.player = player
@@ -75,7 +75,10 @@ def offer(player, dialog, call, current=lambda: True):
         visit = SubtitleVisit(player, call)
         if visit.request != request:
             return False
-        choice = dialog.select('中文字幕', ['加载已找到的字幕', '搜索其他字幕'])
+        from .i18n import tr
+        def label(code):
+            return tr(code, addon_id='script.bobbi.opensubtitles')
+        choice = dialog.select(label(32027), [label(32031), label(32029)])
         if choice == 1:
             return False
         if choice == 0:
@@ -84,7 +87,8 @@ def offer(player, dialog, call, current=lambda: True):
             confirmed = call('standard_playback', dict(operation='subtitle_candidate', request_id=request))
             from bobbi_core.manual_subtitle import matches
             if confirmed == candidate and matches(candidate.get('file'), candidate) and current():
-                visit.load(candidate['file'])
+                if visit.load(candidate['file']):
+                    dialog.notification(label(32027), label(32028), time=4500, sound=False)
         return True
     except (AttributeError, ValueError, RuntimeError, OSError):
         return False

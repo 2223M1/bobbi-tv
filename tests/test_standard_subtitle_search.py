@@ -1,4 +1,4 @@
-"""Exercise stock subtitle entry, query, explicit user confirmation and stale callbacks."""
+"""Exercise stock subtitle entry, query, direct load and stale callbacks."""
 import importlib.util
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import pytest
 
 from bobbi_platform import kodi, paths, runtime
 from bobbi_platform.standard_subtitle_ui import SubtitleVisit, offer
-from test_manual_subtitle_ui import Dialogs, NoLock, Progress, Provider, artifact, context, ui
+from test_manual_subtitle_ui import on_delivery, Dialogs, NoLock, Progress, Provider, artifact, context, ui
 from test_standard_osd import pad, product
 
 ROOT = Path(__file__).resolve().parents[1] / 'addons/script.bobbi.opensubtitles'
@@ -56,7 +56,7 @@ def test_older_script_start_fails_before_touching_another_film(visit):
 
 @pytest.mark.parametrize('stage', ['search', 'pick', 'download', 'load'])
 @pytest.mark.parametrize('change', ['profile', 'account', 'item', 'visibility', 'selected', 'same_url_reopen'])
-def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change):
+def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change, monkeypatch):
     def replace():
         if change == 'profile':
             visit.profile = False
@@ -77,7 +77,7 @@ def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change)
     elif stage == 'download':
         visit.provider.ondownload = replace
     else:
-        visit.dialogs.onyes = replace
+        on_delivery(monkeypatch, replace)
     assert run(visit, tmp_path) == 'cancelled'
     assert not visit.state.subtitles and not visit.actions
     assert not visit.actor.session.current.tracks.manual_subtitle
@@ -85,16 +85,12 @@ def test_manual_entry_never_applies_late_results(visit, tmp_path, stage, change)
         assert visit.provider.downloads == 0
 
 
-def test_confirmed_alias_is_reverified_and_download_only_does_not_load(visit, tmp_path):
-    visit.dialogs.browse = False
-    assert run(visit, tmp_path) == 'downloaded'
-    assert not visit.state.subtitles
-    visit.dialogs.browse = True
+def test_alias_is_reverified_immediately_before_load(visit, tmp_path, monkeypatch):
     def replace_file():
         path = next(tmp_path.glob('*.srt'))
         path.chmod(0o600)
         path.write_bytes(b'changed')
-    visit.dialogs.onyes = replace_file
+    on_delivery(monkeypatch, replace_file)
     assert run(visit, tmp_path) == 'failed'
     assert not visit.state.subtitles
 
@@ -107,7 +103,7 @@ def test_off_during_late_candidate_confirmation_wins(visit):
 
 
 @pytest.mark.parametrize('initial', ['late_index', 'empty', 'before_observer'])
-@pytest.mark.parametrize('choice', ['loaded', 'cached', 'cancelled', 'downloaded', 'cached_cancel'])
+@pytest.mark.parametrize('choice', ['loaded', 'cached', 'cancelled', 'cached_cancel'])
 def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_path, monkeypatch, initial, choice):
     from lib.services import startup_tracks
     p = visit
@@ -131,7 +127,6 @@ def test_only_confirmed_external_loads_take_priority_over_startup(visit, tmp_pat
         assert offer(p.actor.player, p.dialogs, p.call, p.visit.current)
     else:
         p.dialogs.selection = -1 if choice == 'cancelled' else 0
-        p.dialogs.browse = choice != 'downloaded'
         assert run(p, tmp_path) == choice
     manual = choice in ('loaded', 'cached')
     assert bool(row.tracks.manual_subtitle) == manual

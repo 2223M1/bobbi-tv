@@ -3,7 +3,6 @@ import os
 from typing import Any, Callable, Dict, List, Optional
 
 import xbmc
-import xbmcgui
 
 from lib.clients.subtitle.deepl import DeepLTranslator
 from lib.clients.subtitle.opensubstremio import (
@@ -11,7 +10,6 @@ from lib.clients.subtitle.opensubstremio import (
     OpenSubtitleStremioClient,
     safe_subtitle_path_component,
 )
-from lib.utils.kodi.settings import subtitle_automation_enabled
 from lib.utils.kodi.utils import (
     ADDON_PROFILE_PATH,
     get_setting,
@@ -141,20 +139,7 @@ class SubtitleManager(KodiJsonRpcClient):
         if self._cancelled():
             return None
         if subtitle_files:
-            if auto_select or subtitle_automation_enabled():
-                return subtitle_files
-
-            dialog = xbmcgui.Dialog()
-            use_existing = dialog.yesno(
-                translation(90250),
-                translation(90251),
-                yeslabel=translation(90627),
-                nolabel=translation(90628),
-            )
-            if self._cancelled():
-                return None
-            if use_existing:
-                return subtitle_files
+            return subtitle_files
 
         stream_subtitles = self.data.get("stream_subtitles") or []
         subtitle_extra_args = {
@@ -268,24 +253,10 @@ class SubtitleManager(KodiJsonRpcClient):
                 if self._cancelled():
                     return None
 
-        if get_setting("deepl_enabled"):
-            if auto_select:
-                kodilog("Skipping DeepL subtitle translation during auto-select")
-                return subtitle_paths
-
-            dialog = xbmcgui.Dialog()
-            yes = dialog.yesno(
-                translation(90254),
-                translation(90255),
-            )
+        if subtitle_paths and not auto_select and get_setting("deepl_enabled") and not self._cancelled():
+            translated = self.translator.translate_multiple_subtitles(subtitle_paths, imdb_id, season, episode)
             if self._cancelled():
                 return None
-            if yes:
-                translated_subtitles_paths = self.translator.translate_multiple_subtitles(
-                    subtitle_paths, imdb_id, season, episode
-                )
-                if self._cancelled():
-                    return None
-                return translated_subtitles_paths or subtitle_paths
+            return translated or subtitle_paths
 
         return subtitle_paths

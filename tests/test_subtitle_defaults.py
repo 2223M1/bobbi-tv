@@ -73,7 +73,7 @@ def test_menu_binds_only_after_confirmation_and_never_rebinds_after_release(serv
     p.watch_defaults()
     p.approved = False
     p.choose()
-    assert 'Kodi 默认字幕服务' in p.menus[-1][1][3]
+    assert '默认字幕服务' in p.menus[-1][1][3]
     assert not p.writes and not p.file.exists()
     p.approved = True
     p.choose()
@@ -156,3 +156,53 @@ def test_only_successful_read_back_in_the_same_profile_can_restore(services, fai
     p.writes.clear()
     defaults.SubtitleDefaults(p.host).remove()
     assert not p.writes
+
+@pytest.mark.parametrize('before', ['', CUSTOM, SERVICE])
+def test_only_first_install_fills_empty_providers_and_restores_only_its_own_values(services, before):
+    from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.track_preferences import initialize_original
+    p = services
+    p.state['items'].append(dict(id=SERVICE, had_old=False))
+    p.journal.write_text(json.dumps(p.state))
+    p.settings[MOVIE] = before
+    initialize_original(ProfileBinding(), p.host, p.state, lambda: True)
+    expected = {TV: ''} if before else {MOVIE: '', TV: ''}
+    assert not p.asks and not p.plugin_writes
+    assert p.writes == [(k, SERVICE) for k in expected]
+    assert json.loads(p.file.read_bytes())['confirmed'] == expected
+    p.skin = 'skin.estuary'
+    p.watch_defaults()
+    assert p.settings[MOVIE] == before and p.settings[TV] == '' and not p.file.exists()
+
+
+@pytest.mark.parametrize('reason', ['disabled', 'playing', 'modal', 'skin', 'install', 'profile'])
+def test_first_install_still_checks_visit_and_installation(services, reason):
+    from bobbi_platform.paths import ProfileBinding
+    from bobbi_platform.track_preferences import initialize_original
+    p = services
+    p.state['items'].append(dict(id=SERVICE, had_old=False))
+    p.journal.write_text(json.dumps(dict(p.state, sequence=8) if reason == 'install' else p.state))
+    profile = ProfileBinding()
+    if reason == 'skin':
+        p.skin = 'skin.estuary'
+    elif reason == 'disabled':
+        p.enabled = False
+    elif reason != 'install':
+        setattr(p, 'switched' if reason == 'profile' else reason, True)
+    try:
+        initialize_original(profile, p.host, p.state, lambda: True)
+    except ValueError:
+        pass
+    assert not p.asks and not p.writes and not p.file.exists()
+
+
+def test_confirmed_first_cinema_binds_empty_service_without_a_subtitle_dialog(services):
+    p = services
+    p.skin = 'skin.estuary'
+    p.approved = False
+    p.state['items'].append(dict(id=SERVICE, had_old=False))
+    p.journal.write_text(json.dumps(p.state))
+    p.enter()
+    assert p.writes == [(TV, SERVICE)]
+    assert json.loads(p.file.read_bytes())['confirmed'] == {TV: ''}
+    assert not any('字幕' in message[0] for message in p.asks)

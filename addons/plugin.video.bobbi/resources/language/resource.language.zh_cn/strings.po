@@ -2555,14 +2555,6 @@ msgctxt "#90249"
 msgid "Your personal Jackgram API token for authentication."
 msgstr "用于身份验证的个人 Jackgram API 令牌。"
 
-msgctxt "#90250"
-msgid "Subtitles Found"
-msgstr "已找到字幕"
-
-msgctxt "#90251"
-msgid "There are already downloaded subtitles for this video.\nDo you want to use the existing subtitles?"
-msgstr "当前视频已有已下载的本地字幕。\n是否直接使用现有字幕？"
-
 msgctxt "#90252"
 msgid "No subtitles found"
 msgstr "未找到字幕"
@@ -2570,14 +2562,6 @@ msgstr "未找到字幕"
 msgctxt "#90253"
 msgid "No subtitles selected"
 msgstr "未选择字幕"
-
-msgctxt "#90254"
-msgid "Translate Subtitles"
-msgstr "翻译字幕"
-
-msgctxt "#90255"
-msgid "Do you want to also translate the selected subtitles?"
-msgstr "是否同时翻译所选字幕？"
 
 msgctxt "#90256"
 msgid "Select Subtitle to Download"
@@ -3919,14 +3903,6 @@ msgctxt "#90626"
 msgid "Log Out"
 msgstr "退出登录"
 
-msgctxt "#90627"
-msgid "Use Existing"
-msgstr "使用现有字幕"
-
-msgctxt "#90628"
-msgid "Download New"
-msgstr "重新下载"
-
 msgctxt "#90629"
 msgid "Playback Failed"
 msgstr "播放未成功"
@@ -4055,21 +4031,13 @@ msgctxt "#90665"
 msgid "Subtitle No. %d"
 msgstr "字幕 #%d"
 
-msgctxt "#90666"
-msgid "Free DeepL usage available!\nCharacters left in free quota: %s\nCharacters to translate: %s\n\nDo you want to proceed with the translation?"
-msgstr "检测到可用 DeepL 免费额度！\n剩余免费字符数：%s\n本次待翻译字符数：%s\n\n是否继续翻译？"
-
-msgctxt "#90667"
-msgid "Free DeepL Usage"
-msgstr "DeepL 免费额度确认"
-
 msgctxt "#90668"
-msgid "Total characters to translate: %s\nEstimated cost: $%.2f USD\n\nDo you want to proceed with the translation?"
-msgstr "待翻译总字符数：%s\n预估费用：$%.2f USD\n\n是否继续翻译？"
+msgid "Translate %s characters for about $%.2f?"
+msgstr "翻译 %s 个字符，预计 $%.2f，继续吗？"
 
 msgctxt "#90669"
 msgid "Translation Cost"
-msgstr "字幕翻译费用确认"
+msgstr "翻译费用"
 
 msgctxt "#90672"
 msgid "Play Trailer"

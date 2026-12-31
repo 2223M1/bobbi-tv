@@ -92,8 +92,9 @@ def _subtitledb(context, read):
         raise ValueError('INVALID_RESPONSE')
     if kind == 'movie':
         from .movie_years import accepted_years
-        if (type(title.get('year')) is not int or title['year'] not in
-                accepted_years(context.get('_movie_years'), number, context['year'])):
+        if (type(title.get('year')) is not int or not 1888 <= title['year'] <= 2100
+                or (context.get('year') is not None and title['year'] not in
+                    accepted_years(context.get('_movie_years'), number, context['year']))):
             raise LookupStopped('NO_MATCHED_CHINESE_TEXT')
     choices = []
     for row in rows:

@@ -156,6 +156,10 @@ def test_current_stremio_manager_uses_current_client_and_real_response_parser(tm
         'https://8.8.8.8', 'tv', 'tt1234567', season=1, episode=2, max_retries=0)
     assert result == [rows[0]]
     assert len(requests) == 1 and 'tt1234567%3A1%3A2' in requests[0][0]
+    cached = tmp_path / 'movie.srt'
+    cached.write_bytes(b'saved subtitle')
+    assert manager.fetch_subtitles(folder_path=str(tmp_path), imdb_id='tt1234567') == [str(cached)]
+    assert len(requests) == 1
     assert requests[0][1]['allow_redirects'] is False
 
 
@@ -173,3 +177,30 @@ def test_sidecar_language_codes_used_by_embedded_tracks_are_release_specific(suf
     assert matching_chinese_sidecars(media, [wrong, row('Commentary.' + suffix)]) == []
     assert matching_chinese_sidecars(media, [correct, row(suffix, 6)]) == []
     assert matching_chinese_sidecars(media, [row('BIG5'), row('GB', 7)]) == [row('GB', 7)]
+
+@pytest.mark.parametrize('free', [True, False])
+def test_translation_prompts_only_for_estimated_charges_and_keeps_document_key_private(tmp_path, monkeypatch, free):
+    calls, messages, logs = [], [], []
+    stub(monkeypatch, 'xbmcgui', Dialog=lambda: SimpleNamespace(yesno=lambda *args: messages.append(args) or False))
+    stub(monkeypatch, 'lib.clients.subtitle.utils', get_deepl_language_code=lambda value: value, slugify=str)
+    stub(monkeypatch, 'lib.utils.kodi.utils', ADDON_PROFILE_PATH=str(tmp_path), get_setting=lambda _: 'test-only',
+         kodilog=logs.append, translation=lambda key: '%s %.2f' if key == 90668 else str(key))
+    module = load('ce2297_deepl', LIB / 'clients/subtitle/deepl.py', monkeypatch)
+    translator = module.DeepLTranslator(lambda *a: None)
+    translator.get_free_characters_left = lambda: 500 if free else 0
+    translator.filter_files_within_limits = lambda paths: paths
+    path = tmp_path / 'subtitles.srt'
+    path.write_text('Dialogue')
+    def post(url, **kwargs):
+        calls.append(url)
+        assert kwargs['allow_redirects'] is False and 0 < kwargs['timeout'] <= 15
+        if url.endswith('/document'):
+            return SimpleNamespace(status_code=200, json=lambda: dict(document_id='file-1', document_key='private'))
+        assert kwargs['json'] == {'document_key': 'private'}
+        return SimpleNamespace(status_code=200, json=lambda: dict(status='done'))
+    monkeypatch.setattr(module.requests, 'post', post)
+    translator.download_and_save_translation = lambda *_a, **_kw: 'translation.srt'
+    result = translator.translate_multiple_subtitles([str(path)], 'tt1234567', None, None)
+    assert result == (['translation.srt'] if free else [])
+    assert len(messages) == int(not free) and len(calls) == (2 if free else 0)
+    assert 'private' not in repr((logs, calls, messages))

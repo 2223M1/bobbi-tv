@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 API = 'https://api.opensubtitles.com/api/v1/'
 USER_AGENT = 'bobbi TV OpenSubtitles integration v0.1.0'
 MAX_BYTES = 2 * 1024 * 1024
-LANGUAGES = {'zh-cn': '简中', 'zh-tw': '繁中', 'ze': '中文双语声明'}
+LANGUAGES = {'zh-cn': '简中', 'zh-tw': '繁中', 'ze': '中英双语'}
 EXCLUDE = re.compile(r'(?i)commentary|\bforced\b|signs.?and.?songs|导演评论|導演評論|仅标识|僅標識')
 EDITION = re.compile(r'(?i)extended|unrated|director.?s.?cut|theatrical|imax')
 
@@ -65,13 +65,19 @@ def _identity(context):
     kind = {'movie': 'movie', 'tv': 'episode', 'series': 'episode'}.get(context.get('mode'))
     tmdb, imdb = _positive(context.get('tmdb')), _imdb(context.get('imdb'))
     duration = context.get('duration')
-    if (not kind or not (tmdb or imdb) or type(duration) not in (int, float)
+    title = context.get('title') or ''
+    moviehash = context.get('moviehash')
+    if moviehash and not (isinstance(moviehash, str) and re.fullmatch('[a-f0-9]{16}', moviehash)):
+        raise ProviderError('CONTEXT_INVALID')
+    if (not kind or type(duration) not in (int, float)
             or not math.isfinite(duration) or not 60 <= duration <= 21600):
         raise ProviderError('CONTEXT_INVALID')
     identity = dict(kind=kind, tmdb=tmdb, imdb=imdb)
+    if not (tmdb or imdb):
+        identity.update(moviehash=moviehash, title_key=_digest(title))
     if kind == 'movie':
         year = context.get('year')
-        if type(year) is not int or not 1888 <= year <= 2100:
+        if year is not None and (type(year) is not int or not 1888 <= year <= 2100):
             raise ProviderError('CONTEXT_INVALID')
         identity['year'] = year
     else:
@@ -95,10 +101,10 @@ def _matches(feature, identity):
             if expected != actual:
                 return False  # One agreeing ID never overrides a conflicting ID.
             matched = True
-    if not matched:
+    if not matched and (identity['tmdb'] or identity['imdb']):
         return False
     if identity['kind'] == 'movie':
-        return type(feature.get('year')) is int and feature['year'] == identity['year']
+        return identity['year'] is None or (type(feature.get('year')) is int and feature['year'] == identity['year'])
     return (type(feature.get('season_number')) is int and type(feature.get('episode_number')) is int
             and feature['season_number'] == identity['season'] and feature['episode_number'] == identity['episode'])
 
@@ -129,12 +135,22 @@ def _candidate(row, identity, context):
                for value in (release, filename)):
         return None
     evidence = release + ' ' + filename
-    if EXCLUDE.search(evidence) or _editions(evidence) != _editions(str(context.get('release') or '')[:1024]):
+    if EXCLUDE.search(evidence):
         return None
+    hash_match = bool(identity.get('moviehash') and data.get('moviehash_match') is True)
+    if not (identity['tmdb'] or identity['imdb'] or hash_match):
+        from bobbi_core.subtitle_candidates import normalized
+        query = normalized(context.get('_manual_query') or context.get('title') or '')
+        haystack = normalized(' '.join((str(feature.get('title') or ''), str(feature.get('parent_title') or ''), evidence)))
+        if not query or query not in haystack:
+            return None
     if identity['kind'] == 'movie':
         from bobbi_core.movie_identity import declared_years
         aliases = [feature.get('title'), context.get('title')]
-        if any(not declared_years(value, aliases) <= {identity['year']} for value in (release, filename)):
+        year = identity['year'] or context.get('_query_year') or feature.get('year')
+        if context.get('_query_year') and feature.get('year') != context['_query_year']:
+            return None
+        if year and any(not declared_years(value, aliases) <= {year} for value in (release, filename)):
             return None
     else:
         from bobbi_core.subtitle_candidates import episode_tags
@@ -146,7 +162,8 @@ def _candidate(row, identity, context):
         fps = None
     item = dict(provider='opensubtitles', file_id=file_id, identity=identity, language=language,
                 title=release, filename=filename, fps=fps, sync_verified=False,
-                label=LANGUAGES[language] + ' · ' + release + ' · 待校准')
+                hash_match=hash_match,
+                label=LANGUAGES[language] + ' · ' + release)
     item['key'] = _digest(item)
     return item
 
@@ -294,6 +311,9 @@ class Provider:
 
     def search(self, context, deadline, cancelled):
         identity = _identity(context)
+        if not (identity['tmdb'] or identity['imdb'] or identity.get('moviehash')
+                or context.get('title') or context.get('_manual_query')):
+            raise ProviderError('CONTEXT_INVALID')
         deadline = self._deadline(deadline)
         with self._operation(deadline, cancelled) as db:
             self._quota(db)
@@ -302,14 +322,22 @@ class Provider:
             # Independently reject every returned machine/AI/forced candidate.
             params = dict(languages='zh-cn,zh-tw,ze', type=identity['kind'],
                           foreign_parts_only='exclude', ai_translated='exclude')
-            if context.get('_manual_query'):
-                params['query'] = context['_manual_query']
+            if identity.get('moviehash'):
+                params['moviehash'] = identity['moviehash']
+            if context.get('_manual_query') or (not (identity['imdb'] or identity['tmdb']) and context.get('title')):
+                query = context.get('_manual_query') or context['title']
+                if (not isinstance(query, str) or not 2 <= len(query) <= 128 or not query.isprintable()
+                        or re.search(r'[/\\?&=|#]', query)):
+                    raise ProviderError('CONTEXT_INVALID')
+                params['query'] = query
             prefix = 'parent_' if identity['kind'] == 'episode' else ''
             for field in ('tmdb', 'imdb'):
                 if identity[field]:
                     params[prefix + field + '_id'] = identity[field]
             if identity['kind'] == 'movie':
-                params['year'] = identity['year']
+                year = identity['year'] or context.get('_query_year')
+                if year:
+                    params['year'] = year
             else:
                 params.update(season_number=identity['season'], episode_number=identity['episode'])
             raw = self._read(db, API + 'subtitles?' + urlencode(sorted(params.items())), deadline, cancelled, 'opensubtitles_api')
@@ -326,7 +354,8 @@ class Provider:
                     seen.add(item['file_id'])
                     items.append(item)
             release = str(context.get('release') or '').casefold()
-            items.sort(key=lambda item: (item['title'].casefold() != release,
+            items.sort(key=lambda item: (not item['hash_match'], item['title'].casefold() != release,
+                _editions(item['title'] + ' ' + item['filename']) != _editions(release),
                 {'ze': 0, 'zh-cn': 1, 'zh-tw': 2}[item['language']], item['file_id']))
             items = items[:20]
             self._guard(deadline, cancelled)
@@ -362,9 +391,7 @@ class Provider:
             raise ProviderError('IDENTITY_REJECTED')
         with self._operation(deadline, cancelled) as db:
             stored = self._get(db, 'candidate', candidate['key'], 3600)
-            if (stored != candidate or candidate.get('identity') != identity
-                    or _editions(candidate.get('title', '') + ' ' + candidate.get('filename', ''))
-                    != _editions(str(context.get('release') or '')[:1024])):
+            if stored != candidate or candidate.get('identity') != identity:
                 raise ProviderError('IDENTITY_REJECTED')
             cache_key = _digest(dict(file_id=stored['file_id'], identity=identity))
             raw = self._cached(db, cache_key, context, root)

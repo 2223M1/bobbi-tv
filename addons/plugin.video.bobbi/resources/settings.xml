@@ -243,7 +243,7 @@
                     </dependencies>
                 </setting>
                 <setting id="auto_audio" type="boolean" label="90003" help="">
-                    <default>false</default>
+                    <default>true</default>
                     <control type="toggle" />
                 </setting>
                 <setting id="auto_audio_language" type="string" label="90004" help="90005">

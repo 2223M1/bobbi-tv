@@ -35,6 +35,33 @@ def _enabled(settings, automatic, provider='opensubtitles'):
         return False
 
 
+def _manual_title(context, deadline, cancelled):
+    """A manual search can bridge a bare title to the public ID providers."""
+    from bobbi_core.bounded_http import AttemptHandle
+    from bobbi_core.catalog_match import exact_result
+    from bobbi_core.catalog_identity import normalized
+    from .catalog_keywords import _lookup
+
+    title = normalized(context['title'])
+    if not 2 <= len(title) <= 128:
+        raise LookupStopped('NO_MATCHED_CHINESE_TEXT')
+    kind = 'tv' if context['mode'] == 'series' else 'movie'
+    with AttemptHandle(deadline=min(deadline, time.monotonic() + 4), cancelled=cancelled) as attempt:
+        response = _lookup(title, attempt)
+    if cancelled():
+        raise LookupStopped('CANCELLED_OR_DEADLINE')
+    years = {context.get('year')}
+    if not context.get('year'):
+        field = 'first_air_date' if kind == 'tv' else 'release_date'
+        rows = response.get('results') if isinstance(response, dict) else None
+        years = {int(row[field][:4]) for row in rows[:20] if isinstance(row, dict)
+                 and isinstance(row.get(field), str) and re.match('[0-9]{4}-', row[field])} if isinstance(rows, list) else set()
+    matches = [match for year in years if (match := exact_result((kind, title, year), response))]
+    if len(matches) != 1:
+        raise LookupStopped('NO_MATCHED_CHINESE_TEXT')
+    return dict(context, tmdb=matches[0]['tmdb_id'], year=matches[0]['year'])
+
+
 def find_chinese(provider, context, deadline, cancelled, *, root, automatic=False,
                  clock=time.monotonic, imdb_hint=None, public_aliases=()):
     """Keep the public TMDb-only service behind both the online and provider switches."""
@@ -69,6 +96,9 @@ def find_chinese(provider, context, deadline, cancelled, *, root, automatic=Fals
             stats = {}
         # A trusted cached or supplied IMDb ID keeps the existing fast path.
         # Otherwise use TMDb directly before spending a request converting IDs.
+        if not automatic and context.get('_manual_search') and not imdb and not context.get('tmdb'):
+            context = _manual_title(context, deadline, lambda: cancelled() or current() is not True
+                                    or not _enabled(settings, False))
         number = context.get('tmdb')
         sources = ['opensubtitles']
         if type(number) is int and 0 < number < 10**9 and _enabled(settings, automatic, 'subtitledb'):

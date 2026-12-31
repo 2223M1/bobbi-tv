@@ -13,8 +13,13 @@ _SCRIPT_SUFFIX = re.compile(r'(?i)\.(sc|tc|gb|big5|chs|cht|jpsc|jptc)\.(?:ass|ss
 _PARTIAL = re.compile(r'(?i)\b(?:forced|commentary|signs|songs)\b|仅标识|僅標識|评论|評論|强制|強制')
 
 
+def dialogue_track(stream):
+    """Some containers label forced or commentary tracks only in their title."""
+    return stream.get('isforced') is not True and not _PARTIAL.search(str(stream.get('name') or ''))
+
+
 def chinese_track(streams, *, current=None, upgrade_traditional=True):
-    """Keep full Chinese dialogue, upgrading a declared traditional default to simplified."""
+    """Rank full dialogue by script and bilingual labels, keeping a tie on the active stream."""
     candidates = []
     if not isinstance(streams, (list, tuple)):
         return None
@@ -27,7 +32,7 @@ def chinese_track(streams, *, current=None, upgrade_traditional=True):
         known_chinese = language in CHINESE_CODES
         if not known_chinese and not (language in ('', 'und', 'unknown') and _CHINESE_NAME.search(name)):
             continue
-        if stream.get('isforced') is True or _PARTIAL.search(name):
+        if not dialogue_track(stream):
             continue
         # A shared release title may advertise both scripts in every filename.
         suffix = _SCRIPT_SUFFIX.search(name)
@@ -35,8 +40,10 @@ def chinese_track(streams, *, current=None, upgrade_traditional=True):
         simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs', 'sc', 'gb') or _SIMPLIFIED.search(script)
         traditional = language in ('zh-tw', 'zh-hk', 'zh-hant', 'cht', 'tc', 'big5') or _TRADITIONAL.search(script)
         active = stream['index'] == current
-        if active and (not upgrade_traditional or simplified or not traditional):
+        if active and not upgrade_traditional:
             return stream
         bilingual = bool(re.search(r'(?i)双语|雙語|中英|bilingual|chs[&+ /]+eng|eng[&+ /]+chs', name))
-        candidates.append(((not simplified, not active, not bilingual, stream['index']), stream))
+        # Prefer simplified and bilingual over a traditional-only track.
+        candidates.append(((not (simplified or bilingual), not simplified, not bilingual,
+                            not traditional, not active, stream['index']), stream))
     return min(candidates, key=lambda item: item[0])[1] if candidates else None

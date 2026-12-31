@@ -1,7 +1,7 @@
-import traceback
+import re
 from os import path as ospath
 from os import stat
-from time import sleep
+from time import monotonic, sleep
 
 import requests
 import xbmcgui
@@ -88,76 +88,21 @@ class DeepLTranslator:
         # Ensure the file path is safe
         new_subtitle_file_path = slugify(new_subtitle_file_path)
 
-        kodilog(f"Saving translated subtitle to: {new_subtitle_file_path}")
-
         url = f"{self.base_url}/document/{document_id}/result"
         headers = {
             "Authorization": f"DeepL-Auth-Key {self.api_key}",
             "Content-Type": "application/json",
         }
 
-        response = requests.post(url, json={"document_key": document_key}, headers=headers)
+        response = requests.post(url, json={"document_key": document_key}, headers=headers,
+                                 timeout=15, allow_redirects=False)
         if not self._handle_deepl_response(response, "result download"):
             raise Exception("DeepL API error during result download")
 
         with open(new_subtitle_file_path, "wb") as f:
             f.write(response.content)
 
-        kodilog(f"Translation saved to: {new_subtitle_file_path}")
-
         return new_subtitle_file_path
-
-    def has_sufficient_api_characters(self, subtitle_paths, api_characters_remaining):
-        """
-        Check if the total character count across subtitle files is within API limits.
-        """
-        total_character_count = 0
-        for file_path in subtitle_paths:
-            try:
-                with open(file_path, encoding="utf-8") as f:
-                    content = f.read()
-
-                lines = content.split("\n")
-                iscount = True
-                istimecode = False
-                istext = False
-                characters = []
-                textcount = 0
-
-                for line in lines:
-                    if line.strip() == "":
-                        iscount = True
-                        istimecode = False
-                        istext = False
-                        textcount = 0
-                    elif iscount:
-                        iscount = False
-                        istimecode = True
-                    elif istimecode:
-                        istimecode = False
-                        istext = True
-                    elif istext:
-                        if textcount == 0:
-                            characters.append(line)
-                        else:
-                            characters[-1] += " \n" + line
-                        textcount += 1
-
-                for text in characters:
-                    total_character_count += len(text)
-            except Exception as error:
-                kodilog(f"Error processing subtitle file {file_path}: {error}")
-
-        kodilog(f"Total character count for translation: {total_character_count}")
-
-        if api_characters_remaining > total_character_count:
-            kodilog("Sufficient API characters remaining. Proceeding with translation.")
-            return True
-        else:
-            kodilog(
-                f"Insufficient API characters remaining. Required: {total_character_count}, Available: {api_characters_remaining}"
-            )
-            return False
 
     def validate_file_limits(self, file_path):
         """
@@ -201,9 +146,9 @@ class DeepLTranslator:
             try:
                 self.validate_file_limits(file_path)
                 valid_files.append(file_path)
-            except Exception as e:
+            except Exception:
                 # Notification already shown in validate_file_limits
-                kodilog(f"File skipped due to limits: {file_path} ({e})")
+                kodilog("Skipped large subtitle")
         return valid_files
 
     def get_document_status(self, document_id, document_key):
@@ -215,9 +160,8 @@ class DeepLTranslator:
             "Authorization": f"DeepL-Auth-Key {self.api_key}",
             "Content-Type": "application/json",
         }
-        response = requests.get(url, params={"document_key": document_key}, headers=headers)
-
-        kodilog("Check status response text: " + response.text)
+        response = requests.post(url, json={"document_key": document_key}, headers=headers,
+                                 timeout=10, allow_redirects=False)
 
         if not self._handle_deepl_response(response, "status check"):
             raise Exception("DeepL API error during status check")
@@ -227,16 +171,15 @@ class DeepLTranslator:
         return data
 
     def wait_until_translation_complete(self, document_id, document_key):
-        while True:
+        deadline = monotonic() + 60
+        while monotonic() < deadline:
             status = self.get_document_status(document_id, document_key)
             if status.get("status") == "done":
-                kodilog(f"Translation completed for document {document_id}")
                 return status
             elif status.get("status") == "error":
-                msg = f"Translation failed for document {document_id}: {status.get('message')}"
-                kodilog(msg)
-                raise Exception(f"Translation failed: {status.get('message')}")
-            sleep(5)  # Corrected: sleep expects seconds, not ms
+                raise RuntimeError("Translation failed")
+            sleep(5)
+        raise TimeoutError("Translation timed out")
 
     def calculate_translation_cost(self, subtitle_paths):
         # DeepL API pricing (example, update with your actual pricing)
@@ -249,8 +192,8 @@ class DeepLTranslator:
                 with open(file_path, encoding="utf-8") as f:
                     content = f.read()
                 total_characters += len(content)
-            except Exception as error:
-                kodilog(f"Error reading file for cost calculation: {file_path}: {error}")
+            except Exception:
+                kodilog("Translation estimate failed")
 
         estimated_cost = (total_characters / 1_000_000) * PRICE_PER_MILLION
         return total_characters, estimated_cost
@@ -265,31 +208,25 @@ class DeepLTranslator:
 
         headers = {"Authorization": f"DeepL-Auth-Key {self.api_key}"}
         try:
-            response = requests.get(url, headers=headers)
+            response = requests.get(url, headers=headers, timeout=10, allow_redirects=False)
             if response.status_code == 200:
                 data = response.json()
                 # For free accounts, 'character_limit' and 'character_count' are present
                 limit = data.get("character_limit", 0)
                 used = data.get("character_count", 0)
                 return max(0, limit - used)
-        except Exception as e:
-            kodilog(f"Error fetching DeepL usage: {e}")
+        except Exception:
+            kodilog("Quota lookup failed")
         return 0
 
     def prompt_user_for_cost(self, subtitle_paths):
-        """
-        Show a dialog to the user with the estimated translation cost and ask for confirmation.
-
-        Only show cost if free usage is exhausted.
-        Returns True if user confirms, False otherwise.
-        """
+        """A paid or unknown balance still requires a single explicit confirmation."""
         free_chars_left = self.get_free_characters_left()
 
         total_characters, estimated_cost = self.calculate_translation_cost(subtitle_paths)
 
-        if free_chars_left > total_characters:
-            message = translation(90666) % (free_chars_left, total_characters)
-            return show_dialog(translation(90667), message)
+        if 0 < total_characters <= free_chars_left:
+            return True
 
         message = translation(90668) % (total_characters, estimated_cost)
         return show_dialog(translation(90669), message)
@@ -313,15 +250,18 @@ class DeepLTranslator:
 
                 headers = {"Authorization": f"DeepL-Auth-Key {self.api_key}"}
 
-                response = requests.post(url, files=files, data=data, headers=headers)
-                kodilog("Raw response content: " + response.text)
+                response = requests.post(url, files=files, data=data, headers=headers,
+                                         timeout=15, allow_redirects=False)
 
             if not self._handle_deepl_response(response, "document upload"):
                 return None
 
             upload_data = response.json()
-            if "document_id" not in upload_data or "document_key" not in upload_data:
-                raise Exception(f"Invalid response from document upload: {upload_data}")
+            if (not isinstance(upload_data, dict)
+                    or not isinstance(upload_data.get('document_id'), str)
+                    or not re.fullmatch(r'[a-zA-Z0-9_-]{1,128}', upload_data['document_id'])
+                    or not isinstance(upload_data.get('document_key'), str) or not upload_data['document_key']):
+                raise ValueError("Invalid document upload response")
 
             document_id = upload_data["document_id"]
             document_key = upload_data["document_key"]
@@ -339,8 +279,8 @@ class DeepLTranslator:
                 document_id=document_id,
                 document_key=document_key,
             )
-        except Exception as error:
-            kodilog(f"Error in translate_file: {error}")
+        except Exception:
+            kodilog("Translation request failed")
             raise
 
     def translate_multiple_subtitles(self, sub_paths, imdbid, season, episode):
@@ -367,8 +307,7 @@ class DeepLTranslator:
                 translated_sub = self.translate_file(path, idx, imdbid, season, episode)
                 if translated_sub:
                     translated_subtitles.append(translated_sub)
-            except Exception as error:
-                kodilog(traceback.format_exc())
-                kodilog(f"Subtitle translate error: {error}")
+            except Exception:
+                kodilog("Subtitle translation failed")
 
         return translated_subtitles

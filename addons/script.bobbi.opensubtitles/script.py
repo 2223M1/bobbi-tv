@@ -46,8 +46,8 @@ class SearchSession:
                             or self.addon.getSetting('api_key').strip() != self.api_key)
         return not self.revoked
 
-    def provider(self, directory):
-        if self.api_key:
+    def provider(self, directory, *, personal=True):
+        if self.api_key and personal:
             from resources.lib.provider import Provider
             return Provider(directory, api_key=self.api_key)
         from resources.lib.shared_search import SharedSearch
@@ -76,7 +76,8 @@ def main():
             xbmcgui.Dialog().notification(session.text(32027), session.text(32009), time=5500, sound=False)
         return
     return run(rpc, xbmcgui.Dialog(), xbmcgui.DialogProgress, session.monitor,
-               session.provider, session.profile, root=session.root, visit=session.visit, current=session.current)
+               session.provider, session.profile, root=session.root, visit=session.visit,
+               current=session.current, hash_local=bool(session.api_key))
 
 
 if __name__ == "__main__":

@@ -6,14 +6,14 @@ from lib.services.native_streams import (
     TRACK_FIELDS, LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, selected_stream,
     snapshot, startup_default, track_command,
 )
-from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
+from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track, dialogue_track
 
 
 _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError)
 _AUDIO_WINDOW = 2.0
 _EMBEDDED_GRACE = 1.5
 _DEFAULT_VISIBILITY_WINDOW = 3.0
-_COMMENTARY = re.compile(r'\bcommentary\b|评论音轨|評論音軌|导演解说|導演解說', re.I)
+_COMMENTARY = re.compile(r'\bcommentary\b|评论|評論|导演解说|導演解說', re.I)
 _CAPTION_FILE = re.compile(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', re.I)
 
 
@@ -28,13 +28,22 @@ def preferred_subtitle():
 
 
 def _choice(kind, rows, language):
+    """Break ties in stream order. A named language is an explicit preference."""
     from lib.clients.subtitle.utils import subtitle_language_matches
-    options = [row for row in rows if row.get('isforced') is not True and
-               (kind != 'audio' or (row.get('isimpaired') is not True and
-                                    not _COMMENTARY.search(str(row.get('name') or '')))) and
-               (row.get('isoriginal') is True if language == 'original'
-                else subtitle_language_matches(row.get('language'), language))]
-    return options[0] if len(options) == 1 else None
+    options = [row for row in rows if row.get('isforced') is not True
+               and not _COMMENTARY.search(str(row.get('name') or ''))]
+    if language != 'original':
+        options = [row for row in options if subtitle_language_matches(row.get('language'), language)]
+    if kind == 'subtitle':
+        return next((row for row in options if dialogue_track(row)), None)
+
+    def priority(row):
+        codec = re.sub('[^a-z0-9]', '', str(row.get('codec') or '').casefold())
+        lossless = codec.startswith(('pcm', 'flac', 'truehd', 'mlp', 'alac', 'dtshdma', 'dtsma'))
+        channels = row.get('channels')
+        return (row.get('isoriginal') is True, lossless, channels if type(channels) is int else 0)
+
+    return max((row for row in options if row.get('isimpaired') is not True), key=priority, default=None)
 
 
 def _chinese_rows(rows, data, marker, scripts):
@@ -174,8 +183,9 @@ class PlaybackSubtitleController:
             self.restoring.pop('audio', None)
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
-        pending = self.waiting_for_worker or (self.searched and (
-            owner.subtitle_worker is not None or row.tracks.candidate))
+        # A slow worker can finish after the short startup window with no match.
+        # Let its owner make the final embedded fallback decision once.
+        pending = self.waiting_for_worker or (self.searched and not self.stop.is_set())
         if age > (32 if pending else 8):
             self.finish()
             return
@@ -209,7 +219,8 @@ class PlaybackSubtitleController:
             return  # Kodi's current index can trail the decoder's table by one second.
         self.audio_checked = True
         chosen = _choice('audio', audio['rows'], language)
-        default = selected.get('isdefault') is True and selected.get('isimpaired') is not True
+        default = selected.get('isdefault') is True or (
+            selected is audio['rows'][0] and all(r.get('isdefault') in (None, False) for r in audio['rows']))
         if (default and chosen and chosen['index'] != audio['current']
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc(*track_command('audio', audio['player'], chosen['index']))
@@ -358,6 +369,13 @@ class PlaybackSubtitleController:
             tagged = _mounted_attachment(row, before, supplied, scripts)
             choice = tagged if normalize else tagged or choice
         candidate = row.tracks.candidate
+        discovery_done = self.searched and owner.subtitle_worker is None and age >= _DEFAULT_VISIBILITY_WINDOW
+        if not choice and not candidate and (not chinese or discovery_done):
+            if not self.resuming and not normalize:
+                choice = next((r for r in rows if dialogue_track(r)), None)
+            if not choice and discovery_done:
+                self.finish()
+                return
         if choice:
             # An unverified pair cannot justify switching in either direction.
             if current_index == choice['index'] or (

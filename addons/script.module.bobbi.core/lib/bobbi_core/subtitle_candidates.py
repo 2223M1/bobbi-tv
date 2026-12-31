@@ -146,7 +146,9 @@ def query_titles(context):
 
 
 def query_plan(context):
-    if context['mode'] == 'movie':
+    if context['mode'] == 'movie' and context.get('_manual_search') and not context.get('year'):
+        suffixes = ['']
+    elif context['mode'] == 'movie':
         from bobbi_core.movie_years import accepted_years
         years = accepted_years(context.get('_movie_years'), context.get('tmdb'), context['year'])
         suffixes = [' ' + str(year) for year in dict.fromkeys((context['year'],) + tuple(years))]
@@ -172,7 +174,8 @@ def identity(context):
         raise ValueError('Bounded title required')
     mode = context.get('mode')
     if mode == 'movie':
-        if type(context.get('year')) is not int or not 1888 <= context['year'] <= 2100:
+        if not (context.get('_manual_search') and context.get('year') is None) and (
+                type(context.get('year')) is not int or not 1888 <= context['year'] <= 2100):
             raise ValueError('Movie year required')
     elif mode == 'series':
         if (type(context.get('season')) is not int or not 0 <= context['season'] <= 999
@@ -208,7 +211,10 @@ def rank(row, context, allow_season_pack=False, allow_incomplete=False):
         # years, while an additional explicit conflicting year still rejects.
         years = set().union(*(declared_years(part, titles) for part in parts))
         allowed = set(accepted_years(context.get('_movie_years'), context.get('tmdb'), context['year']))
-        if (not years or not years <= allowed) and not (allow_incomplete and not years):
+        if context.get('_manual_search'):
+            if (allowed and years - allowed) or (not allowed and len(years) > 1):
+                return None
+        elif (not years or not years <= allowed) and not (allow_incomplete and not years):
             return None
     else:
         from bobbi_core.subtitle_episode import matches as subtitle_episode_matches, declarations
@@ -230,7 +236,7 @@ def rank(row, context, allow_season_pack=False, allow_incomplete=False):
     release = str(context.get('release') or '')[:1024]
     edition = {normalized(m.group()) for m in EDITION.finditer(text)}
     target_edition = {normalized(m.group()) for m in EDITION.finditer(release)}
-    if edition != target_edition:
+    if edition != target_edition and not context.get('_manual_search'):
         return None
     language = row.get('lang') or {}
     flags = language.get('langlist', {}) if isinstance(language, dict) else {}
@@ -248,7 +254,8 @@ def rank(row, context, allow_season_pack=False, allow_incomplete=False):
     # Release type is supporting evidence, never sufficient identity.
     medium = re.search(r'(?i)bluray|blu.ray|web.?dl|web.?rip|dvd', release)
     same_medium = bool(medium and normalized(medium.group()) in words)
-    return (int(exact), int(bilingual), int(simplified), int(same_medium))
+    similarity = 1 if exact else (-1 if edition != target_edition else 0)
+    return (similarity, int(bilingual), int(simplified), int(same_medium))
 
 
 def _independent_chinese(text):
@@ -306,6 +313,78 @@ def candidate_rank(record, context):
     return (int(record['bilingual']), score[0], score[2], score[3])
 
 
+_CACHE_NAME = re.compile(
+    r'(?:(?:manual-unsynced-|subtitle-)?([a-f0-9]{32})(?:\.zh)?|'
+    r'.+-(?:简中|繁中|中文|中英)(?:双语)?-(?:待校准-)?([a-f0-9]{8}))\.(?:srt|ass|ssa|vtt)')
+
+
+def trim_cache(directory, size, current, *, keep=None, limit=480):
+    """Evict only known immutable objects with matching content, oldest use first."""
+    files = []
+    total = size
+    for path in directory.iterdir():
+        match = _CACHE_NAME.fullmatch(path.name)
+        if not match:
+            continue
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        # Unknown, writable and oversized entries consume space but are never ours to delete.
+        total += info.st_size
+        if (not 0 < info.st_size <= MAX_BYTES or not stat.S_ISREG(info.st_mode)
+                or info.st_mode & 0o222 or info.st_nlink != 1
+                or (hasattr(os, 'getuid') and info.st_uid != os.getuid())):
+            continue
+        files.append((info.st_mtime_ns, path, info, match[1] or match[2]))
+    count = len(files)
+    if count < limit and total <= 256 * 1024 * 1024:
+        return
+    for _, path, info, digest in sorted(files):
+        if path == keep:
+            continue
+        if current() is not True:
+            raise ValueError('PROFILE_CHANGED')
+        try:
+            if path.lstat() != info or any(p.is_symlink() for p in (directory, *directory.parents)):
+                continue
+            with path.open('rb') as stream:
+                content = stream.read(info.st_size + 1)
+            if len(content) != info.st_size or not hashlib.sha256(content).hexdigest().startswith(digest):
+                # A lookalike is never an eviction target.
+                count -= 1
+                if count < limit and total <= 256 * 1024 * 1024:
+                    return
+                continue
+            if not current() or not os.path.samestat(info, path.lstat()) or any(
+                    p.is_symlink() for p in (directory, *directory.parents)):
+                raise ValueError('SUBTITLE_CACHE_CHANGED')
+            if os.name == 'nt':
+                path.chmod(0o600)
+            try:
+                path.unlink()
+            except OSError:
+                if os.name == 'nt' and os.path.samestat(info, path.lstat()):
+                    path.chmod(0o444)
+                raise
+        except OSError:
+            continue
+        count -= 1
+        total -= info.st_size
+        if count < limit and total <= 256 * 1024 * 1024:
+            return
+    if total > 256 * 1024 * 1024:
+        raise LookupStopped('SUBTITLE_CACHE_CAPACITY')
+
+
+def touch_cache(path):
+    try:
+        if not path.is_symlink():
+            os.utime(path, follow_symlinks=os.utime not in os.supports_follow_symlinks)
+    except (OSError, NotImplementedError):
+        pass
+
+
 def publish(raw, extension, root=None, volume=None, *, current=lambda: True, chinese=False):
     """Publish candidate bytes without forging the qualified SubtitleStore."""
     if root is None:
@@ -325,14 +404,7 @@ def publish(raw, extension, root=None, volume=None, *, current=lambda: True, chi
     digest = hashlib.sha256(raw).hexdigest()
     target = directory / (digest[:32] + ('.zh' if chinese else '') + extension)
     if not target.exists() and not target.is_symlink():
-        # No automatic eviction of subtitles or user files. Stop cache growth.
-        total, count = 0, 0
-        for item in directory.iterdir():
-            if re.fullmatch(r'[a-f0-9]{32}(?:\.zh)?\.(?:srt|ass|ssa|vtt)', item.name):
-                total += item.lstat().st_size
-                count += 1
-                if count >= 2048 or total + len(raw) > 256 * 1024 * 1024:
-                    raise LookupStopped('SUBTITLE_CACHE_CAPACITY')
+        trim_cache(directory, len(raw), current)
         fd, temporary = tempfile.mkstemp(prefix='.candidate283-', dir=str(directory))
         try:
             with os.fdopen(fd, 'wb') as stream:
@@ -366,6 +438,7 @@ def publish(raw, extension, root=None, volume=None, *, current=lambda: True, chi
         raise ValueError('Candidate bytes changed')
     if current() is not True:
         raise ValueError('PROFILE_CHANGED')
+    touch_cache(target)
     return dict(path=str(target), sha256=digest, bytes=len(raw))
 
 
@@ -654,6 +727,8 @@ class AssrtCandidates:
                 raw, bilingual = inspect_text(p.read_bytes(), p.suffix, context['duration'])
                 if hashlib.sha256(raw).hexdigest() != record['file']['sha256']:
                     continue
+                if self.current():
+                    touch_cache(p)
                 cached.append(dict(record, bilingual=bilingual, state='candidate'))
             except (OSError, ValueError, KeyError, TypeError):
                 continue

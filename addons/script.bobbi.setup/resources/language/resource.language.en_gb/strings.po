@@ -511,11 +511,11 @@ msgid "Restore Kodi"
 msgstr ""
 
 msgctxt "#32126"
-msgid "Change languages in Bobbi settings"
+msgid "Preferred Languages"
 msgstr ""
 
 msgctxt "#32127"
-msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi settings."
+msgid "Could not save preferences. Try again."
 msgstr ""
 
 msgctxt "#32128"
@@ -523,23 +523,23 @@ msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin ch
 msgstr ""
 
 msgctxt "#32129"
-msgid "Default Kodi subtitle service"
+msgid "Default Subtitle Service"
 msgstr ""
 
 msgctxt "#32130"
-msgid "Use Bobbi for movies and TV shows? Leaving Cinema or disabling the service restores your defaults. Auto-download stays unchanged."
+msgid "Use Bobbi TV subtitles for movies and TV shows?"
 msgstr ""
 
 msgctxt "#32131"
-msgid "Restore previous subtitle services? Your later changes will be kept."
+msgid "Restore previous subtitle services?"
 msgstr ""
 
 msgctxt "#32132"
-msgid "Kodi already uses Bobbi. Change this in Kodi subtitle settings."
+msgid "Already using Bobbi TV"
 msgstr ""
 
 msgctxt "#32133"
-msgid "Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on."
+msgid "Check your subtitle service and try again."
 msgstr ""
 
 msgctxt "#32134"
@@ -547,5 +547,5 @@ msgid "Try one alternative if a source fails"
 msgstr ""
 
 msgctxt "#32135"
-msgid "Playback · Reopen Kodi for all settings"
+msgid "Playback Preferences"
 msgstr ""

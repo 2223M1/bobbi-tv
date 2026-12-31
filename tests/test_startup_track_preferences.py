@@ -490,14 +490,12 @@ def test_original_audio_and_full_chinese_are_independent_single_decisions(tracks
     assert p.reads == reads and p.audio == 3 and not p.visible
 
 
-@pytest.mark.parametrize('reason', ['missing_original', 'ambiguous', 'commentary', 'impaired', 'forced',
+@pytest.mark.parametrize('reason', ['missing_original', 'commentary', 'impaired', 'forced',
                                     'manual', 'invalid_default', 'off', 'unknown_preference'])
 def test_an_unproven_original_or_non_default_selection_cannot_override_audio(tracks, reason):
     p = tracks
     if reason == 'missing_original':
         p.audio_rows[5].pop('isoriginal')  # A track name alone cannot attest original language.
-    if reason == 'ambiguous':
-        p.audio_rows[7]['isoriginal'] = True
     if reason == 'commentary':
         p.audio_rows[5]['name'] = 'Director commentary'
     if reason == 'impaired':
@@ -787,8 +785,8 @@ def test_a_sardinian_code_or_ambiguous_label_alone_is_not_chinese(tracks, case):
     assert not p.changes() and not p.state.subtitles
 
 
-@pytest.mark.parametrize('language,name', [('chi', '中文'), ('zh-cn', '简中'), ('und', 'GB (External)')])
-def test_full_chinese_is_not_replaced_by_another_chinese_track(tracks, language, name):
+@pytest.mark.parametrize('language,name', [('chi', '简体双语'), ('zh-cn', '简中双语'), ('und', 'GB 双语 (External)')])
+def test_equivalent_full_chinese_keeps_the_current_track(tracks, language, name):
     p = tracks
     p.settings['auto_audio'] = False
     p.sub_rows[0].update(language=language, name=name)
@@ -930,3 +928,64 @@ def test_every_saved_track_option_maps_to_an_actual_stream_language(tracks):
         assert code and len(code) == 3, option
         assert get_language_code(language_code_to_name(code)) == code
     assert get_language_code('Indonesian') == get_language_code('Indonesia')
+
+@pytest.mark.parametrize('codec,channels,name,expected', [
+    ('truehd', 6, 'Feature', 7), ('flac', 2, 'Feature', 7),
+    ('ac3', 8, 'Feature', 7), ('aac', 2, 'Feature', 5),
+    ('truehd', 8, 'Director commentary', 5),
+])
+def test_best_original_prefers_lossless_and_channels_before_stream_order(tracks, codec, channels, name, expected):
+    p = tracks
+    p.audio_rows[5].update(channels=2)
+    p.audio_rows[7].update(isoriginal=True, language='jpn', name=name, codec=codec, channels=channels)
+    p.start()
+    assert p.changes() == [('Player.SetAudioStream', dict(playerid=1, stream=expected)), SUBTITLE]
+
+
+def test_no_original_flag_and_no_default_uses_best_regular_audio(tracks):
+    p = tracks
+    p.audio_rows[5].pop('isoriginal')
+    p.audio_rows[0].update(codec='aac', isdefault=False)
+    p.audio_rows[3].update(codec='dts-hd ma', channels=6)
+    p.start()
+    assert p.changes() == [('Player.SetAudioStream', dict(playerid=1, stream=3)), SUBTITLE]
+
+
+def test_first_nonforced_track_when_explicit_language_is_missing(tracks):
+    p = tracks
+    p.settings.update(auto_audio=False, subtitle_language='Japanese')
+    p.sub_rows[0].update(isforced=True)
+    p.start()
+    assert p.changes() == [('Player.SetSubtitle', dict(playerid=1, subtitle=1, enable=True))]
+
+
+@pytest.mark.parametrize('name', ['简中', '中文', '繁中'])
+def test_simplified_bilingual_beats_lower_ranked_chinese_default(tracks, name):
+    p = tracks
+    p.sub_rows[0].update(language='chi', name=name)
+    p.start()
+    assert p.changes() == [AUDIO, SUBTITLE]
+
+
+@pytest.mark.parametrize('elapsed', [3.2, 11])
+@pytest.mark.parametrize('manual', [True, False])
+def test_failed_chinese_search_falls_back_after_the_worker_even_if_slow(tracks, product, elapsed, manual):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub_rows = [dict(index=0, language='eng', isdefault=True, name='Forced'),
+                  dict(index=1, language='eng', isforced=True),
+                  dict(index=2, language='eng', name='Commentary'),
+                  dict(index=3, language='eng', name='Dialogue')]
+    p.sub, p.visible = 0, True
+    starts = []
+    p.actor.start_discovery = lambda row, stop: starts.append(stop) or True
+    p.start()
+    product.clock[0] += 1.6
+    p.start()
+    assert len(starts) == 1 and not p.changes()
+    if manual:
+        p.visible = False
+    product.clock[0] += elapsed - 1.6
+    p.start()
+    assert p.changes() == ([] if manual else [('Player.SetSubtitle', dict(playerid=1, subtitle=3, enable=True))])
+    assert starts[0].is_set()

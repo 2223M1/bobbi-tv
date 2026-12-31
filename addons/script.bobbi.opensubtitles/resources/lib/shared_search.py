@@ -15,7 +15,7 @@ class SharedSearch:
 
     def search(self, context, deadline, cancelled):
         self.match = None
-        query = dict(context, mode='series' if context['mode'] == 'tv' else 'movie')
+        query = dict(context, _manual_search=True, mode='series' if context['mode'] == 'tv' else 'movie')
         hint = self.catalog
         if (not isinstance(hint, dict) or hint.get('mode') != query['mode']
                 or type(hint.get('tmdb')) is not int or hint['tmdb'] != query.get('tmdb')):
@@ -25,6 +25,7 @@ class SharedSearch:
                         and name.isprintable() and '://' not in name) if isinstance(names, list) else ()
         if context.get('_manual_query'):
             query['title'] = context['_manual_query']
+            query['year'] = context.get('year') or context.get('_query_year')
             if normalized(query['title']) not in {normalized(name) for name in (context['title'], *aliases)}:
                 aliases = ()
         try:
@@ -36,7 +37,7 @@ class SharedSearch:
             raise
         info = found.get('source') or {}
         self.match = dict(title=info.get('filename') or info.get('title') or context['title'],
-                          language='中文双语' if found.get('bilingual') else '中文')
+                          language='ze' if found.get('bilingual') else 'zh')
         self.result = dict(found['file'], bilingual=found.get('bilingual') is True,
                            sync_verified=False, cached=True)
         return [self.match]

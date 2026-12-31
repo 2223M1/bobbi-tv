@@ -2447,14 +2447,6 @@ msgctxt "#90249"
 msgid "Your personal Jackgram API token for authentication."
 msgstr "Tokenul tău personal Jackgram pentru autentificare."
 
-msgctxt "#90250"
-msgid "Subtitles Found"
-msgstr "Subtitrări găsite"
-
-msgctxt "#90251"
-msgid "There are already downloaded subtitles for this video.\nDo you want to use the existing subtitles?"
-msgstr "Există deja subtitrări descărcate pentru acest video.\nVrei să folosești subtitrările existente?"
-
 msgctxt "#90252"
 msgid "No subtitles found"
 msgstr "Nu s-au găsit subtitrări"
@@ -2462,14 +2454,6 @@ msgstr "Nu s-au găsit subtitrări"
 msgctxt "#90253"
 msgid "No subtitles selected"
 msgstr "Nu au fost selectate subtitrări"
-
-msgctxt "#90254"
-msgid "Translate Subtitles"
-msgstr "Tradu subtitrările"
-
-msgctxt "#90255"
-msgid "Do you want to also translate the selected subtitles?"
-msgstr "Vrei să traduci și subtitrările selectate?"
 
 msgctxt "#90256"
 msgid "Select Subtitle to Download"
@@ -3787,14 +3771,6 @@ msgctxt "#90626"
 msgid "Log Out"
 msgstr "Deconectare"
 
-msgctxt "#90627"
-msgid "Use Existing"
-msgstr "Folosește cel existent"
-
-msgctxt "#90628"
-msgid "Download New"
-msgstr "Descarcă nou"
-
 msgctxt "#90629"
 msgid "Playback Failed"
 msgstr "Redarea a eșuat"
@@ -3922,14 +3898,6 @@ msgstr "Element selectat"
 msgctxt "#90665"
 msgid "Subtitle No. %d"
 msgstr "Subtitrare nr. %d"
-
-msgctxt "#90666"
-msgid "Free DeepL usage available!\nCharacters left in free quota: %s\nCharacters to translate: %s\n\nDo you want to proceed with the translation?"
-msgstr "Utilizare gratuită DeepL disponibilă!\nCaractere rămase în cota gratuită: %s\nCaractere de tradus: %s\n\nDoriți să continuați traducerea?"
-
-msgctxt "#90667"
-msgid "Free DeepL Usage"
-msgstr "Utilizare gratuită DeepL"
 
 msgctxt "#90668"
 msgid "Total characters to translate: %s\nEstimated cost: $%.2f USD\n\nDo you want to proceed with the translation?"
