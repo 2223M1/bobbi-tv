@@ -469,3 +469,7 @@ msgstr ""
 msgctxt "#32135"
 msgid "Playback Preferences"
 msgstr ""
+
+msgctxt "#32108"
+msgid "Paste a link or share code"
+msgstr ""

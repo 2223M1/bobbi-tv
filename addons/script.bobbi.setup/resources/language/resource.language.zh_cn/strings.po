@@ -469,3 +469,7 @@ msgstr "片源失效时自动换源一次"
 msgctxt "#32135"
 msgid "Playback Preferences"
 msgstr "播放偏好"
+
+msgctxt "#32108"
+msgid "Paste a link or share code"
+msgstr "粘贴地址或分享码"
