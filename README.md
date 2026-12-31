@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/bobbi-play.svg" alt="波比 TV" width="84" />
+<img src="assets/bobbi-icon.png" alt="波比 TV" width="96" />
 
 <h1>波比 TV</h1>
 
