@@ -1149,6 +1149,7 @@ def _create_source_search(params, query, ids, mode, media_type, tv_data,
     # In-process presentation evidence; never copy it into GUI/IPC/playback metadata.
     session.movie_years = identity_state.movie_years
     session.revoked_hint = params.get('_revoked_hint')
+    session.recovery_message = params.get('_picker_message', '')
     # Reuse the original session so opening the picker after providers start
     # needs no second account read while their requests are in flight.
     session.picker_prepared = prepared_session

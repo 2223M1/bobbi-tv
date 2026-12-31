@@ -29,7 +29,7 @@ def login(episodes, product, app, tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda path: str(tmp_path)))
     monkeypatch.setattr(e.view.osd.gui, 'ALPHANUM_HIDE_INPUT', 3, raising=False)
     e.messages, e.steps = [], []
-    e.view.dialog.input = lambda *a, **kw: 'fixture-new'
+    e.view.dialog.notification = lambda *a: e.messages.append(a)
     e.view.dialog.ok = lambda *a: e.messages.append(a)
     e.view.dialog.select = lambda title, labels, *a, **kw: int(title in ('Emby 登录', 'Jellyfin 登录'))
     e.verified = ('server1', '1')
@@ -75,16 +75,25 @@ def login(episodes, product, app, tmp_path, monkeypatch):
     monkeypatch.setattr(server_ui, 'call', register)
     monkeypatch.setattr(plex_link_ui, 'bind_call', lambda path: link)
     monkeypatch.setattr(plex_link_ui, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None))
-    monkeypatch.setattr(plex_link_ui, 'operation', lambda fn, **_: fn(180, lambda: False))
 
     def start(provider, *, idle=False, error='PAN_SERVER_UNAUTHORIZED', before=None, paused=False):
-        def confirm(*a, **kw):
+        def token(*args, **kwargs):
             interrupt(before)
-            return before != 'back'
-        e.view.dialog.yesno = confirm
+            if before == 'back':
+                return ''
+            return 'fixture-old' if before == 'same_token' else 'fixture-new'
+
+        def operation(fn, **kwargs):
+            if fn.__name__ == 'wait':
+                interrupt(before)
+                if before == 'back':
+                    return None
+            return fn(180, lambda: False)
+
+        e.view.dialog.input = token
+        e.view.dialog.yesno = lambda *_: pytest.fail('Unexpected second sign-in prompt')
+        monkeypatch.setattr(plex_link_ui, 'operation', operation)
         e.lost_reply = before == 'lost_reply'
-        if before == 'same_token':
-            e.view.dialog.input = lambda *a, **kw: 'fixture-old'
         if before == 'wrong_user':
             e.verified = ('server1', '2')
         if before == 'wrong_server':
@@ -210,7 +219,7 @@ def test_no_navigation_on_an_unconfirmed_or_unchanged_login(login, before):
     e = login('emby', before=before)
     pump(e)
     assert e.steps == ['register'] and not e.view.actions
-    assert '未确认登录结果' in e.messages[0][1]
+    assert len(e.messages) == 1 and '登录失败' in e.messages[0][1]
     assert len(e.state.opened) == 1
 
 

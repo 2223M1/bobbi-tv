@@ -42,7 +42,7 @@ class ProcessInfo:
             seen = snapshot(osd.rpc, 'audio', 'standard', observed=(video.player_id, video.file_key))
             source, current = process_audio(seen, data.get('_osd') if data.get('_owned_source') else None)
             video.require(osd.owner, osd.generation)
-            if self.video is video and osd._ours() and osd._visible('playerprocessinfo'):
+            if self.video is video and osd.visit.current() and osd._visible('playerprocessinfo'):
                 if source:
                     osd.window.setProperty(Keys.SOURCE_AUDIO, source)
                 if current:
@@ -67,7 +67,7 @@ class ProcessInfo:
             self.refresh_audio(osd)
             row = osd.owner.session.current
             if (not row or not verified_playback(row) or not _need_file(osd.kodi)
-                    or not osd._ours() or not osd._visible('playerprocessinfo')):
+                    or not osd.visit.current() or not osd._visible('playerprocessinfo')):
                 return
             if not video.request or video.require(osd.owner, osd.generation) is not row.data:
                 return
@@ -75,7 +75,7 @@ class ProcessInfo:
             if self.worker:
                 return  # Reopen after the old, cancelled read drains.
             host = osd.owner.host
-            cancelled = lambda: osd.closed or self.visit is not ticket or video.generation != osd.generation
+            cancelled = lambda: osd.visit.closed or self.visit is not ticket or video.generation != osd.generation
 
             def read():
                 result = None
@@ -100,7 +100,7 @@ class ProcessInfo:
         self.worker.join()
         self.worker = self.finished = None
         try:
-            if not self.visit or not osd._ours() or not osd._visible('playerprocessinfo'):
+            if not self.visit or not osd.visit.current() or not osd._visible('playerprocessinfo'):
                 return
             if ticket is not self.visit:
                 self.show(osd)

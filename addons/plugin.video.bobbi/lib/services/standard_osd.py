@@ -17,7 +17,7 @@ from bobbi_platform.i18n import is_english
 from bobbi_platform.standard_session import PlaybackRequest
 from bobbi_platform.osd_media import track_format, timeline
 from bobbi_platform.osd_versions import version_count
-from lib.services.osd_session import PausedChapter, Video, cast_portraits, submit_version, observation
+from lib.services.osd_session import MenuVisit, PausedChapter, Video, cast_portraits, submit_version, observation
 from lib.services.osd_playback import (can_seek, confirm_stop, numeric_target, play_pause, seek_value,
                                        step_chapter, step_queue, video_queue)
 from lib.services.osd_tracks import Tracks, WINDOWS, ROW_KEYS
@@ -57,7 +57,7 @@ def attach(owner, monitor):
         controls = StockOSD(owner, monitor, xbmcgui.Window(10000), rpc, xbmc, xbmcgui)
         controls.start()
         monitor.bind_input(controls.notify)
-        owner.on_video_read = controls._sync_playback
+        owner.on_video_read = controls.visit.sync
         return controls
     except (ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return None
@@ -97,7 +97,7 @@ class StockOSD:
     def __init__(self, owner, monitor, window, rpc, kodi, gui):
         self.owner, self.monitor, self.window = owner, monitor, window
         self.rpc, self.kodi, self.gui, self.dialog = rpc, kodi, gui, gui.Dialog
-        self.lease = uuid4().hex
+        self.visit = MenuVisit(owner, window)
         self.events = deque()
         self.info = ProcessInfo()
         self.start_dialog = None
@@ -107,54 +107,30 @@ class StockOSD:
         self.chapter = None
         self.changing = None
         self.episode_actions = {}
-        self.scope = ''
-        self.decision_scope, self.next_seek = '', None
-        self.tail_hint_seen = False
-        self.closed = False
 
     def start(self):
         self._clear(*_PUBLISHED, *_TRACK, *SIGNAL_FIELDS, Keys.TAP_SCOPE, Keys.TRANSPORT_SCOPE, Keys.PREPARING)
-        self._seed()
+        self.visit.seed()
         self.window.setProperty(Keys.MODE, 'standard')
-        self.window.setProperty(Keys.STOCK, self.lease)
+        self.window.setProperty(Keys.STOCK, self.visit.lease)
         self.window.setProperty(Keys.RESIDENT, 'true')
-
-    def _reserve_visit(self):
-        self.next_scope = uuid4().hex
-        self.next_playback = self.owner.session.generation, self.owner.av_generation
-        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
-
-    def _sync_playback(self):
-        # Player and Monitor arrive independently. Reserve input for the
-        # observed selection before the user opens the menu, even if the
-        # Monitor announcement has not run yet. Track changes keep the seed.
-        if self.next_playback != (self.owner.session.generation, self.owner.av_generation) and self._ours():
-            self._reserve_visit()
-
-    def _seed(self):
-        self._reserve_visit()
-        self.next_panel = uuid4().hex
-        self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
 
     def _clear(self, *keys):
         for key in keys:
             self.window.clearProperty(key)
 
-    def _ours(self):
-        return not self.closed and self.window.getProperty(Keys.STOCK) == self.lease
-
     def close(self):
-        if self.closed:
+        if self.visit.closed:
             return
-        owned = self._ours()
-        self.closed = True
+        owned = self.visit.current()
+        self.visit.closed = True
         self._cancel_episode()
         self.start_dialog = None
         self.info.retire()
         self.chapter = None
         self.events.clear()
         self.monitor.bind_input(None)
-        if self.owner.on_video_read == self._sync_playback:
+        if self.owner.on_video_read == self.visit.sync:
             self.owner.on_video_read = None
         if owned:
             self._clear(Keys.RESIDENT, Keys.STOCK, Keys.NEXT_SCOPE, Keys.NEXT_STREAM_PANEL, Keys.TAP_SCOPE,
@@ -167,7 +143,7 @@ class StockOSD:
             self._discard(*self.finished[:2])
 
     def notify(self, sender, method):
-        if self.closed or not isinstance(method, str):
+        if self.visit.closed or not isinstance(method, str):
             return
         if self.chapter and (sender == 'bobbi.osd' or sender == 'xbmc' and method in (
                 'Player.OnPlay', 'Player.OnResume', 'Player.OnPause', 'Player.OnStop', 'Player.OnAVStart')):
@@ -179,7 +155,7 @@ class StockOSD:
             self.events.clear()
             self.events.append(_AV_START if method == 'Player.OnAVStart' else 'retire')
         elif (sender == 'xbmc' and method == 'Player.OnAVChange'
-              and (self.info.video or self.video and (self.scope or self.tracks))):
+              and (self.info.video or self.video and (self.visit.scope or self.tracks))):
             if len(self.events) < 12 and 'signal' not in self.events:
                 self.events.append('signal')
         elif sender == 'bobbi.osd' and len(method) <= 96 and method.startswith('Other.Bobbi'):
@@ -209,12 +185,12 @@ class StockOSD:
 
     def process(self):
         # The regular owner tick handles this without blocking input or playback.
-        if self.video and self.scope:
+        if self.video and self.visit.scope:
             try:
-                if self.next_seek != self.owner.last_seek[0]:
+                if self.visit.next_seek != self.owner.last_seek[0]:
                     self._refresh_decision()
-                elif self.tail_hint_seen:
-                    self.tail_hint_seen = self.kodi.getCondVisibility('Control.IsVisible(6687)')
+                elif self.visit.tail_hint_seen:
+                    self.visit.tail_hint_seen = self.kodi.getCondVisibility('Control.IsVisible(6687)')
             except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 pass  # A changing player or window cannot renew a decision.
         opening = self.start_dialog
@@ -223,7 +199,7 @@ class StockOSD:
                 self.start_dialog = None
             elif opening.row.clock.av_started:
                 self.start_dialog = None
-                if self._ours() and self.owner.host.check_profile():
+                if self.visit.current() and self.owner.host.check_profile():
                     self._restore_dialog(opening.panel, expected=opening.top)
         if self.info.finished:
             self.info.publish(self)
@@ -246,7 +222,7 @@ class StockOSD:
             self.finished = None
             self.worker.join()
             self.worker = None
-            if self._ours():
+            if self.visit.current():
                 self._clear(Keys.PREPARING)
             try:
                 if result is not None:
@@ -258,7 +234,7 @@ class StockOSD:
                 break
             method = self.events.popleft()
             try:
-                if self._ours() and self.owner.host.check_profile():
+                if self.visit.current() and self.owner.host.check_profile():
                     self._handle(method)
             except Exception:
                 self._reject()
@@ -266,7 +242,7 @@ class StockOSD:
             self._finish_episode()
 
     def _reject(self, status='rejected'):
-        if self._ours() and self.owner.host.check_profile():
+        if self.visit.current() and self.owner.host.check_profile():
             from lib.services.osd_playback import _notice
             _notice(status)
 
@@ -367,19 +343,19 @@ class StockOSD:
             if not opening:
                 # onload may already have claimed the row even when Kodi pumps
                 # Refresh on a different turn. Re-read, never replay its keys.
-                if (method is _AV_START and self.window.getProperty(Keys.TRANSPORT_SCOPE) == self.next_scope
+                if (method is _AV_START and self.window.getProperty(Keys.TRANSPORT_SCOPE) == self.visit.next_scope
                         and self._visible('videoosd')):
                     self.events.append('Refresh')
                 self._clear(Keys.TRANSPORT_SCOPE)
             panel = self.window.getProperty(Keys.STREAM_PANEL)
-            opening_tracks = (panel == self.next_panel and
-                              any('Tracks.' + kind + '.' + self.next_panel in self.events for kind in WINDOWS))
+            opening_tracks = (panel == self.visit.next_panel and
+                              any('Tracks.' + kind + '.' + self.visit.next_panel in self.events for kind in WINDOWS))
             old_panel = self.window.getProperty(Keys.STREAM_PANEL_READ)
             self.video = self.tracks = None
-            self.scope = ''
+            self.visit.scope = ''
             self._clear(*_PUBLISHED, *_TRACK, Keys.PREPARING, *SIGNAL_FIELDS)
             if method is _AV_START:
-                self._restore_dialog(panel if panel in (old_panel, self.next_panel, 'opening') else '')
+                self._restore_dialog(panel if panel in (old_panel, self.visit.next_panel, 'opening') else '')
             if (old_panel and not self.tracks and not self.start_dialog
                     and self.window.getProperty(Keys.STREAM_PANEL) == old_panel):
                 number = next((n for n in WINDOWS.values() if self._visible(n)), None)
@@ -390,7 +366,7 @@ class StockOSD:
             if self._visible(1126) and not self.kodi.getCondVisibility('Player.HasAudio + !Player.HasVideo'):
                 self.kodi.executebuiltin('Dialog.Close(1126,true)')
             if not opening and not opening_tracks:
-                self._seed()
+                self.visit.seed()
             return
         if method == 'ProcessInfo':
             self.info.show(self)
@@ -407,8 +383,7 @@ class StockOSD:
                     self.video = None
                     self._clear(*_PUBLISHED, Keys.PREPARING)
                 if not self.window.getProperty(Keys.NEXT_STREAM_PANEL):
-                    self.next_panel = uuid4().hex
-                    self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+                    self.visit.rotate_panel()
             return
         if method == 'signal':
             if self.info.video:
@@ -418,7 +393,7 @@ class StockOSD:
                 self._refresh_tracks()
                 if audio:
                     return  # The badge and checkmark share the same observation.
-            if self.video and self.scope and self._visible('videoosd') and self.window.getProperty(Keys.TAP_SCOPE) == self.scope:
+            if self.video and self.visit.scope and self._visible('videoosd') and self.window.getProperty(Keys.TAP_SCOPE) == self.visit.scope:
                 self._signal(self.video)
             return
         action, _, args = method.partition('.')
@@ -430,23 +405,23 @@ class StockOSD:
                 self._open()
         elif action == 'Confirm' and self._visible(1126):
             self._confirm(args)
-        elif action == 'Tracks' and name in WINDOWS and token in (self.next_panel, 'opening'):
+        elif action == 'Tracks' and name in WINDOWS and token in (self.visit.next_panel, 'opening'):
             self._open_tracks(name, token)
         elif action == 'Pick' and self.tracks and token and token == self.tracks.view:
             self._pick(name, token)
-        elif action == 'Cast' and self.video and args and args == self.scope:
+        elif action == 'Cast' and self.video and args and args == self.visit.scope:
             self._cast(args)
         elif action == 'Tap' and self.video and token:
             if name in _DECISIONS:
                 self._decide(name, token)
-            elif token == self.scope and not self._leaving_osd():
+            elif token == self.visit.scope and not self._leaving_osd():
                 self._tap(name, token)
 
     def _cast(self, scope):
         video = self.video
 
         def current():
-            return (self._ours() and self.video is video and self.scope == scope
+            return (self.visit.current() and self.video is video and self.visit.scope == scope
                     and self.window.getProperty(Keys.TAP_SCOPE) == scope and self._visible(1142))
 
         try:
@@ -479,17 +454,17 @@ class StockOSD:
     def _confirm(self, seed):
         # This keymap bridge can be opened without VideoOSD. A callback from
         # another playback, another visit or an earlier owner cannot stop it.
-        if seed != self.next_scope:
+        if seed != self.visit.next_scope:
             return
         self.kodi.executebuiltin('Dialog.Close(1126,true)')
         if self.worker:
             return
-        self._reserve_visit()
-        ticket = self.next_scope
+        self.visit.reserve()
+        ticket = self.visit.next_scope
         video = Video.observe(self.owner, self.rpc, self.generation)
 
         def require():
-            if not self._ours() or self.next_scope != ticket:
+            if not self.visit.current() or self.visit.next_scope != ticket:
                 raise ValueError('OSD_VISIT_RETIRED')
             video.require(self.owner, self.generation)
 
@@ -504,8 +479,7 @@ class StockOSD:
             self._modal('confirm', confirm_stop, stop, require)
 
     def _require(self, video, token):
-        if (not self._ours() or self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != token
-                or token != self.scope or not (self._visible('videoosd')
+        if (not self.visit.allows(token) or self.video is not video or not (self._visible('videoosd')
                    or self._visible(1114) or self._visible(1115))):
             raise ValueError('OSD_VISIT_RETIRED')
         return video.require(self.owner, self.generation)
@@ -513,69 +487,54 @@ class StockOSD:
     def _refresh_decision(self):
         """Renew only the episode buttons after the seek has a matched video clock."""
         seek = self.owner.last_seek[0]
-        previous = self.decision_scope and self.next_seek is not None and self.next_seek + 1 == seek
-        if self.decision_scope:
-            previous = previous and self.window.getProperty(Keys.DECISION_SCOPE) == self.decision_scope
-            self.decision_scope = ''
-            if self._ours():
-                self._clear(Keys.DECISION_SCOPE)
+        previous = self.visit.take_decision(seek)
         session, revision = self.owner.session, (self.owner.stream_revision, seek)
         if not session.can_decide_next(self.video.request, revision):
             return
-        data = self._require(self.video, self.scope)
+        data = self._require(self.video, self.visit.scope)
         # The slider rounds up to 100% and its hint fades after release.
         # Consume it even for a near miss. Refocusing cannot reuse that fade.
-        hint = self.next_seek is not None and self.kodi.getCondVisibility('Control.IsVisible(6687)')
-        fresh = hint and not self.tail_hint_seen
-        self.tail_hint_seen = hint
+        hint = self.visit.next_seek is not None and self.kodi.getCondVisibility('Control.IsVisible(6687)')
+        fresh = hint and not self.visit.tail_hint_seen
+        self.visit.tail_hint_seen = hint
         if (previous and fresh and session.current.clock.skipped_tail(session.clock(), revision)
                 and not self._leaving_osd() and self._transport_active() and self._episode(data)
                 and self.kodi.getCondVisibility('Control.HasFocus(87) + !System.IdleTime(1)')):
             session.current.clock.accept_slider(session.clock(), revision)
-        token = uuid4().hex
-        self.window.setProperty(Keys.DECISION_SCOPE, token)
-        self.decision_scope, self.next_seek = token, seek
+        self.visit.publish_decision(seek)
 
     def _decide(self, name, token):
         # An active VideoOSD can still be covered by the signal or track panel.
-        if not self.scope or token != self.decision_scope or self.gui.getCurrentWindowDialogId() != 12901:
+        if not self.visit.scope or token != self.visit.decision_scope or self.gui.getCurrentWindowDialogId() != 12901:
             return
-        self._require(self.video, self.scope)
-        if (self.window.getProperty(Keys.DECISION_SCOPE) == token and self.next_seek == self.owner.last_seek[0]
+        self._require(self.video, self.visit.scope)
+        if (self.window.getProperty(Keys.DECISION_SCOPE) == token and self.visit.next_seek == self.owner.last_seek[0]
                 and self.gui.getCurrentWindowDialogId() == 12901):
             self.owner.decide_next(self.video.request, _DECISIONS[name])
 
     def _open(self):
         claimed = self.window.getProperty(Keys.TRANSPORT_SCOPE)
-        if self.video and self.scope and self.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
+        if self.video and self.visit.scope and self.visit.scope == claimed == self.window.getProperty(Keys.TAP_SCOPE):
             return  # The same onload was already bound by AVStart.
-        token, playback = self.next_scope, self.next_playback
+        token, playback = self.visit.next_scope, self.visit.next_playback
         self.episode_actions.clear()
-        self._reserve_visit()
+        self.visit.reserve()
         self._clear(Keys.TAP_SCOPE, *_PUBLISHED)
-        self.video, self.scope = None, ''
+        self.video, self.visit.scope = None, ''
         try:
             video = Video.observe(self.owner, self.rpc, self.generation)
         except Exception:
-            if self._ours() and self.window.getProperty(Keys.TRANSPORT_SCOPE) == claimed:
+            if self.visit.current() and self.window.getProperty(Keys.TRANSPORT_SCOPE) == claimed:
                 self._clear(Keys.TRANSPORT_SCOPE)
             raise
         # observe() just matched this exact file and generation. The next
         # volatile read (_signal) and the button both recheck them.
         data = self.owner.session.current.data if video.request else {}
-        if (not self._ours() or not self._visible('videoosd')
+        if (not self.visit.current() or not self._visible('videoosd')
                 or self.window.getProperty(Keys.TRANSPORT_SCOPE) != claimed):
             return
-        if playback != (video.selection, video.av_generation):
-            # The player may change before Monitor pumps OnAVStart. The new
-            # file can receive fresh input, never taps queued for the old one.
-            token = uuid4().hex
-        self.video, self.scope = video, token
-        self.decision_scope, self.next_seek = '', None
-        self.tail_hint_seen = False
-        self.window.setProperty(Keys.TAP_SCOPE, token)
-        if claimed != token:
-            self.window.setProperty(Keys.TRANSPORT_SCOPE, token)
+        self.video = video
+        self.visit.bind(video, claimed, (token, playback))
         if self._episode(data):
             english = is_english()
             self.window.setProperty(Keys.PREVIOUS_EPISODE, 'Play previous episode' if english else '播放上一集')
@@ -600,7 +559,7 @@ class StockOSD:
         props = self.rpc('Player.GetProperties', dict(playerid=video.player_id, properties=['currentaudiostream']))
         track = props.get('currentaudiostream') or {}
         badge = track_format(track.get('codec'), track.get('name'))
-        self._require(video, self.scope)
+        self._require(video, self.visit.scope)
         self.window.setProperty(Keys.AUDIO_BADGE, badge)
 
     def _episode(self, data):
@@ -614,7 +573,7 @@ class StockOSD:
             elif not closing:
                 session.cancel_change()
             self.changing = None
-            if self._ours():
+            if self.visit.current():
                 self._clear(Keys.PREPARING, Keys.EPISODE_STATUS)
 
     def _transport_active(self):
@@ -628,7 +587,7 @@ class StockOSD:
             return
         action = self.episode_actions.get(direction, 'retry')
         if action != 'retry':
-            video, token = self.video, self.scope
+            video, token = self.video, self.visit.scope
             self._episode_destination(self.owner.session.current, action, lambda: self._require(video, token))
             return
         if not self.owner.session.change_episode(self.video.request, direction):
@@ -644,7 +603,7 @@ class StockOSD:
 
     def _finish_episode(self):
         direction, seek = self.changing
-        owner, video, token = self.owner, self.video, self.scope
+        owner, video, token = self.owner, self.video, self.visit.scope
         row = owner.session.current
         if row and row.state == 'ended':
             self._cancel_episode(closing=True)
@@ -658,7 +617,7 @@ class StockOSD:
                     or not self._episode(data) or self._leaving_osd()):
                 raise ValueError('EPISODE_VISIT_CHANGED')
 
-        if (not video or not self._ours()
+        if (not video or not self.visit.current()
                 or self.window.getProperty(Keys.TAP_SCOPE) != token
                 or not owner.host.check_profile() or owner.last_seek[0] != seek):
             self._cancel_episode()
@@ -724,13 +683,13 @@ class StockOSD:
         view = None if video else current_view(allow_home=True)
 
         def check(*, covered=False):
-            if (not self._ours() or owner.closed or owner.host.stopping.is_set() or not owner.host.check_profile()
+            if (not self.visit.current() or owner.closed or owner.host.stopping.is_set() or not owner.host.check_profile()
                     or owner.session.current is not row or generation != (self.generation, owner.av_generation)
                     or row.pending_stop or row.recovery.blocked != blocked or not owner.events.empty()
                     or self._leaving_osd()):
                 raise ValueError('EPISODE_VISIT_CHANGED')
             if video:
-                if (self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != self.scope
+                if (self.video is not video or self.window.getProperty(Keys.TAP_SCOPE) != self.visit.scope
                         or not owner.player.isPlayingVideo() or owner.player.getPlayingFile() != video.path
                         or request_id(owner.player) != row.request_id
                         or not covered and self.gui.getCurrentWindowDialogId() != 12901):
@@ -747,7 +706,7 @@ class StockOSD:
         if not session.episode_view_current(row) or owner.player.isPlaying():
             row.recovery.episode = None
             return
-        if not self._ours() or not row.recovery.expired and session.clock() - row.next_episode.ended_at < .25:
+        if not self.visit.current() or not row.recovery.expired and session.clock() - row.next_episode.ended_at < .25:
             return
         view = current_view(allow_home=True)
         if not view:
@@ -766,7 +725,7 @@ class StockOSD:
         options.append(('cancel', 'Back' if en else '返回'))
 
         def require():
-            if (not self._ours() or owner.closed or not owner.host.check_profile()
+            if (not self.visit.current() or owner.closed or not owner.host.check_profile()
                     or not session.episode_view_current(row) or owner.player.isPlaying()
                     or current_view(allow_home=True) != view):
                 raise ValueError('EPISODE_OFFER_RETIRED')
@@ -901,16 +860,15 @@ class StockOSD:
             # Mint a display nonce only, never a delayed player command.
             token = uuid4().hex
             self.window.setProperty(Keys.STREAM_PANEL, token)
-        self.next_panel = uuid4().hex
-        self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+        self.visit.rotate_panel()
         self.tracks = None
         self._clear(*_TRACK)
         try:
-            if self.video and self.scope and self.window.getProperty(Keys.TAP_SCOPE) == self.scope:
-                self._require(self.video, self.scope)
+            if self.video and self.visit.scope and self.window.getProperty(Keys.TAP_SCOPE) == self.visit.scope:
+                self._require(self.video, self.visit.scope)
             else:
                 # Direct keymap opens are independent visits (e.g. Yatse).
-                self.scope = ''
+                self.visit.scope = ''
                 self.video = Video.observe(self.owner, self.rpc, self.generation)
             self.track_revision = self.owner.stream_revision
             self.tracks = Tracks(self.rpc, self.window, kind, token, self.video, session=self.owner.session.current)
@@ -921,7 +879,7 @@ class StockOSD:
             raise
 
     def _track_failed(self, panel):
-        if (self._ours() and self.window.getProperty(Keys.STREAM_PANEL) == panel
+        if (self.visit.current() and self.window.getProperty(Keys.STREAM_PANEL) == panel
                 and self.owner.host.check_profile()):
             self.tracks = None
             self._clear(*_TRACK)
@@ -939,14 +897,14 @@ class StockOSD:
                 # on return, even when the selected index hasn't changed.
                 self.track_revision = None
                 return
-            if (not self._ours() or self.window.getProperty(Keys.STREAM_PANEL) != tracks.panel
+            if (not self.visit.current() or self.window.getProperty(Keys.STREAM_PANEL) != tracks.panel
                     or self.window.getProperty(Keys.STREAM_VIEW) != tracks.view):
                 return
             guard = self._track_guard(tracks)
             guard()
             changed = tracks.refresh(guard, poll=poll)
-            if (changed and tracks.kind == 'audio' and self.scope
-                    and self.window.getProperty(Keys.TAP_SCOPE) == self.scope):
+            if (changed and tracks.kind == 'audio' and self.visit.scope
+                    and self.window.getProperty(Keys.TAP_SCOPE) == self.visit.scope):
                 stream = tracks.selected_stream()
                 self.window.setProperty(Keys.AUDIO_BADGE, track_format(stream.get('codec'), stream.get('name')))
         except Exception:
@@ -955,7 +913,7 @@ class StockOSD:
     def _track_guard(self, tracks):
         video = tracks.video
         def require():
-            if (not self._ours() or self.tracks is not tracks or self.video is not video
+            if (not self.visit.current() or self.tracks is not tracks or self.video is not video
                     or not self._visible(tracks.number) or self.window.getProperty(Keys.STREAM_PANEL) != tracks.panel):
                 raise ValueError('OSD_PANEL_RETIRED')
             video.require(self.owner, self.generation)
@@ -1032,7 +990,7 @@ class StockOSD:
                 if self._track_failed(tracks.panel):
                     self._reject('pending' if sent else 'failed')
                 return
-            if (not self._ours() or self.video is not tracks.video
+            if (not self.visit.current() or self.video is not tracks.video
                     or self.window.getProperty(Keys.STREAM_PANEL) != tracks.panel
                     or not self._visible(tracks.number)):
                 return
@@ -1044,5 +1002,5 @@ class StockOSD:
             # The visit was consumed before the setter. Keep controls stable
             # until the dialog's own onunload clears the skin's view token.
             self.kodi.executebuiltin('Dialog.Close(%d,true)' % tracks.number)
-            if tracks.kind == 'audio' and self.scope and self._visible('videoosd'):
+            if tracks.kind == 'audio' and self.visit.scope and self._visible('videoosd'):
                 self._signal(self.video)

@@ -1,7 +1,6 @@
 """Explicit manual recovery for an unconfirmed start or an unavailable next episode.
 
-The resident issues a one-use prompt for a known source-picker submission.
-Only an affirmative answer can start a fresh search, never a playback command.
+A one-use ticket returns to the same selection. It cannot trigger playback.
 """
 from datetime import date
 import json
@@ -388,21 +387,18 @@ def open_picker(params):
             if not media:
                 return False
             episode = media['tv_data']
-            message = (f"Couldn't start S{episode['season']} E{episode['episode']}. Choose a source?" if english else
-                       f"第{episode['season']}季第{episode['episode']}集未能自动续播。要选择片源吗？")
+            message = (f"S{episode['season']} E{episode['episode']} · Choose another source" if english else
+                       f"第{episode['season']}季第{episode['episode']}集 · 请换个片源")
         elif reply.get('reason') == 'start':
             if reply.get('failure'):
                 from bobbi_core.share_failure import message as share_message
                 message = share_message(reply['failure'], english=english)
             else:
-                message = ("Playback didn't start. Choose another source?" if english else
-                           "未确认影片开始播放。要重新选择片源吗？")
+                message = ("Playback failed. Choose another source." if english else
+                           "未能播放，请换个片源")
         else:
             return False
         if check('show').get('allowed') is not True:
-            return False
-        if not xbmcgui.Dialog().yesno('Bobbi TV' if english else '波比 TV', message,
-                nolabel='Back' if english else '返回', yeslabel='Choose source' if english else '选择片源', autoclose=8000):
             return False
         if check('confirm').get('allowed') is not True or cancelled():
             return False
@@ -411,7 +407,7 @@ def open_picker(params):
     from lib.search import run_search_entry
     params = dict(mode=media['mode'], ids=json.dumps(media['ids']),
                   tv_data=json.dumps(media['tv_data']), query=media['query'],
-                  force_select=True, skip_cancel_on_back=True)
+                  force_select=True, skip_cancel_on_back=True, _picker_message=message)
     if reply.get('revoked_hint'):
         params['_revoked_hint'] = reply['revoked_hint']
     return run_search_entry(params, playback_client=client)

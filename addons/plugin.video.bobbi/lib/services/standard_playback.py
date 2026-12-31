@@ -813,6 +813,7 @@ class StandardPlayback:
                 row.clock.expected_av = self.av_generation + 1
                 if not data.get('_bobbi_start_over'):
                     result['resume_seconds'] = self.history.directory_offset(row.directory)
+                    row.clock.resume_target = result['resume_seconds'] or None
             if row.preparation.binding and row.rolling_episode and '_episode_bookmark' in body['data']:
                 if choices and choices[0] == episode_ref(row.data):
                     row.tracks.precise = choices[1]
@@ -842,6 +843,7 @@ class StandardPlayback:
             position = bookmark(row.data, pending=pending)
         if type(position) in (float, int) and 0 < position < 864000:
             row.data['_resume_offset_seconds'] = receipt['resume_seconds'] = position
+            row.clock.resume_target = position
 
     def _select(self, body):
         if 'retry_of' in body:
@@ -1117,7 +1119,7 @@ class StandardPlayback:
 
     def open_next(self, data, *, direction=None, require_current=None):
         """One submission path for EOF and the two transport buttons."""
-        from bobbi_platform.kodi import apply_registration, standard_handoff
+        from bobbi_platform.kodi import apply_registration, resume_position, standard_handoff
         from bobbi_platform.playback import selected_identity
         session, parent = self.session, self.session.current
         request = data.get('request_id')
@@ -1161,6 +1163,8 @@ class StandardPlayback:
             child = session.stage_episode(data, expected_av=self.av_generation + 1, direction=direction)
             if data.get('prepared_resource_id'):
                 self._bind_prepared(child)
+                if direction and child.preparation.binding and child.rolling_episode:
+                    child.clock.resume_target = resume_position(child.data)[0]
                 if parent and data.get('_next_cloud_verified') and not child.preparation.binding:
                     raise ValueError('MISSING_EPISODE_GRANT')
             if _verified_bt_next(data):

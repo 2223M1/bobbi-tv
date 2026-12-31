@@ -1,11 +1,75 @@
 """Stock Kodi observations. A skin nonce can refer to this file, never choose another."""
 from dataclasses import dataclass
 from hashlib import sha256
+from uuid import uuid4
+
+from bobbi_core.ui_properties import OsdProperties as Keys
 import json
 
 from bobbi_platform.standard_subtitle_ui import request_id
 from bobbi_platform.standard_session import matches_path
 from lib.services.native_streams import LocalProjection, current_video, snapshot
+
+
+class MenuVisit:
+    """One resident lease, one pending visit and a decision bound to its seek."""
+    def __init__(self, owner, window):
+        self.owner, self.window = owner, window
+        self.lease = uuid4().hex
+        self.scope = self.decision_scope = ''
+        self.next_seek = None
+        self.closed = self.tail_hint_seen = False
+
+    def reserve(self):
+        self.next_scope = uuid4().hex
+        self.next_playback = self.owner.session.generation, self.owner.av_generation
+        self.window.setProperty(Keys.NEXT_SCOPE, self.next_scope)
+
+    def sync(self):
+        # Player and Monitor arrive independently. Reserve input for the
+        # observed selection before the user opens the menu, even if the
+        # Monitor announcement has not run yet. Track changes keep the seed.
+        if self.next_playback != (self.owner.session.generation, self.owner.av_generation) and self.current():
+            self.reserve()
+
+    def seed(self):
+        self.reserve()
+        self.rotate_panel()
+
+    def rotate_panel(self):
+        self.next_panel = uuid4().hex
+        self.window.setProperty(Keys.NEXT_STREAM_PANEL, self.next_panel)
+
+
+    def current(self):
+        return not self.closed and self.window.getProperty(Keys.STOCK) == self.lease
+
+    def bind(self, video, claimed, reserved):
+        token, playback = reserved
+        if playback != (video.selection, video.av_generation):
+            # A new video cannot receive taps queued for its predecessor.
+            token = uuid4().hex
+        self.scope = token
+        self.decision_scope, self.next_seek = '', None
+        self.tail_hint_seen = False
+        self.window.setProperty(Keys.TAP_SCOPE, token)
+        if claimed != token:
+            self.window.setProperty(Keys.TRANSPORT_SCOPE, token)
+
+    def allows(self, token):
+        return bool(token and self.current() and self.scope == token == self.window.getProperty(Keys.TAP_SCOPE))
+
+    def take_decision(self, seek):
+        token, self.decision_scope = self.decision_scope, ''
+        if not token or not self.current():
+            return False
+        active = self.window.getProperty(Keys.DECISION_SCOPE) == token
+        self.window.clearProperty(Keys.DECISION_SCOPE)
+        return active and self.next_seek is not None and self.next_seek + 1 == seek
+
+    def publish_decision(self, seek):
+        self.decision_scope, self.next_seek = uuid4().hex, seek
+        self.window.setProperty(Keys.DECISION_SCOPE, self.decision_scope)
 
 
 @dataclass(frozen=True)

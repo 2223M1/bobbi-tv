@@ -126,6 +126,7 @@ def source_select(item_info, xml_file, sources, source_session=None, source_pump
                           uncached=sources, playback_client=playback_client,
                           prepared_session=getattr(source_session, 'picker_prepared', None))
     window.source_session = source_session
+    window.last_error = getattr(source_session, 'recovery_message', '')
     window.source_pump = source_pump
     return window.doModal()
 

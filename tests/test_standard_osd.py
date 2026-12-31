@@ -1465,7 +1465,7 @@ def test_failed_binding_leaves_only_the_stock_fallback_enabled(pad, monkeypatch)
     pad.notify('Other.BobbiRefresh')
     assert not pad.props.get(K.TAP_SCOPE)
     assert not pad.props.get(K.TRANSPORT_SCOPE)
-    assert not pad.osd.scope
+    assert not pad.osd.visit.scope
 
 
 def test_default_remote_back_stops_once_without_a_dialog(pad):

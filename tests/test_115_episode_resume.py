@@ -88,6 +88,102 @@ def test_episode_card_registration_returns_only_the_verified_files_position(prod
         assert row.recovery.picker == {'view': 'original'} and not row.recovery.episode
 
 
+@pytest.mark.parametrize('opening,expected', [
+    ('zero', None), ('fraction', None), ('endpoint', None), ('keyframe', 610.5),
+    ('settled', 612.84), ('ignored_offset', 1.25), ('rewind', 0), ('from_start', 0),
+    ('already_watched', 0), ('fresh_eof', 2399.9),
+])
+def test_first_av_sample_must_not_erase_the_selected_files_bookmark(product, case, opening, expected):
+    from lib.cinema.episode_resume import bookmark
+
+    actor, events = product.actor, []
+    actor.history = writer = case.writer()
+    actor.session.history, actor.session.observer = writer.save, events.append
+    actor.host.preparation = SimpleNamespace(claim_video=lambda *_: ('a' * 64, 'c' * 32, ()))
+    if opening != 'fresh_eof':
+        old = case.writer()
+        finished = opening == 'already_watched'
+        assert old.save(observed(2399.9 if finished else 612.75, completed=finished,
+                                 terminal_reason='NATURAL_EOF' if finished else 'STOP'))
+        old.close()
+    data = dict(episode(), request_id='f' * 32, autoplay=False, playnext_context=False,
+                _bobbi_start_over=opening == 'from_start')
+    request = data['request_id']
+    product.account.update(data['_account'])
+    actor.session.select(request, product.account)
+    data['_episode_bookmark'] = bookmark(data, profile_root=writer.profile_root)
+    reply = actor.dispatch(dict(operation='register', request_id=request, data=data))
+    assert reply['accepted'] and reply.get('resume_seconds') == data['_episode_bookmark']
+
+    def sample(position, revision=(1, 0)):
+        assert actor.session.observe(request, data['url'], position, 2400, av_started_at=100.,
+                                     av_generation=1, revision=revision)
+
+    sample({'keyframe': 610.5, 'fraction': .125, 'endpoint': 2400., 'fresh_eof': 2399.9}.get(opening, 0.))
+    if opening in ('settled', 'ignored_offset', 'rewind'):
+        assert not writer.accepted and events[-1]['observed_clock'] is False
+        product.clock[0] += 1.25
+        if opening == 'rewind':
+            actor.session.current.clock.seek(product.clock[0], (1, 1), 0, -612750)
+            sample(0., (1, 1))
+        else:
+            sample(expected)
+    if opening == 'fraction':
+        actor.session.retire()
+    else:
+        actor.session.terminal(request, 'ENDED' if opening in ('endpoint', 'fresh_eof') else 'STOPPED')
+    writer.close()
+    (saved,) = case.rows('A').values()
+    assert saved['current_time'] == (612.75 if expected is None else expected)
+    assert saved['completed'] is (opening == 'fresh_eof')
+    if expected is None:
+        assert not writer.accepted and all(not event['observed_clock'] for event in events)
+
+
+@pytest.mark.parametrize('action,expected', [
+    ('stop', 612.75), ('advance', 604.625), ('seek', 900.125), ('tail', 612.75),
+])
+def test_restoring_a_neighbour_needs_no_background_work_or_trace(product, case, monkeypatch, action, expected):
+    old = case.writer()
+    assert old.save(observed(612.75))
+    old.close()
+    actor, state = product.actor, product.state
+    actor.history = writer = case.writer()
+    actor.session.history, actor.session.next_loader = writer.save, None
+    actor.session.next_policy = lambda _: False
+    actor.host.preparation = SimpleNamespace(claim_video=lambda *_: ('a' * 64, 'c' * 32, ()))
+    product.account.update(episode()['_account'])
+    monkeypatch.setattr(product.module, 'next_data', lambda *a, **kw: episode())
+    data = actor.next_with_subtitle(dict(episode(13), _continuation_direction=-1), lambda: False)
+    assert actor.open_next(data, direction=-1, require_current=lambda: None) == 'submitted'
+    state.url, state.item = state.opened[-1]
+    assert state.item.getProperty('StartOffset') == '612.75'
+    clock = actor.session.current.clock
+    clock.rolling = clock.trace = False
+    state.playing, state.position, state.total = True, 603.375, 2400.
+    actor.player.onAVStarted()
+    actor.tick()
+    assert not writer.accepted
+    if action == 'advance':
+        product.clock[0] += 1.25
+        state.position = expected
+    if action in ('seek', 'tail'):
+        target = 900000 if action == 'seek' else 2400000
+        actor.player.onPlayBackSeek(target, target - 603375)
+        state.position = expected if action == 'seek' else 2400.
+    actor.tick()
+    if action == 'tail':
+        assert clock.skipped_tail(product.clock[0], actor.revision())
+        actor.player.onPlayBackEnded()
+    else:
+        actor.player.onPlayBackStopped()
+    state.playing = False
+    actor.tick()
+    writer.close()
+    (saved,) = case.rows('A').values()
+    assert saved['current_time'] == expected and not saved['completed']
+
+
 @pytest.mark.parametrize('completed', [False, True])
 def test_write_finishing_between_picker_snapshot_and_registration_wins(product, case, completed):
     from bobbi_platform.kodi import apply_registration

@@ -107,6 +107,7 @@ class PlaybackClock:
 
     submitted_at: float
     expected_av: int = 0
+    resume_target: float | None = None
     rolling: bool = False
     trace: bool = False
     position: float = 0.
@@ -127,7 +128,7 @@ class PlaybackClock:
 
     @property
     def has_progress(self):
-        return self._progress_at is not None
+        return self._progress_at is not None and self.resume_target is None
 
     def match_av(self, started_at, generation):
         if (not self.av_started and started_at is not None and self.submitted_at <= started_at
@@ -146,7 +147,7 @@ class PlaybackClock:
         matched = self.live and self.revision and self.revision[0] == revision[0]
         self.gap()
         self._seek = None
-        if not self.has_progress:
+        if self._progress_at is None:
             return
         elapsed = at - self._progress_at
         # SeekPercentage multiplies the native duration by a float and
@@ -157,6 +158,9 @@ class PlaybackClock:
                  and abs(target_ms - total) <= max(1, total * 2**-23)
                  and abs((target_ms - offset_ms) / 1000 - self.position) <= elapsed * 2 + 1)
         target = target_ms / 1000 if type(target_ms) is int else 0.
+        if (self.resume_target is not None and self.av_started and type(target_ms) is int
+                and type(offset_ms) is int and offset_ms and 0 <= target < self.duration and not exact):
+            self.resume_target = target  # A new seek still needs a matching clock, even for a rewind to zero.
         self._seek = _TailSeek(revision, at, target, self.position, exact, held_at=at if exact else None,
                                origin_ms=target_ms - offset_ms if exact else None)
 
@@ -193,7 +197,7 @@ class PlaybackClock:
                     and (jump.held(now) or observed_end(jump.target, self.duration, jump.at, now)))
 
     def at_end(self, now, revision):
-        return (self.live and (revision is None or self.revision is None or self.revision == revision)
+        return (self.has_progress and self.live and (revision is None or self.revision is None or self.revision == revision)
                 and observed_end(self.position, self.duration, self._last_motion, now))
 
     def finishing(self, now, revision):
@@ -224,8 +228,17 @@ class PlaybackClock:
             self._advanced = moved and 0 < elapsed <= 3
         self.revision = revision
         self.live = observed and not paused
-        if (self.rolling or self.trace) and not self.confirmed:
+        if (self.rolling or self.trace or self.resume_target is not None) and not self.confirmed:
             self._track_motion(now, position)
+        sample = observed
+        if self.resume_target is not None and observed:
+            # A matched AV can precede Kodi applying StartOffset. Accept a nearby
+            # keyframe or sustained playback, never a lone zero or distant EOF.
+            nearby = (position > 0 or self.resume_target == 0) and abs(position - self.resume_target) <= 3
+            if nearby or self.confirmed:
+                self.resume_target = self._progress_at = None
+            else:
+                observed = False
         trigger = None
         if first:
             self._last_emit = now
@@ -241,13 +254,13 @@ class PlaybackClock:
             self._last_emit = now
         self.paused = paused
         checkpoint = False
-        if observed:
+        if sample:
             # Re-reading a stalled clock keeps the bookmark current but
             # cannot extend the time in which Ended proves completion.
-            if not self.has_progress or position != self.position:
+            if self._progress_at is None or position != self.position:
                 self._last_motion = now
             self.position, self.duration, self._progress_at = float(position), float(duration), now
-            if self.checkpoint:
+            if self.checkpoint and observed:
                 checkpoint = self.checkpoint.due(now, position, duration, paused=paused) and not first
         return observed, trigger, checkpoint
 
@@ -256,7 +269,7 @@ class PlaybackClock:
         # elapsed time and progress, resetting on a seek or a longer stall.
         if not self.live:
             self._moving_since = None
-        elif (self._moving_since is None or self.paused or not self.has_progress
+        elif (self._moving_since is None or self.paused or self._progress_at is None
               or self.rolling and not self.av_started
               or not 0 <= position - self.position <= now - self._progress_at + 1
               or position == self.position and now - self._last_motion >= .5):

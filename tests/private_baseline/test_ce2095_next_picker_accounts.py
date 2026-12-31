@@ -42,6 +42,10 @@ def scene(tmp_path, monkeypatch):
 
     def call(action, body, **kw):
         assert action == 'standard_playback'
+        if body.get('step') == 'confirm':
+            state.on_answer()
+            if not state.confirm:
+                state.abort = True
         binding.require_current()
         return owner.dispatch(body)
 
@@ -109,7 +113,7 @@ def test_approved_prompt_reenters_a_fresh_manual_search_once(scene, metadata, fi
     assert not scene.searches and not scene.prompts
     assert scene.open() is True
     assert not scene.open()
-    assert len(scene.prompts) == len(scene.searches) == 1
+    assert not scene.prompts and len(scene.searches) == 1
     selected, = scene.searches
     assert selected['force_select'] is selected['skip_cancel_on_back'] is True
     assert json.loads(selected['tv_data'])['episode'] == (2 if finish == finish_episode else 1)
@@ -152,7 +156,7 @@ def test_captured_selection_rights_never_follow_a_changed_user_or_view(scene, wh
         else:
             scene.on_answer = replace
         assert not scene.open()
-        assert len(scene.prompts) == int(when == 'answer')
+        assert not scene.prompts
     assert not scene.searches
 
 
@@ -168,7 +172,7 @@ def test_denial_or_an_unprovable_offer_never_runs_a_search(scene, choice):
     else:
         scene.commands[0] = scene.commands[0][:-33] + 'f' * 32 + ')'
     assert not scene.open()
-    assert len(scene.prompts) == int(choice == 'no')
+    assert not scene.prompts
     assert not scene.searches
 
 
@@ -229,7 +233,7 @@ def test_confirmed_local_share_failure_immediately_offers_a_fresh_manual_search(
         assert '_revoked_hint' not in scene.searches[0]
     assert scene.searches[0]['force_select'] is True
     assert all('private' not in prompt for prompt in scene.prompts)
-    assert '未确认影片' not in scene.prompts[0]
+    assert not scene.prompts and scene.searches[0]['_picker_message']
 
 
 def test_transient_or_unrelated_share_failure_never_opens_a_picker_early(scene):

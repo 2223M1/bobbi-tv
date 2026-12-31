@@ -5,11 +5,11 @@ from bobbi_core.runtime_measurement import measured
 
 
 class PreparedResolver:
-    def __init__(self, queue, account, provider, protection=None, observer=None, address=None, subtitles=None):
+    def __init__(self, queue, account, provider, protection=None, observer=None, address=None, subtitles=None, *, allow_mount=False):
         self.queue, self.account, self.provider = queue, account, provider
         self.protection = protection
         self.observer = observer
-        self.address = address
+        self.address, self.allow_mount = address, allow_mount
         self.subtitles = subtitles
 
     @measured('resolve_owner_plan')
@@ -76,6 +76,8 @@ class PreparedResolver:
         url = self.address(self.provider, video)
         if self.provider.account_scope() != self.account:
             return False
+        if url is None and self.allow_mount:
+            return True
         return {'playback_url': url}
 
     @measured('resolve_owner_finish')
@@ -94,7 +96,7 @@ class PreparedResolver:
             same = qualification_token(self.queue, current, body['source_info_hash']) == plan['qualification']
         except (KeyError, ValueError):
             current, same = old, False
-        portable = self.address is not None and not body.get('probe_only')
+        portable = self.address is not None and not body.get('probe_only') and not (self.allow_mount and verified is True)
         valid = (isinstance(verified, dict) and set(verified) == {'playback_url'} if portable else verified is True)
         if (not valid or not same
                 or ('qualification' not in body and self.queue.generation() != body['generation'])
