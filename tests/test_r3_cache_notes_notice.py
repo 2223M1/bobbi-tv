@@ -339,7 +339,7 @@ def test_r3_set02_changelog_packaged_in_component_zip_and_displayed_offline(tmp_
     }
     _extract_func(PLUGIN_LIB / 'navigation.py', 'show_changelog', nav_env)({})
     assert toasts == []
-    assert len(viewed) == 1 and '缺失或暂不可读' in viewed[0][1]
+    assert len(viewed) == 1 and '暂无版本说明' in viewed[0][1]
 
 
 @pytest.mark.parametrize(

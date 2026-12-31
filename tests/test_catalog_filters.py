@@ -138,7 +138,7 @@ def test_oversized_filter_keyword_keeps_previous_text(catalog, monkeypatch):
     monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', lambda _: 'plugin://origin/')
     dialog_steps(catalog, monkeypatch, ['关键词', '应用筛选'], text='中' * 161)
     catalog.catalog.manage(dict(catalog.params, mode='filters', text='原关键词'), catalog.rpc)
-    assert targets(catalog)['text'] == '原关键词' and catalog.notices[0][0] == '关键词过长或含控制字符'
+    assert targets(catalog)['text'] == '原关键词' and catalog.notices[0][0] == '请检查关键词'
 
 
 def test_mounted_filter_rechecks_fixed_namespace_before_navigating(catalog, monkeypatch):
@@ -156,4 +156,4 @@ def test_mounted_filter_rechecks_fixed_namespace_before_navigating(catalog, monk
     dialog_steps(catalog, monkeypatch, ['排序', '最近整理', '应用筛选'], after=replace)
     catalog.catalog.manage(params, rpc)
     assert len(checks) == 2 and not catalog.calls and not catalog.rows
-    assert catalog.notices[0][0] == '片库范围已变化'
+    assert catalog.notices[0][0] == '来源已变化'

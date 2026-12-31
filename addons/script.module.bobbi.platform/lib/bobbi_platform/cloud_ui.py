@@ -206,6 +206,9 @@ def login(*, qr_only=False):
                 refresh_account_view()
                 toast(dialog, tr(None, '115 登录成功', 'Signed in to 115'))
                 return True
-    except (ValueError, OSError, RuntimeError):
-        toast(dialog, tr(None, '请刷新 115 登录状态', 'Refresh 115 sign-in status'))
+    except (ValueError, OSError, RuntimeError) as error:
+        if isinstance(error, CloudError) and error.code == 'QR_CANCELLED':
+            toast(dialog, tr(None, '已取消登录', 'Sign-in cancelled'))
+        else:
+            toast(dialog, tr(None, '请刷新 115 登录状态', 'Refresh 115 sign-in status'))
     return False
