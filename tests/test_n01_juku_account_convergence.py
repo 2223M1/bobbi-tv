@@ -150,7 +150,7 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
 
             def yesno(self, title, body, cancel, action):
                 assert (title, cancel, action) == ('移除服务器连接？', '取消', '移除')
-                assert '观看记录' in body and '服务器文件保留' in body
+                assert '移除本机连接' in body and '服务器上的文件和观看记录会保留' in body
                 return self.yes
 
         # 1. Switch B -> A through server_ui.manage() choice 3 ("设为当前浏览账号")
