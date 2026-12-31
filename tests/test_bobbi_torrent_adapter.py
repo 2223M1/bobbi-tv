@@ -714,7 +714,7 @@ def test_producer_missing_backend_fails_before_launch(monkeypatch):
         raise BackendError('TORRENT_BACKEND_NOT_CONFIGURED')
     monkeypatch.setattr('bobbi_torrent.backend.load_config', missing)
     monkeypatch.setattr('bobbi_torrent.backend.playback_config', missing)
-    with pytest.raises(RuntimeError, match='尚未连接 BT 后台'):
+    with pytest.raises(RuntimeError, match='影院设置 → BT 播放'):
         make(MAGNET, '', dict(selection_policy='exact'))
 
 

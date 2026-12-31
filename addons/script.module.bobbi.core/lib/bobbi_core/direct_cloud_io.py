@@ -131,6 +131,7 @@ class DirectIO:
                 return True
             url = self.address(provider, item)
             self._guard(provider, plan['account'])
-            return {'playback_url': url}
+            # The optional local HTTP route may defer to the verified mount.
+            return True if url is None else {'playback_url': url}
         finally:
             provider.session.close()

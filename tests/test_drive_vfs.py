@@ -83,7 +83,7 @@ def test_all_ten_drives_use_stock_folder_file_and_page_contracts(plugin, drives)
         (movie, card, folder), (more, next_item, more_folder) = browse(plugin, child)
         assert not folder and card.properties['IsPlayable'] == 'true'
         assert card.info['size'] == 2048 and card.lookup is False
-        assert card.label2 == '4K · HEVC · DV · Atmos · 2 KiB'
+        assert card.label2 == '4K · HEVC · DV · Atmos · 2 KB'
         assert params(movie)['action'] == 'pan_vfs_play' and set(params(movie)) == {'action', 'entry'}
         assert more_folder and next_item.properties['Bobbi.NextPage'] == 'true'
         assert not any(value in movie + child + more + target for value in
@@ -390,6 +390,7 @@ def claimed_115(entry, monkeypatch):
                                   'writer', 'replacement', 'completed', 'no_history', 'first', 'unreadable', 'explicit'])
 def test_115_file_confirm_resumes_only_the_observed_selection(entry, monkeypatch, case):
     from bobbi_platform.standard_session import StandardSession
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=lambda *a: True))
     saved = claimed_115(entry, monkeypatch)
     if case == 'replacement':
         saved['file_ref'] = from_selected(entry.expected, dict(entry.file, sha1='b' * 40), entry.file['parent'])
@@ -464,7 +465,7 @@ def test_stock_resolver_hands_off_once_even_if_kodi_loses_ack(entry, monkeypatch
     player = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(player)
     monkeypatch.setitem(sys.modules, 'lib.stock_player', player)
-    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 19))
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_addon_handle=lambda: 19, get_setting=lambda *a: True))
     monkeypatch.setitem(sys.modules, 'lib.services.standard_playback', SimpleNamespace(
         resolve_selected=lambda data, cancelled, session: data))
     original = entry.module.call

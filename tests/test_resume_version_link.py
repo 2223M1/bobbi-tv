@@ -46,7 +46,7 @@ def test_real_api_resume_dtos_keep_series_and_movie_evidence_through_the_signed_
     movie, movie_row = records['movie', 1729]
     stamp, series_row = records['tv', 1984, 2, 3]
     assert stamp == pytest.approx(movie + .1, abs=.0001)
-    assert 'resume_mode' not in dict(parse_qsl(urlsplit(movie_row[0]).query))  # Multiple cuts.
+    assert dict(parse_qsl(urlsplit(movie_row[0]).query))['resume_mode'] == 'resume'  # Recheck the chosen cut.
     params = dict(parse_qsl(urlsplit(series_row[0]).query))
     assert params['id'] == 'ep3' and params['source'] == emby_env.src_a.id
     assert not {'user_id', 'position', 'token'} & params.keys()

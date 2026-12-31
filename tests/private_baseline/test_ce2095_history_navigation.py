@@ -379,7 +379,7 @@ def test_server_history_keeps_display_but_links_only_explicit_start_over(page, p
     assert json.loads(target.split('?',1)[1]) == {'history_id':ref['id'], 'start_over':'true'}
     assert not folder and item.properties['PercentPlayed'] == '42'
     assert item.properties['Bobbi.File.State'] == 'start_only'
-    assert item.properties['Bobbi.File.ResumeDetail'].endswith('历史进度仅供查看 · 从头播放')
+    assert item.properties['Bobbi.File.ResumeDetail'].endswith('从头播放')
     assert ('0:42' in item.label2) == with_link
     assert '从头播放' in item.label2 and '继续播放' not in item.label2
     assert not item.tag.setResumePoint.called

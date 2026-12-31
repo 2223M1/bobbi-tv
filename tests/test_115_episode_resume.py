@@ -154,7 +154,9 @@ def test_restoring_a_neighbour_needs_no_background_work_or_trace(product, case, 
     actor.host.preparation = SimpleNamespace(claim_video=lambda *_: ('a' * 64, 'c' * 32, ()))
     product.account.update(episode()['_account'])
     monkeypatch.setattr(product.module, 'next_data', lambda *a, **kw: episode())
-    data = actor.next_with_subtitle(dict(episode(13), _continuation_direction=-1), lambda: False)
+    from bobbi_core.episode_handoff import EpisodeHandoff
+    request = EpisodeHandoff.start(episode(13), direction=-1, final=True)
+    data = actor.next_with_subtitle(request, lambda: False)
     assert actor.open_next(data, direction=-1, require_current=lambda: None) == 'submitted'
     state.url, state.item = state.opened[-1]
     assert state.item.getProperty('StartOffset') == '612.75'

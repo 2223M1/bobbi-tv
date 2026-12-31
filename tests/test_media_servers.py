@@ -689,7 +689,7 @@ def test_server_ui_never_reserves_implicit_resume_or_offers_old_position(
             **({'start_over':'true'} if route == 'start_history' else {})))
     if route == 'implicit_history':
         assert not entry.calls and not entry.played
-        assert '不继承旧进度' in entry.errors[0][1]
+        assert '从头播放' in entry.notices[0][1] and not entry.errors
     else:
         assert len(entry.played) == 1 and not entry.errors
         assert entry.played[0]['_file_resume_position'] == 0

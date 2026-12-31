@@ -204,7 +204,7 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
                 prefix = ''.join(ch for ch in ident if ch.isalpha())
                 num = int(''.join(ch for ch in ident if ch.isdigit()))
                 # The authenticated detail must agree with the ordered directory.
-                season_id = {'ro': 'reordered', 'sh': 'shifted', 'pc': 'pagecap200k'}.get(prefix, 'bigseason')
+                season_id = {'gp': 'gapseason', 'ro': 'reordered', 'sh': 'shifted', 'pc': 'pagecap200k'}.get(prefix, 'bigseason')
                 obj = ep_row(prefix, num, 1001 if ident == 'ro21' else num, season_id=season_id)
                 if ident == 'g600':
                     obj['MediaSources'] = [
@@ -318,23 +318,23 @@ def test_cap01_large_season_next_episode_lookup_beyond_200_gaps_shifts_and_bound
         )
         assert res_shift.outcome == 'candidate' and res_shift.candidate['tv_data']['episode'] == 251
 
-        # 5. Missing episode gap in >200-item season (499 -> 500 missing, 501 exists): never skips to 501; fails closed as page_limit
+        # 5. Missing episode gap in >200-item season (499 -> 500 missing, 501 exists): recheck the adjacent available file's authenticated season
         res_gap = emby_session.resolve_next_episode_result(
             current,
             {'resolver': 'emby_same_season', 'profile_root': str(tmp_path), 'season_id': 'gapseason', 'season': 1, 'episode': 499},
             lambda: False,
             open_session=False,
         )
-        assert res_gap.outcome == 'error' and res_gap.detail == 'page_limit'
+        assert res_gap.outcome == 'candidate' and res_gap.candidate['_owned_source']['item_id'] == 'gp501'
 
-        # 6. Multi-version episode 599 -> 600 requires explicit selection (never guesses)
+        # 6. Multi-version episode 599 -> 600 prefers the server's first supported version on a tie
         res_multi = emby_session.resolve_next_episode_result(
             current,
             {'resolver': 'emby_same_season', 'profile_root': str(tmp_path), 'season_id': 'bigseason', 'season': 1, 'episode': 599},
             lambda: False,
             open_session=False,
         )
-        assert res_multi.outcome == 'needs_selection' and res_multi.detail == 'multi_version'
+        assert res_multi.outcome == 'candidate' and res_multi.candidate['_owned_source']['media_source_id'] == 'm1'
 
         # 7. Beyond 200,000-episode single-directory ceiling & unverified budget/page seams -> explicit page_limit (never guesses)
         res_ultra = emby_session.resolve_next_episode_result(
@@ -478,14 +478,14 @@ def test_cap03_directory_page_10000_limit_notice_and_deep_page_jump(tmp_path, mo
                 assert tail_item.properties.get('Bobbi.LimitNotice') == 'true'
                 assert tail_item.properties.get('IsPlayable') == 'false'
                 assert 'Bobbi.NextPage' not in tail_item.properties
-                assert ('200,000' in tail_item.label)
+                assert ('Search or browse by season' if english else '请搜索或按季浏览') in tail_item.label
 
                 before_http = sum(http_calls.values())
                 endings_before = len(ui.endings)
                 lib_default.execute(-1, tail_params)
                 assert sum(http_calls.values()) == before_http
                 assert len(ui.endings) == endings_before
-                assert len(ui.dialogs) == 1 and '200,000' in ui.dialogs[0][1]
+                assert len(ui.dialogs) == 1 and ('by season' if english else '按季浏览') in ui.dialogs[0][1]
 
             # 2. Deep-page jump on 30,000-movie folder (1,500 pages)
             monkeypatch.setattr(emby_dynamic, 'is_english', lambda: False)

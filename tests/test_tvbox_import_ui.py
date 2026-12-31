@@ -195,7 +195,7 @@ def test_alist_https_keyboard_accepts_or_cancels_address_once(local, approve):
     inputs = []
 
     def accept_hint(prompt, defaultt):
-        assert 'HTTPS' in prompt and '11' in prompt
+        assert 'AList' in prompt and '11' in prompt
         inputs.append(defaultt)
         return defaultt if approve else ''
 

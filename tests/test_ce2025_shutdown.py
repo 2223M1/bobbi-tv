@@ -80,7 +80,7 @@ def test_explicit_legacy_reply_keeps_old_stop_path(boundary, monkeypatch):
 
 
 def test_actual_apply_exception_then_recover_still_retains_owner(boundary, tmp_path, signing):
-    host = boundary.make(); host.dependencies = lambda stage: None
+    host = boundary.make(); host.dependencies = lambda stage, *, verified_work: None
     actor = Installer(tmp_path/'addons', tmp_path/'work', host, signing[1])
     bundle = package(tmp_path/'candidate.zip', signing, 1)
     with pytest.raises(ui.UpdateError, match='CINEMA_SERVICE_NOT_STOPPED'): actor.apply(bundle)
@@ -101,14 +101,14 @@ def history_module():
 def test_history_diagnostic_failure_does_not_lose_accepted_records(monkeypatch, tmp_path):
     attempted=[]
     def write(data, database=None):
-        attempted.append(data)
-        if data == 1: raise OSError('write failed')
+        attempted.append(data["n"])
+        if data["n"] == 1: raise OSError('write failed')
     monkeypatch.setitem(sys.modules,'lib.utils.general.utils',SimpleNamespace(set_watched_file=write))
     monkeypatch.setitem(sys.modules,'lib.db.pickle_db',SimpleNamespace(
         PickleDatabase=lambda profile_root: SimpleNamespace(profile_root=profile_root)))
     def report(code): raise RuntimeError('report failed')
     writer=history_module().HistoryWriter(report, profile_root=tmp_path)
-    writer.save(1);writer.save(2);writer.close();writer.close();writer.save(3)
+    writer.save({'n':1});writer.save({'n':2});writer.close();writer.close();writer.save({'n':3})
     assert attempted == [1,2]
     assert (writer.accepted,writer.completed,writer.failed,writer.diagnostic_failures)==(2,2,1,1)
     assert not writer.worker.is_alive()
@@ -118,7 +118,7 @@ def test_history_unexpected_worker_exit_is_not_successful_drain(monkeypatch, tmp
     module=history_module()
     monkeypatch.setattr(module.HistoryWriter,'run',lambda self: None)
     writer=module.HistoryWriter(lambda code: None, profile_root=tmp_path)
-    writer.save(1)
+    writer.save({"n":1})
     with pytest.raises(RuntimeError,match='HISTORY_DRAIN_INCOMPLETE'):writer.close()
 
 
@@ -128,6 +128,6 @@ def test_history_fatal_storage_exit_is_not_counted_as_success(monkeypatch, tmp_p
     monkeypatch.setitem(sys.modules,'lib.db.pickle_db',SimpleNamespace(
         PickleDatabase=lambda profile_root: SimpleNamespace(profile_root=profile_root)))
     writer=history_module().HistoryWriter(lambda code:None, profile_root=tmp_path)
-    writer.save(1)
+    writer.save({"n":1})
     with pytest.raises(RuntimeError,match='HISTORY_DRAIN_INCOMPLETE'):writer.close()
     assert writer.worker_failed and writer.failed==1

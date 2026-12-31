@@ -93,7 +93,7 @@ def test_pending_receipts_are_profile_bound_even_with_identical_account_scopes(t
     assert catalog_ui._pending_receipts(expected) == [dict(request_id='a' * 32, count=1), dict(request_id='c' * 32, count=3)]
 
 
-def test_receipt_lookup_never_rebinds_after_profile_changes_in_dialog(tmp_path, monkeypatch):
+def test_receipt_lookup_never_rebinds_after_profile_changes_before_read(tmp_path, monkeypatch):
     from bobbi_platform import catalog_ui, runtime
     expected = dict(provider='quark', account_id='quark:' + 'a' * 64, epoch=1, authenticated=True)
     active = {'root': tmp_path / 'A'}
@@ -105,12 +105,10 @@ def test_receipt_lookup_never_rebinds_after_profile_changes_in_dialog(tmp_path, 
     monkeypatch.setattr(runtime, 'bind_call', lambda path: lambda *args, **kwargs: calls.append(path) or dict(items=[]))
     catalog_ui._pending_receipts(expected, request_id='a' * 32, count=1)
 
-    def select(*args):
-        active['root'] = tmp_path / 'B'
-        return 0
-
-    dialog = SimpleNamespace(select=select, ok=lambda *args: None,
-                             textviewer=lambda *args: pytest.fail('Old result displayed in B'))
-    assert catalog_ui.query_receipt(dialog, expected) is None
+    context = catalog_ui._review_context(expected)
+    active['root'] = tmp_path / 'B'
+    dialog = SimpleNamespace(notification=lambda *args: pytest.fail('Old result displayed in B'))
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        catalog_ui.query_receipt(dialog, expected, context=context)
     assert not calls
     assert catalog_ui._pending_receipts(expected) == []

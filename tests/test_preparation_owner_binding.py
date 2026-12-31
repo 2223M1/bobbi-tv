@@ -198,6 +198,7 @@ def prepared_fonts(account_font_actor, tmp_path, monkeypatch):
     body['resource_id'] = rid
     lane = session.resolve_lane
     lane.resolver.provider = SimpleNamespace(account_scope=lambda: request['account'],
+        download_path=lambda path: '/static/fixture',
         identified_files=lambda _: [dict(file_id=file['file_id'], path=FILE_PATH, bytes=file['bytes'])])
     query = dict(body, account=request['account'], generation=queue.generation(), media_id=request['media_id'])
     assert lane.request(query)['state'] == 'pending'

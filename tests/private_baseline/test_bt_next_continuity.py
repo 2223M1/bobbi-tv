@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from bobbi_core import preparation_client
+from bobbi_core.episode_handoff import EpisodeHandoff
 from bobbi_core.video_context import video_identity
 from lib.utils.player import bt_continuity
 
@@ -53,10 +54,11 @@ def bt_continuity_root():
 
 
 def test_service_proved_exact_bt_is_available_before_cloud_and_drops_old_episode_state(proved):
-    result = bt_continuity.choose_next(proved.current, {'titles': []}, fresh=True, session=proved.session)
-    assert result['_bt_next_selected'] == proved.proof['next']['video_context']['selected']
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, {'titles': []}, fresh=True, session=proved.session)
+    assert handoff.reply.proof.selected == proved.proof['next']['video_context']['selected']
     assert result['tv_data'] == {'season': 1, 'episode': 2}
-    assert result['is_torrent'] and result['_next_transport'] == 'bt'
+    assert result['is_torrent'] and handoff.reply.proof.transport == 'bt'
     assert result['_account'] == proved.current['_account']
     assert not {'progress', 'resume', 'subtitles_path', 'stream_subtitles'} & set(result)
     assert result['request_id'] != proved.current['request_id']
@@ -72,8 +74,9 @@ def test_ready_115_wins_over_exact_bt_and_final_check_is_bounded(proved, monkeyp
         assert data['_account'] == proved.current['_account']
         return entry
     monkeypatch.setattr(preparation_client, 'resolve_entry', resolve)
-    result = bt_continuity.choose_next(proved.current, proved.index, fresh=fresh, session=proved.session)
-    assert result['_next_transport'] == '115'
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, proved.index, fresh=fresh, session=proved.session)
+    assert handoff.reply.proof.transport == '115'
     assert result['prepared_resource_id'] == proved.entry['key']
     assert '_bt_next_selected' not in result
     assert len(reads) == int(fresh)
@@ -83,8 +86,9 @@ def test_ready_115_wins_over_exact_bt_and_final_check_is_bounded(proved, monkeyp
 
 def test_cloud_deleted_after_projection_uses_only_service_proved_bt(proved, monkeypatch):
     monkeypatch.setattr(preparation_client, 'resolve_entry', lambda *a, **kw: None)
-    result = bt_continuity.choose_next(proved.current, proved.index, fresh=True, session=proved.session)
-    assert result['_next_transport'] == 'bt'
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, proved.index, fresh=True, session=proved.session)
+    assert handoff.reply.proof.transport == 'bt'
     proved.status['result'] = {}
     assert bt_continuity.choose_next(proved.current, proved.index, fresh=True, session=proved.session) is None
 
@@ -103,10 +107,11 @@ def test_slow_115_verification_is_pending_not_a_reason_to_fall_back_to_bt(proved
         clock[0] += .3
         return {'state': 'pending'}
     monkeypatch.setattr(preparation_client, 'call', call)
-    result = bt_continuity.choose_next(proved.current, proved.index, fresh=True, session=proved.session)
-    assert result['_next_transport'] == '115'
-    assert result['_next_cloud_pending'] is True
-    assert not result.get('_next_cloud_verified')
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, proved.index, fresh=True, session=proved.session)
+    assert handoff.reply.proof.transport == '115'
+    assert handoff.reply.proof.cloud == 'pending'
+    assert not handoff.reply.proof.verified
     assert '_bt_next_selected' not in result
     assert clock[0] >= 101.
 
@@ -145,8 +150,9 @@ def test_cancellation_or_account_switch_during_lookup_cannot_publish_old_next(pr
 
 @pytest.mark.parametrize('change', ['none', 'hash', 'id', 'path', 'bytes'])
 def test_standard_bt_resolution_requires_same_real_tuple_without_ui(proved, change):
-    data = bt_continuity.choose_next(proved.current, {'titles': []}, session=proved.session)
-    selected = data['_bt_next_selected']
+    handoff = EpisodeHandoff.start(proved.current)
+    data = bt_continuity.choose_next(handoff, {'titles': []}, session=proved.session)
+    selected = handoff.reply.proof.selected
     actual = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], size=selected['torrent_file_bytes'])
     if change in actual: actual[change] = actual[change] + 1 if change != 'path' else 'other.mkv'
     if change == 'bytes': actual['size'] += 1
@@ -160,14 +166,14 @@ def test_standard_bt_resolution_requires_same_real_tuple_without_ui(proved, chan
         return dict(info_hash='9' * 40 if change == 'hash' else info_hash, file_id=file.id,
                     file_path=file.path, size=file.size, url='http://127.0.0.1:8090/exact')
     if change == 'none':
-        result = bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve))
+        result = bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve), proof=handoff.reply.proof)
         assert not result['is_torrent'] and 'magnet' not in result
         assert result['video_context'] == data['video_context']
         assert result['_torrent'] == dict(info_hash=selected['source_info_hash'],
             file=dict(id=file.id, path=file.path, length=file.size))
     else:
         with pytest.raises(ValueError):
-            bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve))
+            bt_continuity.resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve), proof=handoff.reply.proof)
 
 
 @pytest.mark.parametrize('change', ['none', 'manual', 'changed_id', 'changed_path', 'changed_size', 'changed_hash'])
@@ -189,11 +195,12 @@ def test_stock_observed_torrent_tuple_is_scoped_to_this_episode(proved, change):
         current['_torrent']['file']['length'] += 1
     elif change == 'changed_hash':
         current['_torrent']['info_hash'] = '9' * 40
-    outcome = bt_continuity.choose_next(current, {'titles': []}, session=proved.session)
+    handoff = EpisodeHandoff.start(current)
+    outcome = bt_continuity.choose_next(handoff, {'titles': []}, session=proved.session)
     if change == 'none':
         assert outcome['tv_data']['episode'] == 2
         assert '_manual_subtitles' not in outcome and '_torrent' not in outcome
-        assert outcome['_bt_next_selected']['torrent_file_id'] != current['file_id']
+        assert handoff.reply.proof.selected['torrent_file_id'] != current['file_id']
     else:
         assert outcome is None
 
@@ -234,11 +241,12 @@ def test_one_verified_boundary_for_both_transports(proved, monkeypatch, start, t
         proved.status['result'].clear()
     else:
         proved.index['titles'].clear()
-    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, proved.index, session=proved.session)
     assert result['tv_data'] == {'season': target[0], 'episode': target[1]}
-    assert result['_next_transport'] == transport and result['_next_recheck']
+    assert handoff.reply.proof.transport == transport and handoff.reply.proof.recheck
     assert result['video_context'] == other['video_context']
-    assert proved.current['_continuation_order'] == first['following']
+    assert handoff.reply.order == first['following']
     assert '_continuation_order' not in result
 
 
@@ -255,7 +263,6 @@ def test_back_uses_the_predecessors_own_proved_edge_never_the_next_receipt(prove
     rows = proved.index['titles'][0]['sources']
     before = dict(_episode(*previous, 3), following=[list(point)])
     rows.append(before)
-    proved.current['_continuation_direction'] = -1
     if case == 'missing_order':
         before.pop('following')
     if case == 'skip':
@@ -275,15 +282,18 @@ def test_back_uses_the_predecessors_own_proved_edge_never_the_next_receipt(prove
     if case == 'wrong_order':
         before['following'].append([3, 1])
     if case == 'bad_direction':
-        proved.current['_continuation_direction'] = True
-    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
-    assert '_continuation_order' not in proved.current
+        with pytest.raises(ValueError, match='episode direction'):
+            EpisodeHandoff.start(proved.current, direction=True)
+        return
+    handoff = EpisodeHandoff.start(proved.current, direction=-1)
+    result = bt_continuity.choose_next(handoff, proved.index, session=proved.session)
+    assert handoff.reply.order is None
     if case in ('cross_season', 'special'):
         assert result['video_context'] == before['video_context']
-        assert result['_next_transport'] == '115'
+        assert handoff.reply.proof.transport == '115'
     else:
         assert result is None
-        failure = proved.current['_continuation_result']
+        failure = handoff.reply.failure
         if case in ('ambiguous', 'alternate_cut'):
             assert failure.outcome == 'needs_selection'
             assert failure.selection['tv_data'] == dict(season=previous[0], episode=previous[1])
@@ -297,7 +307,6 @@ def test_final_cloud_check_retains_safe_reason_without_second_job(proved, case):
     from bobbi_core.preparation_client import VerificationFailed
     _pair(proved, (1, 12), (1, 13))
     proved.status['result'].clear()
-    proved.current.update(_continuation_direction=1, _continuation_final=True)
     calls = []
     def resolve(*args, **options):
         calls.append(options)
@@ -309,10 +318,11 @@ def test_final_cloud_check_retains_safe_reason_without_second_job(proved, case):
             return None
         raise VerificationFailed('auth_required' if case == 'auth' else 'identity')
     proved.session.resolve_entry = resolve
-    result = bt_continuity.choose_next(proved.current, proved.index, lambda: bool(calls) and case == 'cancelled',
+    handoff = EpisodeHandoff.start(proved.current, direction=1, final=True)
+    result = bt_continuity.choose_next(handoff, proved.index, lambda: bool(calls) and case == 'cancelled',
                                        session=proved.session, fresh=True)
     assert result is None and len(calls) == 1
-    failure = proved.current['_continuation_result']
+    failure = handoff.reply.failure
     assert failure.outcome == {'timeout': 'offline', 'identity': 'error'}.get(case, case)
     assert 'private' not in repr(failure)
 
@@ -322,9 +332,9 @@ def test_explicit_next_does_not_inherit_legacy_arithmetic(proved):
     first.pop('following')
     proved.proof.pop('following')
     assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
-    manual = dict(proved.current, _continuation_direction=1)
+    manual = EpisodeHandoff.start(proved.current, direction=1)
     assert bt_continuity.choose_next(manual, proved.index, session=proved.session) is None
-    assert manual['_continuation_result'].detail == 'order_unknown'
+    assert manual.reply.failure.detail == 'order_unknown'
 
 
 @pytest.mark.parametrize('case', [
@@ -334,19 +344,14 @@ def test_explicit_next_does_not_inherit_legacy_arithmetic(proved):
 def test_manual_version_choice_is_one_scoped_file_read_without_identity_or_transport_fallback(proved, case):
     first, next_row = _pair(proved, (1, 12), (1, 13))
     rows = proved.index['titles'][0]['sources']
-    manual = proved.current
-    manual.update(_continuation_direction=-1 if case == 'back' else 1, _continuation_final=True)
+    direction = None if case == 'automatic' else (-1 if case == 'back' else 1)
+    manual = EpisodeHandoff.start(proved.current, direction=direction, final=case != 'preview',
+                                  video=next_row['video_context'] if case == 'pinned' else None)
     if case not in ('bt', 'tie', 'changed_file'):
         proved.status['result'].clear()
     target = (1, 11 if case == 'back' else 13)
     if case not in ('same_release', 'tie', 'mixed', 'changed_file'):
         rows.remove(next_row)
-    if case == 'automatic':
-        manual.pop('_continuation_direction')
-    if case == 'preview':
-        manual.pop('_continuation_final')
-    if case == 'pinned':
-        manual['_continuation_video_context'] = next_row['video_context']
     if case == 'hidden':
         first['following'] = [[0, 1]]
     version = 'b' if case in ('tie', 'changed_file') else 'e'
@@ -378,7 +383,7 @@ def test_manual_version_choice_is_one_scoped_file_read_without_identity_or_trans
         if case == 'same_release':
             assert reads == [next_row['key']] and result['video_context'] == next_row['video_context']
         elif case == 'bt':
-            assert not reads and result['_next_transport'] == 'bt'
+            assert not reads and manual.reply.proof.transport == 'bt'
         else:
             assert not result and not reads
         return
@@ -386,16 +391,16 @@ def test_manual_version_choice_is_one_scoped_file_read_without_identity_or_trans
     assert all(isinstance(label, str) and 'private' not in label and '/' not in label for label in labels)
     assert '1080p' in labels[-1] and f'S01E{target[1]:02}' in labels[-1]
     if case in ('cancel', 'cancelled_during_pick', 'invalid_index', 'account'):
-        assert not result and not reads and manual['_continuation_result'].outcome == 'cancelled'
+        assert not result and not reads and manual.reply.failure.outcome == 'cancelled'
         return
     assert reads == [choices[-1]['key']]
     if case == 'changed_file':
         assert result is None  # The original BT tuple lost the viewer's explicit choice.
     else:
-        assert result['_next_cloud_verified'] and result['_verified_caption'] == dict(mounted=True)
+        assert manual.reply.proof.verified and manual.reply.caption == dict(mounted=True)
         assert result['video_context'] == choices[-1]['video_context']
-        assert result['_next_transport'] == '115' and 'subtitles_path' in result
-        assert not result['subtitles_path'] and not result.get('_bt_next_selected')
+        assert manual.reply.proof.transport == '115' and 'subtitles_path' in result
+        assert not result['subtitles_path'] and not manual.reply.proof.selected
 
 
 @pytest.mark.parametrize('change', ['hidden', 'legacy-special', 'missing-first', 'ended', 'bad-order',
@@ -435,13 +440,14 @@ def test_no_fabricated_adjacency_or_automatic_version_switch(proved, monkeypatch
             other['video_context'] = video_identity(video['media_id'], video['release_key'],
                 dict(video['selected'], torrent_file_id=1))
         proved.proof['next']['video_context'] = other['video_context']
-    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session) is None
+    handoff = EpisodeHandoff.start(proved.current)
+    assert bt_continuity.choose_next(handoff, proved.index, session=proved.session) is None
     if change == 'ended':
-        assert proved.current['_continuation_order'] == []
+        assert handoff.reply.order == []
     if change == 'missing-first':
-        assert proved.current['_continuation_order'] == [[0, 2], [0, 3]]
+        assert handoff.reply.order == [[0, 2], [0, 3]]
     if change in ('bad-order', 'disagree', 'legacy-special'):
-        assert '_continuation_order' not in proved.current
+        assert handoff.reply.order is None
 
 
 @pytest.mark.parametrize('damage', ['resource', 'path', 'tuple', 'source', 'token', 'unqualified', 'account'])
@@ -475,11 +481,10 @@ def test_http_picks_the_same_pack_then_its_real_directory_and_never_preview_repl
     chosen = bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True)
     assert chosen['video_context'] == other['video_context']
     rows.remove(other)
-    proved.current['_continuation_video_context'] = chosen['video_context']
-    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session, fresh=True) is None
+    pinned = EpisodeHandoff.start(proved.current, video=chosen['video_context'])
+    assert bt_continuity.choose_next(pinned, proved.index, session=proved.session, fresh=True) is None
     assert all(method == 'status' for method, _, _ in proved.calls)
     rows.remove(distant)
-    proved.current.pop('_continuation_video_context')
     assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True) is None
     result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
     assert result['video_context'] == mirror['video_context']
@@ -489,13 +494,14 @@ def test_advance_receipt_uses_its_own_request_but_must_still_match_current_episo
     first, other = _pair(proved, (1, 4), (2, 1))
     proved.index['titles'][0]['sources'].remove(other)
     request = '9' * 32
-    proved.current['_continuation_request_id'] = proved.status['request_id'] = proved.proof['request_id'] = request
-    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session)
-    assert result['_next_transport'] == 'bt' and result['video_context'] == other['video_context']
+    proved.status['request_id'] = proved.proof['request_id'] = request
+    handoff = EpisodeHandoff.start(proved.current, advance_request=request)
+    result = bt_continuity.choose_next(handoff, proved.index, session=proved.session)
+    assert handoff.reply.proof.transport == 'bt' and result['video_context'] == other['video_context']
     assert proved.calls[0][1] == {'request_id': request}
     assert result['request_id'] not in (request, proved.current['request_id'])
     proved.proof['anchor'] = other['video_context']
-    assert bt_continuity.choose_next(proved.current, proved.index, session=proved.session) is None
+    assert bt_continuity.choose_next(EpisodeHandoff.start(proved.current, advance_request=request), proved.index, session=proved.session) is None
 
 
 @pytest.mark.parametrize('change', ['none', 'manual', 'id', 'path', 'unscoped', 'stale'])
@@ -518,9 +524,10 @@ def test_local_bt_without_intake_only_matches_its_verified_cloud_tuple(proved, c
         proved.index.pop('account_scope')
     elif change == 'stale':
         proved.session.account_current = lambda _: False
-    result = bt_continuity.choose_next(proved.current, proved.index, session=proved.session, same_pack_only=True)
+    handoff = EpisodeHandoff.start(proved.current)
+    result = bt_continuity.choose_next(handoff, proved.index, session=proved.session, same_pack_only=True)
     if change == 'none':
-        assert result['video_context'] == other['video_context'] and result['_next_transport'] == '115'
+        assert result['video_context'] == other['video_context'] and handoff.reply.proof.transport == '115'
         assert 'prepared_resource_id' not in proved.current
     else:
         assert result is None

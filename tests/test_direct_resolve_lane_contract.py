@@ -121,6 +121,13 @@ def test_mount_true_proof_retains_ordinary_path_without_http_address(direct_case
     assert len(case.closed) == 1 and not case.addresses
 
 
+def test_unavailable_optional_local_route_uses_the_verified_mount(direct_case):
+    direct_case.io.address = lambda provider, item: None
+    result = complete(direct_case)
+    assert result['state'] == 'ready' and 'playback_url' not in result
+    assert result['path'] == MOUNT + direct_case.item['path']
+
+
 def test_real_io_false_for_missing_file_cannot_become_ready(direct_case):
     case = direct_case
     case.rows = []

@@ -21,9 +21,9 @@ def isolated_core_path(monkeypatch):
     (OSError(errno.ENOSPC, 'PRIVATE'), '空间不足'),
     (PermissionError(errno.EACCES, 'PRIVATE'), '写入权限'),
     (URLError(ssl.SSLCertVerificationError('PRIVATE')), '安全连接'),
-    (UpdateError('ONLINE_SHORT_READ'), '未下载完整'),
-    (UpdateError('ONLINE_CONTENT_INVALID'), '内容不符'),
-    (UpdateError('ONLINE_GENERATION_MISMATCH'), '版本不一致'),
+    (UpdateError('ONLINE_SHORT_READ'), '下载中断'),
+    (UpdateError('ONLINE_CONTENT_INVALID'), '安装包有误'),
+    (UpdateError('ONLINE_GENERATION_MISMATCH'), '更新源正在同步'),
     (UpdateError('Offline release signature rejected'), '校验失败'),
 ])
 def test_install_failure_explains_actual_stage_without_echoing_response(entry, monkeypatch, error, expected):

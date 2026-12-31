@@ -16,7 +16,7 @@ def test_deadline_keeps_accepted_keys_and_retry_only_counts_new_candidates():
     counts = {p['provider']: p['count'] for p in provider_diagnostics(providers)}
     assert counts == {'jackett': 2, 'animegarden': 1}
     assert providers['jackett:1']['completion']['succeeded'] == 1
-    assert search_status(providers, True)[2] == 'BT 检索查询超时，已收到 2 个候选'
+    assert search_status(providers, True)[2] == 'BT 检索查询超时，已找到 2 个片源'
     assert len(session.snapshot()['entries']) == 2
     assert not session.publish(e, 'jackett:1', [third])
     assert session.retry_providers(['jackett:1'])

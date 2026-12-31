@@ -20,7 +20,7 @@ def navigation(monkeypatch):
              'play_media', '_play_selected'}
     body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     calls = SimpleNamespace(searches=[], notices=[], reservations=[])
-    namespace = dict(json=json, notification=calls.notices.append, _CAPTURE_PLAYBACK=object())
+    namespace = dict(json=json, translation=lambda key: key, notification=calls.notices.append, _CAPTURE_PLAYBACK=object())
     exec(compile(ast.Module(body=body, type_ignores=[]), str(source), 'exec'), namespace)
     # Execute the actual progress parser rather than a fixture's guessed value.
     contract = ROOT / 'addons/plugin.video.bobbi/lib/cinema/frontend_contract.py'
@@ -83,7 +83,7 @@ def test_incomplete_identity_reports_without_guessing_or_reserving(navigation, c
     api, calls = navigation
     data = stored(**changes)
     api['play_media'](dict(data=json.dumps(data), continue_watching='true'))
-    assert len(calls.notices) == 1
+    assert calls.notices == [92308]
     assert not calls.searches and not calls.reservations
 
 

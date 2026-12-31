@@ -32,11 +32,8 @@ def test_service_as_subscription_or_selected_bridge(local, monkeypatch):
     assert calls == [URL,URL]
     assert 'private-value' not in str((merged.metadata, dialog.messages))
     assert len(t4_ui.saved_services(local)) == 1
-    # Selecting a saved service still requires consent. No second address prompt.
-    dialog = Dialog(choices=[1,2],answers=[False])
-    assert not from_file(local, dialog, config(dict(SPIDER,key='站点 1')))
-    assert calls == [URL,URL]
-    dialog = Dialog(choices=[1,2],answers=[True,True])
+    # Selecting the saved bridge is already explicit. No second prompt.
+    dialog = Dialog(choices=[1,2],answers=[])
     assert from_file(local, dialog, config(dict(SPIDER,key='站点 1')))
     assert calls == [URL,URL,URL] and '使用已保存的服务' in str(dialog.messages)
     assert '/api/' not in str(dialog.messages).split('使用已保存的服务')[-1]

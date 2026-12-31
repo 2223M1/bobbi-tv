@@ -72,6 +72,9 @@ class Dialog:
         self.messages.append((title, body, *buttons))
         return self.answers.pop(0) if self.answers else True
 
+    def notification(self, *args):
+        self.messages.append(args)
+
     def ok(self, *args):
         self.messages.append(args)
 

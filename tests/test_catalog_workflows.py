@@ -55,21 +55,21 @@ def test_tv_supplement_relation_has_explicit_parent_and_cas(catalog, monkeypatch
     assert all(action in ('catalog_query', 'catalog_item') for action, _ in calls)
 
 
-@pytest.mark.parametrize('accept,abort', [(True, False), (False, False), (True, True)])
-def test_failed_resume_recovery_only_navigates_with_explicit_confirmation(entry, monkeypatch, accept, abort):
+@pytest.mark.parametrize('abort', [False, True])
+def test_failed_resume_opens_sibling_versions_once_unless_aborted(entry, monkeypatch, abort):
     navigated, prompts, reads = [], [], []
     monkeypatch.setattr(sys.modules['xbmc'], 'executebuiltin', navigated.append, raising=False)
     monkeypatch.setattr(sys.modules['xbmc'], 'Monitor', lambda: SimpleNamespace(abortRequested=lambda: abort))
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
-        yesno=lambda *args: (prompts.append(args) or accept)))
+        yesno=lambda *args: prompts.append(args)))
     def rpc(action, body):
         reads.append((action, body))
         return dict(items=[dict(entity_id='c'*64, parent_entity_id='d'*64, expected=entry.expected)])
     monkeypatch.setattr(entry.module, 'call', rpc)
     entry.module._offer_history_versions('c'*64, rpc, lambda: None)
     assert reads == [('catalog_history_links', dict(history_ids=['c'*64]))]
-    assert bool(navigated) is (accept and not abort)
-    assert bool(prompts) is (not abort)
+    assert len(navigated) == int(not abort)
+    assert not prompts
     if navigated:
         assert navigated[0].startswith('ActivateWindow(Videos,"plugin://plugin.video.bobbi/')
         assert 'parent_entity_id=' + 'd'*64 in navigated[0] and 'view=files' in navigated[0]

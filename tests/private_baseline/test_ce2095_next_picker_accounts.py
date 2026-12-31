@@ -250,8 +250,8 @@ def test_only_resident_order_can_route_an_eof_offer_to_a_special(scene, metadata
     metadata.rows[1].pop()
     row.data.update(following=[[1, 2]], _continuation_order=[[1, 2]])
     def resolve(current, cancelled):
-        assert current['_continuation_final'] and not cancelled()
-        current['_continuation_order'] = [] if decision == 'end' else [[0, 1]]
+        assert current.intent.final and not cancelled()
+        current.reply.order = [] if decision == 'end' else [[0, 1]]
     scene.owner.session.next_loader = resolve
     if decision == 'foreign':
         row.data['tv_data']['season'] = 2

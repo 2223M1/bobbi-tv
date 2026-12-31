@@ -276,7 +276,7 @@ def test_fuse3_juku_settings_hub_zero_scroll_six_categories_and_setup_submenus(m
     cold = []
     mod.show_playback_prefs(types.SimpleNamespace(
         select=lambda title, rows, preselect: cold.append((title, rows)) or -1), full=True)
-    assert not opened and '重新打开 Kodi' in cold[0][0]
+    assert not opened and '播放偏好' in cold[0][0]
     assert len(cold[0][1]) == 7 and all(cold[0][1])
 
     # Exercise show_more_media: pick Weather (index 8 when PVR enabled)
@@ -488,7 +488,7 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
         (32074, 'Quick Playback Preferences', '常用播放偏好'),
         (32082, 'On', '已开启'),
         (32083, 'Off', '已关闭'),
-        (32084, 'Open Full bobbi Add-on Settings...', '打开波比核心插件全部设置…'),
+        (32084, 'All playback settings', '全部播放设置'),
     ):
         assert en_po[sid][0] == expected_en
         assert zh_po[sid] == (expected_en, expected_zh)
@@ -537,8 +537,8 @@ def test_playback_prefs_omits_dead_skip_intro_auto_and_every_toggle_has_live_con
             sys.path.insert(0, p)
 
     for locale, expected_title, expected_skip_label, on_lbl, off_lbl in (
-        ('resource.language.zh_cn', '常用播放偏好', '显示跳过片头按钮', '已开启', '已关闭'),
-        ('resource.language.en_gb', 'Quick Playback Preferences', 'Show Skip Intro Button', 'On', 'Off'),
+        ('resource.language.zh_cn', '常用播放偏好', '显示“跳过片头”', '已开启', '已关闭'),
+        ('resource.language.en_gb', 'Quick Playback Preferences', 'Show Skip Intro', 'On', 'Off'),
     ):
         store = {'skip_intro_enabled': 'false'}
         reads = []

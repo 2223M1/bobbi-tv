@@ -728,7 +728,7 @@ def test_catalog_service_deep_relocation_continuation_idempotency_and_real_error
 
 
 @pytest.mark.parametrize('user_continues', [True, False])
-def test_pan_playback_prepare_ticket_handles_explicit_ui_continuation(playback_entry, monkeypatch, user_continues):
+def test_pan_playback_advances_automatically_until_visit_revoked(playback_entry, monkeypatch, user_continues):
     entry = playback_entry
     req = uuid4().hex
     rpc_calls = []
@@ -746,12 +746,12 @@ def test_pan_playback_prepare_ticket_handles_explicit_ui_continuation(playback_e
         'Dialog',
         lambda: SimpleNamespace(yesno=lambda title, msg: prompts.append((title, msg)) or user_continues),
     )
-    binding = SimpleNamespace(is_current=lambda: True)
+    binding = SimpleNamespace(is_current=lambda: not rpc_calls or user_continues)
     ok = entry.module._prepare_ticket(
         'pan_prepare_history_play', dict(history_id='1' * 64, request_id=req), req, '继续观看原文件', rpc, binding
     )
     assert ok is user_continues
-    assert len(prompts) == 1
+    assert not prompts
     assert len(rpc_calls) == (2 if user_continues else 1)
     assert rpc_calls[0][1]['resumable'] is True
     if user_continues:

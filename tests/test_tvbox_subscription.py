@@ -144,7 +144,7 @@ def test_subscription_is_not_a_bridge(local, monkeypatch, service):
     monkeypatch.setattr(t4_ui, 'read', lambda url, *_: calls.append(url) or config(SPIDER))
     dialog = Dialog(choices=[0, 1], inputs=[BASE, service], answers=[True])
     assert not t4_ui.add(dialog, None, local)
-    assert '这是 TVBox 订阅网址' in str(dialog.messages)
+    assert '需要 T3 服务地址' in str(dialog.messages)
     assert 'private-value' not in str(dialog.messages)
     assert calls == ([BASE, service + '?bobbi=sites'] if service == 'https://other.invalid' else [BASE])
     assert not local.sources()

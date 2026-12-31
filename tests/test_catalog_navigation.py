@@ -163,7 +163,7 @@ def test_search_is_one_shot_and_back_refresh_use_stable_text_url(catalog, monkey
     params, rpc, origin, expected = scenario(catalog, monkeypatch, mounted)
     params.pop('view')
     catalog.catalog.execute(params, 17, rpc)
-    target, _, folder = next(row for row in catalog.rows if row[1].label == '搜索片库')
+    target, _, folder = next(row for row in catalog.rows if row[1].label == '搜索资料库')
     search = dict(parse_qsl(urlsplit(target).query))
     assert not folder and search['action'] == 'personal_catalog_manage' and search['mode'] == 'search'
     assert search['source_id'] == 'a'*32 and 'search' not in search

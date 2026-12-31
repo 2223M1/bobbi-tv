@@ -36,7 +36,7 @@ def baseline_spec():
     baseline_ids = {row[0] for row in BASELINE_ROWS}
     # Validate today's localized label before restoring only the old v1 title.
     shows = next(row for row in value['rails'] if row['control_id'] == 9830)
-    assert (shows['label_id'], shows['title']) == (31553, '热门电视节目')
+    assert (shows['label_id'], shows['title']) == (31553, '热门剧集')
     shows['title'] = '热门剧集'
     value['schema'] = 1
     value['rails'] = [

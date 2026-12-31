@@ -206,6 +206,8 @@ def test_decrypted_download_must_be_exact_original(drive, change):
 def test_115_continue_uses_previous_session_final_report_at_claim(
         tmp_path, drive, database, entry, monkeypatch, route, late):
     from bobbi_platform.host import Host
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+        get_setting=lambda *a: late == 'restart'))
     storage, _ = database
     files = history.FileHistory(storage.PickleDatabase(profile_root=tmp_path))
     ref = from_selected(drive.expected, SELECTED, '42')

@@ -94,8 +94,17 @@ def test_115_only_prompts_for_signout_in_manager(monkeypatch, tmp_path, qr_only)
         return {k: v for k, v in account.items() if k != 'provider'}
     monkeypatch.setattr(cloud_ui, 'call', status)
     monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
+    from contextlib import nullcontext
+    windows = []
+    monkeypatch.setattr(cloud_ui, 'login_dialog',
+                        lambda *a, **kw: windows.append(kw['title']) or nullcontext((None, None, None)))
+    monkeypatch.setattr(cloud_ui, 'scan_115', lambda *a: False)
     result = cloud_ui.login(qr_only=True) if qr_only else cloud_ui.login()
     assert result is False
+    if qr_only:
+        assert not remote.views and windows == ['115']
+        return
+    assert not windows
     heading, labels, _ = remote.views[0]
     opts = [option for option in labels if option == 'Sign Out']
     assert heading == ('Choose 115 sign-in client' if qr_only else '115 Share Playback')

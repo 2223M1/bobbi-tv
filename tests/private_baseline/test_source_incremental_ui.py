@@ -244,7 +244,7 @@ def test_same_native_card_clears_resolved_failures_and_distinguishes_service_rec
         assert card.getProperty('recommendation_status') == card.getProperty('status_plain') == label
 
 
-def test_only_superseded_bt_row_removed_cloud_does_not_rebind_survivors(window):
+def test_cloud_replacement_preserves_the_focused_native_row_and_slot(window):
     bt, keep, cloud = [source(k) for k in ('bt', 'keep', 'cloud')]
     window.sources = [bt, keep]
     window.populate_sources_list()
@@ -253,10 +253,11 @@ def test_only_superseded_bt_row_removed_cloud_does_not_rebind_survivors(window):
     window.handle_action(4, 1000)
     window.sources = [cloud, keep]
     window.populate_sources_list(incremental=True)
-    assert window.display_list.resets == 1
-    assert window.display_list.items[0] is survivor
+    # The control cannot insert at index 0. Bind once after formatting both cards.
+    assert window.display_list.resets == 2
+    assert window.display_list.items[1] is survivor
     assert window.display_list.getSelectedItem() is survivor
-    assert [s.guid for s in window.list_sources] == ['keep', 'cloud']
+    assert [s.guid for s in window.list_sources] == ['cloud', 'keep']
 
 
 def test_explicit_filter_can_rebuild_and_next_publication_is_incremental(window):

@@ -254,7 +254,7 @@ def test_organize_is_first_and_has_no_phone_grant(ui):
         return 0
     ui.dialog.select=choose
     action=catalog_ui.manage_scope(ui.expected,dialog=ui.dialog,organize=lambda:'handled')
-    assert action=='handled' and seen[0]=='批量整理片库' and all('手机' not in label for label in seen)
+    assert action=='handled' and seen[0]=='批量整理资料库' and all('手机' not in label for label in seen)
     assert not ui.calls and not ui.views
 
 

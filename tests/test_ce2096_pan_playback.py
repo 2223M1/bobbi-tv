@@ -16,7 +16,7 @@ from bobbi_platform.pan_accounts import PanError
 
 @pytest.fixture
 def entry(monkeypatch, tmp_path):
-    state = SimpleNamespace(calls=[], played=[], errors=[], cancel=False, fail=None)
+    state = SimpleNamespace(calls=[], played=[], notices=[], errors=[], cancel=False, fail=None)
     state.expected = dict(provider='quark', account_id='quark:'+'f'*64, epoch=1, authenticated=True)
     state.file = dict(file_id='f1', name='movie.mkv', size=8, directory=False)
     state.ticket = 'a'*32
@@ -25,7 +25,7 @@ def entry(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=lambda: SimpleNamespace(
         abortRequested=lambda: False, waitForAbort=lambda seconds: False)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(DialogProgress=lambda: progress,
-        Dialog=lambda: SimpleNamespace(ok=lambda *a: state.errors.append(a))))
+        Dialog=lambda: SimpleNamespace(ok=lambda *a: state.errors.append(a), notification=lambda *a: state.notices.append(a))))
     class Player:
         def __init__(self, *, cancel_event, prepared_session, host_call):
             assert prepared_session is None
@@ -99,7 +99,7 @@ def test_resolution_failure_never_reselects_or_replays_entry(entry):
     assert not entry.played and len(entry.errors) == 1
     assert [b['operation'] for a, b in entry.calls if a == 'standard_playback'] == ['select', 'cancel']
     assert sum(a == 'pan_open_stream' for a, b in entry.calls) == 1
-    assert '账号已变更' in entry.errors[0][1]
+    assert '账号已切换' in entry.errors[0][1]
 
 
 def test_failed_selection_is_retired_before_blocking_error_dialog(entry, monkeypatch):

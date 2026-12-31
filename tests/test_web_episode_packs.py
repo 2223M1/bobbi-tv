@@ -437,8 +437,10 @@ def test_accepted_pack_projects_only_its_actual_adjacent_bt_file(tmp_path, produ
                    _torrent=dict(info_hash=HASH, file=info['file_stats'][0]))
     session = SimpleNamespace(capture_account=lambda data, **kw: data['_account'], account_current=lambda _: True,
         call=lambda *_a, **_kw: dict(request_id=RID, state='accepted', result=dict(source_proof=proof)))
-    result = bt_continuity.choose_next(current, {'titles': []}, fresh=True, session=session)
-    assert result['_next_transport'] == 'bt' and result['tv_data'] == dict(season=1, episode=2)
+    from bobbi_core.episode_handoff import EpisodeHandoff
+    lookup = EpisodeHandoff.start(current)
+    result = bt_continuity.choose_next(lookup, {'titles': []}, fresh=True, session=session)
+    assert lookup.reply.proof.transport == 'bt' and result['tv_data'] == dict(season=1, episode=2)
     assert result['video_context'] == proof['next']['video_context']
     original = deepcopy(proof['next']['video_context'])
     proof['next']['video_context'] = video_identity(original['media_id'], original['release_key'],

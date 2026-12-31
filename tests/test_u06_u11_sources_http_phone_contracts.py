@@ -2395,7 +2395,7 @@ def test_u11_import_input_guards_upload_timeouts_orphan_sweep_and_handoff_lifecy
     assert t4_ui.classify_t4_url_input('https://sub.example.invalid/tvbox.json') == 'https://sub.example.invalid/tvbox.json'
     assert t4_ui.classify_t4_url_input('http://192.168.1.20:5678/tvbox/my.json') == 'http://192.168.1.20:5678/tvbox/my.json'
     assert 'T4_PHONE_LOCAL_PATH' in source_media_http.MESSAGES
-    assert '手机扫码上传' in source_media_http.MESSAGES['T4_PHONE_LOCAL_PATH']
+    assert '扫码上传' in source_media_http.MESSAGES['T4_PHONE_LOCAL_PATH']
 
     for phone_local in [
         'content://com.android.providers.downloads.documents/document/42',

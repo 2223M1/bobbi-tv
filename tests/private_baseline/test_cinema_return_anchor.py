@@ -127,7 +127,7 @@ def test_failure_rebinds_the_exact_card_and_allows_one_fresh_manual_choice(scene
     def retry(win):
         assert win.display_list.getSelectedItem().getProperty('source_key') == scene.session.key(b)
         message = scene.properties['playback_error']
-        assert '解析失败' in message and '上下键' in message and '确认键' in message
+        assert '解析失败' in message and '上下选择' in message and '确定播放' in message
         assert 'secret' not in message and 'private' not in message
         assert not scene.notices and not scene.opens and scene.picks == [b.guid]
         assert scene.session.confirmed is None and scene.owner.generation == 1

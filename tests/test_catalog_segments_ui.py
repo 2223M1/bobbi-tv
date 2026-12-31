@@ -140,7 +140,7 @@ def test_settings_exports_v2_segments_and_legacy_import_preserves_them(transfer_
     apply(ui.service.index, segment_command(ui.service.index, file, expected=ui.expected), ui.expected)
     before = ui.service.index.item(ui.expected, file['id'])
     ui.subject.export_settings_backup()
-    assert ui.messages[-1][0] == '已导出人工片库描述'
+    assert ui.messages[-1][0] == '已导出整理记录'
     paths = list(ui.root.parent.glob('bobbi-manual-descriptions-*.json'))
     assert len(paths) == 1
     from bobbi_core import catalog_transfer
@@ -150,4 +150,4 @@ def test_settings_exports_v2_segments_and_legacy_import_preserves_them(transfer_
     result = ui.subject._restore_catalog_descriptions(ui.payload, ui.dialog)
     assert result['complete'] and result['saved'] == 6
     assert ui.service.index.item(ui.expected, file['id']) == before
-    assert any('人工片段保留原观察' in text for _, text in ui.views)
+    assert not any('原观察' in text for _, text in ui.views)

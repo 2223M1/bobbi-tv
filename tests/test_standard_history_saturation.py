@@ -26,7 +26,7 @@ def begin(disk, index):
         tv_data=dict(season=1, episode=index), mode='tv', file_evidence='AUTO_VERIFIED_FILE')
     product.actor.dispatch(dict(operation='select', request_id=request, account=data['_account']))
     ref = from_selected(product.account, dict(file_id=f'file-{index}',
-        name=f'Original-{index}.mkv', size=100, directory=False), 'original-parent')
+        name=f'Original movie {index} feature.mkv', size=100, directory=False), 'original-parent')
     files = disk.files.FileHistory(disk.storage.PickleDatabase(profile_root=disk.root('A')))
     data.update(_pan_file=True, _file_history=files.begin(ref))
     product.state.position = 10

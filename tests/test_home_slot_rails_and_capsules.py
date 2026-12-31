@@ -599,7 +599,9 @@ def test_osd_next_episode_capsule_and_emby_summary_projection():
         'prepared_version_key': 'b' * 64,
         '_next_cloud_verified': True,
     }
-    proj = checked(project(cur, nxt))
+    from bobbi_core.episode_handoff import EpisodeProof
+    assert checked(project(cur, nxt))['state'] != 'ready'
+    proj = checked(project(cur, nxt, proof=EpisodeProof('115', cloud='verified')))
     assert proj['state'] == 'ready'
     assert proj['current_media_ref'] == 'emby:season:0123456789abcdef:s1:e1'
     assert proj['next_media_ref'] == 'emby:season:0123456789abcdef:s1:e2'

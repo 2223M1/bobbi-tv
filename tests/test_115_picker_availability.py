@@ -13,7 +13,7 @@ from test_portable_picker import picker, source
 
 
 @pytest.mark.parametrize('fault,expected,attempts', [
-    ('ready', 'magnet', 1),
+    ('ready', 'magnet', 1), ('file_index', 'magnet', 1),
     ('timeout', 'magnet', 2),
     ('reset', 'magnet', 2),
     ('busy', 'magnet', 2),
@@ -39,6 +39,9 @@ def test_one_bound_session_shares_status_budget_and_refuses_changed_or_unready_a
     account, profile, now, budgets, logs = dict(owner), [True], [10.], [], []
     card = source(type='Torrent', indexer='Jackett', guid='', url=MAGNET,
                   publicBtOrigin=source_origin('knaben', MAGNET), infoHash=HASH)
+
+    if fault == 'file_index':
+        card.stremioMetadata = {'fileIdx': 0}
 
     def call(action, body, timeout):
         if action == 'account_status':
@@ -89,7 +92,7 @@ def test_one_bound_session_shares_status_budget_and_refuses_changed_or_unready_a
     assert 'private' not in logs[0] and owner['account_id'] not in logs[0] and HASH not in logs[0]
 
 
-@pytest.mark.parametrize('field', ['session_missing', 'picker_account', 'file_index', 'origin', 'trackers'])
+@pytest.mark.parametrize('field', ['session_missing', 'picker_account', 'origin', 'trackers'])
 def test_ineligible_click_never_pings_or_discloses_the_source(picker, monkeypatch, field):
     from types import SimpleNamespace
     scope = dict(account_id='115:' + 'a' * 64, epoch=2, authenticated=True)
@@ -103,8 +106,6 @@ def test_ineligible_click_never_pings_or_discloses_the_source(picker, monkeypatc
         window.prepared_session = None
     if field == 'picker_account':
         window._picker_account = dict(scope, epoch=1)
-    if field == 'file_index':
-        card.stremioMetadata = {'fileIdx': 0}
     if field == 'origin':
         card.url += '&dn=private'
     logs = []

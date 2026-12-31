@@ -135,7 +135,7 @@ def test_offline_root_reaches_jobs_and_pending_cancel_is_truthful(cd2, mounted_u
     target, item, _ = task_rows[0]
     assert dict(parse_qsl(urlsplit(target).query)) == dict(
         action='personal_catalog_manage', source=source.id, mode='jobs')
-    assert '无需读取挂载目录' in item.label2
+    assert '查看或取消扫描' in item.label2
     service.dispatch('catalog_mount_cancel', dict(source_id=source.id, task_id=task))
     from bobbi_platform import catalog_ui
     labels = []

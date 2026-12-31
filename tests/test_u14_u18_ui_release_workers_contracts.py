@@ -53,10 +53,9 @@ def _drive_home_rails(choices, values=None, current=lambda: True, on_select=None
 # --- CT-HOME-CANCEL (UI-03) ---
 
 
-def test_cancel_after_edit_does_not_persist_without_explicit_save():
+def test_back_after_edit_keeps_the_single_immediate_save():
     changed, writes = _drive_home_rails([0, 0, -1])
-    assert changed is False
-    assert writes == []
+    assert changed and writes.count(('set_bool', 'BobbiHideRail_continue_watching', True)) == 1
 
 
 def test_explicit_save_persists_the_user_change():
@@ -73,18 +72,20 @@ def test_exit_without_edits_has_no_writes(exit_choice):
     assert _drive_home_rails([choice]) == (False, [])
 
 
-def test_reorder_then_main_cancel_has_zero_writes():
-    assert _drive_home_rails([0, 1, -1]) == (False, [])
+def test_reorder_then_back_keeps_the_selected_slot():
+    changed, writes = _drive_home_rails([0, 1, -1])
+    assert changed and ('set_string', 'BobbiRailSlot1', _load_glass_module().HOME_RAIL_KEYS[1]) in writes
 
 
-def test_reset_draft_then_main_cancel_preserves_prior_preferences():
+def test_reset_then_back_keeps_the_immediate_reset():
     gs = _load_glass_module()
     customized = {
         'BobbiRailSlot1': gs.HOME_RAIL_KEYS[1],
         'BobbiRailSlot2': gs.HOME_RAIL_KEYS[0],
         'BobbiHideRail_continue_watching': True,
     }
-    assert _drive_home_rails([len(gs.HOME_RAIL_KEYS), -1], customized) == (False, [])
+    changed, writes = _drive_home_rails([len(gs.HOME_RAIL_KEYS), -1], customized)
+    assert changed and ('reset', 'BobbiHideRail_continue_watching') in writes
 
 
 def test_explicit_save_keeps_reordered_slots():
@@ -109,16 +110,16 @@ def test_explicit_reset_save_restores_default_without_new_persistence_keys():
     assert writes == expected + [('reset', 'BobbiHideRail_emby_resume')]
 
 
-def test_context_loss_while_save_dialog_is_open_prevents_commit():
+def test_context_loss_during_edit_prevents_commit():
     gs = _load_glass_module()
     active = [True]
 
     def change_context(value):
-        if value == len(gs.HOME_RAIL_KEYS) + 1:
+        if value == 1:
             active[0] = False
 
     assert _drive_home_rails(
-        [0, 0, len(gs.HOME_RAIL_KEYS) + 1],
+        [0, 1],
         current=lambda: active[0],
         on_select=change_context,
     ) == (False, [])
@@ -463,7 +464,7 @@ def test_upgrade_declares_the_http_runtime_used_by_hardening_tests(tmp_path):
     diag = ui.diagnosis('apply', exc_info.value)
     msg = ui.failure_message(exc_info.value, 'apply')
     assert 'DEPENDENCY_TOO_OLD' in diag and 'script.module.requests' in diag
-    assert '不会私自覆盖' in msg and 'Kodi' in msg
+    assert '更新插件' in msg and 'Kodi' in msg
 
 
 def test_http_runtime_subprocess_records_actual_loaded_files_versions_and_python():

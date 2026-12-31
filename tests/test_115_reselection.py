@@ -76,10 +76,12 @@ def room(tmp_path, drive, database, entry, monkeypatch, request):
 
 
 @pytest.mark.parametrize('case', ['live', 'stop', 'error', 'eof', 'explicit_eof', 'restart', 'cancel', 'history'])
-def test_same_file_inherits_last_report_without_waiting_for_its_commit(room, case):
+def test_same_file_inherits_last_report_without_waiting_for_its_commit(room, case, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(
+        get_setting=lambda *a: case in ('cancel', 'restart')))
     owner, data, entry = room.owner, room.data, room.entry
     choices = dict(epoch=data['_account']['epoch'], subtitle='off')
-    owner.current.data['_file_track_choices'] = choices
+    owner.current.tracks.personal = choices
     eof = case.endswith('eof')
     assert owner.observe(data['request_id'], data['url'], 100 if eof else 11.75, 100)
     if case != 'live':
@@ -115,6 +117,7 @@ def test_same_file_inherits_last_report_without_waiting_for_its_commit(room, cas
 @pytest.mark.parametrize('room', [0], indirect=True)
 @pytest.mark.parametrize('route', ['indexed', 'history', 'start_over'])
 def test_zero_first_sample_is_not_an_explicit_restart(room, route, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'lib.utils.kodi.utils', SimpleNamespace(get_setting=lambda *a: False))
     account = room.data['_account']
     if route == 'indexed':
         cards = module('cards', 'addons/plugin.video.bobbi/lib/utils/views/personal_catalog.py')
@@ -134,7 +137,7 @@ def test_zero_first_sample_is_not_an_explicit_restart(room, route, monkeypatch):
         room.entry.module.resume(dict(history_id=room.ref['id'], start_over=str(route == 'start_over').lower()))
     item, = room.entry.played
     assert item['_file_resume_position'] == (0 if route == 'start_over' else 11.75)
-    assert len(room.prompts) == int(route == 'indexed')
+    assert not room.prompts
     assert room.files.get(room.ref['id'])['position'] == 11.75
 
 

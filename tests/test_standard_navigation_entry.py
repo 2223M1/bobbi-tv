@@ -136,7 +136,7 @@ def entry(request, tmp_path, monkeypatch):
         state.notifications.append(message)
         if state.on_notice:
             state.on_notice()
-    namespace = dict(json=json, notification=notice,
+    namespace = dict(json=json, translation=lambda key: key, notification=notice,
         resolve_stremio_playback_url=resolve)
     source = PLUGIN / 'lib/navigation.py'
     tree = ast.parse(source.read_text(encoding='utf-8'))

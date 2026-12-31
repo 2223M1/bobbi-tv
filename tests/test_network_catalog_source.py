@@ -403,7 +403,7 @@ def test_network_production_source_menu_exposes_experimental_catalog_without_rem
     monkeypatch.setattr(runtime, 'call', rpc)
     context.vfs.listdir = lambda *a: pytest.fail('Menu must not enumerate network files')
     assert library_ui.manage() is True
-    assert any('网络实验' in repr(row) for row in context.shown)
+    assert any('整理与扫描' in repr(row) for row in context.shown)
     assert 'reference_kind=network_path' in context.builtins[-1]
     assert not calls  # A network registration never queries the local or CD2 index.
 

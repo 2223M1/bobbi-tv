@@ -196,5 +196,5 @@ def test_server_card_keeps_full_vfs_location_separate_from_short_caption(plugin,
                     password='fixture', metadata={'provider': provider})
     _, card, folder = plugin.module._source_row(source, 'abc', 'scope', favourite=star, badge=badge)
     assert folder and card.properties['Bobbi.Library.Caption'] == provider.capitalize() + status
-    assert '动态片库' in card.properties['Bobbi.Library.Location'] == card.label2
+    assert '在线资料库' in card.properties['Bobbi.Library.Location'] == card.label2
     assert 'fixture' not in card.label2 and '192.0.2.' not in card.label2
