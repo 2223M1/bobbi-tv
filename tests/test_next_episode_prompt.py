@@ -841,23 +841,24 @@ def test_episode_choice_requires_the_actual_topmost_video_osd(episodes, monkeypa
 
 
 @pytest.mark.parametrize('limit', ['0', '3', None])
-def test_default_three_and_explicit_zero_count_only_automatic_starts(episodes, limit):
+def test_default_eight_and_explicit_zero_count_only_automatic_starts(episodes, limit):
     e = episodes
     if limit is None:
         del e.settings['playnext_threshold']
     else:
         e.settings['playnext_threshold'] = limit
-    for count in range(1, 4):
+    allowed = 3 if limit == '3' else 8
+    for count in range(1, allowed + 1):
         e.finish()
         e.child(count)
     e.move(994)
     assert e.props[K.NEXT_CHOICE] == ('auto' if limit == '0' else 'ask')
     e.finish()
     if limit == '0':
-        e.child(4)
+        e.child(9)
     else:
         assert e.session.current.state == 'retired'
-        assert len(e.state.opened) == 4
+        assert len(e.state.opened) == allowed + 1
 
 
 def test_missing_av_and_hidden_notice_do_not_bypass_protection(episodes):
@@ -1173,13 +1174,13 @@ def test_early_percentage_miss_reserves_retries_for_the_tail(episodes):
 def test_new_settings_keep_explicit_opt_out_and_reject_invalid_limit():
     values = ET.parse(ROOT / 'addons/plugin.video.bobbi/resources/settings.xml')
     limit = values.find(".//setting[@id='playnext_threshold']")
-    assert limit.findtext('default') == '3' and limit.findtext('constraints/minimum') == '0'
+    assert limit.findtext('default') == '8' and limit.findtext('constraints/minimum') == '0'
     for raw in (None, False, True, '-1', '11', 'bad'):
-        assert NextPrompt.read(dict(playnext_threshold=raw).get).threshold == 3
+        assert NextPrompt.read(dict(playnext_threshold=raw).get).threshold == 8
     assert NextPrompt.read(dict(playnext_threshold='0').get).threshold == 0
 
 
-@pytest.mark.parametrize('saved,expected', [('', 3), (' default="true">0', 3), ('>0', 0), ('>6', 6)])
+@pytest.mark.parametrize('saved,expected', [('', 8), (' default="true">0', 8), ('>0', 0), ('>6', 6)])
 def test_profile_distinguishes_old_default_from_an_explicit_zero(product, tmp_path, monkeypatch, saved, expected):
     root = ROOT / 'addons/plugin.video.bobbi'
     settings = ET.parse(root / 'resources/settings.xml')

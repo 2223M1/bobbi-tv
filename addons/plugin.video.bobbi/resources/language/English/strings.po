@@ -6910,3 +6910,11 @@ msgstr ""
 msgctxt "#92088"
 msgid "Before playback, try one alternative for the same film or episode if a local torrent link is gone, a torrent times out or a 115 share is revoked. Press Back to cancel. No new cloud tasks."
 msgstr ""
+
+msgctxt "#92101"
+msgid "Ask before resuming"
+msgstr ""
+
+msgctxt "#92102"
+msgid "Choose whether to continue or start over."
+msgstr ""

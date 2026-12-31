@@ -51,8 +51,12 @@ def _resume_percent(data):
 
 def resume_position(data):
     """The exact offset submitted to stock Kodi, in seconds or percent."""
-    if data.get('_mounted_path') or data.get('_bobbi_start_over') is True:
+    if data.get('_bobbi_start_over') is True:
         return None, None
+    if data.get('_mounted_path'):
+        from bobbi_core.typed_ref import LibraryFile
+        if not LibraryFile.for_playback(data):
+            return None, None
     seconds = data.get('_resume_offset_seconds')
     if seconds is None and data.get('_pan_file'):
         seconds = data.get('_file_resume_position', 0)
@@ -176,9 +180,9 @@ def make_item(url, data):
         if hasattr(tag, 'setUniqueID'):
             tag.setUniqueID(request, 'bobbi_request')
     resume_pos, percent = resume_position(data)
-    if data.get('_mounted_path') or data.get('_bobbi_start_over') is True:
-        # Mounted stat is not a strong resume identity. Do not inherit Kodi's
-        # old same-path offset after remount/replacement.
+    pointer = (data.get('_owned_source') or {}).get('provider') == 'strm'
+    if data.get('_bobbi_start_over') is True or (data.get('_mounted_path') or pointer) and resume_pos is None:
+        # Never inherit a native path bookmark from an older file or proxy.
         item.setProperty('StartOffset', '0')
         if hasattr(tag, 'setResumePoint'):
             try:

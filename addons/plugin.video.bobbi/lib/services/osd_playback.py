@@ -101,7 +101,7 @@ def confirm_stop(dialog):
 
 
 def _confirm(xbmc, dialog):
-    return xbmc.getCondVisibility('Skin.HasSetting(backstopplay)') or confirm_stop(dialog)
+    return not xbmc.getCondVisibility('Skin.HasSetting(BobbiConfirmStop)') or confirm_stop(dialog)
 
 
 def run(bobbi_osd):

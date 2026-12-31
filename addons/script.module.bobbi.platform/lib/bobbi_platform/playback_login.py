@@ -1,7 +1,7 @@
 """One attended QR attempt for the pending file, with no directory refresh."""
 import time
 
-from .i18n import action_labels, tr
+from .i18n import tr
 from .pan_115_accounts import legacy_scope, projected
 from .pan_accounts import NAMES, PanError, scope
 
@@ -29,7 +29,7 @@ def login_for_file(binding, send, dialog, request, previous, *, original=None, c
 
 def _attempt(binding, send, dialog, request, previous, original, current):
     import xbmc
-    from .account_dialog import login_dialog, profile_dialog, render_qr
+    from .account_dialog import login_dialog, profile_dialog
     from .pan_ui import _NativeLogin, _cancel_async, provider_display_name
 
     previous = scope(previous)
@@ -58,10 +58,6 @@ def _attempt(binding, send, dialog, request, previous, original, current):
 
     generation = checkpoint()
     title = tr(None, '登录 %s', 'Sign in to %s') % provider_display_name(provider)
-    message = (tr(None, '用原账号扫码登录并继续打开原文件？', 'Scan with the original account to open this file?')
-               if original else tr(None, '扫码登录后继续打开本次 115 分享？', 'Scan to sign in and continue with this 115 share?'))
-    if dialog.yesno(title, message, *action_labels('扫码登录', 'Sign In')) is not True:
-        return None
     root = binding.root()
     task = dict(provider=provider, attempt=request)
     receipt = None
@@ -89,33 +85,25 @@ def _attempt(binding, send, dialog, request, previous, original, current):
             receipt = scope(result['account'], provider, authenticated=True)
         return result
 
-    if provider == '115':
-        from .cloud_ui import Login, _LoginAdapter, choose_client
-        client = choose_client(dialog, root)
-        if not client:
-            return None
-        title = '115 · ' + client[1]
-        instruction = None
-        adapter = _LoginAdapter(Login(app=client[0]), legacy_scope(previous), send=invoke)
-    else:
-        instruction = tr(None, '使用「%s」App 扫码', 'Scan with the %s app') % provider_display_name(provider)
-        adapter = _NativeLogin(task, previous, send=invoke)
-
-    committed = False
-    try:
-        if checkpoint() != generation:
-            return None
-        deadline = time.monotonic() + 180
-        with login_dialog(root, 'bobbi-play-qr-', title, instruction, monitor=visit) as (window, runner, image):
-            committed = runner.run(adapter, lambda state: render_qr(window, image, state))
-            if not committed or window.cancelled or time.monotonic() >= deadline:
-                return None
-    finally:
+    if checkpoint() != generation:
+        return None
+    deadline = time.monotonic() + 180
+    instruction = tr(None, '使用「%s」扫码', 'Scan with the %s app') % provider_display_name(provider)
+    with login_dialog(root, 'bobbi-play-qr-', title, instruction, monitor=visit) as (window, runner, image):
         if provider == '115':
-            adapter.cancel()
-        elif not committed:
-            _cancel_async('pan_login_cancel', task, send=send)
-
+            from .cloud_ui import scan_115
+            committed = scan_115(dialog, root, legacy_scope(previous), window, runner, image, invoke)
+        else:
+            from .account_dialog import render_qr
+            committed = False
+            try:
+                adapter = _NativeLogin(task, previous, send=invoke)
+                committed = runner.run(adapter, lambda state: render_qr(window, image, state))
+            finally:
+                if not committed:
+                    _cancel_async('pan_login_cancel', task, send=send)
+        if not committed or window.cancelled or time.monotonic() >= deadline:
+            return None
     if checkpoint() != generation:
         return None
     if (not receipt or not receipt['authenticated'] or receipt['epoch'] != previous['epoch'] + 1

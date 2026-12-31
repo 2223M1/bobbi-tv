@@ -341,17 +341,16 @@ def test_n01c_shared_login_dialog_and_no_private_cross_imports(tmp_path, monkeyp
         if action == 'pan_login_poll':
             raise PanError('PAN_QR_CANCELLED')
         if action == 'pan_login_cancel':
-            return {'state': 'committed'}
+            return {'state': 'committed', 'attempt': body['attempt']}
         raise AssertionError(action)
 
     monkeypatch.setattr(pan_ui, 'call', fake_pan_call)
     dialogs = []
-    dlg = SimpleNamespace(ok=lambda *args: dialogs.append(args) or events.append(('ok', args[0])))
-    assert pan_ui.login(row, dlg) is False
-    # Window closed and temp QR dir removed BEFORE error/late-commit dialogs are shown!
-    assert events.index('close') < events.index(('ok', '未确认登录结果'))
+    dlg = SimpleNamespace(notification=lambda *args: dialogs.append(args) or events.append(('toast',args[1])))
+    assert pan_ui.login(row, dlg) is True
+    assert events.index('close') < events.index(('toast', '登录成功'))
     assert ('builtin', 'Container.Refresh') in events
-    assert dialogs[-1][0] == '登录已保存'
+    assert len(dialogs) == 1
     assert not list(tmp_path.glob('bobbi-pan-qr-*'))
 
 

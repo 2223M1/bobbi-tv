@@ -60,7 +60,7 @@
     <value>$LOCALIZE[31461]</value>
   </variable>
   <variable name="BobbiBackStopLabel">
-    <value condition="Skin.HasSetting(backstopplay)">$LOCALIZE[31649]</value>
+    <value condition="Skin.HasSetting(BobbiConfirmStop)">$LOCALIZE[31649]</value>
     <value>$LOCALIZE[31461]</value>
   </variable>
   <variable name="BobbiReduceMotionLabel">

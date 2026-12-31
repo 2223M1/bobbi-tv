@@ -141,7 +141,7 @@
         <param name="hint">$LOCALIZE[31647]</param>
       </include>
       <include content="SkinToggle">
-        <param name="id">9104</param><param name="setting">backstopplay</param>
+        <param name="id">9104</param><param name="setting">BobbiConfirmStop</param>
         <param name="label">$LOCALIZE[31639]</param>
         <param name="hint">$LOCALIZE[31648]</param>
       </include>

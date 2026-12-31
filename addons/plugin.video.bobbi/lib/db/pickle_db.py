@@ -74,6 +74,12 @@ def title_history_snapshot(profile_root):
     return _read(os.path.join(profile_root, _DATABASE_NAME))['jt:lfh']
 
 
+def directory_position(profile_root, key):
+    if not os.path.isabs(profile_root):
+        raise ValueError('PROFILE_ROOT_INVALID')
+    return _read(os.path.join(profile_root, _DATABASE_NAME)).get('jt:directory', {}).get(key)
+
+
 def _atomic_save(path, database):
     import pickle
     import tempfile

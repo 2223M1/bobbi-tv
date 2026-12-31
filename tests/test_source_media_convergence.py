@@ -103,7 +103,7 @@ def test_plugin_to_host_to_actual_range_then_revoke(plugin, tmp_path, monkeypatc
         plugin.module.execute(17, dict(action='play_pointer', source=src.id, relative='Sample.strm'))
         row = plugin.resolved[0][2]
         assert plugin.resolved[0][:2] == (17, True) and row.properties['StartOffset'] == '0'
-        assert 'private' not in repr(prompts) and 'http://media.lan' in repr(prompts)
+        assert not prompts and 'private' not in repr(host.owned_tracks)
         local_media_url(dict(size=10, url=row.path))
         with urlopen(Request(row.path, headers={'Range': 'bytes=4-7'}), timeout=3) as reply:
             assert reply.status == 206 and reply.read() == b'4567'

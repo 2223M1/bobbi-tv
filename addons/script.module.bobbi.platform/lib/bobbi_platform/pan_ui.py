@@ -11,7 +11,7 @@ from .pan_accounts import NAMES, ALL_NAMES, NAMES_EN, SERVER_PROVIDERS, PanError
 from .runtime import call
 from .pan_providers import descriptor
 from . import cd2_mounts
-from .i18n import is_english, tr
+from .i18n import is_english, tr, toast
 
 
 def provider_display_name(provider):
@@ -233,16 +233,8 @@ class _NativeLogin:
         return (self.send or call)('pan_login_commit', self.body)
 
 
-_CANCEL_WAIT_CANCELLED = object()
-
-
-def _cancel_async(action, body, wait_expired=False, *, send=None):
-    """Close QR UI first; ordinary cancellation has a local 50ms budget.
-
-    A late worker may finish the IPC but never touches windows or temporary QR
-    files. Management re-reads Host status, so no stale receipt revives a UI.
-    Confirmed expiry alone permits a cancellable, callback-pumping 1s wait.
-    """
+def _cancel_async(action, body, *, send=None):
+    """A cancelled attempt cannot commit. Its own ID can finish closing off screen."""
     done, job = Event(), {}
     started = time.monotonic()
     def cancel():
@@ -256,140 +248,48 @@ def _cancel_async(action, body, wait_expired=False, *, send=None):
             done.set()
     Thread(target=cancel, name='bobbi-pan-cancel', daemon=True).start()
     done.wait(.05)
-    if done.is_set() or not wait_expired:
-        return job.get('result')
-    # Natural expiry may need a little more time to acknowledge the old
-    # attempt. Ordinary Back keeps the 50ms budget above. Pump Kodi callbacks
-    # throughout this optional wait, and never restart on a late receipt.
-    import xbmc
-    import xbmcgui
-    monitor, progress = xbmc.Monitor(), xbmcgui.DialogProgress()
-    try:
-        progress.create(
-            tr(None, '正在结束过期二维码', 'Closing Expired QR Session'),
-            tr(None, '正在确认旧登录已关闭，可按返回结束等待。',
-               'Waiting for the previous sign-in to close. Press Back to stop waiting.'),
-        )
-        deadline = started + 1.0
-        while True:
-            if monitor.abortRequested() or progress.iscanceled():
-                return _CANCEL_WAIT_CANCELLED
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return None
-            if monitor.waitForAbort(min(.05, remaining)):
-                return _CANCEL_WAIT_CANCELLED
-            if monitor.abortRequested() or progress.iscanceled():
-                return _CANCEL_WAIT_CANCELLED
-            if done.is_set():
-                return job.get('result')
-            done.wait(min(.001, remaining))  # Also yield for nonblocking test monitors.
-    finally:
-        progress.close()
+    return job.get('result')
 
 
 def login(row, dialog):
-    if 'qr_login' not in row.get('capabilities', []):
-        dialog.ok(
-            tr(None, '扫码登录尚未接入', 'QR Sign-In Unavailable'),
-            tr(None, '此网盘尚未接入扫码登录。已有挂载与登录状态不会因此改变。',
-               'QR sign-in is not wired for this provider. Existing mounts and saved sign-in are unchanged.'),
-        )
-        return False
-    # Keep the original account generation across explicit QR refreshes. A
-    # different account saved elsewhere must not be overwritten by this page.
-    expected = scope(row['account'], row['provider'])
-    while True:
-        result = _login_once(row, dialog, expected)
-        if result != 'refresh':
-            return result
-
-
-def _login_once(row, dialog, expected):
-    import xbmcvfs
-    from .account_dialog import failure_details, login_dialog, render_qr, offer_qr_refresh
-    from .login_flow import LoginFlowError, refresh_account_view, can_refresh_expired
+    from .account_dialog import login_dialog, scan
+    from .login_flow import refresh_account_view
     from .environment import private_path
-    en = is_english()
+    import xbmcvfs
+    if 'qr_login' not in row.get('capabilities', []):
+        toast(dialog, tr(None, '请使用其他登录方式', 'Choose another sign-in method'))
+        return False
     provider = row['provider']
-    disp_name = provider_display_name(provider)
-    attempt = uuid4().hex
-    body = dict(provider=provider, attempt=attempt)
-    committed, started, runner_ref = False, False, [None]
-    expired, cancel_reply = False, None
-    adapter = _NativeLogin(body, expected)
+    expected = scope(row['account'], provider)
+    name = provider_display_name(provider)
     root = private_path(xbmcvfs.translatePath, 'pan-accounts-v1.json').parent
-    if en:
-        instruction = ('Scan with WeChat or the 123 Pan app' if provider == '123'
-                       else f'Scan with the {disp_name} app')
-        win_title = f'Sign in to {disp_name}'
-    else:
-        instruction = ('用微信或「123 云盘」App 扫码' if provider == '123'
-                       else '用「' + NAMES[provider] + '」App 扫码')
-        win_title = '登录 ' + NAMES[provider]
+    title = tr(None, '登录 %s', 'Sign in to %s') % name
+    instruction = (tr(None, '用微信或「123 云盘」扫码', 'Scan with WeChat or 123 Pan') if provider == '123'
+                   else tr(None, '使用「%s」扫码', 'Scan with the %s app') % name)
+    saved = False
+
+    def attempt():
+        body = dict(provider=provider, attempt=uuid4().hex)
+
+        def cancel():
+            nonlocal saved
+            reply = _cancel_async('pan_login_cancel', body)
+            saved = bool(reply and reply.get('attempt') == body['attempt'] and reply.get('state') == 'committed')
+        return _NativeLogin(body, expected), cancel
+
     try:
-        try:
-            with login_dialog(root, 'bobbi-pan-qr-', win_title, instruction) as (window, runner, image):
-                # Mark before IPC. A lost begin reply still has a known cancel ID.
-                started = True
-                runner_ref[0] = runner
-                committed = bool(runner.run(adapter, lambda state: render_qr(window, image, state)))
-            if committed:
-                refresh_account_view()
-                if en:
-                    part1 = ('Open “My Files” to browse.'
-                             if 'list_files' in row.get('capabilities', []) else
-                             'Folder browsing is unavailable for this provider.')
-                    part2 = ('' if 'personal_play' in row.get('capabilities', []) else
-                             ' Original files cannot be played from source selection.')
-                    dialog.ok(f'Saved {disp_name} Sign-In', part1 + part2)
-                else:
-                    dialog.ok('已保存 ' + NAMES[provider] + ' 登录',
-                              ('可在“我的文件”浏览目录。'
-                               if 'list_files' in row.get('capabilities', []) else
-                               '此网盘暂不支持浏览目录。') +
-                              ('' if 'personal_play' in row.get('capabilities', []) else
-                               '暂不支持在选源页播放原文件。'))
-                return True
-        except Exception as error:
-            # A UI boundary, not an error dump: unknown failures get only the
-            # fixed fallback, never exception messages or upstream bodies.
-            expired = can_refresh_expired(runner_ref[0], error)
-            if not expired:
-                message = (('QR code expired; please scan again.' if en else '二维码已失效，请重新扫码。')
-                           if isinstance(error, LoginFlowError) and error.code == 'EXPIRED'
-                           else _failure(error))
-                detail = '\n' + failure_details(runner_ref[0], error, provider) if runner_ref[0] is not None else ''
-                dialog.ok(
-                    tr(None, '未确认登录结果', 'Sign-In Outcome Unconfirmed'),
-                    message + detail + ('\nCheck current status in Cloud Management.' if en else '\n请在网盘管理确认当前状态。'),
-                )
-    finally:
-        if started and not committed:
-            cancel_reply = _cancel_async('pan_login_cancel', body, wait_expired=expired)
-            if cancel_reply is _CANCEL_WAIT_CANCELLED:
-                expired = False
-            elif type(cancel_reply) is dict and cancel_reply.get('state') == 'committed':
-                expired = False
-                refresh_account_view()
-                dialog.ok(
-                    tr(None, '登录已保存', 'Sign-In Saved'),
-                    tr(None, '取消前后台已经完成保存，请在网盘管理确认当前账号。',
-                       'Sign-in finished saving right before cancellation; verify the active account in Cloud Management.'),
-                )
-    if expired:
-        closed = (type(cancel_reply) is dict and cancel_reply.get('attempt') == attempt
-                  and cancel_reply.get('state') in ('cancelled', 'cancel_requested'))
-        if closed:
-            if offer_qr_refresh(dialog):
-                return 'refresh'
-        else:
-            dialog.ok(
-                tr(None, '尚未确认旧二维码已关闭', 'Previous QR Session Unconfirmed'),
-                tr(None, '请返回网盘管理稍后重试，当前页面不会再发起登录。',
-                   'Return to Cloud Management and retry later. This page will not start another sign-in.'),
-            )
-    return False
+        with login_dialog(root, 'bobbi-pan-qr-', title, instruction) as args:
+            success = scan(*args, attempt)
+    except Exception as error:
+        if not saved:
+            toast(dialog, title, _failure(error))
+            return False
+        success = True
+    if not (success or saved):
+        return False
+    refresh_account_view()
+    toast(dialog, name, tr(None, '登录成功', 'Signed in'))
+    return True
 
 
 def _read_directory(body, title, monitor, action='pan_list_files', *, send=None):
@@ -649,29 +549,13 @@ def browse(row, dialog):
                     from .pan_stream import EXTENSIONS
                     if ('personal_play' in row.get('capabilities', [])
                             and item['name'].rsplit('.', 1)[-1].lower() in EXTENSIONS):
-                        action = dialog.select(
-                            item['name'],
-                            ['Play Original File', 'View File Info'] if en else ['播放原文件', '查看文件信息'],
-                        )
-                        if action == 0:
-                            result = call('pan_prepare_play', dict(expected=expected, selected=item))
-                            ticket = result.get('ticket')
-                            if type(ticket) is not str or len(ticket) != 32 or any(c not in '0123456789abcdef' for c in ticket):
-                                raise PanError('PAN_REPLY_INVALID')
-                            xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=pan_play&ticket=' + ticket + ')')
-                            return True
-                        if action != 1:
-                            continue
-                    if en:
-                        detail = ('Plays the selected original file directly without auto-matching, transferring, or switching sources.'
-                                  if 'personal_play' in row.get('capabilities', []) else
-                                  'Browsing only; direct playback is not wired yet.')
-                        dialog.ok('File Info', item['name'] + '\nSize %d bytes\n' % item['size'] + detail)
-                    else:
-                        detail = ('手选原文件播放，不自动匹配作品、转存或切换其他源。'
-                                  if 'personal_play' in row.get('capabilities', []) else
-                                  '当前仅开放浏览，播放接入尚未完成。')
-                        dialog.ok('文件信息', item['name'] + '\n大小 %d 字节\n' % item['size'] + detail)
+                        result = call('pan_prepare_play', dict(expected=expected, selected=item))
+                        ticket = result.get('ticket')
+                        if type(ticket) is not str or len(ticket) != 32 or any(c not in '0123456789abcdef' for c in ticket):
+                            raise PanError('PAN_REPLY_INVALID')
+                        xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=pan_play&ticket=' + ticket + ')')
+                        return True
+                    dialog.ok('File Info' if en else '文件信息', item['name'] + '\n%.1f MB' % (item['size'] / 1e6))
             else:
                 action = actions[choice - len(items)]
                 if action == 'next':
@@ -771,7 +655,7 @@ def _manual_login(row, dialog, monitor):
     from .login_flow import LoginRunner, refresh_account_view
     from .paths import ProfileBinding
     from .runtime import bind_call
-    from .private_input import keyboard_input_allowed
+    from .private_input import prompt
 
     provider = row['provider']
     field = descriptor(provider).manual_field
@@ -784,11 +668,7 @@ def _manual_login(row, dialog, monitor):
         binding = ProfileBinding()
         send = bind_call(binding.root() / 'runtime.json')
         expected = scope(row['account'], provider)
-        if not keyboard_input_allowed():
-            dialog.ok(title, tr(None, '为保护登录信息，请先关闭 Kodi 调试日志，再试手工登录；也可以直接扫码。',
-                                'Turn off Kodi debug logging before entering sign-in details, or use QR sign-in.'))
-            return
-        supplied = dialog.input(title + ' · ' + field, option=xbmcgui.ALPHANUM_HIDE_INPUT)
+        supplied = prompt(dialog, title + ' · ' + field)
         if not supplied or monitor.abortRequested():
             return
         binding.require_current()
@@ -816,8 +696,7 @@ def _manual_login(row, dialog, monitor):
             progress.close()
             progress = None
             refresh_account_view()
-            dialog.ok(title, tr(None, '登录已保存，可在「浏览我的文件」中打开网盘。',
-                                'Sign-in saved. Choose Browse My Files to open the drive.'))
+            toast(dialog, title, tr(None, '登录成功', 'Signed in'))
     except (ValueError, OSError, RuntimeError):
         if progress is not None:
             progress.close()

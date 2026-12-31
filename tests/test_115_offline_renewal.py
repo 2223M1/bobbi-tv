@@ -49,9 +49,10 @@ def test_only_http_401_on_task_list_crosses_ipc_as_renewable(status, route, rene
 def test_renewal_stays_on_same_account_with_one_new_read(drive, monkeypatch, tmp_path, case):
     state = NS(provider='115', root=tmp_path)
     fake_qr(monkeypatch, state)
+    if case == 'decline':
+        state.qr_window.cancelled = True
     if case == 'wrong_user':
         state.user = '456'
-    monkeypatch.setattr(cloud_ui, 'render_qr', lambda *_: None)
     monkeypatch.setitem(sys.modules, 'xbmc', NS())
     monkeypatch.setitem(sys.modules, 'xbmcgui', NS())
     monitor = NS(abortRequested=lambda: False, waitForAbort=lambda _: False)
@@ -117,8 +118,8 @@ def test_renewal_stays_on_same_account_with_one_new_read(drive, monkeypatch, tmp
     assert len({r['operation_id'] for r in reads}) == len(reads)
     assert all(r['expected'] == drive.expected and r['page'] == 1 for r in reads)
     assert cookies == ['expired'] + (['fixture-seid'] if renewed else [])
-    assert len(prompts) == (case not in ('forbidden', 'api_rejected'))
-    assert state.begins == (bool(prompts) and case != 'decline')
+    assert not prompts
+    assert state.begins == int(case not in ('forbidden', 'api_rejected', 'decline'))
     assert bool(shown) == (case == 'success')
     assert len(writes) == (renewed or case in ('lost_commit', 'lost_readback', 'back_during_commit'))
     if renewed:

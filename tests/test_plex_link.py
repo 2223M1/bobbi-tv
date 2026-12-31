@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from bobbi_core.library_contract import LibraryError, validate_source
-from bobbi_platform import plex_link_ui, private_input, server_http, server_ui
+from bobbi_platform import plex_link_ui, server_http, server_ui
 from bobbi_platform.account_manager import AccountManager
 from bobbi_platform.libraries import Registry
 from bobbi_platform.pan_accounts import PanError
@@ -267,7 +267,6 @@ def test_kodi_quick_setup_closes_attempt_on_back_and_only_saves_after_verified(a
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ALPHANUM_HIDE_INPUT=3))
     monkeypatch.setattr(plex_link_ui, 'bind_call', lambda path: lambda action, body, timeout: app.host.dispatch(action, body))
     monkeypatch.setattr(plex_link_ui, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=lambda _: None))
-    monkeypatch.setattr(private_input, 'keyboard_input_allowed', lambda: True)
     messages = []
 
     def run(action, **kwargs):

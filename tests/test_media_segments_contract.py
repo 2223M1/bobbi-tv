@@ -19,7 +19,7 @@ def test_milliseconds_seconds_overlap_and_unknown_fields_fail_closed():
     raw=ranges();raw['intro']['end_sec']=10
     assert normalize(raw,'file-a',100,1)==[]
     raw=ranges();raw['recap']=dict(start_ms=2000,end_ms=10000)
-    assert normalize(raw,'file-a',100,1)==[]
+    assert [r['kind'] for r in normalize(raw,'file-a',100,1)] == ['intro']
     raw=ranges();raw['auto_allowed']=True
     assert normalize(raw,'file-a',100,1)==[]
     assert normalize(ranges(),'file-a',8,1)==[]

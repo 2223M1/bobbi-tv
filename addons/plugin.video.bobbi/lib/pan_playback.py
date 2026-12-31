@@ -92,7 +92,10 @@ def _drive_offset(history, binding, *, optional=False):
 
 def _choose_position(seconds):
     import xbmcgui
-    return xbmcgui.Dialog().select(_msg(None, '打开原文件', 'Open Original File'), [
+    from lib.utils.kodi.utils import get_setting
+    if get_setting('ask_before_resume', False) is not True:
+        return 0
+    return xbmcgui.Dialog().select(_msg(None, '继续观看', 'Continue Watching'), [
         _msg(None, '从 %d:%02d 继续播放', 'Resume from %d:%02d') % divmod(int(seconds), 60),
         _msg(None, '从头播放', 'Play from Start')])
 
@@ -225,9 +228,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             offset = _server_offset(saved, history, stamp)
             if offset and not (reservation or {}).get('restart'):
                 if not (reservation or {}).get('from_history'):
-                    seconds = int(offset)
-                    choice = xbmcgui.Dialog().select('打开原文件', [
-                        '从 %d:%02d 继续播放' % divmod(seconds, 60), '从头播放'])
+                    choice = _choose_position(offset)
                     if choice not in (0, 1):
                         return
                     accounts = call('pan_status', {})['providers']
@@ -327,41 +328,25 @@ def _prepare_ticket(action, body, request, title, rpc, binding):
     progress.create(title, _cancel_hint())
     try:
         current_body = dict(body, resumable=True)
+        deadline = time.monotonic() + 60
+        seen = set()
         while True:
-            reply = _wait_result(action, current_body, 28, progress,
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or len(seen) >= 128:
+                raise PanError('CATALOG_RECHECK_INCOMPLETE')
+            reply = _wait_result(action, current_body, min(28, remaining), progress,
                 lambda: binding.is_current() and not monitor.abortRequested(), rpc)
             if reply.get('ticket') == request:
                 return True
             if (reply.get('status') == 'incomplete' and reply.get('can_continue') is True
                     and type(reply.get('continuation')) is str
                     and re.fullmatch('[0-9a-f]{32}', reply['continuation'])):
-                progress.close()
-                if not binding.is_current() or monitor.abortRequested():
+                if not binding.is_current() or monitor.abortRequested() or progress.iscanceled():
                     return False
-                pages = reply.get('pages_scanned')
-                if type(pages) is int and pages > 0:
-                    fallback = 'Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files.'
-                    template = _msg(
-                        91992,
-                        '已查找前 %d 页，尚未找到原文件。继续查找？\n选「否」可回到「我的文件」自行选择。',
-                        fallback,
-                    )
-                    try:
-                        prompt = template % pages
-                    except (TypeError, ValueError):
-                        prompt = fallback % pages
-                else:
-                    prompt = _msg(
-                        91993,
-                        '尚未找到原文件。继续查找？\n选「否」可回到「我的文件」自行选择。',
-                        'Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files.',
-                    )
-                if not xbmcgui.Dialog().yesno(title, prompt):
-                    return False
-                if not binding.is_current() or monitor.abortRequested():
-                    return False
-                progress = xbmcgui.DialogProgress()
-                progress.create(title, _cancel_hint())
+                mark = reply['continuation'], reply.get('pages_scanned')
+                if mark in seen:
+                    raise PanError('CATALOG_RECHECK_INCOMPLETE')
+                seen.add(mark)
                 current_body = dict(body, resumable=True, continuation=reply['continuation'])
                 continue
             raise PanError('PAN_REPLY_INVALID')
@@ -449,10 +434,12 @@ def resume(params):
             return False
         label = ('本地记录暂不可用，请从“我的文件”重新选择。'
                  if str(error).startswith('FILE_HISTORY_') else _failure(error))
-        xbmcgui.Dialog().ok('未恢复原文件', label)
         if transport is not None and str(error) not in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED', 'PROFILE_CHANGED',
-                              'CATALOG_SELECTION_CANCELLED', 'PAN_SERVER_RESUME_UNAVAILABLE'):
-            _offer_history_versions(identifier, transport[2], transport[0].require_current)
+                                                       'CATALOG_SELECTION_CANCELLED', 'PAN_SERVER_RESUME_UNAVAILABLE'):
+            if _offer_history_versions(identifier, transport[2], transport[0].require_current):
+                return
+        from bobbi_platform.i18n import toast
+        toast(xbmcgui.Dialog(), _msg(None, '继续观看', 'Continue Watching'), label)
 
 
 def _offer_history_versions(identifier, call, current):
@@ -464,12 +451,12 @@ def _offer_history_versions(identifier, call, current):
         current()
         rows = call('catalog_history_links', dict(history_ids=[identifier]))['items']
         match = next((row for row in rows if row['entity_id'] == identifier and row.get('parent_entity_id')), None)
-        if match and not xbmc.Monitor().abortRequested() and xbmcgui.Dialog().yesno(
-                '查看其他文件版本？', '原文件的观看记录仍保留。仅打开版本列表，由你决定是否选择另一文件。'):
+        if match and not xbmc.Monitor().abortRequested():
             current()
             target = route(action='personal_catalog', view='files', parent_entity_id=match['parent_entity_id'],
                            **scope_params(match['expected']))
             xbmc.executebuiltin('ActivateWindow(Videos,"' + target + '",return)')
+            return True
     except (ValueError, OSError, RuntimeError, KeyError, TypeError):
         pass
 
@@ -625,11 +612,8 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
         else:
             binding, rpc = _profile_rpc(rpc)
         expected = mounted_for(params, rpc)
-        if picker_match is None and not xbmcgui.Dialog().yesno(
-                '从头播放当前文件？', '旧进度会保留，本次不续播。'):
-            return
         window.setProperty('bobbi.portable_selection', request)
-        progress.create('准备从头播放 · ' + source_label, _cancel_hint())
+        progress.create(_msg(None, '正在打开', 'Opening') + ' · ' + source_label, _cancel_hint())
         # A mounted drive belongs to its own saved source. Switching an
         # unrelated cloud login must not cancel it or give access to it.
         binding.require_current()
@@ -655,6 +639,18 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
         def same_source():
             return store.source_snapshot(source_id) == (source, revision)
         url = joined_path(source, selected['relative'])
+        observed = dict(request_id=request, _account=account, _mounted_path=True,
+                        file_evidence='USER_CONFIRMED_FILE', url=public_vfs_path(url),
+                        _owned_source=dict(provider='vfs', source_id=source_id, source_generation=revision,
+                                           content_fingerprint=selected['identity']))
+        if params.get('start_over') == 'true':
+            observed['_bobbi_start_over'] = True
+        reply = rpc('standard_playback', dict(operation='register', request_id=request, data=observed), timeout=2)
+        if not isinstance(reply, dict) or reply.get('accepted') is not True:
+            raise ValueError('CATALOG_SELECTION_CANCELLED')
+        playback = dict(observed, url=url, title=selected['title'])
+        from bobbi_platform.kodi import apply_registration
+        apply_registration(playback, reply)
         def ready():
             if not current() or not _owner_current(request, rpc) or not same_source():
                 return False
@@ -662,17 +658,9 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
                 request_id=request), 8, progress, current, rpc)
             if not (valid.get('valid') is True and current() and same_source() and not progress.iscanceled()):
                 return False
-            # Only Kodi's VFS receives the authenticated path. The resident
-            # correlates the first frame with the request and public path.
-            observed = dict(request_id=request, _account=account, _mounted_path=True,
-                            file_evidence='USER_CONFIRMED_FILE', url=public_vfs_path(url))
-            reply = rpc('standard_playback', dict(
-                operation='register', request_id=request, data=observed), timeout=2)
-            return (isinstance(reply, dict) and reply.get('accepted') is True and current() and _owner_current(request, rpc)
-                    and same_source() and current() and not progress.iscanceled())
+            return _owner_current(request, rpc) and current()
         handoff = standard_handoff(selected['identity'], handle, ready=ready)
-        result = handoff.submit(selected['identity'],
-                                dict(url=url, title=selected['title'], _mounted_path=True, request_id=request))
+        result = handoff.submit(selected['identity'], playback)
         if not result['opened']:
             raise ValueError('CATALOG_SELECTION_CANCELLED')
         return True

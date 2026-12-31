@@ -39,7 +39,6 @@ def test_picker_rechecks_the_bound_torrent_once_after_an_attended_renewal(
         scene.media, tv_data=window.item_information['tv_data'], url=url, info_hash='')
     root = NS(path=tmp_path, provider='115')
     fake_qr(monkeypatch, root)
-    monkeypatch.setattr(cloud_ui, 'render_qr', lambda *_: None)
     if case == 'wrong_user':
         root.user = '456'
     def interrupt():
@@ -109,6 +108,8 @@ def test_picker_rechecks_the_bound_torrent_once_after_an_attended_renewal(
         assert progress[-1] == 'closed'
         prompts.append(True)
         return case != 'declined'
+    if case == 'declined':
+        root.qr_window.cancelled = True
     gui.Dialog = lambda: NS(yesno=prompt, ok=lambda *_: None, notification=lambda *a, **kw: None)
     picker.module.uuid4 = lambda: NS(hex=RID)
     def select():
@@ -117,7 +118,7 @@ def test_picker_rechecks_the_bound_torrent_once_after_an_attended_renewal(
     opened = case in ('ready', 'lost_retry')
     retried = opened or case in ('second_401', 'missing')
     assert picker.module.manual_modal(window, select) is opened
-    assert len(prompts) == int(case != 'outage')
+    assert not prompts
     assert root.begins == int(case not in ('declined', 'outage'))
     assert len(installs) == int(retried or case == 'lost_commit')
     assert methods.count('manual_magnet') == 1 and methods.count('magnet_retry') == int(retried)

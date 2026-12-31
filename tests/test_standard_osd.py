@@ -872,6 +872,9 @@ def test_actual_stock_fallback_confirmation_does_not_stop_a_replacement(pad, mon
         pad.actor.player.onAVStarted()
         return True
     pad.dialog.yesno = change
+    visible = pad.osd.kodi.getCondVisibility
+    monkeypatch.setattr(pad.osd.kodi, 'getCondVisibility',
+                        lambda name: name == 'Skin.HasSetting(BobbiConfirmStop)' or visible(name))
     osd_playback.run('confirm_stop')
     assert pad.notices == ['rejected'] and pad.actions == ['Dialog.Close(1126,true)']
     pad.dialog.yesno = lambda *_: True
@@ -930,7 +933,10 @@ def test_fel_mel_and_source_audio_are_independent_of_language_or_extension():
 
 
 @pytest.mark.parametrize('outcome', ['accept', 'cancel', 'switched', 'hidden', 'profile'])
-def test_yatse_confirm_bridge_never_reuses_a_previous_vote(pad, outcome):
+def test_yatse_confirm_bridge_never_reuses_a_previous_vote(pad, outcome, monkeypatch):
+    visible = pad.osd.kodi.getCondVisibility
+    monkeypatch.setattr(pad.osd.kodi, 'getCondVisibility',
+                        lambda name: name == 'Skin.HasSetting(BobbiConfirmStop)' or visible(name))
     pad.active.add('1126')
     seed = pad.props[K.NEXT_SCOPE]
     release = Event()
@@ -1460,3 +1466,13 @@ def test_failed_binding_leaves_only_the_stock_fallback_enabled(pad, monkeypatch)
     assert not pad.props.get(K.TAP_SCOPE)
     assert not pad.props.get(K.TRANSPORT_SCOPE)
     assert not pad.osd.scope
+
+
+def test_default_remote_back_stops_once_without_a_dialog(pad):
+    pad.active.add('1126')
+    seed = pad.props[K.NEXT_SCOPE]
+    pad.dialog.yesno = lambda *a: pytest.fail('unexpected modal')
+    pad.notify('Other.BobbiConfirm.' + seed)
+    pad.notify('Other.BobbiConfirm.' + seed)
+    assert pad.actions.count(('Player.Stop', {'playerid': 1})) == 1
+    assert pad.osd.worker is None

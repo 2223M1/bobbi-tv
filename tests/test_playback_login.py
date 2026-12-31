@@ -80,6 +80,8 @@ def test_history_login_uses_one_attempt_and_only_its_original_file(entry, monkey
         if case == 'timeout':
             raise TimeoutError('fixture')
 
+    if case == 'decline':
+        p.qr_window.cancelled = True
     p.interrupt = interrupt
     p.binding.is_current = lambda: not p.switched
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: NS(
@@ -177,6 +179,8 @@ def test_manual_115_picker_login_keeps_card_and_request(picker, monkeypatch, tmp
         if case == 'request':
             window.item_information['request_id'] = 'e' * 32
 
+    if case == 'decline':
+        p.qr_window.cancelled = True
     p.interrupt = interrupt
 
     def send(action, body, **kwargs):

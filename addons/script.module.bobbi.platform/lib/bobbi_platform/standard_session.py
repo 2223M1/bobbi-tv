@@ -16,6 +16,7 @@ from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 from bobbi_core.next_episode_summary import NextPrompt, NextResolution, episode_ref, media, same_series
 from bobbi_core.playback_completion import FileProgressCheckpoint, PlaybackClock
 from bobbi_core.prepared_transport import PlaybackBinding
+from bobbi_core.typed_ref import LibraryFile
 from .playback import check_media
 
 
@@ -321,6 +322,7 @@ class PlaybackRequest:
     tracks: _Tracks = field(default_factory=_Tracks)
     recovery: _Recovery = field(default_factory=_Recovery)
     next_episode: _Continuation = field(default_factory=_Continuation)
+    directory: LibraryFile | None = None
 
     def submit(self, data, now, *, expected_av, trace):
         self.data = deepcopy(data)
@@ -333,8 +335,10 @@ class PlaybackRequest:
             # qualify separately after its own matched, advancing AV samples.
             self.preparation.state = 'open'
         exact_file = data.get('_pan_file') and data.get('_file_history') and data.get('selection_policy') == 'exact'
+        self.directory = LibraryFile.for_playback(data)
         self.clock = PlaybackClock(submitted_at=now, expected_av=expected_av,
-            rolling=self.rolling_episode, trace=trace, checkpoint=FileProgressCheckpoint() if exact_file else None)
+            rolling=self.rolling_episode, trace=trace,
+            checkpoint=FileProgressCheckpoint() if exact_file or self.directory else None)
         self.state = 'submitted'
 
     @property
@@ -912,11 +916,17 @@ class StandardSession:
         clock = row.clock
         if not clock.has_progress:
             return  # A matched item without a clock is not position zero.
-        if row.data.get('_mounted_path'):
-            return  # A directory observation cannot authorize title history or resume.
-        if row.data.get('_pan_file'):
-            row.data['_file_history_sequence'] = row.data.get('_file_history_sequence', 0) + 1
-        data = deepcopy(row.data)
+        if row.directory:
+            if not clock.av_started:
+                return
+            # No authenticated paths, proxy ports or STRM targets on disk.
+            data = dict(directory_key=row.directory.key)
+        elif row.data.get('_mounted_path'):
+            return
+        else:
+            if row.data.get('_pan_file'):
+                row.data['_file_history_sequence'] = row.data.get('_file_history_sequence', 0) + 1
+            data = deepcopy(row.data)
         if (data.get('resolved_backend') == 'cloud_magnet_115'
                 or data.get('prepared_resource_id') and str(data.get('url', '')).startswith(('http:', 'https:'))):
             # Reopen from the original resource. A signed CD2 address is ephemeral.

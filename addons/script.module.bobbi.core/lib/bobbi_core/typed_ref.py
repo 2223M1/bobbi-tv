@@ -6,6 +6,7 @@ detect replacement, never grant playback or prove unchanged content.
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 
 KINDS = ('mounted_path', 'local_path', 'network_path')
 _COMMON = {'reference_kind', 'schema', 'id', 'source_id', 'namespace', 'relative', 'name', 'parent', 'size'}
@@ -24,6 +25,35 @@ def digest(*parts):
 
 def hexid(value, length=64):
     return type(value) is str and re.fullmatch('[0-9a-f]{%d}' % length, value) is not None
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryFile:
+    """One checked directory entry. The saved key cannot open a file."""
+    key: str
+
+    @classmethod
+    def for_playback(cls, data):
+        account = data.get('_account') or {}
+        item = data.get('_owned_source') or {}
+        if (not isinstance(account, dict) or account.get('kind') != 'library_source'
+                or not isinstance(item, dict) or item.get('provider') not in ('strm', 'vfs')
+                or item.get('source_id') != account.get('source_id')
+                or item.get('source_generation') != account.get('generation')
+                or not hexid(account.get('source_id'), 32) or not hexid(account.get('generation'))
+                or not hexid(item.get('content_fingerprint'))):
+            return None
+        return cls(digest(account['source_id'], account['generation'],
+                          item['provider'], item['content_fingerprint']))
+
+    def position(self, saved):
+        if not isinstance(saved, dict):
+            return 0
+        position, duration = saved.get('current_time'), saved.get('total_time')
+        if (saved.get('completed') is False and type(position) in (int, float)
+                and type(duration) in (int, float) and 0 < position < duration < 864000):
+            return position
+        return 0
 
 
 def relative(value, empty=False):

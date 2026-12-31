@@ -208,6 +208,16 @@ def tr(msg_id, zh_text='', en_text='', addon_id='script.module.bobbi.platform'):
     return en_text if (lang == 'en_gb' and en_text) else zh_text
 
 
+def toast(dialog, title, message=''):
+    """Non-blocking feedback. A closed window must never turn success into failure."""
+    notify = getattr(dialog, 'notification', None)
+    if notify is not None:
+        try:
+            notify(title if message else tr(None, '波比 TV', 'Bobbi TV'), message or title)
+        except RuntimeError:
+            pass
+
+
 def set_window_labels(window, addon_id, codes):
     """WindowXML can open before Kodi has indexed the bundled add-on strings."""
     for code in codes:

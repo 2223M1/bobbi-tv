@@ -106,7 +106,7 @@ class LoginRunner:
                     commit_acknowledged=self.commit_acknowledged is True)
 
     def _cancelled(self):
-        if self.window.cancelled or self.monitor.abortRequested():
+        if self.window.cancelled or getattr(self.window, 'qr_command', None) or self.monitor.abortRequested():
             self.phase = 'cancelled'
             return True
         return False

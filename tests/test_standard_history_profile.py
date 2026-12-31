@@ -215,3 +215,42 @@ def test_tied_history_replays_pending_write_against_latest_locked_snapshot(case,
     assert second.set_key('jt:watch', {'A': 1, 'B': 2})
     assert first.set_item('jt:watch', 'A', 3)
     assert list(second.get_key('jt:watch')) == ['A', 'B']
+
+
+@pytest.mark.parametrize('provider', ['vfs', 'strm'])
+def test_directory_resume_across_sessions_never_persists_paths_or_link_credentials(case, provider):
+    from bobbi_core.typed_ref import LibraryFile
+    from bobbi_platform.standard_session import StandardSession
+    from bobbi_platform.owned_playback import library_source_scope
+
+    account = library_source_scope('a'*32, 'b'*64)
+    accounts = SimpleNamespace(is_current=lambda active: active == account,
+                               require_current=lambda active, **options: active == account)
+    writer = case.writer()
+    player = StandardSession(accounts, history=writer.save)
+    req = 'c'*32
+    meta = dict(source_id=account['source_id'], provider=provider,
+                source_generation=account['generation'], content_fingerprint='e'*64)
+    url = 'smb://nas/sample.mkv' if provider == 'vfs' else 'http://127.0.0.1:30000/private'
+    data = dict(url=url, request_id=req, _account=account, _owned_source=meta,
+                _mounted_path=provider == 'vfs', selection_policy='exact')
+    key = LibraryFile.for_playback(data)
+    player.select(req, account)
+    assert player.register(req, data, expected_av=1)['accepted']
+    assert not player.observe(req, url, 99, 120)
+    assert player.observe(req, url, 6, 120, av_generation=1, av_started_at=player.clock())
+    assert player.observe(req, url, 42, 120)
+    player.terminal(req, 'STOPPED')
+    assert writer.directory_offset(key) == 42
+    assert all('url' not in job['latest'] for job in writer._jobs.values())
+    writer.close()
+    assert not writer.failed and not case.rows('A')
+    # Neither network credentials, directory names nor document URLs are history.
+    snapshot = Path(writer._database._database_path)
+    assert url.encode() not in snapshot.read_bytes()
+    assert case.writer().directory_offset(key) == 42
+    assert case.writer().directory_offset(LibraryFile.for_playback(
+        dict(data, _owned_source=dict(meta, content_fingerprint='f'*64)))) == 0
+    assert LibraryFile.for_playback(dict(data, _account=dict(account, generation='d'*64))) is None
+    case.activate('B')
+    assert case.writer().directory_offset(key) == 0

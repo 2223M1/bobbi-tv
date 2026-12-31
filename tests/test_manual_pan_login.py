@@ -125,8 +125,6 @@ def test_failed_or_late_verification_never_replaces_existing_account(tmp_path, c
 @pytest.mark.parametrize('action', ['cancel-input','cancel-pending','success','failure','profile-change','lost-commit','debug'])
 def test_hidden_local_input_and_outcomes(monkeypatch, tmp_path, action):
     secret = 'synthetic-never-echo'
-    from bobbi_platform import private_input
-    monkeypatch.setattr(private_input, 'keyboard_input_allowed', lambda: action != 'debug')
     calls, messages, masks, closed = [], [], [], []
     binding_ok, verifying = [True], Event()
     class Binding:
@@ -157,10 +155,10 @@ def test_hidden_local_input_and_outcomes(monkeypatch, tmp_path, action):
     monkeypatch.setattr(runtime, 'bind_call', lambda path: send)
     dialog = SimpleNamespace(input=prompt, ok=lambda *a:messages.extend(a))
     pan_ui._manual_login(dict(provider='123',account=empty_scope('123'),capabilities=['manual_login']),dialog,monitor)
-    assert masks == ([] if action == 'debug' else [dict(option=2)]) and secret not in str(messages)
-    if action in ('cancel-input','profile-change','debug'):
+    assert masks == [dict(option=2)] and secret not in str(messages)
+    if action in ('cancel-input','profile-change'):
         assert not calls and not closed
-    elif action == 'success':
+    elif action in ('success', 'debug'):
         assert calls == ['pan_login_manual','pan_login_commit'] and closed == [1]
     else:
         assert calls[0]=='pan_login_manual' and calls[-1]=='pan_login_cancel' and closed == [1]

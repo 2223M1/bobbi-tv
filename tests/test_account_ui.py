@@ -43,6 +43,7 @@ def context(monkeypatch, tmp_path):
         state.yesno_labels.append((nolabel, yeslabel))
         return state.confirmations.pop(0)
 
+    state.toasts = []
     def ok(*args):
         state.dialogs.append(args)
         state.events.append(('dialog', args[0]))
@@ -113,6 +114,9 @@ def context(monkeypatch, tmp_path):
         def __init__(self, *args, **kwargs):
             pass
 
+        def setVisible(self, value):
+            state.switch_available = value
+
         def setLabel(self, label, **kwargs):
             state.labels.append(label)
 
@@ -163,7 +167,7 @@ def context(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Monitor=Monitor, executebuiltin=builtin, getSkinDir=lambda: 'skin.bobbi.cinema'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
-        Dialog=lambda: SimpleNamespace(select=select, yesno=yesno, ok=ok),
+        Dialog=lambda: SimpleNamespace(select=select, yesno=yesno, ok=ok, notification=lambda *a: state.toasts.append(a)),
         WindowXMLDialog=Window, ControlImage=Control, ControlLabel=Control))
     monkeypatch.setitem(sys.modules, 'xbmcaddon', SimpleNamespace(
         Addon=lambda name: SimpleNamespace(getAddonInfo=lambda _: str(tmp_path))))
@@ -198,7 +202,7 @@ def test_logout_commits_once_then_refreshes(context):
     assert len(context.yesnos) == 1
     assert not context.flows
     assert context.builtins == ['Container.Refresh']
-    assert context.dialogs[-1][0] == '已退出 115'
+    assert context.toasts[-1][1] == '已退出 115'
     assert_committed_before_refresh(context, 'account_logout')
 
 
@@ -240,10 +244,10 @@ def test_confirmed_qr_commits_once_then_refreshes_without_reconfirmation(context
     assert context.yesnos == []
     assert bool(context.menus) == authenticated
     assert context.builtins == ['Container.Refresh']
-    assert context.dialogs[-1][0] == '115 登录成功'
-    assert context.labels == ['115 · 支付宝小程序（推荐）', '用「115 生活」App 扫码',
-        '正在准备二维码，可按返回取消。', '取消', '正在准备二维码，可按返回取消。',
-        '扫码后请在手机确认。可按返回取消。', '已扫码，请在手机上确认登录。可按返回取消。']
+    assert context.toasts[-1][1] == '115 登录成功'
+    assert context.switch_available and '切换扫码端' in context.labels
+    assert '刷新二维码' in context.labels and context.flows[0].app == 'alipaymini'
+    assert not context.dialogs
     assert_committed_before_refresh(context, 'account_install')
 
 
@@ -252,7 +256,7 @@ def test_cancel_qr_before_poll_preserves_current_login(context, action):
     context.cancel_on_show = action
     assert ui.login() is False
     assert context.current == OLD
-    assert context.flows[0].polled == 0
+    assert not any(flow.polled for flow in context.flows)
     assert not mutations(context) and not context.builtins and not context.yesnos
 
 
@@ -270,7 +274,7 @@ def test_kodi_abort_during_wait_does_not_commit(context):
     context.abort_on_wait = True
     assert ui.login() is False
     assert context.current == OLD
-    assert context.flows[0].polled == 0
+    assert not any(flow.polled for flow in context.flows)
     assert not mutations(context) and not context.builtins
 
 
@@ -279,7 +283,7 @@ def test_115_refresh_uses_a_fresh_texture_and_cleans_up_both_images(context):
     context.polls = [cloud115.CloudError('QR_EXPIRED'), ('confirmed', deepcopy(NEW))]
     assert ui.login() is True
     first, second = context.qr_images
-    assert first.name != second.name and first.parent != second.parent
+    assert first.name != second.name and first.parent == second.parent and len(context.windows) == 1
     assert not first.exists() and not second.exists()
     assert len(mutations(context)) == 1
 
@@ -291,14 +295,11 @@ def test_expired_qr_preserves_current_login(context, phase):
     if phase == 'begin':
         context.begin_error = error
     else:
-        context.polls = [error]
+        context.polls = [error, error]
     assert ui.login() is False
     assert context.current == OLD
-    prompt, = context.yesnos
-    (decline, retry), = context.yesno_labels
-    assert prompt[0] == '二维码已过期' and (decline, retry) == ('返回', '刷新二维码')
-    assert '重新扫码' in prompt[1] and '当前保存的账号保留' in prompt[1]
-    assert not context.dialogs and len(context.flows) == 1
+    assert not context.yesnos and not context.dialogs
+    assert len(context.windows) == 1 and len(context.flows) == 2
     assert not mutations(context) and not context.builtins
 
 
@@ -312,7 +313,7 @@ def test_commit_failure_or_uncertain_receipt_is_not_retried_or_refreshed(context
     assert ui.login() is False
     assert len(mutations(context)) == 1
     assert not context.builtins
-    assert context.dialogs[-1][0] == ('未确认退出结果' if operation == 'logout' else '未确认登录结果')
+    assert context.dialogs[-1][0] == '未确认退出结果' if operation == 'logout' else '刷新' in context.toasts[-1][1]
     assert all('没有修改已有登录' not in str(row) for row in context.dialogs)
     expected = None if operation == 'logout' else NEW
     assert context.current == (expected if committed else OLD)
@@ -327,7 +328,7 @@ def test_refresh_failure_does_not_misreport_successful_commit(context, operation
     assert context.current == (None if operation == 'logout' else NEW)
     assert len(mutations(context)) == 1
     assert context.builtins == ['Container.Refresh']
-    assert context.dialogs[-1][0] == ('已退出 115' if operation == 'logout' else '115 登录成功')
+    assert context.toasts[-1][1] == ('已退出 115' if operation == 'logout' else '115 登录成功')
 
 
 def test_kodi_close_failure_does_not_misreport_acknowledged_115_login(context):
@@ -335,7 +336,7 @@ def test_kodi_close_failure_does_not_misreport_acknowledged_115_login(context):
     assert ui.login() is True
     assert context.current == NEW
     assert len(mutations(context)) == 1 and mutations(context)[0][0] == 'account_install'
-    assert context.dialogs[-1][0] == '115 登录成功'
+    assert context.toasts[-1][1] == '115 登录成功'
     assert not any(title == '未确认登录结果' for title, _ in context.dialogs)
     assert context.flows[0].cancelled == 1
 
@@ -354,3 +355,20 @@ def test_exhausted_network_retries_keep_current_account(context):
     assert context.flows[0].polled == 3
     assert context.current == OLD
     assert not mutations(context) and not context.builtins
+
+
+def test_115_switch_client_in_open_sheet_and_reuse(context):
+    context.client_choice = 5
+    context.polls = [('waiting', None), ('confirmed', deepcopy(NEW))]
+    orig = context.polls
+    class ClickSwitch(list):
+        def pop(self, index):
+            if len(self) == 2:
+                context.windows[-1].onClick(9003)
+            return super().pop(index)
+    context.polls = ClickSwitch(orig)
+    assert ui.login(qr_only=True)
+    assert len(context.windows) == 1 and len(context.flows) == 2
+    assert [f.app for f in context.flows] == ['alipaymini', 'tv']
+    assert len(mutations(context)) == 1
+    assert ui.choose_client(None, context.path.parent)[0] == 'tv'

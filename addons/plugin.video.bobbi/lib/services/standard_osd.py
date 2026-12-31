@@ -498,7 +498,7 @@ class StockOSD:
                 require()
                 self.rpc('Player.Stop', dict(playerid=video.player_id))
 
-        if self.kodi.getCondVisibility('Skin.HasSetting(backstopplay)'):
+        if not self.kodi.getCondVisibility('Skin.HasSetting(BobbiConfirmStop)'):
             stop(True)
         else:
             self._modal('confirm', confirm_stop, stop, require)
@@ -637,7 +637,7 @@ class StockOSD:
         # A decoder may discover another subtitle while the viewer chooses
         # a version. Video.require rechecks the file, AV generation and visit.
         self.changing = direction, self.owner.last_seek[0]
-        hint = ('正在核对上一集', 'Checking previous episode') if direction < 0 else ('正在核对下一集', 'Checking next episode')
+        hint = ('正在加载上一集', 'Loading previous episode') if direction < 0 else ('正在加载下一集', 'Loading next episode')
         en = is_english()
         self.window.setProperty(Keys.EPISODE_STATUS, hint[en] + (' · Back to cancel' if en else ' · 返回取消'))
         self.window.setProperty(Keys.PREPARING, 'true')

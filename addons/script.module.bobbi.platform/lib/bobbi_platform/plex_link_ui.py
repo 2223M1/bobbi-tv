@@ -15,7 +15,7 @@ def _t(zh, en):
 def link(dialog, store, previous, current, address, discovered, *, quick):
     import xbmcgui
     from .pan_ui import _failure
-    from .private_input import keyboard_input_allowed
+    from .private_input import prompt as private_prompt
 
     attempt = uuid4().hex
     send, saving = None, False
@@ -62,10 +62,7 @@ def link(dialog, store, previous, current, address, discovered, *, quick):
         secret = ''
         if users[selected]['protected']:
             current()
-            if not keyboard_input_allowed():
-                dialog.ok('Plex', _t('请关闭 Kodi 调试日志后再输入 PIN。', 'Turn off Kodi debug logging before entering your PIN.'))
-                return False
-            secret = dialog.input(users[selected]['name'] + ' · PIN', option=xbmcgui.ALPHANUM_HIDE_INPUT)
+            secret = private_prompt(dialog, users[selected]['name'] + ' · PIN')
             if not secret:
                 return False
         result = operation(lambda *_: request('user', index=selected, pin=secret), heading='Plex',

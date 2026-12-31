@@ -56,14 +56,45 @@ def safe_close(window):
             pass  # Kodi may already have disposed this window's controls.
 
 
-def offer_qr_refresh(dialog):
-    """Called after the expired attempt has closed and cannot still save."""
-    return dialog.yesno(
-        _tr(None, '二维码已过期', 'QR Code Expired'),
-        _tr(None, '当前保存的账号保留。要生成新二维码并重新扫码吗？',
-            'Your saved account is kept. Generate a new QR code and scan again?'),
-        nolabel=_tr(None, '返回', 'Back'), yeslabel=_tr(None, '刷新二维码', 'Refresh QR Code'),
-    )
+def scan(window, runner, image, make_login, *, change_client=None):
+    """One visible sheet. Only a fresh, independent attempt may replace the QR."""
+    from .login_flow import LoginRunner, can_refresh_expired
+    monitor = runner.monitor
+    auto_refresh = True
+    if change_client:
+        window.switch_client = True
+        if hasattr(window, 'show_switch'):
+            window.show_switch()
+    while not window.cancelled and not monitor.abortRequested():
+        window.qr_command = None
+        adapter, release = make_login()
+        committed = False
+        try:
+            try:
+                committed = runner.run(adapter, lambda state: render_qr(window, image, state))
+            except Exception as exc:
+                if not can_refresh_expired(runner, exc):
+                    raise
+                if auto_refresh:
+                    auto_refresh = False
+                    window.qr_command = 'refresh'
+                else:
+                    window.set_status(_tr(None, '二维码已过期，请刷新', 'QR code expired. Refresh to try again.'))
+                    return False
+        finally:
+            if not committed or hasattr(adapter, 'cancel'):
+                release()
+        if committed:
+            return not window.cancelled
+        if runner.commit_sent or window.cancelled or monitor.abortRequested() or not window.qr_command:
+            return False
+        if window.qr_command == 'switch' and change_client:
+            change_client(window)
+        if hasattr(window, 'set_image'):
+            window.set_image('')
+        image = image.with_name('login-' + uuid4().hex + '.png')
+        runner = LoginRunner(window, monitor)
+    return False
 
 
 @contextmanager
@@ -125,13 +156,6 @@ def failure_details(runner, error, provider):
         'cancelled': (32011, '已取消', 'Cancelled'),
     }
     phase = _tr(*phase_map.get(value['phase'], (32012, '登录', 'Sign-in')))
-    receipt = (
-        _tr(32013, '已收到保存回执', 'Save receipt confirmed')
-        if value['commit_acknowledged']
-        else _tr(32014, '保存回执待确认', 'Save receipt pending')
-        if value['commit_sent']
-        else _tr(32015, '尚未提交保存', 'Not submitted for save yet')
-    )
     try:
         import xbmc
         xbmc.log('[Bobbi login] provider=%s phase=%s code=%s commit_sent=%s commit_ack=%s' %
@@ -139,7 +163,9 @@ def failure_details(runner, error, provider):
             xbmc.LOGWARNING)
     except (ImportError, AttributeError, RuntimeError):
         pass
-    return _tr(32016, '%s（%s）；%s。', '%s (%s); %s.') % (phase, value['code'], receipt)
+    if value['commit_sent']:
+        return _tr(None, '保存超时，请刷新查看', 'Refresh to check your sign-in.')
+    return _tr(None, '%s失败，请重试', '%s failed. Try again.') % phase
 
 
 def create(image, title=None, instruction=None):
@@ -154,14 +180,30 @@ def create(image, title=None, instruction=None):
             from .i18n import set_window_labels
             set_window_labels(self, 'script.module.bobbi.platform', (32116,))
             cinema = xbmc.getSkinDir() == 'skin.bobbi.cinema'
-            self.getControl(100).setLabel(resolved_title, font='Head40' if cinema else 'font24')
+            self.getControl(100).setLabel(self.title, font='Head40' if cinema else 'font24')
             self.getControl(102).setLabel(resolved_instruction, font='Head34' if cinema else 'font24')
             # Kodi may deliver onInit after the asynchronous QR request has
             # already published its image. Never restore the initial blank.
             self.getControl(101).setImage(self.image, False)
             self.getControl(103).setLabel(self.message, font='Body26' if cinema else 'font20')
             self.getControl(9001).setLabel(_tr(32003, '取消', 'Cancel'), font='Button28' if cinema else 'font20')
+            self.getControl(9002).setLabel(_tr(None, '刷新二维码', 'Refresh code'))
+            self.getControl(9003).setLabel(_tr(None, '切换扫码端', 'Change app'))
+            self.show_switch()
             self.setFocusId(9001)
+
+        def show_switch(self):
+            try:
+                self.getControl(9003).setVisible(self.switch_client)
+            except RuntimeError:
+                pass
+
+        def set_title(self, value):
+            self.title = value
+            try:
+                self.getControl(100).setLabel(value)
+            except RuntimeError:
+                pass
 
         def set_status(self, value):
             self.message = value
@@ -178,7 +220,9 @@ def create(image, title=None, instruction=None):
                 pass
 
         def onClick(self, control_id):
-            if control_id == 9001:
+            if control_id == 9002 or control_id == 9003 and self.switch_client:
+                self.qr_command = 'refresh' if control_id == 9002 else 'switch'
+            elif control_id == 9001:
                 self.cancelled = True
                 self.close()
 
@@ -189,7 +233,9 @@ def create(image, title=None, instruction=None):
 
     window = AccountQR('account-login.xml',
         xbmcaddon.Addon('script.module.bobbi.platform').getAddonInfo('path'), 'Default', '1080i')
-    window.cancelled = False
+    window.cancelled = window.switch_client = False
+    window.qr_command = None
+    window.title = resolved_title
     window.image = str(image)
-    window.message = _tr(32004, '扫码后在手机确认。取消会保留当前账号。', 'Confirm on your phone after scanning. Cancelling keeps the current account.')
+    window.message = _tr(32004, '请在手机上确认登录。', 'Confirm sign-in on your phone.')
     return window

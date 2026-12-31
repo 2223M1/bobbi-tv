@@ -28,7 +28,9 @@ def ui(tmp_path, monkeypatch):
                             cancel_poll=False, lost_commit=False, aborted=False, polls=0,
                             close_error=None, closes=0)
     state.row = dict(provider='quark', account=empty_scope('quark'), capabilities=['qr_login', 'list_files'])
+    state.toasts = []
     state.dialog = SimpleNamespace(ok=lambda *a: state.messages.append(a),
+        notification=lambda *a: state.toasts.append(a),
         select=lambda *a, **kw: (state.menus.append(a), state.selections.pop(0))[1],
         textviewer=lambda *a: state.messages.append(a))
     state.progress_cancel, state.progress_opened, state.progress_closed = False, 0, 0
@@ -66,7 +68,7 @@ def ui(tmp_path, monkeypatch):
                 raise OSError('fixture-sensitive')
             return dict(state='committed')
         if action == 'pan_login_cancel':
-            return dict(state='committed' if state.lost_commit else 'cancelled')
+            return dict(attempt=body['attempt'], state='committed' if state.lost_commit else 'cancelled')
         raise AssertionError(action)
     monkeypatch.setattr(pan_ui, 'call', call)
     return state
@@ -77,7 +79,7 @@ def test_ui_separate_commit_no_cookie_or_authorization_material(ui, tmp_path):
     assert [a for a, b in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_commit']
     assert not (tmp_path / 'pan-accounts-v1.json').exists()
     assert not list(tmp_path.glob('bobbi-pan-qr-*'))
-    assert ui.messages[-1] == ('已保存 夸克 登录', '可在“我的文件”浏览目录。暂不支持在选源页播放原文件。')
+    assert not ui.messages and ui.toasts == [('夸克', '登录成功')]
 
 
 def test_return_during_inflight_poll_never_commits_ready_credentials(ui):
@@ -119,9 +121,9 @@ def test_cancel_does_not_wait_for_slow_poll_and_late_ready_never_commits(ui, mon
 
 def test_lost_commit_reply_cancel_reports_actual_commit_not_unchanged(ui):
     ui.lost_commit = True
-    assert pan_ui.login(ui.row, ui.dialog) is False
+    assert pan_ui.login(ui.row, ui.dialog) is True
     assert ui.calls[-1][0] == 'pan_login_cancel'
-    assert ui.messages[-1][0] == '登录已保存'
+    assert ui.toasts[-1][1] == '登录成功' and not ui.messages
     assert 'fixture-sensitive' not in repr(ui.messages)
 
 
@@ -129,7 +131,7 @@ def test_kodi_close_failure_does_not_misreport_acknowledged_native_login(ui):
     ui.close_error = RuntimeError('synthetic Kodi window already closed')
     assert pan_ui.login(ui.row, ui.dialog) is True
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_commit']
-    assert ui.messages[-1][0].startswith('已保存 ')
+    assert ui.toasts[-1][1] == '登录成功' and not ui.messages
     assert not any(title == '未确认登录结果' for title, _ in ui.messages)
 
 
@@ -161,7 +163,7 @@ def test_terminal_login_error_is_not_repolled_or_replaced_by_expiry(ui, monkeypa
     monkeypatch.setattr(pan_ui, 'call', call)
     assert pan_ui.login(ui.row, ui.dialog) is False
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_cancel']
-    assert ui.polls == 1 and message in ui.messages[-1][1]
+    assert ui.polls == 1 and message in ui.toasts[-1][1]
     assert '二维码已失效' not in repr(ui.messages)
     assert not any('正在重试' in status for status in ui.statuses)
 
@@ -241,7 +243,7 @@ def test_unknown_login_failure_stops_without_retry_or_exception_text(ui, monkeyp
 
 @pytest.mark.parametrize('state,message', [
     ('failed', '本次登录未完成'), ('account_changed', '账号已变更'),
-    ('cancelled', '本次扫码已结束'), ('unexpected', 'INVALID_STATE'),
+    ('cancelled', '本次扫码已结束'), ('unexpected', '连接'),
 ])
 def test_terminal_login_state_does_not_invent_qr_expiry(ui, monkeypatch, state, message):
     original = pan_ui.call
@@ -253,7 +255,7 @@ def test_terminal_login_state_does_not_invent_qr_expiry(ui, monkeypatch, state, 
     monkeypatch.setattr(pan_ui, 'call', call)
     assert pan_ui.login(ui.row, ui.dialog) is False
     assert [action for action, _ in ui.calls] == ['pan_login_begin', 'pan_login_poll', 'pan_login_cancel']
-    assert message in ui.messages[-1][1]
+    assert message in ui.toasts[-1][1]
     assert '二维码已失效' not in repr(ui.messages)
 
 
@@ -270,7 +272,7 @@ def test_browse_baidu_navigates_paths_and_never_plays(ui, monkeypatch):
     ui.selections = [0, 0, -1, -1]
     pan_ui.browse(dict(provider='baidu', account=expected), ui.dialog)
     assert [b['parent'] for a, b in ui.calls] == ['/', '/目录', '/目录', '/']
-    assert '播放接入尚未完成' in ui.messages[-1][1]
+    assert '片.mkv' in ui.messages[-1][1] and 'MB' in ui.messages[-1][1]
 
 
 def test_host_cloud_status_is_local_lazy_and_115_account_remains_untouched(tmp_path, monkeypatch):

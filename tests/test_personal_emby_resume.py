@@ -95,6 +95,8 @@ def test_catalog_file_reopen_uses_only_claimed_file_record(entry, database, monk
             raise OSError('history temporarily unavailable')
         return files.get(ident)
     monkeypatch.setattr(entry.module, '_history_record', read_record)
+    monkeypatch.setattr(sys.modules['lib.utils.kodi.utils'], 'get_setting',
+                        lambda key, default: key == 'ask_before_resume', raising=False)
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
         ok=lambda *args: entry.errors.append(args), select=choose))
     entry.module.play(dict(ticket=entry.ticket), dict(account=account,

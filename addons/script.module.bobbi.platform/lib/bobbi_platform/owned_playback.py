@@ -297,9 +297,10 @@ class OwnedPlaybackReservation:
             ):
                 data['mode'] = 'tv'
                 data['_emby_season_ref'] = episode_group(meta.get('source_id', ''), next_candidate)
-        if start_over or not resume_offset or resume_offset <= 0:
-            data['_bobbi_start_over'] = True
-            data['_resume_offset_seconds'] = 0
+        if not resume_offset or resume_offset <= 0:
+            if start_over or meta.get('provider') != 'strm':
+                data['_bobbi_start_over'] = True
+                data['_resume_offset_seconds'] = 0
         else:
             if type(resume_offset) not in (int, float) or not (0 < resume_offset <= 864000):
                 raise ValueError('OWNED_RESUME_OFFSET_INVALID')
@@ -363,8 +364,8 @@ class OwnedPlaybackReservation:
             reg = self._request('register', data=data)
             if not isinstance(reg, dict) or reg.get('accepted') is not True:
                 raise SelectionChanged('STANDARD_REGISTRATION_REJECTED')
-            if reg.get('subtitles_path'):
-                data['subtitles_path'] = reg['subtitles_path']
+            from .kodi import apply_registration
+            apply_registration(data, reg)
         else:
             tracked = self._request('register', account=deepcopy(self.account_scope), data=deepcopy(data))
             if not isinstance(tracked, dict) or tracked.get('tracked') is not True:

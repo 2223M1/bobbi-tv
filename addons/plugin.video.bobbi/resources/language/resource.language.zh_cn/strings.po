@@ -6906,3 +6906,11 @@ msgstr "片源失效时自动换源一次"
 msgctxt "#92088"
 msgid "Before playback, try one alternative for the same film or episode if a local torrent link is gone, a torrent times out or a 115 share is revoked. Press Back to cancel. No new cloud tasks."
 msgstr "起播前遇到本机 BT 链接失效、超时或 115 分享失效，只为同一部电影或同一集尝试一次备选。按返回键取消，不新增云任务。"
+
+msgctxt "#92101"
+msgid "Ask before resuming"
+msgstr "续播前询问"
+
+msgctxt "#92102"
+msgid "Choose whether to continue or start over."
+msgstr "播放时选择继续或从头播放。"

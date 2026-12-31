@@ -9,10 +9,10 @@
   <extension point="xbmc.subtitle.module" library="script.py" />
   <extension point="xbmc.addon.metadata">
     <assets><icon>resources/bobbi-play.png</icon></assets>
-    <summary lang="zh_CN">为正在播放的影片查找中文字幕，确认后加载。</summary>
-    <summary lang="en_GB">Find Chinese subtitles for the current video and confirm before loading.</summary>
-    <description lang="zh_CN">原厂 Kodi 可在下载后确认加载。换片、切换档案或变更字幕后，旧结果将失效。默认共用影院字幕搜索，也可填写自己的 OpenSubtitles API Key。字幕时间可能需要调整。</description>
-    <description lang="en_GB">On stock Kodi, choose whether to load the downloaded file. Changing video, profile or subtitle selection invalidates previous results. Uses the cinema subtitle search or your own OpenSubtitles API key. Timing may need adjustment.</description>
+    <summary lang="zh_CN">为当前影片搜索中文字幕，选中后立即加载。</summary>
+    <summary lang="en_GB">Find Chinese subtitles and load your selection immediately.</summary>
+    <description lang="zh_CN">按片名搜索字幕，也可使用个人 OpenSubtitles API Key。</description>
+    <description lang="en_GB">Search for subtitles by title or use your own OpenSubtitles API key.</description>
     <license></license><platform>all</platform>
   </extension>
 </addon>

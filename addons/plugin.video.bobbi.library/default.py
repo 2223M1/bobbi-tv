@@ -300,15 +300,8 @@ def execute(handle, params):
                     from bobbi_platform.owned_playback import library_source_scope, reserve_playback
                     from bobbi_core.playback_request import SelectionChanged
                     binding.require_current()
-                    target, observation = read(source, relative)
-                    origin = urlsplit(target)
-                    if not xbmcgui.Dialog().yesno(
-                        _tr(32007, '播放 STRM 指向的媒体？', 'Play Media Referenced by STRM?'),
-                        _tr(32008, '将连接 %s://%s，不会发送片库账号密码。',
-                            'Will connect to %s://%s without sending library credentials.') % (origin.scheme, origin.netloc),
-                    ):
-                        xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
-                        return
+                    from bobbi_core.typed_ref import digest
+                    _, observation = read(source, relative)
                     if not binding.is_current() or store.source_snapshot(source.id) != (source, revision):
                         raise LibraryError('SOURCE_STREAM_CHANGED')
                     src_scope = library_source_scope(source.id, revision)
@@ -337,9 +330,10 @@ def execute(handle, params):
                                     'source_id': source.id,
                                     'source_generation': revision,
                                     'item_id': relative[:256],
+                                    'content_fingerprint': digest(relative, observation),
                                     'identity_mode': str(result.get('identity_mode', 'strong_etag')),
                                 },
-                                start_over=True,
+                                start_over=params.get('start_over') == 'true',
                                 ready=lambda: (
                                     not xbmc.Monitor().abortRequested()
                                     and xbmcgui.Window(10000).getProperty(SELECTION) == request

@@ -1,11 +1,11 @@
 """QR rendered locally; no login material sent to third-party QR services."""
 from threading import Event, Lock
 from bobbi_core.account_scope import validate_snapshot
-from .account_dialog import failure_details, login_dialog, render_qr, offer_qr_refresh
+from .account_dialog import login_dialog, scan
 from .cloud115 import Login, CloudError
 from .environment import private_path
-from .i18n import tr
-from .login_flow import refresh_account_view, can_refresh_expired
+from .i18n import tr, toast
+from .login_flow import refresh_account_view
 from .runtime import call
 
 
@@ -51,6 +51,7 @@ class _LoginAdapter:
             value = self._saved
         reply = (self.send or call)('account_install', dict(credentials=value, expected=self.expected))
         validate_snapshot(reply, authenticated=True)
+        self._saved = None
         return dict(state='committed')
 
     def cancel(self):
@@ -66,7 +67,6 @@ _refresh_account_view = refresh_account_view
 def renew_offline_login(dialog, monitor, send, expected, *, selected=None, cancelled=lambda: False):
     """One attended renewal for this 115 account and the interrupted read."""
     from .account_manager import account_id
-    from .i18n import action_labels
     from .pan_115_accounts import legacy_scope, projected
     from .pan_accounts import PanError, scope
 
@@ -88,17 +88,6 @@ def renew_offline_login(dialog, monitor, send, expected, *, selected=None, cance
 
     if not current():
         return False
-    message = (tr(None, '用原账号扫码登录，再查一次所选片源的 115 任务？',
-                  'Scan with the same account to check this source on 115 again?')
-               if selected else tr(None, '用原账号扫码登录并重新读取离线任务？',
-                                   'Scan with the same account and reload offline tasks?'))
-    if dialog.yesno(tr(None, '115 登录已失效', '115 Sign-In Expired'), message,
-                    *action_labels('扫码登录', 'Sign In')) is not True:
-        return False
-    client = choose_client(dialog, binding.root())
-    if not client or visit.abortRequested():
-        return False
-
     def install(action, body):
         # An expired cookie can still have a valid local account scope. Verify
         # the scanned UID before the sole writer sees any new credentials.
@@ -114,18 +103,28 @@ def renew_offline_login(dialog, monitor, send, expected, *, selected=None, cance
             raise PanError('PAN_ACCOUNT_CHANGED')
         return receipt
 
-    adapter = _LoginAdapter(Login(app=client[0]), previous, send=install)
-    try:
-        with login_dialog(binding.root(), 'bobbi-offline-qr-', '115 · ' + client[1],
-                          monitor=visit) as (window, runner, image):
-            if not runner.run(adapter, lambda state: render_qr(window, image, state)) or window.cancelled:
-                return False
-    finally:
-        adapter.cancel()
-    return current()
+    with login_dialog(binding.root(), 'bobbi-offline-qr-', '115', monitor=visit) as (window, runner, image):
+        return scan_115(dialog, binding.root(), previous, window, runner, image, install) and current()
 
 
-def choose_client(dialog, root):
+def scan_115(dialog, root, expected, window, runner, image, send):
+    client = choose_client(dialog, root)
+
+    def switch(sheet):
+        nonlocal client
+        client = choose_client(dialog, root, choose=True) or client
+
+    def attempt():
+        app, label = client
+        if hasattr(window, 'set_title'):
+            window.set_title('115 · ' + label)
+        adapter = _LoginAdapter(Login(app=app), expected, send=send)
+        return adapter, adapter.cancel
+
+    return scan(window, runner, image, attempt, change_client=switch)
+
+
+def choose_client(dialog, root, *, choose=False):
     import os
     from tempfile import NamedTemporaryFile
     from .cloud115 import CLIENTS
@@ -142,6 +141,8 @@ def choose_client(dialog, root):
                 previous = value
     except (OSError, UnicodeError):
         pass
+    if not choose:
+        return previous, names[CLIENTS.index(previous)]
     index = dialog.select(tr(None, '选择 115 扫码端类型', 'Choose 115 sign-in client'),
                           names, preselect=CLIENTS.index(previous))
     if not 0 <= index < len(CLIENTS):
@@ -196,53 +197,15 @@ def login(*, qr_only=False):
                           tr(None, '请重新打开账号管理查看当前状态。', 'Reopen Account Management to check current status.'))
                 return False
             refresh_account_view()
-            dialog.ok(tr(None, '已退出 115', 'Signed Out of 115'),
-                      tr(None, '本机登录已移除，网盘文件保留。', 'Local sign-in removed. Cloud files are kept.'))
+            toast(dialog, tr(None, '已退出 115', 'Signed out of 115'))
             return True
 
-    selected = choose_client(dialog, path.parent)
-    if not selected:
-        return False
-    app, label = selected
-    while True:
-        result = _login_once(path, dialog, app, label, expected)
-        if result != 'refresh':
-            return result
-
-
-def _login_once(path, dialog, app, label, expected):
-    from .login_flow import LoginFlowError
-    adapter, runner_ref = _LoginAdapter(Login(app=app), expected), [None]
-    expired = False
     try:
-        try:
-            with login_dialog(path.parent, 'bobbi-qr-', title='115 · ' + label) as (window, runner, image):
-                runner_ref[0] = runner
-                committed = bool(runner.run(adapter, lambda state: render_qr(window, image, state)))
-            if committed:
+        with login_dialog(path.parent, 'bobbi-qr-', title='115') as (window, runner, image):
+            if scan_115(dialog, path.parent, expected, window, runner, image, call):
                 refresh_account_view()
-                dialog.ok(tr(None, '115 登录成功', '115 Sign-In Saved'),
-                          tr(None, '已保存到这台设备，可以返回选片。', 'Saved on this device. You can return to browsing.'))
+                toast(dialog, tr(None, '115 登录成功', 'Signed in to 115'))
                 return True
-        except Exception as error:
-            # An IPC timeout can follow a successful atomic save. Never claim
-            # unchanged state or repeat the account exchange in that case.
-            code = error.code if isinstance(error, (CloudError, LoginFlowError)) else ''
-            expired = can_refresh_expired(runner_ref[0], error)
-            if expired:
-                pass  # Close and cancel the old attempt before offering a new QR.
-            elif code in ('QR_EXPIRED', 'QR_CANCELLED', 'EXPIRED') and not getattr(runner_ref[0], 'commit_sent', False):
-                dialog.ok(tr(None, '已取消登录', 'Sign-In Cancelled') if code == 'QR_CANCELLED' else
-                          tr(None, '二维码已过期', 'QR Code Expired'),
-                          tr(None, '请重新扫码，当前账号保留。', 'Scan again. Your current account is kept.'))
-            else:
-                detail = (failure_details(runner_ref[0], error, '115') if runner_ref[0] is not None else
-                          tr(None, '登录界面暂不可用。', 'Sign-in screen unavailable.'))
-                dialog.ok(tr(None, '未确认登录结果', 'Sign-In Outcome Unconfirmed'),
-                          detail + tr(None, '\n请重新打开账号管理查看状态。',
-                                      '\nReopen Account Management to check current status.'))
-    finally:
-        adapter.cancel()
-    if expired and offer_qr_refresh(dialog):
-        return 'refresh'
+    except (ValueError, OSError, RuntimeError):
+        toast(dialog, tr(None, '请刷新 115 登录状态', 'Refresh 115 sign-in status'))
     return False

@@ -34,8 +34,11 @@ def test_client_picker_restores_focus_and_cancel_does_not_change_preference(tmp_
         calls.append((len(names), preselect))
         return next(answers)
     dialog = SimpleNamespace(select=select)
+    assert cloud_ui.choose_client(dialog, tmp_path)[0] == 'alipaymini'
+    assert calls == []
+    assert cloud_ui.choose_client(dialog, tmp_path, choose=True)[0] == 'tv'
     assert cloud_ui.choose_client(dialog, tmp_path)[0] == 'tv'
-    assert cloud_ui.choose_client(dialog, tmp_path) is None
+    assert cloud_ui.choose_client(dialog, tmp_path, choose=True) is None
     assert calls == [(7, 0), (7, 5)] and (tmp_path/'115-login-client.txt').read_text() == 'tv'
     with pytest.raises(cloud115.CloudError, match='INVALID_CLIENT'):
         cloud115.Login(app='os_linux')

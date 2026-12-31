@@ -306,7 +306,7 @@
         <item>
           <label>$LOCALIZE[31639]</label>
           <property name="Bobbi.Value">$VAR[BobbiBackStopLabel]</property>
-          <onclick>Skin.ToggleSetting(backstopplay)</onclick>
+          <onclick>Skin.ToggleSetting(BobbiConfirmStop)</onclick>
           <visible>String.IsEqual(Container(9000).ListItem.Property(cat),playback_av)</visible>
         </item>
         <item>

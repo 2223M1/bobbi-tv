@@ -45,7 +45,7 @@
         <category id="playback_subtitles_category" label="91102">
             <group id="playback_group" label="90139">
                 <setting id="cinema_continuity_enabled" type="boolean" label="91106" help="91107">
-                    <default>false</default>
+                    <default>true</default>
                     <control type="toggle" />
                 </setting>
                 <setting id="auto_play" type="boolean" label="30718" help="30838">
@@ -77,8 +77,12 @@
                     <default>false</default>
                     <control type="toggle" />
                 </setting>
-                <setting id="silent_resume" type="boolean" label="30938" help="30939">
+                <setting id="ask_before_resume" type="boolean" label="92101" help="92102">
                     <default>false</default>
+                    <control type="toggle" />
+                </setting>
+                <setting id="silent_resume" type="boolean" label="30938" help="30939">
+                    <default>true</default>
                     <control type="toggle" />
                     <dependencies>
                         <dependency type="visible">
@@ -87,7 +91,7 @@
                     </dependencies>
                 </setting>
                 <setting id="autoscrape_next_episode" type="boolean" label="90171" help="90172">
-                    <default>false</default>
+                    <default>true</default>
                     <control type="toggle" />
                 </setting>
                 <setting id="autoscrape_threshold" type="integer" label="90173" help="90174">
@@ -187,7 +191,7 @@
                     </dependencies>
                 </setting>
                 <setting id="playnext_threshold" type="integer" label="30735" help="30773">
-                    <default>3</default>
+                    <default>8</default>
                     <constraints>
                         <minimum>0</minimum>
                         <maximum>10</maximum>
@@ -277,7 +281,7 @@
             </group>
             <group id="skip_intro" label="90164">
                 <setting id="skip_intro_enabled" type="boolean" label="90165" help="90166">
-                    <default>false</default>
+                    <default>true</default>
                     <control type="toggle" />
                 </setting>
                 <setting id="skip_intro_auto" type="boolean" label="90167" help="90168">

@@ -4,7 +4,7 @@ import json
 import math
 
 KINDS = ('recap', 'intro', 'outro')
-LABELS = {'recap': '建议跳过回顾', 'intro': '建议跳过片头', 'outro': '建议跳过片尾'}
+LABELS = {'recap': '跳过回顾', 'intro': '跳过片头', 'outro': '跳过片尾'}
 
 
 def number(value, maximum=864000):
@@ -12,12 +12,7 @@ def number(value, maximum=864000):
 
 
 def normalize(raw, file_identity, duration, fetched_at):
-    """Public episode timestamps remain manual suggestions for this exact file.
-
-    A matching title/duration is not an edition proof. Overlapping or malformed
-    provider ranges invalidate the whole small response rather than choosing an
-    arbitrary winner. Raw public-episode cache keys do not grant applicability.
-    """
+    """Bind usable, ordered timestamps to one file. Prefer the intro over an overlapping recap."""
     if (type(raw) is not dict or not set(raw) <= set(KINDS)
             or type(file_identity) is not str or not 0 < len(file_identity) <= 1024
             or not number(duration) or duration <= 0 or not number(fetched_at, 2**53-1)):
@@ -49,9 +44,13 @@ def normalize(raw, file_identity, duration, fetched_at):
         identity = [kind, start, end, item['source'], item['evidence'], file_hash]
         item['segment_id'] = hashlib.sha256(json.dumps(identity, separators=(',', ':')).encode()).hexdigest()
         result.append(item)
-    ordered = sorted(result, key=lambda row: row['start_ms'])
-    if any(left['end_ms'] > right['start_ms'] for left, right in zip(ordered, ordered[1:])):
-        return []
+    ordered = []
+    for item in sorted(result, key=lambda row: row['start_ms']):
+        if ordered and ordered[-1]['end_ms'] > item['start_ms']:
+            if item['kind'] != 'intro' or ordered[-1]['kind'] != 'recap':
+                continue
+            ordered.pop()
+        ordered.append(item)
     return ordered
 
 

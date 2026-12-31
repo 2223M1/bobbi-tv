@@ -12,7 +12,7 @@ from .profile_files import ProfileFile
 # to export. No source IDs, pinned URLs, credentials, permissions or host state.
 _PLAYBACK = ('cinema_continuity_enabled', 'silent_resume', 'skip_intro_enabled', 'subtitle_automation',
              'auto_play', 'autoscrape_next_episode')
-_SKIN = ('BobbiNavTopBar', 'BobbiReduceMotion', 'OSDAutoClose', 'backstopplay', 'BobbiCompactHome')
+_SKIN = ('BobbiNavTopBar', 'BobbiReduceMotion', 'OSDAutoClose', 'BobbiConfirmStop', 'BobbiCompactHome')
 _NAME = 'addon_data/script.module.bobbi.platform/profile-preferences.json'
 
 

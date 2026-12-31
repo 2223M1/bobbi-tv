@@ -260,7 +260,9 @@ def _read_settings(path, stamp):
     # installed add-on supply the current default, preserving an explicit 0.
     return {item.get("id"): item.get("value", item.text or "")
             for item in ET.parse(path).getroot().iter("setting") if item.get("id")
-            and not (item.get("id") == "playnext_threshold" and item.get("default") == "true")}
+            and not (item.get("default") == "true" and item.get("id") in (
+                "playnext_threshold", "cinema_continuity_enabled", "autoscrape_next_episode",
+                "auto_audio", "silent_resume", "skip_intro_enabled"))}
 
 
 def _load_settings_snapshot():

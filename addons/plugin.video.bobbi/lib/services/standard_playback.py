@@ -88,6 +88,18 @@ class HistoryWriter:
                          and (not resource or job['latest']['prepared_resource_id'] == resource)
                          and job['latest'].get('_account') == data['_account'])
 
+    def directory_offset(self, file):
+        from lib.db.pickle_db import directory_position
+        with self.admission:
+            for job in reversed(self._jobs.values()):
+                if job['latest'].get('directory_key') == file.key:
+                    return file.position(job['latest'])
+        try:
+            return file.position(directory_position(self.profile_root, file.key))
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.diagnose('DIRECTORY_HISTORY_UNAVAILABLE')
+            return 0
+
     def diagnose(self, code):
         try:
             self.report(code)
@@ -165,6 +177,11 @@ class HistoryWriter:
             from lib.utils.general.utils import set_watched_file
             if self._database is None:
                 self._database = PickleDatabase(profile_root=self.profile_root)
+            if 'directory_key' in data:
+                saved = dict(current_time=data['current_time'], total_time=data['total_time'],
+                             completed=data['completed'], updated_at=time.time())
+                self._database.begin_file_session('jt:directory', data['directory_key'], lambda _: saved)
+                return
             if set_watched_file(data, database=self._database) is not False:
                 # This is a wakeup after the write, never a grant or a row.
                 changed = self.home_history_changed
@@ -784,6 +801,10 @@ class StandardPlayback:
             pending, row.preparation.pending_history = row.preparation.pending_history, ()
             choices, row.tracks.replacement = row.tracks.replacement, None
             self._bind_prepared(row)
+            if row.directory:
+                row.clock.expected_av = self.av_generation + 1
+                if not data.get('_bobbi_start_over'):
+                    result['resume_seconds'] = self.history.directory_offset(row.directory)
             if row.preparation.binding and row.rolling_episode and '_episode_bookmark' in body['data']:
                 if choices and choices[0] == episode_ref(row.data):
                     row.tracks.precise = choices[1]

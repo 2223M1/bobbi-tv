@@ -50,7 +50,7 @@ class NextPrompt:
     seconds: int = 50
     percentage: int = 0
     countdown: int = 10
-    threshold: int = 3
+    threshold: int = 8
 
     @classmethod
     def read(cls, setting):
