@@ -181,13 +181,6 @@ def selection_with_play_token(site, play_token: str):
     )
 
 
-def canonical_media_origin(url: str) -> str:
-    from bobbi_core.source_endpoint import media_endpoint
-    checked = media_endpoint(url, 'SOURCE_HTTP_URL')
-    parts = urlsplit(checked)
-    return f'{parts.scheme.lower()}://{parts.netloc.lower()}'
-
-
 def site_for_choice(source, choice: dict) -> dict:
     if source.kind != 't4' or not isinstance(choice, dict) or choice.get('kind') != 't4':
         raise LibraryError('T4_CHANGED')

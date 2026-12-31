@@ -289,6 +289,8 @@ def test_u03_pb09_six_distinct_summary_states_and_4k_to_1080p_not_same_release(t
 
         def _item(self, iid):
             sources = [{'Id': 'v1080', 'Protocol': 'File', 'MediaStreams': [{'Type': 'Video', 'Width': 1920, 'Height': 1080}]}]
+            if self.mode == 'unsupported':
+                sources[0]['Protocol'] = 'unsupported'
             if self.mode == 'multi_version':
                 sources.append({'Id': 'v4k', 'Protocol': 'File'})
             return dict(Id=iid, Name='Ep 2 (1080p)', Type='Episode', SeasonId='s1', ParentIndexNumber=1,
@@ -299,13 +301,15 @@ def test_u03_pb09_six_distinct_summary_states_and_4k_to_1080p_not_same_release(t
             return {'url': 'http://127.0.0.1:8096/Videos/ep2/stream?Static=true&MediaSourceId=v1080', 'mime': 'video/x-matroska', 'play_session_id': 'ps2'}
 
     got = {}
-    for mode in ('network', 'auth', 'multi_version', 'confirmed_end', 'page_limit', 'single_1080'):
+    for mode in ('network', 'auth', 'multi_version', 'unsupported', 'confirmed_end', 'page_limit', 'single_1080'):
         monkeypatch.setattr(emby_mod, '_load_emby_client', lambda *_a, _m=mode, **_k: (_ModeClient(_m), saved))
         result = resolve_owned_next_result(current, current['_owned_next'], lambda: False, open_session=False)
         got[mode] = project(current, resolution=result)
 
     assert pb_sessions == []
-    states = [got[m]['state'] for m in ('network', 'auth', 'multi_version', 'confirmed_end', 'page_limit', 'single_1080')]
+    states = [got[m]['state'] for m in ('network', 'auth', 'unsupported', 'confirmed_end', 'page_limit', 'single_1080')]
+    assert got['unsupported']['state'] == 'needs_selection'
+    assert got['multi_version']['state'] == 'preparing' and not got['multi_version']['release_family_ref']
     assert len(set(states)) == 6
     assert got['confirmed_end']['state'] == 'complete'
     assert got['page_limit']['state'] == 'unavailable' and got['page_limit']['reason_code'] == 'SCAN_LIMIT_REACHED'

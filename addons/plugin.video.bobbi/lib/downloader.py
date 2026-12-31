@@ -4,12 +4,10 @@ import http.client
 import json
 import os
 import re
-import ssl
 import threading
 import time
 from typing import Optional
 from urllib.parse import parse_qsl, unquote, urlparse
-from urllib.request import Request, urlopen
 
 import xbmc
 import xbmcgui
@@ -466,12 +464,14 @@ class Downloader:
                 publish_download(translatePath(self.temp_path), translatePath(self.dest_path))
                 self._finish_transfer("completed", "complete", downloaded)
                 return
-            request = Request(self.url, headers=headers)
-            context = ssl.create_default_context()
-            # Existing compatibility policy is unchanged in this integrity fix.
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
-            with contextlib.closing(urlopen(request, context=context, timeout=30)) as response:
+            from bobbi_platform.source_media_http import Session
+            # The same pinned-address, credential-stripping redirect policy as playback.
+            if any(k.lower() in ('host', 'transfer-encoding', 'content-length', 'connection') for k in headers):
+                raise ValueError("Invalid download headers")
+            with Session(max_redirects=3) as session, session.get(
+                    self.url, headers=headers, stream=True, allow_redirects=False, timeout=(5, 30),
+                    cancelled=lambda: bool(self._stop_reason()), sequential=True) as opened:
+                response = opened.reply
                 get_all = getattr(response.headers, "get_all", None)
                 if get_all:
                     for name in ("Content-Length", "Content-Range", "ETag", "Transfer-Encoding", "Content-Encoding"):

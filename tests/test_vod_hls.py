@@ -97,7 +97,7 @@ def test_adaptive_vod_keeps_key_and_segment_credentials_private():
     service = vod_hls.VodHls(Session)
     read = build_opener(ProxyHandler({})).open
     try:
-        url = local_media_url(service.open('https://t4.invalid/root.m3u8', {'Authorization':'demo'}, lambda _:None))
+        url = local_media_url(service.open('https://t4.invalid/root.m3u8', {'Authorization':'demo'}, lambda _:None, request_id='a'*32))
         with read(url) as f:
             body = f.read()
             assert b'variant-0/video.m3u8' in body and b'variant-1/video.m3u8' in body
@@ -113,6 +113,9 @@ def test_adaptive_vod_keeps_key_and_segment_credentials_private():
             assert f.read() == b'part'
         assert calls[2][0] == 'http://cdn.invalid/key?a=1,b=2'
         assert all('Authorization' not in h for _,h in calls[1:])
+        assert service.revoke('a'*32)
+        with pytest.raises(HTTPError):
+            read(urljoin(small,'part-0.key'))
     finally:
         service.close()
 

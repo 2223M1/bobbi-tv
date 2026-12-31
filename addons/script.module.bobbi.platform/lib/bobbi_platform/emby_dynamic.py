@@ -588,8 +588,6 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     from .emby_session import checked_episode_version
                     detail = checked_episode_version(client, detail, versions[index], origin)
                     entry = origin['item_id'] = detail['Id']
-                    current()
-                    reservation.require_current()
 
                 current()
                 reservation.require_current()

@@ -168,7 +168,7 @@ def resume_seconds(detail, media, meta):
             or user.get('ItemId', meta['item_id']) != meta['item_id']):
         return 0.0
     ticks = user.get('PlaybackPositionTicks')
-    if media.get('PartCount', 1) > 1:
+    if media.get('PartCount', 1) != 1:
         offset = media.get('PartOffsetTicks')
         if type(offset) is not int or type(ticks) is not int:
             return 0.0

@@ -40,7 +40,7 @@ def local_media_url(result):
         url = check_stream_url(result['url'])
         if (not url.endswith('/video.m3u8') or 'play_session_id' in result and
                 (result['mime'] != 'application/vnd.apple.mpegurl' or type(result['play_session_id']) is not str
-                 or not re.fullmatch('[ -~]{1,128}', result['play_session_id']))):
+                 or not re.fullmatch('[ -~]{0,128}', result['play_session_id']))):
             raise LibraryError('SOURCE_STREAM_INVALID')
         return url
     if (
@@ -79,13 +79,13 @@ class SourceStreams:
         self.transport, self.vod, self.closed = None, None, False
         self.linear = {}
 
-    def _dispatch_origin_policy(self, target_url: str) -> None:
+    def _dispatch_origin_policy(self, target_url: str):
         policy = getattr(self._active_policy, 'fn', None)
         if policy is None:
             if self.closed or not self.current():
                 raise LibraryError('SOURCE_STREAM_CHANGED')
             return
-        policy(target_url)
+        return policy(target_url)
 
     def _transport_sessions(self):
         if self.sessions is Session:
@@ -322,9 +322,9 @@ class SourceStreams:
                 if request['selection']['kind'] == 'strm':
                     self.resolve(request)
                 return origin_policy(target)
-            result = vod.open(url, {'User-Agent': 'BobbiTV', **headers}, bound)
-            if play_session_id:
-                result.update(play_session_id=play_session_id, mime='application/vnd.apple.mpegurl')
+            result = vod.open(url, {'User-Agent': 'BobbiTV', **headers}, bound, request_id=request['request_id'])
+            if request['selection']['kind'] in ('emby_file', 'emby_http'):
+                result.update(play_session_id=play_session_id or '', mime='application/vnd.apple.mpegurl')
             return result
 
         size = probed['size']
@@ -474,7 +474,9 @@ class SourceStreams:
                     self.linear.pop(token)
                     self.linear_server.publish(self, self.linear)
                     return True
-            transport = self.transport
+            transport, vod = self.transport, self.vod
+        if vod and vod.revoke(request_id):
+            return True
         if transport is None:
             return False
         with transport.lock:

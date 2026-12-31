@@ -169,7 +169,7 @@ class VodHls:
         index, objects = media_index(raw, base, policy, allow_master=allow_master)
         return index, objects, base, headers
 
-    def open(self, url, headers, policy):
+    def open(self, url, headers, policy, *, request_id=None):
         def checked(target):
             return policy(target) is True or _origin_key(url) != _origin_key(target)
         root = self._read(url, headers, checked, allow_master=True)
@@ -181,10 +181,19 @@ class VodHls:
             # The current episode and a Kodi-prefetched successor may overlap.
             if len(self.active) >= 3:
                 self.active.pop(next(iter(self.active)))
-            self.active[token] = root, checked, {}
+            self.active[token] = root, checked, {}, request_id
             self.server.publish(self, self.active)
         return {'url': f'http://127.0.0.1:{self.server.server_port}/stream/{token}/video.m3u8',
                 'identity_mode': 'vod_playlist'}
+
+    def revoke(self, request_id):
+        with self.lock:
+            token = next((key for key, entry in self.active.items() if entry[-1] == request_id), None)
+            if not token:
+                return False
+            del self.active[token]
+            self.server.publish(self, self.active)
+            return True
 
     def close(self):
         with self.lock:
@@ -199,7 +208,13 @@ class VodHls:
         if entry is None:
             handler.send_error(404)
             return
-        root, policy, variants = entry
+        root, bound, variants, _ = entry
+
+        def policy(target):
+            if token not in self.active:
+                raise LibraryError('SOURCE_STREAM_CHANGED')
+            return bound(target)
+
         index, objects, base, headers = root
         sent = False
         try:
@@ -245,7 +260,7 @@ class VodHls:
                     return
                 req['Range'] = rng
             with self.sessions() as session, session.get(u, headers=req, stream=True, allow_redirects=False,
-                    timeout=(5, 8), max_redirects=3, origin_policy=policy, cancelled=lambda: self.closed) as res:
+                    timeout=(5, 8), max_redirects=3, origin_policy=policy, cancelled=lambda: self.closed or token not in self.active) as res:
                 if res.status_code not in (200, 206) or res.headers.get('Content-Encoding', 'identity') != 'identity':
                     handler.send_error(502)
                     return
@@ -288,7 +303,7 @@ class VodHls:
                     count, then = 0, time.monotonic()
                     for block in res.iter_content(64 * 1024):
                         count += len(block)
-                        if count > MAX_SEGMENT or self.closed:
+                        if count > MAX_SEGMENT or self.closed or token not in self.active:
                             break
                         if time.monotonic() - then >= 1:
                             policy(u)

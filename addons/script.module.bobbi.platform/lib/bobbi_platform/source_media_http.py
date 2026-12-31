@@ -284,13 +284,15 @@ class Session:
                         next_url = urljoin(cur_url, loc.strip())
                         if next_url in visited:
                             raise LibraryError('MEDIA_REDIRECT')
-                        media_endpoint(next_url, public_only=_origin_key(next_url) != _origin_key(cur_url))
+                        next_url = media_endpoint(next_url)
+                        if _origin_key(next_url) != _origin_key(cur_url):
+                            media_endpoint(next_url, public_only=True)
                         cur_headers = _strip_redirect_headers(cur_headers, cur_url, next_url)
                         cur_url = next_url
                         visited.add(cur_url)
                         continue
                     with reply:
-                        if sequential and reply.status == 200:
+                        if sequential and deadline is None and reply.status in (200, 206):
                             # Bounded headers and connect, then the ordinary per-read idle timeout.
                             attempt.deadline = time.monotonic() + 86400
                         resp = Response(reply)

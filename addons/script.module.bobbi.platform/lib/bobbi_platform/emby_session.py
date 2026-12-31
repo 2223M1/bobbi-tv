@@ -287,7 +287,7 @@ class _EpisodeOrder:
         return self._unique(self.season, target, before, after)
 
 
-def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, server_base: str, media: dict, token: str) -> str | None:
+def _check_http_media(server_base: str, media: dict, token: str) -> str | None:
     """Read-only check for Http auto-next prefetch: never probes network or pops hidden auth dialogs."""
     from urllib.parse import unquote
     from bobbi_core.library_contract import LibraryError
@@ -546,8 +546,7 @@ def resolve_next_episode_result(
                                open_session=True)), timeout=24)
             local_media_url(opened)
         elif http:
-            reject = _check_http_origin_preapproved(root_path, source_id, generation, saved['location'],
-                                                     media, saved.get('token', ''))
+            reject = _check_http_media(saved['location'], media, saved.get('token', ''))
             if reject:
                 return NextResolution('needs_selection', selection=selection, detail=reject)
     except _PageLimit:

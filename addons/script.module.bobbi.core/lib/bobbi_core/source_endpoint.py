@@ -42,6 +42,4 @@ def endpoint(url, code='SOURCE_HTTP_URL', *, public_http=False, public_only=Fals
 
 def media_endpoint(url, code='SOURCE_HTTP_URL', *, public_only=False):
     # Playback accepts cleartext media, never userinfo or local services.
-    if not public_only and isinstance(url, str) and url.lower().startswith('https:'):
-        return endpoint(url, code)
     return endpoint(url, code, public_http=True, public_only=public_only)

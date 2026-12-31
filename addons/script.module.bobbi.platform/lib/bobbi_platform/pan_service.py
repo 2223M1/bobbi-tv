@@ -910,10 +910,16 @@ class PanService:
         with self.lock:
             if self.closed or entry.cancelled() or request in self.cancelled_streams:
                 raise PanError('PAN_SELECTION_CANCELLED')
-            if stream_scope.get('kind') == 'emby_source' and entry.pinned_original:
-                from .source_media_http import content_fingerprint
-                url, tag = entry.pinned_original
-                fingerprint = content_fingerprint(url, body['size'], tag)
+            if stream_scope.get('kind') == 'emby_source':
+                if entry.pinned_original:
+                    from .source_media_http import content_fingerprint
+                    url, tag = entry.pinned_original
+                    fingerprint = content_fingerprint(url, body['size'], tag)
+                else:
+                    # A freshly resolved item/version/part, name and size can
+                    # authorize its own history in this credential epoch, never
+                    # a different edition or an old, unstamped reservation.
+                    fingerprint = body['guid'].removeprefix('pan:')
                 # Browse revisions change on A->B->A. Bind the file to the
                 # credential epoch instead; edits/removal rotate its local key.
                 stamp = self.servers.run_in_registry(expected, lambda db:
