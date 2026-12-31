@@ -49,6 +49,12 @@ def test_real_gitcode_redirect_stays_bound_to_origin_and_exact_asset():
     url = CDN + NAME + '?auth_key=1700000000-0-0-deadbeef'
     req = Request(mirror_offer(b'x')['url'])
     assert online._Redirects().redirect_request(req, None, 302, '', {}, url).full_url == url
+    installer_name = 'BobbiTV-CE2054-Kodi-Installer.zip'
+    installer_url = CDN + installer_name + '?auth_key=1700000000-0-0-deadbeef'
+    installer_req = Request(MIRROR + '/releases/download/ce2054/' + installer_name)
+    assert online._Redirects().redirect_request(installer_req, None, 302, '', {}, installer_url).full_url == installer_url
+    with pytest.raises(UpdateError, match='ONLINE_REDIRECT_REJECTED'):
+        online._Redirects().redirect_request(req, None, 302, '', {}, installer_url)
     for bad in (url.replace('11470074','99'), url.replace('2054','2055'),
                 url.replace('file-cdn.gitcode.com','file-cdn.gitcode.com.other.invalid'),
                 url.replace('https:','http:'), url.replace('untagger_', 'private_'),

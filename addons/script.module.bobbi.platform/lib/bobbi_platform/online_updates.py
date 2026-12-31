@@ -91,7 +91,7 @@ def _allowed_redirect(value):
             return False
         # GitCode release redirects are transient: only this project's CDN
         # namespace and published artifact names, never a persistent auth URL.
-        filename = (r'(?:BobbiTV-CE[1-9][0-9]{3,7}\.(?:bobbi-update|components-v1)|'
+        filename = (r'(?:BobbiTV-CE[1-9][0-9]{3,7}(?:\.(?:bobbi-update|components-v1)|-Kodi-Installer)|'
                     r'bobbi-component-[a-f0-9]{64}|script\.bobbi\.start-[0-9.]+-CE[1-9][0-9]{3,7})\.zip')
         return (url.netloc == 'file-cdn.gitcode.com'
                 and re.fullmatch(r'/11470074/releases/untagger_[a-f0-9]{32}/' + filename, url.path) is not None

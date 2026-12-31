@@ -768,7 +768,7 @@
       "lib/bobbi_platform/online_partial.py": "dec4396c13ccf108f614f16baeed198fcb3b2431748dbf1e00bbd2babafbdea1",
       "lib/bobbi_platform/online_subtitles.py": "a9ba430b82992f187933765c1231f12a4d26e90f6a0a30767a71f2d086622c66",
       "lib/bobbi_platform/online_transport.py": "2a0a714c8ed4afb946a5dece51634c7f5def932e2cd54dd65d98d8f18421f244",
-      "lib/bobbi_platform/online_updates.py": "73b8c2975c716519e17847a5f9714460212134487f730673768b459352ac48fc",
+      "lib/bobbi_platform/online_updates.py": "b2d889c9b03d83cc4c329da810c140c10343b392f6396b4760b63b882b6d711e",
       "lib/bobbi_platform/optimization.py": "84f0480cb3df61f9e8c92e46865965ad0bde7703a2ac5fc82a00fa5e32185f81",
       "lib/bobbi_platform/osd_media.py": "27a4e72aeb4f3a29b28aac7d8dc29de60ac7c558804972048c6994ea4c943354",
       "lib/bobbi_platform/osd_versions.py": "e3d8101f6a9ae54a98408a787d8dbd761291fb52b9301ff1caf61a13b8ccca6a",
