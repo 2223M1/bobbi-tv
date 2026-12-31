@@ -965,3 +965,27 @@ def test_simplified_bilingual_beats_lower_ranked_chinese_default(tracks, name):
     p.sub_rows[0].update(language='chi', name=name)
     p.start()
     assert p.changes() == [AUDIO, SUBTITLE]
+
+
+@pytest.mark.parametrize('elapsed', [3.2, 11])
+@pytest.mark.parametrize('manual', [True, False])
+def test_failed_chinese_search_falls_back_after_the_worker_even_if_slow(tracks, product, elapsed, manual):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub_rows = [dict(index=0, language='eng', isdefault=True, name='Forced'),
+                  dict(index=1, language='eng', isforced=True),
+                  dict(index=2, language='eng', name='Commentary'),
+                  dict(index=3, language='eng', name='Dialogue')]
+    p.sub, p.visible = 0, True
+    starts = []
+    p.actor.start_discovery = lambda row, stop: starts.append(stop) or True
+    p.start()
+    product.clock[0] += 1.6
+    p.start()
+    assert len(starts) == 1 and not p.changes()
+    if manual:
+        p.visible = False
+    product.clock[0] += elapsed - 1.6
+    p.start()
+    assert p.changes() == ([] if manual else [('Player.SetSubtitle', dict(playerid=1, subtitle=3, enable=True))])
+    assert starts[0].is_set()

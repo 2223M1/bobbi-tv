@@ -6,7 +6,7 @@ from lib.services.native_streams import (
     TRACK_FIELDS, LocalProjection, ass_script_hint, external_marker, mounted_ass_scripts, selected_stream,
     snapshot, startup_default, track_command,
 )
-from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track
+from bobbi_core.subtitle_language import CHINESE_CODES, chinese_track, dialogue_track
 
 
 _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError)
@@ -35,7 +35,7 @@ def _choice(kind, rows, language):
     if language != 'original':
         options = [row for row in options if subtitle_language_matches(row.get('language'), language)]
     if kind == 'subtitle':
-        return next(iter(options), None)
+        return next((row for row in options if dialogue_track(row)), None)
 
     def priority(row):
         codec = re.sub('[^a-z0-9]', '', str(row.get('codec') or '').casefold())
@@ -183,8 +183,9 @@ class PlaybackSubtitleController:
             self.restoring.pop('audio', None)
         # Continue watching an outstanding candidate, but stop polling once
         # discovery has completed and the startup track window has closed.
-        pending = self.waiting_for_worker or (self.searched and (
-            owner.subtitle_worker is not None or row.tracks.candidate))
+        # A slow worker can finish after the short startup window with no match.
+        # Let its owner make the final embedded fallback decision once.
+        pending = self.waiting_for_worker or (self.searched and not self.stop.is_set())
         if age > (32 if pending else 8):
             self.finish()
             return
@@ -368,10 +369,13 @@ class PlaybackSubtitleController:
             tagged = _mounted_attachment(row, before, supplied, scripts)
             choice = tagged if normalize else tagged or choice
         candidate = row.tracks.candidate
-        if (not choice and not candidate and not self.resuming and not normalize
-                and (not chinese or (self.searched and owner.subtitle_worker is None and age >= _DEFAULT_VISIBILITY_WINDOW))):
-            choice = next((r for r in rows if r.get('isforced') is not True
-                           and not _COMMENTARY.search(str(r.get('name') or ''))), None)
+        discovery_done = self.searched and owner.subtitle_worker is None and age >= _DEFAULT_VISIBILITY_WINDOW
+        if not choice and not candidate and (not chinese or discovery_done):
+            if not self.resuming and not normalize:
+                choice = next((r for r in rows if dialogue_track(r)), None)
+            if not choice and discovery_done:
+                self.finish()
+                return
         if choice:
             # An unverified pair cannot justify switching in either direction.
             if current_index == choice['index'] or (

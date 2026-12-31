@@ -13,6 +13,11 @@ _SCRIPT_SUFFIX = re.compile(r'(?i)\.(sc|tc|gb|big5|chs|cht|jpsc|jptc)\.(?:ass|ss
 _PARTIAL = re.compile(r'(?i)\b(?:forced|commentary|signs|songs)\b|仅标识|僅標識|评论|評論|强制|強制')
 
 
+def dialogue_track(stream):
+    """Some containers label forced or commentary tracks only in their title."""
+    return stream.get('isforced') is not True and not _PARTIAL.search(str(stream.get('name') or ''))
+
+
 def chinese_track(streams, *, current=None, upgrade_traditional=True):
     """Rank full dialogue by script and bilingual labels, keeping a tie on the active stream."""
     candidates = []
@@ -27,7 +32,7 @@ def chinese_track(streams, *, current=None, upgrade_traditional=True):
         known_chinese = language in CHINESE_CODES
         if not known_chinese and not (language in ('', 'und', 'unknown') and _CHINESE_NAME.search(name)):
             continue
-        if stream.get('isforced') is True or _PARTIAL.search(name):
+        if not dialogue_track(stream):
             continue
         # A shared release title may advertise both scripts in every filename.
         suffix = _SCRIPT_SUFFIX.search(name)
@@ -40,5 +45,5 @@ def chinese_track(streams, *, current=None, upgrade_traditional=True):
         bilingual = bool(re.search(r'(?i)双语|雙語|中英|bilingual|chs[&+ /]+eng|eng[&+ /]+chs', name))
         # Prefer simplified and bilingual over a traditional-only track.
         candidates.append(((not (simplified or bilingual), not simplified, not bilingual,
-                            not active, not traditional, stream['index']), stream))
+                            not traditional, not active, stream['index']), stream))
     return min(candidates, key=lambda item: item[0])[1] if candidates else None
