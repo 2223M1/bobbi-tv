@@ -1510,16 +1510,14 @@ def test_u09_src08_per_hop_origin_policy_probe_and_seek_and_tv_chain_approval(pl
     with patch.object(t4_http, 'read', fake_fetch), \
          patch.object(source_media_http, 'connection', lambda u, _rem: (Conn(u), urlsplit(u).path + ('?' + urlsplit(u).query if urlsplit(u).query else ''))), \
          patch.object(source_streams, 'ShareStream', DummyTransport):
-        with pytest.raises(LibraryError, match='T4_MEDIA_ORIGIN') as exc_info:
-            owner.open(dict(request_id='a' * 32, source_id=src.id, generation=gen, selection=choice))
-        assert getattr(exc_info.value, 'blocked_origin', None) == 'https://unapproved.example.invalid'
-        # CRITICAL: Unapproved hop was NEVER contacted!
-        assert len(visited) == 1 and visited[0]['url'] == initial
-        assert len(registered) == 0
-
-        # Approve target origin -> now A -> B succeeds with cross-origin Referer stripped and signed query intact!
-        with T4TokenStore(w_root / 't4-tokens.sqlite3') as tstore:
-            tstore.approve_origin(src.id, gen, 'https://unapproved.example.invalid')
+        saved = final
+        for final in ('http://127.0.0.1/control', 'https://169.254.169.254/', 'http://192.168.1.9/'):
+            visited.clear()
+            with pytest.raises(LibraryError, match='SOURCE_HTTP_URL'):
+                owner.open(dict(request_id='a' * 32, source_id=src.id, generation=gen, selection=choice))
+            assert len(visited) == 1 and visited[0]['url'] == initial
+            assert not registered
+        final = saved
         visited.clear()
         res = owner.open(dict(request_id='b' * 32, source_id=src.id, generation=gen, selection=choice))
         assert res['size'] == 100 and res['identity_mode'] == 'strong_etag'
@@ -1635,34 +1633,10 @@ def test_u09_src08_per_hop_origin_policy_probe_and_seek_and_tv_chain_approval(pl
         play_url = plugin.rows[0][0]
         play_params = dict(parse_qsl(urlsplit(play_url).query))
 
-        # Decline B on first attempt -> neither B nor C is ever contacted!
         state.seen.clear()
-        state.prompts.clear()
-        state.approve_decisions = [False]
         plugin.module.execute(19, dict(play_params))
-        assert [h for h, *_ in state.seen] == ['t4-a.example.invalid']
-        assert len(state.prompts) == 1 and 'https://cdn-b.example.invalid' in state.prompts[0]
-        assert 'cdn-c.example.invalid' not in state.prompts[0]
-
-        # Approve B then decline C -> B contacted, C NEVER contacted, only B stored in approvals!
-        state.seen.clear()
-        state.prompts.clear()
-        state.approve_decisions = [True, False]
-        plugin.module.execute(19, dict(play_params))
-        assert [h for h, *_ in state.seen] == ['t4-a.example.invalid', 't4-a.example.invalid', 'cdn-b.example.invalid']
-        assert len(state.prompts) == 2
-        assert 'https://cdn-b.example.invalid' in state.prompts[0]
-        assert 'https://cdn-c.example.invalid' in state.prompts[1]
-        with T4TokenStore(plugin.path.parent / 't4-tokens.sqlite3', read_only=True) as ro:
-            assert ro.approved_origins(live_src.id, live_gen) == {'https://cdn-b.example.invalid'}
-
-        # Now approve C -> since B is already approved, prompts ONLY for C and plays!
-        state.seen.clear()
-        state.prompts.clear()
-        state.approve_decisions = [True]
-        plugin.resolved.clear()
-        plugin.module.execute(19, dict(play_params))
-        assert len(state.prompts) == 1 and 'https://cdn-c.example.invalid' in state.prompts[0]
+        assert [h for h, *_ in state.seen] == ['t4-a.example.invalid', 'cdn-b.example.invalid', 'cdn-c.example.invalid']
+        assert not state.prompts
         assert plugin.resolved[-1][:2] == (19, True)
         stream_url = plugin.resolved[-1][2].path
 
@@ -1675,21 +1649,18 @@ def test_u09_src08_per_hop_origin_policy_probe_and_seek_and_tv_chain_approval(pl
         assert state.seen[1][3] is None and state.seen[2][3] is None
         assert state.seen[2][1] == '/final.mkv?Policy=eyJ%2B2&Signature=Sig~C'
 
-        # Post-probe redirect target switches to unapproved rogue-d -> ShareStream rejects BEFORE contacting rogue-d!
+        # A rotating public edge need not be approved. A private endpoint cannot inherit this.
         state.seen.clear()
-        state.c_target = 'https://rogue-d.example.invalid/evil.mkv'
-        with pytest.raises((HTTPError, OSError)):
-            urlopen(Request(stream_url, headers={'Range': 'bytes=8-15'}), timeout=3).read()
-        assert 'rogue-d.example.invalid' not in [h for h, *_ in state.seen]
-
-        # Restore C, then revoke C's approval -> subsequent Range read is rejected before contacting C!
-        state.c_target = 'https://cdn-c.example.invalid/final.mkv?Policy=eyJ%2B2&Signature=Sig~C'
-        with T4TokenStore(plugin.path.parent / 't4-tokens.sqlite3') as tstore:
-            tstore.revoke_origin(live_src.id, live_gen, 'https://cdn-c.example.invalid')
-        state.seen.clear()
-        with pytest.raises((HTTPError, OSError)):
-            urlopen(Request(stream_url, headers={'Range': 'bytes=8-15'}), timeout=3).read()
-        assert 'cdn-c.example.invalid' not in [h for h, *_ in state.seen]
+        state.c_target = 'http://other-d.example.invalid/rotated.mkv'
+        with urlopen(Request(stream_url, headers={'Range': 'bytes=8-15'}), timeout=3) as resp:
+            assert resp.read() == b'89ABCDEF'
+        assert state.seen[-1][0] == 'other-d.example.invalid' and state.seen[-1][3:] == (None, None)
+        for host_name in ('127.0.0.1', '192.168.1.7', '169.254.169.254'):
+            state.c_target = 'https://' + host_name + '/private'
+            state.seen.clear()
+            with pytest.raises((HTTPError, OSError)):
+                urlopen(Request(stream_url, headers={'Range': 'bytes=8-15'}), timeout=3).read()
+            assert host_name not in [h for h, *_ in state.seen]
     finally:
         host.close()
         server.shutdown()
@@ -1877,7 +1848,7 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
                 open_session=True,
             )
             assert opened is not None
-            assert len(prompts) == 1 and 'https://emby-cdn.example.invalid' in prompts[0]
+            assert not prompts
             assert opened['play_session_id'] == 'ps-emby-http-01'
             assert opened['identity_mode'] == ('strong_etag' if etag else 'weak_session')
             assert opened['mime'] == 'video/x-matroska'
@@ -1900,7 +1871,7 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
 
         # Negative capability checks: HLS, DASH, infinite live, BluRay/BDMV, recursive .strm, untrusted headers
         for bad_patch, expected_code in [
-            ({'Path': 'https://emby-cdn.example.invalid/live/index.m3u8'}, 'MEDIA_NOT_FINITE'),
+            ({'Path': 'https://emby-cdn.example.invalid/live/index.m3u8'}, 'MEDIA_UNAVAILABLE'),
             ({'Path': 'https://emby-cdn.example.invalid/dash/manifest.mpd'}, 'MEDIA_NOT_FINITE'),
             ({'IsInfiniteStream': True}, 'MEDIA_NOT_FINITE'),
             ({'VideoType': 'BluRay'}, 'MEDIA_TYPE_UNSUPPORTED'),
@@ -1945,7 +1916,7 @@ def test_u09_emby_http_gateway_subset_and_strm_finite_boundaries(tmp_path, monke
         ('oversize.strm', b'https://cdn.example.invalid/' + b'a' * 16400, 'POINTER_INVALID'),
         ('multiline.strm', b'https://cdn.example.invalid/a.mkv\nhttps://cdn.example.invalid/b.mkv\n', 'INVALID_VALUE'),
         ('kodiprop.strm', b'#KODIPROP:inputstream=inputstream.adaptive\nhttps://cdn.example.invalid/a.mpd', 'POINTER_PROPERTY_UNSUPPORTED'),
-        ('hls.strm', b'https://cdn.example.invalid/live/stream.m3u8\n', 'MEDIA_NOT_FINITE'),
+        ('dash.strm', b'https://cdn.example.invalid/live/stream.mpd\n', 'MEDIA_NOT_FINITE'),
     ]:
         (strm_root / bad_name).write_bytes(bad_raw)
         with pytest.raises(LibraryError, match=exp_err):

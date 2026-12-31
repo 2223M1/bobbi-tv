@@ -91,7 +91,7 @@ def test_cancel_blank_password_never_submits(local,monkeypatch):
     assert not local.sources()
 
 
-def test_jellyfin_password_member_http_and_final_confirmation(tmp_path,monkeypatch):
+def test_jellyfin_password_member_http_opens_library_without_confirmation(tmp_path,monkeypatch):
     calls=[]
     class API(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -125,13 +125,13 @@ def test_jellyfin_password_member_http_and_final_confirmation(tmp_path,monkeypat
         thread.start()
         try:
             url='http://127.0.0.1:%d/prefix'%http.server_port
-            for accept in (False,True):
-                d=Dialog(choices=[0],inputs=['member'],answers=[accept])
-                d.input=lambda *a,**kw:next(d.inputs)
-                assert server_ui.add(d,store,selected='jellyfin',address=url,quick=True) is accept
-                if not accept:
-                    assert not calls and not store.sources()
-                assert 'demo-pass' not in str(d.messages)
+            d=Dialog(choices=[0],inputs=['member'])
+            d.input=lambda *a,**kw:next(d.inputs)
+            d.notification=lambda *args: d.messages.append(args)
+            visits=[]
+            monkeypatch.setattr(server_ui, 'browse', lambda _, source:visits.append(source.id))
+            assert server_ui.add(d,store,selected='jellyfin',address=url,quick=True)
+            assert visits == [store.sources()[0].id] and 'demo-pass' not in str(d.messages)
             assert calls==['/prefix/Users/AuthenticateByName','/prefix/System/Info',
                            '/prefix/System/Info/Public','/prefix/Users/Me']
             source,=store.sources()

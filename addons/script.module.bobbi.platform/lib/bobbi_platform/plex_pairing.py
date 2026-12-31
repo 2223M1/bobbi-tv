@@ -93,6 +93,11 @@ class Link:
         with closing(self.host.servers._registry(timeout=.1)) as store:
             self.binding = store.server_binding('plex')[1]
             self.previous = store.source_snapshot(source_id) if source_id else (None, None)
+            # Link an existing settings-based source in place only if the TV-code
+            # user and the actual server both match that source's prior identity.
+            self.legacy = [] if source_id else [
+                store.source_snapshot(src.id) for src in store.sources(kind='media_server')
+                if src.metadata.get('provider') == 'plex' and not src.password]
         old, rev = self.previous
         if (list(self.binding) != binding or rev != generation
                 or old and (old.kind != 'media_server' or old.metadata.get('provider') != 'plex')):
@@ -198,6 +203,13 @@ class Link:
     def probe(self, index, name):
         uri, _, title, sid, secret = _choice(self.servers, index)
         self.servers = []
+        same = [(src, revision) for src, revision in self.legacy
+                if src.metadata['server_id'] == sid and src.metadata['user_id'] == self.uid]
+        if len(same) == 1:
+            self.previous = same[0]
+            self.source_id = self.previous[0].id
+            name = self.previous[0].name
+            self._check()
         session = self._session(uri, secret)
         with session.budget(10):
             try:
@@ -223,7 +235,7 @@ class Link:
                 lambda: store.save(self.source, expected_snapshot=self.previous, activate_server=self.binding))
         self.phase = 'saved'
         accounts.snapshot('plex')
-        return dict(saved=True)
+        return dict(saved=True, source_id=self.source.id)
 
 
 def dispatch(host, attempt, body):

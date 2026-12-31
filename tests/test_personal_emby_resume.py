@@ -48,7 +48,10 @@ def test_pinned_range_checks_actual_response_and_will_not_renew_to_a_replacement
         new = pans.open_stream(a, row, 'b'*32)
         assert new['resume_stamp'] != first['resume_stamp']
         wire.tag = ''
-        assert 'resume_stamp' not in pans.open_stream(a, row, 'c'*32)
+        weak = pans.open_stream(a, row, 'c'*32)
+        assert re.fullmatch('[0-9a-f]{64}', weak['resume_stamp'])
+        assert weak['resume_stamp'] not in (first['resume_stamp'], new['resume_stamp'])
+        assert weak['resume_stamp'] == pans.open_stream(a, row, 'd'*32)['resume_stamp']
     finally:
         pans.close()
 

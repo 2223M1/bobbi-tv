@@ -118,7 +118,7 @@ def pms():
                                   dict(Directory=[dict(ratingKey='7', type='show', title='Series')])])
             elif path == '/library/metadata/42/similar':
                 value = dict(Metadata=[video('56')])
-            elif path == '/library/parts/84/735/file.mkv':
+            elif path in ('/library/parts/84/735/file.mkv','/library/parts/86/735/file.mkv'):
                 requested = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range'))
                 start, end = map(int, requested.groups())
                 raw, status = bytes(range(start, end + 1)), 206
@@ -179,9 +179,11 @@ def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registe
         result = gateway.open(body)
         assert [h.get('Range') for _, path, _, h in pms.calls if '/library/parts/' in path] == ['bytes=0-0']
         pms.size += 1
+        assert gateway.open(dict(body, request_id='d' * 32))['size'] == pms.size
+        pms.size += 65536
         with pytest.raises(LibraryError, match='SOURCE_STREAM_CHANGED'):
             gateway.open(dict(body, request_id='c' * 32))
-        pms.size -= 1
+        pms.size -= 65537
         url = local_media_url(result)
         assert 'fixture-secret' not in str(result) and pms.base not in str(result)
         assert result['identity_mode'] == 'strong_etag' and url.endswith('video.mkv')
@@ -194,7 +196,7 @@ def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registe
             urlopen(request, timeout=3)
 
 
-def test_previous_episode_uses_the_plex_part_and_never_auto_advances_a_split_file(tmp_path, registered):
+def test_previous_episode_opens_the_first_plex_part_and_rechecks_the_current_selection(tmp_path, registered):
     from bobbi_platform.owned_playback import emby_source_scope, resolve_owned_next_result
     pms = registered
     group = dict(parentIndex=1, parentRatingKey='3', grandparentRatingKey='2')
@@ -219,13 +221,18 @@ def test_previous_episode_uses_the_plex_part_and_never_auto_advances_a_split_fil
         assert result.candidate['_owned_source']['item_id'] == '42'
         assert 'fixture-secret' not in str(result) and not pms.writes
         pms.item['Media'][0]['Part'].append(split)
-        assert previous().detail == 'multi_part'
+        first = previous()
+        assert first.outcome == 'candidate' and first.candidate['_owned_next']['part_number'] == 1
+        assert first.candidate['_owned_source']['media_source_id'] == '84'
+        second_part = resolve_owned_next_result(first.candidate, first.candidate['_owned_next'], lambda:False,
+                host_call=lambda _, body, timeout: gateway.open(body))
+        assert second_part.candidate['_owned_source']['media_source_id'] == '86'
         pms.item['Media'][0]['Part'].pop()
         second['Media'][0]['Part'].append(split)
         assert previous().detail == 'multi_part'
         pms.expired = True
         assert previous().outcome == 'auth'
-        assert len([path for _, path, *_ in pms.calls if '/library/parts/' in path]) == 1
+        assert len([path for _, path, *_ in pms.calls if '/library/parts/' in path]) == 3
 
 
 @pytest.mark.parametrize('change', ['none', 'away', 'revoked', 'missing', 'multi'])
@@ -552,3 +559,34 @@ def test_plex_scrobbles_natural_completion_once_only_after_stop_readback(tmp_pat
     assert [record[1]['state'] for record in pms.writes[:2]] == [['playing'], ['stopped']]
     assert pms.writes[2:] == ([('PUT', dict(identifier=['com.plexapp.plugins.library'], key=['42']))]
                               if case == 'finish' else [])
+
+
+def test_plex_split_timeline_offsets_and_only_last_part_can_finish(tmp_path, registered):
+    from bobbi_platform.owned_playback import first_parts, resume_part
+    from bobbi_platform.server_progress import resume_seconds
+    pms=registered
+    pms.item['viewOffset']=42000
+    parts=pms.item['Media'][0]['Part']
+    parts[0]['duration']=40000
+    parts.append(dict(id=86,duration=60000,size=100,key='/library/parts/86/735/file.mkv'))
+    detail=pms.client._item('42')
+    [first]=first_parts(detail)
+    selected=resume_part(detail,first)
+    assert selected['Id']=='86'
+    meta=dict(provider='plex',server_id='pms1',user_id='1',source_id=pms.source.id,
+              source_generation=pms.generation,item_id='42',initial_ticks='420000000',initial_played='0')
+    assert resume_seconds(detail,selected,meta)==2
+    with closing(EmbyInvalidationHub(tmp_path)) as hub, closing(EmbySessionReporter(tmp_path,hub,start_worker=False)) as reporter:
+        for i,(pid,duration) in enumerate([('84',40),('86',60)]):
+            grant=pms.client.prepare_playback('42',pid)
+            owned=dict(meta,media_source_id=pid,play_session_id=grant['play_session_id'])
+            owned['initial_ticks']=str(pms.item['viewOffset'] * 10000)
+            for event,position in [('AV_START',1),('TERMINAL',duration)]:
+                assert reporter.on_playback_event(dict(request_id=str(i)*32,event=event,data={'_owned_source':owned},
+                    duration=duration,position=position,observed_clock=True,paused=False,reason='NATURAL_EOF'))
+                reporter.drain_once()
+            assert pms.writes[2*i][1]['time']==[str(1000+40000*i)]
+            assert pms.writes[2*i][1]['duration']==['100000']
+            if not i:
+                assert len(pms.writes)==2 and pms.writes[1][1]['time']==['40000']
+    assert pms.writes[-1][0]=='PUT' and len(pms.writes)==5

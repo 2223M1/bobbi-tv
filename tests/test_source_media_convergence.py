@@ -76,7 +76,7 @@ def test_probe_rejects_unsupported_finite_media(upstream, mode, code):
 
 
 @pytest.mark.parametrize('doc', [b'#KODIPROP:foo=bar\nhttps://a/a.mp4', b'http://a/a.mp4\nhttp://a/b.mp4',
-    b'plugin://a', b'http://a/a.strm', b'http://a/a.m3u8', b'a'*16385, b'\xff', b'http://a/a|x=y'])
+    b'plugin://a', b'http://a/a.strm', b'http://a/a.mpd', b'a'*16385, b'\xff', b'http://a/a|x=y'])
 def test_pointer_not_interpreted_as_kodi_input(doc):
     with pytest.raises(LibraryError):
         media_pointer.parse(doc)
@@ -124,3 +124,132 @@ def test_plugin_to_host_to_actual_range_then_revoke(plugin, tmp_path, monkeypatc
         assert len(upstream.calls) == (3 if change == 'etag' else 2)
     finally:
         host.close()
+
+
+@pytest.mark.parametrize('unknown', [True, False])
+def test_no_range_origin_streams_without_exposing_source_url(tmp_path, monkeypatch, unknown):
+    from bobbi_platform import source_streams
+    calls = []
+    class Session:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        @contextmanager
+        def get(self, url, **kwargs):
+            calls.append(kwargs['headers'])
+            headers = {'Content-Type':'video/mp4'}
+            if not unknown:
+                headers['Content-Length'] = '10'
+            yield SimpleNamespace(headers=headers,status_code=200,
+                                  iter_content=lambda n:iter([b'0123',b'456',b'789']))
+    owner = source_streams.SourceStreams(tmp_path, lambda: True, session_factory=Session)
+    request = dict(request_id='a'*32, source_id='b'*32, generation='c'*64,selection={'kind':'strm'})
+    monkeypatch.setattr(owner, 'resolve', lambda _: ('http://cdn.invalid/test.mp4?sig=secret', {}, '', None, ''))
+    monkeypatch.setattr(owner, 'source', lambda _:None)
+    try:
+        result = owner.open(request)
+        url = source_streams.local_media_url(result)
+        assert url.startswith('http://127.0.0.1:') and 'secret' not in url
+        with urlopen(Request(url, headers={'Range':'bytes=3-7'}),timeout=3) as reply:
+            assert reply.status == (200 if unknown else 206)
+            assert reply.read() == (b'0123456789' if unknown else b'34567')
+        assert len(calls)==2 and calls[0]['Range']=='bytes=0-0' and 'Range' not in calls[1]
+        assert owner.revoke('a'*32)
+        with pytest.raises(HTTPError):
+            urlopen(url,timeout=3)
+    finally:
+        owner.close()
+
+
+def test_redirect_uses_allowlist_and_validates_dns_resolution(monkeypatch):
+    headers = {h:'fixture' for h in ('Authorization','Cookie','Referer','X-Emby-Token','X-Plex-Token',
+                                     'X-Plex-Client-Identifier','X-Private','User-Agent','Range')}
+    clean = source_media_http._strip_redirect_headers(headers,'https://home.lan/a','http://cdn.invalid/file')
+    assert clean == {'Range':'fixture','User-Agent':'fixture'}
+    def fake_connect(url, attempt, *, validate_address, **kwargs):
+        validate_address('192.168.1.7')
+        pytest.fail('private address should have been rejected')
+    monkeypatch.setattr(source_media_http,'open_connection', fake_connect)
+    with pytest.raises(LibraryError, match='SOURCE_HTTP_URL'):
+        source_media_http.connection('http://cdn.invalid/file',lambda:1,media=True,public_only=True)
+
+
+def test_no_validator_download_compares_prefix_before_appending():
+    import hashlib
+    import io
+    from pathlib import Path
+    import runpy
+    verify = runpy.run_path(str(Path(__file__).parents[1] / 'addons/plugin.video.bobbi/lib/download_file_io.py'))[
+        'verify_download_prefix']
+    stream = io.BytesIO(b'abcdef')
+    expected = hashlib.sha256(b'abc').hexdigest()
+    assert not verify(stream,3,expected,lambda:None)
+    assert stream.read()==b'def'
+    for changed in (b'ab', b'xyzdef'):
+        with pytest.raises(ValueError):
+            verify(io.BytesIO(changed),3,expected,lambda:None)
+    assert verify(io.BytesIO(b'abc'),3,expected,lambda:'cancelled') == 'cancelled'
+
+
+def test_canonical_emby_file_redirect_to_rotating_cdn_strips_credentials(tmp_path, monkeypatch):
+    from bobbi_platform import source_streams, server_emby
+    from urllib.parse import urlsplit
+    data = b'abcdefghij'
+    seen = []
+    target = ['http://edge.invalid/m.mp4?signed=A%2BB']
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get('X-Emby-Token'), self.headers.get('Range')))
+            if self.path.startswith('/Videos/'):
+                self.send_response(302)
+                self.send_header('Location', target[0])
+                self.end_headers()
+                return
+            start, end = map(int, re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers['Range']).groups())
+            self.send_response(206)
+            self.send_header('Content-Type','video/mp4')
+            self.send_header('Content-Length',str(end-start+1))
+            self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
+            self.end_headers()
+            self.wfile.write(data[start:end+1])
+
+    server = ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    worker = Thread(target=server.serve_forever,kwargs={'poll_interval':.03},daemon=True)
+    worker.start()
+    source = SimpleNamespace(kind='media_server', location='https://my.emby.invalid',
+                            password='fixture-auth', metadata=dict(provider='emby', server_id='sid', user_id='uid'))
+    request = dict(request_id='c'*32, source_id='d'*32, generation='e'*64,
+                   selection=dict(kind='emby_file', item_id='movie', media_source_id='edition',
+                                  server_id='sid',user_id='uid',open_session=True))
+    owner = source_streams.SourceStreams(tmp_path,lambda:True)
+
+    def connection(url, remaining):
+        u = urlsplit(url)
+        assert u.hostname in ('my.emby.invalid','edge.invalid','rotated.invalid')
+        return HTTPConnection('127.0.0.1',server.server_port,timeout=remaining()), u.path+'?'+u.query
+
+    monkeypatch.setattr(source_media_http, 'connection',connection)
+    monkeypatch.setattr(owner,'source',lambda _:source)
+    original = server_emby.static_original_url(source.location,'movie','edition')
+    monkeypatch.setattr(owner,'resolve',lambda _: (original,{'X-Emby-Token':source.password},'',len(data),'ps'))
+    try:
+        result=owner.open(request)
+        url=source_streams.local_media_url(result)
+        assert 'signed=' not in str(result) and source.password not in str(result)
+        assert seen[0][1] == source.password and seen[1] == ('/m.mp4?signed=A%2BB',None,'bytes=0-0')
+        target[0]='https://rotated.invalid/next.mp4?sig=2'
+        with urlopen(Request(url,headers={'Range':'bytes=2-5'}),timeout=3) as reply:
+            assert reply.read() == data[2:6]
+        assert seen[-2][1] == source.password and seen[-1] == ('/next.mp4?sig=2',None,'bytes=2-5')
+        target[0]='https://edge.invalid/new.mp4?api_key=fixture-auth'
+        with pytest.raises(HTTPError):
+            urlopen(Request(url,headers={'Range':'bytes=3-6'}),timeout=3)
+        assert all('fixture-auth' not in path for path,_,_ in seen)
+    finally:
+        owner.close()
+        server.shutdown()
+        worker.join(1)
+        server.server_close()

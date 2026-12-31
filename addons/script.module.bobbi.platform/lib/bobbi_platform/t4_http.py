@@ -181,13 +181,6 @@ def selection_with_play_token(site, play_token: str):
     )
 
 
-def canonical_media_origin(url: str) -> str:
-    from bobbi_core.source_endpoint import endpoint as media_endpoint
-    checked = media_endpoint(url, 'SOURCE_HTTP_URL')
-    parts = urlsplit(checked)
-    return f'{parts.scheme.lower()}://{parts.netloc.lower()}'
-
-
 def site_for_choice(source, choice: dict) -> dict:
     if source.kind != 't4' or not isinstance(choice, dict) or choice.get('kind') != 't4':
         raise LibraryError('T4_CHANGED')
@@ -198,22 +191,6 @@ def site_for_choice(source, choice: dict) -> dict:
     if len(sites) != 1:
         raise LibraryError('T4_CHANGED')
     return sites[0]
-
-
-def _media_origin_allowed(url: str, site: dict, approved_origins: set[str]) -> bool:
-    u_orig = _origin(url)
-    api_orig = _origin(site['api'])
-    if u_orig == api_orig:
-        return True
-    u_parts = urlsplit(url)
-    api_parts = urlsplit(site['api'])
-    u_host = (u_parts.hostname or '').lower()
-    api_host = (api_parts.hostname or '').lower()
-    if (site.get('protocol') != 'localspider' and u_parts.scheme.lower() == 'https'
-            and api_host and u_host.endswith('.' + api_host)):
-        return True
-    canonical = f'{u_parts.scheme.lower()}://{u_parts.netloc.lower()}'
-    return canonical in approved_origins
 
 
 def resolve_selected(
@@ -278,19 +255,15 @@ def resolve_selected(
         return site_read(site, url, end, cancelled, payload, reader=read)
 
     client = t4.Client(site, fetch or default_fetch)
-    approved = token_store.approved_origins(source.id, generation) if (token_store and generation) else set()
     for name, episodes in client.detail(item_id):
         if _opaque(name) != target_line_hash:
             continue
         for title, episode in episodes:
             if _opaque(episode) == target_ep_hash:
                 url, play_headers = client.play(name, episode)
-                if not _media_origin_allowed(url, site, approved):
-                    err = LibraryError('T4_MEDIA_ORIGIN')
-                    err.blocked_origin = canonical_media_origin(url)
-                    raise err
                 if _origin(url) != _origin(site['api']):
-                    # Cross-origin approved CDN never receives Referer pointing at private T4 API
+                    from bobbi_core.source_endpoint import media_endpoint
+                    media_endpoint(url, public_only=True)
                     play_headers = {
                         k: v for k, v in play_headers.items() if k.lower() != 'referer'
                     }

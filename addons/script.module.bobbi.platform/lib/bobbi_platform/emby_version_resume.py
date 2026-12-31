@@ -83,14 +83,16 @@ def _apply(root, meta, operation, *, write=False):
         store.close()
 
 
-def load(root, meta, *, duration_ticks=0):
+def load(root, meta, *, duration_ticks=0, fallback=0.0):
     record_key = key(meta)
     if record_key is None:
-        return 0.0
+        return fallback
 
     def read(db):
         value = _record(db, record_key)
-        if value is None or value['fingerprint'] != meta['content_fingerprint']:
+        if value is None:
+            return fallback
+        if value['fingerprint'] != meta['content_fingerprint']:
             return 0.0
         ticks = value['ticks']
         durations = [n for n in (duration_ticks, value['duration']) if type(n) is int and n > 0]

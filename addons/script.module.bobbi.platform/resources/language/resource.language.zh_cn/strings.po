@@ -318,14 +318,6 @@ msgctxt "#32078"
 msgid "Media Server · Experimental"
 msgstr "媒体服务器 · 实验接入"
 
-msgctxt "#32079"
-msgid "Server Display Name"
-msgstr "服务器显示名称"
-
-msgctxt "#32080"
-msgid "Verify and Save Server?"
-msgstr "核验并保存服务器？"
-
 msgctxt "#32081"
 msgid "Library"
 msgstr "资料库"

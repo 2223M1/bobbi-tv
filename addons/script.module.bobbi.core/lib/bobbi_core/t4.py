@@ -8,7 +8,7 @@ import zlib
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
-from .source_endpoint import endpoint as source_endpoint
+from .source_endpoint import endpoint as source_endpoint, media_endpoint
 from . import tvbox_spider
 from .library_contract import LibraryError, MAX_CATALOG_BYTES, Source, _json, _text, direct_url
 
@@ -825,7 +825,7 @@ class Client:
         if (type(value.get('parse')) not in (int, str) or value.get('parse') not in (0, '0') or
                 value.get('jx', 0) not in (0, '0') or any(value.get(k) for k in ('audio', 'audioUrl', 'playUrl', 'proxy'))):
             raise LibraryError('T4_PLAY_UNSUPPORTED')
-        url = direct_url(endpoint(value.get('url')))
+        url = direct_url(media_endpoint(value.get('url'), 'T4_URL'))
         if urlsplit(url).path.lower().endswith(('.m3u', '.mpd')):
             raise LibraryError('T4_PLAY_UNSUPPORTED')
         cleaned = validate_headers(

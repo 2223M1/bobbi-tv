@@ -105,6 +105,9 @@ def test_do_not_hide_a_gap_or_trust_a_changed_item(series, issue):
     row = series.rows[2][2]
     if issue == 'gap':
         row['IndexNumber'] = 4
+        result = series.resolve(data)
+        assert result.candidate['tv_data']['episode'] == 4 and len(series.opened) == 1
+        return
     elif issue == 'different_current':
         series.rows[2][1]['Id'] = 'replacement'
     elif issue == 'same_id':
@@ -150,9 +153,11 @@ def test_manual_version_choice_is_target_bound_and_never_runs_in_preview_or_auto
 
     for direction, final in ((1, False), (None, False), (None, True)):
         result = series.resolve(data, direction, final=final, pick=pick)
-        assert result.outcome == 'needs_selection' and result.detail == 'multi_version'
-        assert result.selection['tv_data']['episode'] == 3
-    assert not labels and not series.opened
+        assert result.outcome == 'candidate'
+        assert result.candidate['tv_data']['episode'] == 3
+        assert result.candidate['_owned_source']['media_source_id'] == 'first'
+    assert not labels and len(series.opened) == 1
+    series.opened.clear()
     assert series.resolve(data, pick=lambda _: -1).outcome == 'cancelled'
     assert not series.opened
     result = series.resolve(data, pick=pick)
@@ -225,6 +230,8 @@ def test_no_cross_season_when_either_edge_is_uncertain(series, problem):
         series.rows[2] = []
     else:
         series.rows[2].pop(0)
+        assert series.resolve(series.current(1, 2)).candidate['tv_data'] == dict(season=2, episode=2)
+        return
     assert series.resolve(series.current(1, 2)).outcome in ('needs_selection', 'error')
     assert not series.opened
 
@@ -287,6 +294,9 @@ def test_forward_slice_and_paginated_directory_check_the_same_evidence(series, f
     if fast:
         series.client.season_episodes_from = lambda *args: (deepcopy(rows[1:]), len(rows) - 1)
     result = series.resolve(data)
+    if conflict == 'target_parts':
+        assert result.candidate['_owned_next']['part_number'] == 1 and len(series.opened) == 1
+        return
     assert result.outcome in ('error', 'needs_selection') and not series.opened
 
 
@@ -335,7 +345,7 @@ def test_a_selected_split_file_stays_split_when_a_light_listing_omits_the_flag(s
     'at_end', 'negative', 'no_duration', 'duration_changed', 'size_changed', 'other_item',
     'other_user', 'http', 'multiple', 'alternates',
 ])
-def test_weak_file_return_requires_a_single_verified_server_bookmark(series, direction, case):
+def test_server_bookmark_works_on_authenticated_edition_with_or_without_etag(series, direction, case):
     data = series.current()
     target = 3 if case == 'autoplay' else 2 + direction
     prior = series.current(2, target)
@@ -376,8 +386,9 @@ def test_weak_file_return_requires_a_single_verified_server_bookmark(series, dir
         row['AlternateMediaSources'] = [dict(media, Id='second')]
     result = series.resolve(data, None if case == 'autoplay' else direction, final=case != 'preview')
     assert result.outcome == 'candidate'
-    assert result.candidate['_resume_offset_seconds'] == (44.75 if case == 'known' else 0)
-    assert result.candidate['_bobbi_start_over'] == (case != 'known')
+    resume = case not in ('preview', 'played', 'negative', 'at_end', 'other_user', 'other_item')
+    assert result.candidate['_resume_offset_seconds'] == (44.75 if resume else 0)
+    assert result.candidate['_bobbi_start_over'] is not resume
 
 
 def emby_editions(series):
@@ -468,3 +479,45 @@ def test_osd_version_then_round_trip_returns_to_the_selected_emby_item(series, t
     assert restored.candidate['_owned_source']['item_id'] == expected['ItemId']
     assert restored.candidate['_owned_source']['media_source_id'] == expected['Id']
     assert len(series.opened) == 3
+
+
+def test_autoplay_matches_current_height_and_codec_before_server_order(series):
+    data = series.current()
+    data['_owned_next'].update(height=1080, codec='hevc')
+    row = series.rows[2][-1] = episode(2, 3, 'large', 'h264', 'match')
+    for media, height, codec in zip(row['MediaSources'], (2160, 1080, 1080), ('hevc','h264','hevc')):
+        media['MediaStreams'] = [dict(Type='Video', Height=height, Codec=codec)]
+    result = series.resolve(data, None)
+    assert result.candidate['_owned_source']['media_source_id'] == 'match'
+    assert result.candidate['_owned_next']['codec'] == 'hevc'
+
+
+@pytest.mark.parametrize('series', ['emby','jellyfin'],indirect=True)
+@pytest.mark.parametrize('movie',[True,False])
+def test_split_movies_and_episodes_use_authenticated_additional_items(series, movie):
+    from bobbi_core.next_episode_summary import checked, project, media, same_series
+    first = series.rows[2][1]
+    first.update(PartCount=2)
+    if movie:
+        first.update(Type='Movie')
+    data = series.current()
+    spec = owned_playback.episode_spec(data['_owned_next']['profile_root'], first, first['MediaSources'][0])
+    data.update(_owned_next=spec, _emby_season_ref=owned_playback.episode_group('a'*32,spec),
+                tv_data=dict(season=spec['season'],episode=spec['episode']))
+    second = dict(first, Id='part2', PartCount=1, MediaSources=[dict(Id='file2', Protocol='File')])
+    original = series.client._item
+    series.client._item = lambda item: second if item == 'part2' else original(item)
+    series.client.additional_parts = lambda item: [item['Id'],'part2']
+    pre = series.resolve(data, None, final=False)
+    assert not series.opened and pre.candidate['_owned_next']['part_number'] == 2
+    assert same_series(media(data), media(pre.candidate))
+    assert checked(project(data, pre.candidate))['next_media_ref'].endswith(':p2')
+    nxt = series.resolve(data, None)
+    assert nxt.candidate['_owned_source']['item_id'] == 'part2' and series.opened[0]['media_source_id'] == 'file2'
+    back = series.resolve(nxt.candidate, -1)
+    assert back.candidate['_owned_source']['item_id'] == first['Id']
+    final = series.resolve(nxt.candidate, None)
+    if movie:
+        assert final.outcome == 'confirmed_end'
+    else:
+        assert final.candidate['_owned_source']['item_id'] == 's2e3'

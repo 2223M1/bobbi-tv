@@ -112,8 +112,7 @@ def test_host_rechecks_cms_episode_and_origin_without_resolver_request():
     with pytest.raises(LibraryError, match='T4_CHANGED'):
         resolve_selected(source, choice, fetch=lambda u: JSON.replace(b'ep2.', b'ep3.'))
     cdn_choice = selection(SITE, '7', '备用', '//cdn.example.invalid/v.mkv')
-    with pytest.raises(LibraryError, match='T4_MEDIA_ORIGIN'):
-        resolve_selected(source, cdn_choice, fetch=lambda u: JSON)
+    assert resolve_selected(source, cdn_choice, fetch=lambda u: JSON)[0] == 'https://cdn.example.invalid/v.mkv'
 
 
 def test_bare_signed_media_keeps_dollars_and_invalid_art_is_optional():

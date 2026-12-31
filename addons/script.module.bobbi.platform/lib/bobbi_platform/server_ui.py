@@ -24,22 +24,9 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
     else:
         provider = previous.metadata['provider']
         label = dict(SERVER_PROVIDERS)[provider]
-    paired = protocol(provider).pairing
-    if paired:
-        legacy = next((s for s in store.sources(kind='media_server')
-                       if s.metadata['provider'] == provider and not s.password), None)
-        use_pin = bool(quick or address or previous and previous.password)
-        if not use_pin:
-            choices = [_t(None, '电视短码登录 · 选择用户和服务器', 'Link a TV code · choose a user and server'),
-                       _t(None, '核验旧版 Plex 设置', 'Verify legacy Plex settings')]
-            index = dialog.select('Plex', choices[::-1] if legacy else choices)
-            if index not in (0, 1):
-                return False
-            use_pin = index == (1 if legacy else 0)
-        if use_pin:
-            from .plex_link_ui import link
-            return link(dialog, store, previous, current, address, discovered, quick=quick)
-        previous = previous or legacy
+    if protocol(provider).pairing:
+        from .plex_link_ui import link
+        return link(dialog, store, previous, current, address, discovered, quick=quick)
     if reconnect:
         # Protect the interaction before Accounts.register takes its own
         # write snapshot. The short-code flow already pins both at start.
@@ -48,69 +35,47 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
         if original != previous:
             return False
     name = previous.name if previous else label
-    if not quick:
-        name = dialog.input(_t(32079, '服务器显示名称', 'Server Display Name'), defaultt=name)
-    if not name:
-        return False
     body = dict(provider=provider, name=name, expected_source=previous.id if previous else None)
     if discovered:
         body['discovered_id'] = discovered.identity
-    if paired:
-        if not dialog.yesno(_t(None, '使用已有 Plex 登录', 'Use Existing Plex Sign-In'),
-                _t(None, '通过 plex.tv 核验旧版设置中的登录和服务器。要浏览在线海报和同步进度，请改用电视短码登录。',
-                   'Verify the saved sign-in and server with plex.tv. Use a TV code for online posters and progress sync.'),
-                *action_labels('核验', 'Verify')):
+    location = address or dialog.input(label + _t(None, ' 服务器地址', ' server address'),
+                            defaultt=previous.location if previous else '' if quick else 'http://')
+    if not location:
+        return False
+    from bobbi_core.library_contract import server_location
+    from urllib.parse import urlsplit
+    if quick and not address:
+        from bobbi_core.source_intake import address as recognize
+        detected, location = recognize(location)
+        if detected in ('emby', 'jellyfin', 'plex') and detected != provider:
+            dialog.ok(label, _t(None, '地址与所选服务器类型不符，请核对。', 'Check the server type for this address.'))
             return False
+    location = server_location(location.strip())
+    origin = urlsplit(location)
+    heading = (label + ' · ' + origin.netloc) if discovered else label + _t(None, ' 登录', ' sign in')
+    mode = dialog.select(heading, [
+        _t(None, '用户名和密码', 'Username and password'),
+        _t(None, '使用已有登录令牌', 'Use an existing access token')])
+    if mode == 0:
+        username = dialog.input(label + _t(None, ' 用户名', ' username'))
+        if not username:
+            return False
+        prompt = label + _t(None, ' 密码（无密码可留空）', ' password (leave blank if none)')
+        from .library_ui import _credential_input
+        password = _credential_input(prompt, hidden=True)
+        if password is None:
+            return False
+        body.update(location=location, username=username, password=password)
+    elif mode == 1:
+        secret = dialog.input(_t(None, '用户访问令牌', 'User Access Token'), option=xbmcgui.ALPHANUM_HIDE_INPUT)
+        if not secret:
+            return False
+        body.update(location=location, secret=secret)
     else:
-        location = address or dialog.input(label + _t(None, ' 服务器地址', ' server address'),
-                                defaultt=previous.location if previous else '' if quick else 'http://')
-        if not location:
-            return False
-        from bobbi_core.library_contract import server_location
-        from urllib.parse import urlsplit
-        if quick and not address:
-            from bobbi_core.source_intake import address as recognize
-            detected, location = recognize(location)
-            if detected in ('emby', 'jellyfin', 'plex') and detected != provider:
-                dialog.ok(label, _t(None, '地址与所选服务器类型不符，请核对。', 'Check the server type for this address.'))
-                return False
-        location = server_location(location.strip())
-        origin = urlsplit(location)
-        heading = (label + ' · ' + origin.netloc) if discovered else label + _t(None, ' 登录', ' sign in')
-        mode = dialog.select(heading, [
-            _t(None, '用户名和密码', 'Username and password'),
-            _t(None, '使用已有登录令牌', 'Use an existing access token')])
-        if mode == 0:
-            username = dialog.input(label + _t(None, ' 用户名', ' username'))
-            if not username:
-                return False
-            prompt = label + _t(None, ' 密码（无密码可留空）', ' password (leave blank if none)')
-            if quick:
-                from .library_ui import _credential_input
-                password = _credential_input(prompt, hidden=True)
-            else:
-                password = dialog.input(prompt, option=xbmcgui.ALPHANUM_HIDE_INPUT)
-            if password is None:
-                return False
-            body.update(location=location, username=username, password=password)
-        elif mode == 1:
-            secret = dialog.input(_t(None, '当前用户访问令牌（不是管理员全局 API key）', 'User Access Token (not global admin API key)'), option=xbmcgui.ALPHANUM_HIDE_INPUT)
-            if not secret:
-                return False
-            body.update(location=location, secret=secret)
-        else:
-            return False
-        warn = _t(None, '\nHTTP 没有加密，请只在可信局域网使用。', '\nHTTP is unencrypted; use only on a trusted LAN.') if location.lower().startswith('http://') else ''
-        switch = _t(None, '\n保存后将使用此账号浏览片库，播放进度会同步到服务器。',
-                    '\nThis account becomes active. Playback progress syncs to the server.')
-        if quick and not previous:
-            title = discovered.name if discovered else label
-            body['name'] = (title + ' · ' + origin.netloc)[:80]
-        if not dialog.yesno(_t(32080, '核验并保存服务器？', 'Verify and Save Server?'),
-                            label + ' · ' + origin.scheme + '://' + origin.netloc + '\n' +
-                            _t(None, '只保存登录令牌，不保存密码。', 'Only the access token is saved.') + warn + switch,
-                            *action_labels('保存', 'Save')):
-            return False
+        return False
+    if not previous:
+        title = discovered.name if discovered else label
+        body['name'] = (title + ' · ' + origin.netloc)[:80]
     if reconnect and (store.server_binding(provider)[1] != original_binding
                       or store.source_snapshot(previous.id) != (previous, original_revision)):
         return False
@@ -126,20 +91,31 @@ def add(dialog, store, previous=None, *, address='', selected='', quick=False, c
             if (saved and saved.id == previous.id and saved.password != previous.password
                     and receipt == Accounts._scope(saved, revision)):
                 return True
-            dialog.ok(label, _t(None, '未确认登录结果，请检查服务器账号。',
-                                'Sign-in was not confirmed. Check the server account.'))
+            dialog.ok(label, _t(None, '登录失败，请检查账号。',
+                                'Sign-in failed. Check the account.'))
             return False
     except (OSError, ValueError, RuntimeError) as error:
         if reconnect:
             current()  # A lost visit cannot display an error on another video.
-        note = _t(None, '要连接另一个服务器或用户，请选择“添加服务器”。', 'Choose "Add Media Server" to add another server or user.')
-        dialog.ok(_t(None, '服务器未保存', 'Server Not Saved'), _failure(error) + '\n' + note)
+        dialog.ok(_t(None, '连接失败', 'Connection Failed'), _failure(error))
         return False
-    if not paired:
-        dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '打开“资料库”即可浏览电影和剧集，直接播放原片，无需扫描。', 'Browse movies and episodes in Library and play original files without scanning.'))
-        return True
-    dialog.ok(label + _t(None, ' 已连接', ' connected'), _t(None, '在“资料库”打开服务器即可选片。原文件从头播放，历史进度仅供查看。',
-              'Open the server in Library to browse. Original files play from the start. Previous progress is shown for reference.'))
+    return connected(dialog, store, provider, current, receipt=receipt, navigate=previous is None)
+
+
+def connected(dialog, store, provider, current, *, receipt=None, source_id=None, navigate=True):
+    """Only navigate to the account that this operation actually saved."""
+    from .server_accounts import Accounts
+    current()
+    source, (_, _, revision) = store.server_binding(provider)
+    if (not source or not source.password or
+            (source.id != source_id if source_id else receipt != Accounts._scope(source, revision))):
+        dialog.ok(dict(SERVER_PROVIDERS)[provider], _t(None, '账号已变更，请重新登录。', 'Account changed. Sign in again.'))
+        return False
+    current()
+    dialog.notification(dict(SERVER_PROVIDERS)[provider], _t(None, '已连接', 'Connected'))
+    if navigate:
+        current()
+        browse(dialog, source)
     return True
 
 
@@ -152,7 +128,7 @@ def browse(dialog, source, *, scan=False):
     from .pan_ui import _status, browse as open_directory
     rows = [row for row in _status(servers=True) if row['provider'] == source.metadata['provider']]
     if len(rows) != 1 or rows[0]['account'].get('source_id') != source.id:
-        dialog.ok(_t(None, '服务器连接未就绪', 'Server Connection Not Ready'), _t(None, '请重新验证连接；Plex 设置变更后须重启服务再登记。', 'Re-verify the connection; restart the service and re-register after changing Plex settings.'))
+        dialog.ok(_t(None, '服务器连接未就绪', 'Server Connection Not Ready'), _t(None, '请重新登录。', 'Sign in again.'))
         return False
     return open_directory(rows[0], dialog)
 
@@ -163,7 +139,7 @@ def activate_server_account(dialog, store, source):
     provider = source.metadata['provider']
     active, _ = store.server_binding(provider)
     if active is not None and active.id == source.id:
-        dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(source.name) + _t(None, '已是默认片库的当前浏览账号。主页仍汇总各服务器连接。', ' is already active for Library. Home still combines your servers.'))
+        dialog.notification(_t(None, '当前账号', 'Current Account'), source.name)
         return False
     try:
         target, generation = store.source_snapshot(source.id)
@@ -181,7 +157,7 @@ def activate_server_account(dialog, store, source):
         expected = rows[0]['account']
         if (expected.get('authenticated') and expected.get('source_id') == target.id
                 and expected.get('generation') == generation):
-            dialog.ok(_t(None, '当前浏览账号', 'Active Browsing Account'), _q(target.name) + _t(None, '已是当前浏览账号。', ' is already the active browsing account.'))
+            dialog.notification(_t(None, '当前账号', 'Current Account'), source.name)
             return False
         dialog.binding.require_current()
         call('pan_server_activate', {
@@ -195,11 +171,11 @@ def activate_server_account(dialog, store, source):
         except Exception:
             current_active = None
         if current_active is not None and current_active.id == target.id:
-            dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '核对确认当前浏览账号已切换为', 'Confirmed active browsing account switched to ') + _q(target.name) + (_t(None, '。', '.')))
+            dialog.notification(_t(None, '已切换账号', 'Account Switched'), target.name)
             return True
         current_label = ((_t(None, '当前仍为', 'Still using ') + _q(current_active.name) + _t(None, '。', '.')) if current_active is not None
                          else _t(None, '当前没有启用的默认浏览账号。', 'No default browsing account is currently active.'))
-        dialog.ok(_t(None, '未确认切换结果', 'Switch Outcome Unconfirmed'), _failure(error) + '\n' + current_label)
+        dialog.ok(_t(None, '切换失败', 'Account Switch Failed'), _failure(error) + '\n' + current_label)
         return False
     dialog.binding.require_current()
     try:
@@ -210,7 +186,7 @@ def activate_server_account(dialog, store, source):
         xbmc.executebuiltin('Container.Refresh')
     except Exception:
         pass
-    dialog.ok(_t(None, '已切换当前浏览账号', 'Switched Active Browsing Account'), _t(None, '默认片库已切换到', 'Library switched to ') + _q(target.name) + _t(None, '。主页仍汇总各服务器连接，优先加载当前账号。正在播放的影片不受影响。', '. Home still combines your servers and loads this account first. Active playback is unaffected.'))
+    dialog.notification(_t(None, '已切换账号', 'Account Switched'), target.name)
     return True
 
 
@@ -226,7 +202,7 @@ def manage(dialog, store, source):
     options = [
         _t(None, '浏览在线片库', 'Browse Online Library') if source.password else
         _t(None, '浏览与选择扫描目录', 'Browse & Select Folders to Scan'),
-        _t(None, '重新核验 / 更新连接', 'Re-verify / Update Connection'),
+        _t(None, '重新登录', 'Sign In Again'),
         _t(None, '移除服务器连接', 'Remove Server Connection'),
         _t(None, '当前浏览账号 · 已启用', 'Active Browsing Account · Enabled') if selected else
         _t(None, '设为当前浏览账号', 'Set as Active Browsing Account'),

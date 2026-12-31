@@ -266,7 +266,7 @@ def test_weak_session_strm_and_controlled_3_hop_redirects(plugin, tmp_path, monk
             urlopen(Request(li.path, headers={'Range': 'bytes=2-5'}), timeout=3).read()
         state.declared_size = 10
 
-        # 3. 4-hop redirect, redirect loop, and HTTPS -> HTTP downgrade all fail closed!
+        # 3. 4-hop redirect, redirect loop, reject loops, but allow unauthenticated HTTP media.
         state.redirect_hops = 4
         with pytest.raises(LibraryError, match='MEDIA_REDIRECT'):
             source_media_http.probe_stream('https://secure.origin.invalid/hop0', {'Referer': 'https://secure.origin.invalid/'})
@@ -278,8 +278,11 @@ def test_weak_session_strm_and_controlled_3_hop_redirects(plugin, tmp_path, monk
         state.loop_redirect = False
 
         state.downgrade_scheme = True
-        with pytest.raises(LibraryError, match='MEDIA_REDIRECT'):
-            source_media_http.probe_stream('https://secure.origin.invalid/hop0', {})
+        state.seen_requests.clear()
+        result = source_media_http.probe_stream('https://secure.origin.invalid/hop0',
+                                                {'Referer': 'https://secure.origin.invalid/'})
+        assert result['final_url'].startswith('http://')
+        assert state.seen_requests[-1][5] is None
         state.downgrade_scheme = False
 
         # Cross-origin redirect strips Referer!
@@ -402,9 +405,9 @@ def test_t4_native_kodi_directory_and_external_cdn_approval(plugin, tmp_path, mo
         assert ep_item.info['plot'] == '穿越虫洞寻找新家园。'
         assert 'ep_main_1' not in play_url
 
-        # Play episode -> prompts once for external CDN origin -> opens owned weak_session stream!
+        # Play episode -> follows public CDN without prompting -> opens owned weak_session stream!
         plugin.module.execute(17, dict(parse_qsl(urlsplit(play_url).query)))
-        assert len(approvals) == 1 and 'https://ext-cdn.provider.invalid' in approvals[0][1]
+        assert not approvals
         assert plugin.resolved[-1][:2] == (17, True)
         assert plugin.resolved[-1][2].path.startswith('http://127.0.0.1:')
     finally:

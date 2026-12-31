@@ -554,8 +554,10 @@ class EmbySessionReporter:
             if baseline is None:
                 raise PanError('PAN_FILE_CHANGED')
             payload = dict(body, Baseline=baseline, DurationTicks=sess['duration_ticks'])
-            self._call_http(client, req_id, timeline,
-                            lambda: client.report_playback(event, payload), pending=pending)
+            reported = self._call_http(client, req_id, timeline,
+                                       lambda: client.report_playback(event, payload), pending=pending)
+            if reported is not None:
+                sess['item_ticks'], sess['final_part'] = reported
         else:
             observed = self._read_baseline(client, req_id, meta, pending)
             if baseline is not None and observed != baseline:
@@ -576,7 +578,7 @@ class EmbySessionReporter:
             # Some servers acknowledge a Playing event before persisting its
             # position. Only a confirmed old value or this exact new one is ours.
             expected = dict(Played=baseline['Played'],
-                            PlaybackPositionTicks=progress_ticks(meta['provider'], body['PositionTicks']))
+                            PlaybackPositionTicks=progress_ticks(meta['provider'], sess.get('item_ticks', body['PositionTicks'])))
             observed = self._read_baseline(client, req_id, meta, pending)
             if observed != baseline and observed != expected:
                 raise PanError('PAN_FILE_CHANGED')
@@ -737,10 +739,12 @@ class EmbySessionReporter:
         pending=None,
     ) -> None:
         self._report(client, req_id, sess, meta, 'stop', stop_body, pending=pending)
+        if reason == 'NATURAL_EOF' and not sess.get('final_part', True):
+            reason = 'PART_END'
         try:
             fresh = self._read_baseline(client, req_id, meta, pending)
             if reason == 'NATURAL_EOF' and not fresh['Played']:
-                position = progress_ticks(meta['provider'], stop_body['PositionTicks'])
+                position = progress_ticks(meta['provider'], sess.get('item_ticks', stop_body['PositionTicks']))
                 if fresh['PlaybackPositionTicks'] == position or fresh == sess.get('baseline_userdata'):
                     self._call_http(client, req_id, 'mark_completed',
                                     lambda: client.set_played(meta['item_id'], True), pending=pending)
@@ -752,7 +756,7 @@ class EmbySessionReporter:
             sess['stopped_acked'] = True
             sess['reconciled'] = 'acked'
             sess['baseline_userdata'] = {
-                'PlaybackPositionTicks': 0 if reason == 'NATURAL_EOF' else stop_body['PositionTicks'],
+                'PlaybackPositionTicks': 0 if reason == 'NATURAL_EOF' else sess.get('item_ticks', stop_body['PositionTicks']),
                 'Played': True if reason == 'NATURAL_EOF' else bool(sess.get('initial_played', False)),
             }
             self._pending_stops.pop(req_id, None)

@@ -71,24 +71,6 @@ def _id(value):
         raise PanError('PAN_REPLY_INVALID') from None
 
 
-def emby_media_origin_allowed(url: str, server_base: str, approved_origins: set[str]) -> bool:
-    """Source-bound origin check for Emby cross-origin HTTP media (U09)."""
-    u_parts = urlsplit(url)
-    b_parts = urlsplit(server_base)
-    u_scheme = u_parts.scheme.lower()
-    b_scheme = b_parts.scheme.lower()
-    u_port = u_parts.port or (443 if u_scheme == 'https' else 80)
-    b_port = b_parts.port or (443 if b_scheme == 'https' else 80)
-    u_host = (u_parts.hostname or '').lower()
-    b_host = (b_parts.hostname or '').lower()
-    if (u_scheme, u_host, u_port) == (b_scheme, b_host, b_port):
-        return True
-    if u_scheme == 'https' and b_host and u_host.endswith('.' + b_host):
-        return True
-    canonical = f'{u_scheme}://{u_parts.netloc.lower()}'
-    return canonical in approved_origins
-
-
 def static_original_url(base, entry, mid):
     """One canonical Emby/Jellyfin URL for an exact file version; never embeds credentials."""
     return address(base, '/Videos/' + _id(entry) + '/stream') + '?' + urlencode(
@@ -156,9 +138,24 @@ class Client:
         item = self.session.request('/Users/' + self.saved['user_id'] + '/Items/' + _id(entry))
         if type(item) is not dict or item.get('Id') != entry or item.get('IsFolder') is True:
             raise PanError('PAN_FILE_CHANGED')
-        if item.get('PartCount', 1) != 1:
-            raise PanError('PAN_MEDIA_UNSUPPORTED')  # AdditionalParts are not alternate versions.
+        if type(item.get('PartCount', 1)) is not int or not 1 <= item.get('PartCount', 1) <= 256:
+            raise PanError('PAN_REPLY_INVALID')
         return item
+
+    def additional_parts(self, item):
+        # Emby and Jellyfin expose successive files as separate authenticated items.
+        entry, count = _id(item['Id']), item['PartCount']
+        reply = self.session.request('/Videos/' + entry + '/AdditionalParts',
+                                     query=dict(UserId=self.saved['user_id']))
+        rows = _rows(reply, 'Items')
+        if (len(rows) != count - 1 or reply.get('TotalRecordCount', len(rows)) != len(rows)
+                or any(row.get('ServerId', self.saved['server_id']) != self.saved['server_id']
+                       or row.get('IsFolder') for row in rows)):
+            raise PanError('PAN_FILE_CHANGED')
+        chain = [entry] + [_id(row.get('Id')) for row in rows]
+        if len(set(chain)) != count:
+            raise PanError('PAN_FILE_CHANGED')
+        return chain
 
     def media_segments(self, detail):
         """Optional playback-only GET. Emby normally embeds typed Chapters."""
@@ -553,7 +550,7 @@ class Client:
                 raise PanError('PAN_EMBY_DIRECT_AUTH_REQUIRED')
             path = unquote(urlsplit(url).path)
             if ('%' in path or any(c in path for c in ('|', '?', '#', '\\', '\r', '\n')) or
-                    path.lower().endswith(('.strm', '.m3u', '.m3u8', '.mpd', '.ism'))):
+                    path.lower().endswith(('.strm', '.m3u', '.mpd', '.ism'))):
                 raise PanError('PAN_MEDIA_UNSUPPORTED')
         else:
             url = static_original_url(self.session.base, entry, mid)
@@ -648,11 +645,11 @@ class Client:
         """Resolve Emby HTTP / RequiredHttpHeaders finite direct media for SourceStreams gateway (U09).
 
         Preserves exact server_id / user_id / item_id / media_source_id identity and signed queries,
-        strips cross-origin server Referer, and explicitly rejects HLS/DASH/live/BDMV/untrusted headers.
+        strips cross-origin server Referer, and explicitly rejects DASH/live/BDMV/untrusted headers.
         """
         from bobbi_core import t4
         from bobbi_core.library_contract import LibraryError
-        from bobbi_core.source_endpoint import endpoint as media_endpoint
+        from bobbi_core.source_endpoint import media_endpoint
         from .source_media_http import _origin_key
 
         entry, mid = _id(item_id), _id(media_id)
@@ -675,7 +672,7 @@ class Client:
             if vtype is not None and vtype != 'VideoFile':
                 raise LibraryError('MEDIA_TYPE_UNSUPPORTED')
             container = str(media.get('Container') or '').strip().lower()
-            if container in ('m3u8', 'hls', 'dash', 'mpd', 'ism'):
+            if container in ('dash', 'mpd', 'ism'):
                 raise LibraryError('MEDIA_NOT_FINITE')
             if container in ('bluray', 'bdmv', 'dvd', 'video_ts', 'strm'):
                 raise LibraryError('MEDIA_TYPE_UNSUPPORTED')
@@ -692,7 +689,7 @@ class Client:
             raise LibraryError('MEDIA_AUTH')
 
         raw_path_lower = unquote(urlsplit(url).path).lower()
-        if raw_path_lower.endswith(('.m3u', '.m3u8', '.mpd', '.ism', '.pls')):
+        if raw_path_lower.endswith(('.m3u', '.mpd', '.ism', '.pls')):
             raise LibraryError('MEDIA_NOT_FINITE')
         if raw_path_lower.endswith(('.strm', '.bdmv', '.ifo')) or '/bdmv/' in raw_path_lower or '/video_ts/' in raw_path_lower:
             raise LibraryError('MEDIA_TYPE_UNSUPPORTED')

@@ -92,7 +92,7 @@ def test_five_operations_original_query_and_opaque_play_ids():
     assert all(q.get('profile') == ['fixture'] and q.get('extend') == ['site-scoped'] for q in calls)
 
 
-def test_host_rechecks_exact_line_episode_and_rejects_unapproved_cdn():
+def test_host_rechecks_exact_line_episode_and_allows_public_cdn_without_credentials():
     source = t4.preview(sample('01'), BASE).source(BASE)
     site = source.metadata['sites'][0]
     choice = ui.selection(site, 'xy:series:001', '备用线路', 'xy:series:001:ep:02:line:B')
@@ -100,8 +100,9 @@ def test_host_rechecks_exact_line_episode_and_rejects_unapproved_cdn():
     def fetch(url):
         calls.append(parse_qs(urlsplit(url).query))
         return sample('08') if 'play' in calls[-1] else sample('07')
-    with pytest.raises(LibraryError, match='T4_MEDIA_ORIGIN'):
-        resolve_selected(source, choice, fetch=fetch)
+    url, headers, _ = resolve_selected(source, choice, fetch=fetch)
+    assert url.startswith('https://media.example.invalid/') and 'Referer' not in headers
+
     assert len(calls) == 2 and calls[-1]['flag'] == ['备用线路']
     url, headers, title = resolve_selected(source, choice, fetch=lambda u:
         fetch(u).replace(b'media.example.invalid', b't4.example.invalid'))

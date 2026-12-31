@@ -2,7 +2,7 @@
 import time
 from uuid import uuid4
 
-from .i18n import action_labels, tr
+from .i18n import tr
 from .pan_accounts import PanError
 from .runtime import bind_call
 from .source_library_ui import operation
@@ -76,30 +76,20 @@ def link(dialog, store, previous, current, address, discovered, *, quick):
             return False
         target = servers[selected]
         name = old.name if old else target['name']
-        if not quick:
-            name = dialog.input(_t('服务器显示名称', 'Server display name'), defaultt=name)
-            if not name:
-                return False
-        message = labels[selected] + '\n' + _t(
-            '当前 Kodi 档案将保存此用户的服务器登录并同步播放进度。', 'This Kodi profile will retain server access for this user and sync progress.')
-        if target['address'].startswith('http:'):
-            message += _t('\nHTTP 没有加密，请只在可信局域网使用。', '\nHTTP is unencrypted. Use it only on a trusted LAN.')
-        if not dialog.yesno(_t('连接并保存 Plex？', 'Connect and save Plex?'), message,
-                            *action_labels('连接', 'Connect')):
-            return False
         result = operation(lambda *_: request('probe', index=selected, name=name),
-                           heading='Plex', message_text=_t('正在核对服务器和片库权限…', 'Verifying the server and library access…'))
+                           heading='Plex', message_text=_t('正在连接资料库…', 'Connecting to your library…'))
         if not result or not result.get('verified'):
             return False
         current()
         saving = True
-        if not request('save').get('saved'):
+        receipt = request('save')
+        if not receipt.get('saved') or not receipt.get('source_id'):
             raise PanError('PAN_LOGIN_NOT_READY')
-        dialog.ok('Plex', _t('已连接。打开“资料库”即可浏览和播放。', 'Connected. Open Library to browse and play.'))
-        return True
+        from .server_ui import connected
+        return connected(dialog, store, 'plex', current, source_id=receipt['source_id'], navigate=previous is None)
     except (OSError, ValueError, RuntimeError) as error:
         if saving:
-            message = _t('未收到保存回执，请在服务器列表核对当前账号。', 'Save was not confirmed. Check the active account in Servers.')
+            message = _t('保存超时，请刷新服务器列表。', 'Save timed out. Refresh Servers.')
         elif str(error) in ('PAN_ATTEMPT_EXPIRED', 'PAN_QR_EXPIRED'):
             message = _t('登录短码已失效。重新打开 Plex 获取新短码。', 'The code expired. Reopen Plex to request another one.')
         elif str(error) in ('PAN_SERVER_FORBIDDEN', 'PAN_CREDENTIALS_INVALID'):

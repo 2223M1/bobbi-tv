@@ -1,6 +1,7 @@
 """Local download ownership and atomic publication without replacing other files."""
 import contextlib
 import errno
+import hashlib
 import os
 
 
@@ -84,3 +85,20 @@ def publish_download(source, destination):
     os.link(source, destination)
     with contextlib.suppress(OSError):
         os.unlink(source)
+
+
+def verify_download_prefix(response, length, digest, stop):
+    """Compare the entire prefix before appending to a partial without a strong ETag."""
+    observed = hashlib.sha256()
+    while length:
+        reason = stop()
+        if reason:
+            return reason
+        block = response.read(min(1024 * 1024, length))
+        if not block or len(block) > length:
+            raise ValueError('Incomplete download prefix')
+        observed.update(block)
+        length -= len(block)
+    if observed.hexdigest() != digest:
+        raise ValueError('Download prefix changed')
+    return stop()

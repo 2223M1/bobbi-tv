@@ -317,11 +317,11 @@ def test_ui_registration_entry_calls_host_and_existing_source_browse(server, tmp
     store = Registry(tmp_path / 'libraries.sqlite3')
     dialog = SimpleNamespace(select=lambda *a,**k:0, input=lambda *a,**k:'Plex',
                              yesno=lambda *a,**k:True, ok=lambda *a,**k:None)
+    from bobbi_platform import plex_link_ui
     calls = []
-    monkeypatch.setattr(server_ui, 'call', lambda action,body,**kw: calls.append((action,body,kw)))
+    monkeypatch.setattr(plex_link_ui, 'link', lambda *args, **kw: calls.append(args) or True)
     assert server_ui.add(dialog, store)
-    assert calls[0][0] == 'pan_server_register'
-    assert calls[0][1] == dict(provider='plex', name='Plex', expected_source=server.expected['source_id'])
+    assert calls[0][2] is None  # No legacy settings chooser.
     monkeypatch.setattr(pan_ui, 'call', lambda *a,**k:server.pans.status())
     assert len(pan_ui._status()) == 10 and len(pan_ui._status(servers=True)) == 3
     seen = []
