@@ -26,36 +26,19 @@ def snapshot(store, ident):
 def preview(dialog, before, incoming, *, remote=False):
     """Keep unmatched records unless the user explicitly chooses replacement."""
     diff = changes(before,incoming)
-    labels = [_t('新增','Added'),_t('修改','Changed'),_t('移除','Removed')]
-    def text(value):
-        return value.replace('[','［').replace(']','］')
-    def edition(item):
-        return text(item.title)+(' (%d)'%item.year if item.year else '')
-    rename=before is not None and before.name!=incoming.name
-    old={i.id:i for i in before.items} if before else {}
-    details = [_t('库名','Library name')+'  '+text(before.name)+' → '+text(incoming.name)] if rename else []
-    for (kind,rows),label in zip(diff.items(),labels):
-        details.append(label+' '+str(len(rows)))
-        for i in rows[:8]:
-            value=edition(i)
-            if kind=='changed':
-                previous=old[i.id]
-                if edition(previous)!=value:value=edition(previous)+' → '+value
-                if previous.url!=i.url:value+=' · '+_t('播放地址已变更','Playback address changed')
-            details.append('  '+value)
-        if len(rows)>8:details.append('  …')
-    if before==incoming:
-        dialog.ok(incoming.name,_t('内容相同，无需再次导入。','Already up to date.'))
+    rename = before is not None and before.name != incoming.name
+    if before == incoming:
+        dialog.notification(incoming.name, _t('内容已是最新', 'Already up to date.'))
         return None
-    dialog.textviewer(_t('预览片库变更','Preview catalog changes'),'\n'.join(details))
     if before is not None and (rename or diff['changed'] or diff['removed']):
         choices=[(_t('保留远端，只添加新条目','Keep remote entries; add new entries only') if remote
                   else _t('保留本机，只添加新条目','Keep local entries; add new entries only')),
-                 _t('使用导入版本（含上方移除项）','Use imported version, including removals')]
-        picked=dialog.select(incoming.name,choices)
+                 _t('替换为导入版本','Replace with imported version')]
+        summary = _t('新增 %d · 更新 %d · 移除 %d', 'Add %d · Update %d · Remove %d')
+        picked=dialog.select(summary % tuple(len(diff[key]) for key in ('added', 'changed', 'removed')), choices)
         if picked==0:return merge_missing(before,incoming)
         return incoming if picked==1 else None
-    return incoming if dialog.yesno(incoming.name,_t('保存预览中的变更？','Save the previewed changes?')) else None
+    return incoming
 
 
 def import_source(dialog, store, source, observed, current=lambda:None, *, apply=None):
@@ -65,8 +48,11 @@ def import_source(dialog, store, source, observed, current=lambda:None, *, apply
         current()
         store.save(candidate,expected_snapshot=observed)
     if apply is not None:
-        return apply(write)
-    write()
+        if not apply(write):
+            return False
+    else:
+        write()
+    dialog.notification(_t('资料库', 'Library'), _t('已导入 %d 项', 'Imported %d items') % len(candidate.items))
     return True
 
 
@@ -153,11 +139,16 @@ class DavCatalog:
         if source.id!=self.ident:raise LibraryError('INVALID_DOCUMENT')
         return source,tag
 
-    def publish(self, source, previous, tag):
+    def publish(self, source, previous, tag, check=lambda: None):
         if source.id!=self.ident:raise LibraryError('INVALID_DOCUMENT')
         if previous==source:return False
-        if previous is not None and not tag:raise LibraryError('CATALOG_DAV_ETAG')
-        header={'If-None-Match':'*'} if previous is None else {'If-Match':tag}
+        if previous is not None and not tag:
+            # AList may omit strong validators. Compare again just before PUT.
+            latest, tag = self.read()
+            if latest != previous:
+                raise LibraryError('CATALOG_AUTHORITY_CHANGED')
+        check()
+        header = {'If-None-Match': '*'} if previous is None else {'If-Match': tag} if tag else {}
         self.request('PUT',dict(header,**{'Content-Type':'application/json'}),portable(source))
         # A write acknowledgement is not proof the stored representation can be imported.
         actual,_=self.read()
@@ -195,6 +186,6 @@ def transfer(dialog,store,*,source=None,current=lambda:None,code=''):
         return import_source(dialog,store,remote,local,check)
     chosen=source if remote==source else preview(dialog,remote,source,remote=True)
     if chosen is None:return False
-    check();dav.publish(chosen,remote,tag)
+    check();dav.publish(chosen,remote,tag,check);check()
     dialog.ok(_t('WebDAV 片库分享码','WebDAV catalog code'),share_code(ident))
     return False  # Upload did not edit the local Registry.

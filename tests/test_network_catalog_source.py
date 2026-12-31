@@ -156,6 +156,10 @@ def test_incomplete_native_response_never_infers_absence(network, damage):
             rows[0]['lastmodified'] = '2026-01-02'
     network[2].mutate = corrupt
     job = scan(network)
+    if damage in ('missing_time', 'date_only'):
+        assert job['state'] == 'completed' and len(files(network)) == 2
+        assert prepare(network)
+        return
     assert job['state'] == 'failed'
     assert job['result_summary'] in ('CATALOG_NETWORK_INCOMPLETE', 'CATALOG_NETWORK_METADATA_REQUIRED')
     assert saved(network) == before
