@@ -68,19 +68,17 @@ def test_remote_choice_applies_to_one_folder_only_and_survives_restart(folders):
     expected = drive.expected
     owner.keywords.tick(True)
     assert not owner.keywords.worker and not any(r['title_match'] for r in sources(owner, expected).values())
-    menus, messages, answers = [], [], iter([False, True])
+    menus, messages = [], []
     def select(title, rows):
         menus.append(rows)
         return next(i for i, label in enumerate(rows) if label.startswith(('Sample.Film', '联网匹配片名')))
     def confirm(title, message, **kwargs):
-        assert title == 'Sample.Film' and 'TMDb' in message and '115 云任务' in message
-        return next(answers)
+        pytest.fail('A toggle should not show a confirmation')
     dialog = SimpleNamespace(select=select, yesno=confirm, notification=lambda *args: messages.append(args))
     context = (SimpleNamespace(require_current=lambda: None),
                lambda action, **body: owner.dispatch(action, dict(expected=expected, **body)))
     catalog_ui.manage_sources(expected, dialog, context)
-    assert not messages and not sources(owner, expected)['Sample.Film']['title_match']
-    catalog_ui.manage_sources(expected, dialog, context)
+    assert sources(owner, expected)['Sample.Film']['title_match']
     assert len(messages) == 1 and not owner.keywords.path.exists()
     assert '已关闭' in menus[-1][-1]
     owner.close()

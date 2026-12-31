@@ -263,7 +263,8 @@ def test_availability_is_distinct_from_review_and_shared_membership(index):
     insert(index, [], source='a' * 32)
     assert index.query(scope())['items'][0]['availability'] == 'observed_present'
     insert(index, [], source='b' * 32)
-    assert index.query(scope())['items'][0]['availability'] == 'observed_absent'
+    assert not index.query(scope())['items']
+    assert index.query(scope(), query=dict(availability='observed_absent'))['items'][0]['availability'] == 'observed_absent'
     index.retain_sources([])
     row = index.query(scope())['items'][0]
     assert row['availability'] == 'source_unavailable' and row['review_state'] == 'confirmed'

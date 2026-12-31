@@ -44,11 +44,11 @@ def work(kind, identifier):
 
 
 @pytest.mark.parametrize('filters, expected', [
-    ({}, {10: (2, 2, 2, 'observed_present'), 11: (1, 0, 0, 'observed_absent'),
+    ({}, {10: (2, 2, 2, 'observed_present'),
           12: (1, 0, 0, 'source_unavailable')}),
-    ({'source_id': 'a' * 32}, {10: (2, 2, 2, 'observed_present'), 11: (1, 0, 0, 'observed_absent')}),
+    ({'source_id': 'a' * 32}, {10: (2, 2, 2, 'observed_present')}),
     ({'source_id': 'b' * 32}, {10: (1, 1, 1, 'observed_present')}),
-    ({'source_id': 'c' * 32}, {10: (1, 1, 1, 'observed_present'), 11: (1, 0, 0, 'observed_absent'),
+    ({'source_id': 'c' * 32}, {10: (1, 1, 1, 'observed_present'),
                             12: (1, 0, 0, 'source_unavailable')}),
     ({'availability': 'observed_absent'}, {11: (1, 0, 0, 'observed_absent')}),
     ({'availability': 'source_unavailable'}, {12: (1, 0, 0, 'source_unavailable')}),
@@ -65,13 +65,13 @@ def test_overlapping_and_removed_sources_preserve_filter_semantics(grouped, filt
 def test_season_episode_aggregation_deduplicates_variants_and_sources(grouped):
     index, files = grouped
     show = next(row for row in index.query(scope())['items'] if row['entity_id'] == work('tv', 20))
-    assert (show['variant_count'], show['available_count'], show['source_count']) == (4, 3, 2)
+    assert (show['variant_count'], show['available_count'], show['source_count']) == (3, 3, 2)
     seasons = index.query(scope(), query=dict(view='seasons', parent_entity_id=show['entity_id']))['items']
     assert [row['season'] for row in seasons] == [0, 2]
-    assert [(row['variant_count'], row['available_count'], row['source_count']) for row in seasons] == [(3, 2, 2), (1, 1, 1)]
+    assert [(row['variant_count'], row['available_count'], row['source_count']) for row in seasons] == [(2, 2, 2), (1, 1, 1)]
     episodes = index.query(scope(), query=dict(view='episodes', parent_entity_id=seasons[0]['entity_id']))['items']
-    assert [row['episode'] for row in episodes] == [1, 2]
-    assert [(row['variant_count'], row['available_count'], row['source_count']) for row in episodes] == [(2, 2, 2), (1, 0, 0)]
+    assert [row['episode'] for row in episodes] == [1]
+    assert [(row['variant_count'], row['available_count'], row['source_count']) for row in episodes] == [(2, 2, 2)]
     variants = index.query(scope(), query=dict(view='files', parent_entity_id=episodes[0]['entity_id']))['items']
     assert {row['entity_id'] for row in variants} == {files[3]['id'], files[4]['id']}
     assert all(row['variant_count'] == 1 and row['available_count'] == 1 for row in variants)

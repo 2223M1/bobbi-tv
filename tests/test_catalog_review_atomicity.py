@@ -64,3 +64,65 @@ def test_unexpected_projection_io_failure_rolls_back_item_and_keeps_request_unkn
     assert index.item(scope(), file['id']) == before
     assert index.db.execute('SELECT COUNT(*) FROM review_receipts WHERE request=?', (request,)).fetchone()[0] == 0
     assert index.db.execute('SELECT COUNT(*) FROM review_requests WHERE request=?', (request,)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('fault', ['domain','storage','scope','order','none'])
+def test_all_pages_roll_back_together_and_receipts_are_single_use(index, monkeypatch, fault):
+    files = [ref(i) for i in range(1, 13)]
+    insert(index,files)
+    rows = [command(f) for f in files]
+    request=uuid4().hex
+    before = index.scope_revision(scope())
+    info = dict(total=12)
+    for offset in (0,5):
+        assert index.apply(scope(), request, rows[offset:offset+5], offset=offset, **info) == dict(staged=offset+5)
+        assert not index.receipt(scope(), request)['items']
+        assert all(index.item(scope(),f['id'])['revision']==0 for f in files)
+    if fault in ('scope','order'):
+        with pytest.raises(ValueError, match='CATALOG_BATCH_CHANGED'):
+            index.apply(scope('b') if fault=='scope' else scope(), request, rows[10:],
+                        offset=9 if fault=='order' else 10, **info)
+    elif fault in ('domain','storage'):
+        project=catalog_query.project
+        def reject(db, file_id):
+            project(db, file_id)
+            if file_id==files[-1]['id']:
+                if fault=='domain':
+                    raise ValueError('late rejection')
+                raise OSError('disk full')
+        monkeypatch.setattr(catalog_query,'project',reject)
+        if fault=='storage':
+            with pytest.raises(OSError):
+                index.apply(scope(), request, rows[10:], offset=10, **info)
+            assert not index.receipt(scope(), request)['items']
+        else:
+            result=index.apply(scope(), request, rows[10:], offset=10, **info)
+            assert all(r['status']=='failed' for r in result['items'])
+            assert len(index.receipt(scope(),request)['items'])==12
+    else:
+        result=index.apply(scope(), request, rows[10:], offset=10, **info)
+        assert len(result['items'])==12 and all(r['status']=='applied' for r in result['items'])
+        for offset in (0,5,10):
+            replay=index.apply(scope(), request, rows[offset:offset+5], offset=offset, **info)
+        assert result==replay and not index.receipt(scope('b'),request)['items']
+        assert all(index.item(scope(),f['id'])['revision']==1 for f in files)
+        return
+    assert all(index.item(scope(),f['id'])['revision']==0 for f in files)
+    assert index.scope_revision(scope())==before
+
+
+def test_large_selection_returns_a_wire_bounded_summary_with_full_receipts(index):
+    files = [ref(i+1) for i in range(230)]
+    task = index.start('a'*32,scope())
+    index.begin(task)
+    for offset in range(0, len(files), 20):
+        chunk=files[offset:offset+20]
+        index.batch(task,chunk,dict(page=1+offset//20),len(chunk))
+    index.finish(task,'completed')
+    request=uuid4().hex
+    for offset in range(0,len(files),5):
+        result=index.apply(scope(),request,[command(f) for f in files[offset:offset+5]],offset=offset,total=len(files))
+    assert result==dict(saved=230,count=230)
+    assert index.receipt(scope(),request)==dict(status='found', saved=230,count=230)
+    assert index.db.execute('SELECT count(*) FROM review_receipts WHERE request=?',(request,)).fetchone()[0]==230
+    assert all(index.item(scope(),f['id'])['revision']==1 for f in files)

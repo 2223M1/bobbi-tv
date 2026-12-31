@@ -238,71 +238,40 @@ def test_personal_manage_search_mapping_and_real_preview_apply(candidates):
     assert saved['mapping'] == dict(kind='tv', title='Show', tmdb_id=123, season=0, episode=1, version=None)
     assert saved['revision'] == 1
     assert state.indexes['B'].item(state.expected, state.files[0]['id'])['revision'] == 0
-    assert state.views[0][0] == '逐项预览（尚未保存）'
-    assert 'S00E01' in state.views[0][1]
-    assert state.views[-1][0] == '真实回执 · 已保存 1/1'
+    assert not state.confirmations and not state.views and state.messages[-1][1] == '已保存 1 项'
     assert state.bindings == ['A'] and all(profile == 'A' for profile, _, _ in state.calls)
-    assert state.builtins == ['Container.Refresh'] and not state.messages
+    assert state.builtins == ['Container.Refresh']
 
 
-@pytest.mark.parametrize('cancel_at', ['candidate', 'confirmation'])
-def test_candidate_selection_or_confirmation_cancel_never_writes(candidates, cancel_at):
+@pytest.mark.parametrize('cancel_at', ['candidate', 'search'])
+def test_candidate_selection_or_search_cancel_never_writes(candidates, cancel_at):
     state = candidates
     state.seed(1)
-    state.choices, state.inputs = [0, -1 if cancel_at == 'candidate' else 0], ['Show']
-    state.dialog.yesno = lambda title, message, *buttons: state.confirmations.append(title) or False
+    state.choices = [0,-1] if cancel_at=='candidate' else [0]
+    state.inputs = ['Show'] if cancel_at=='candidate' else ['']
     state.catalog.manage(state.params)
-    assert state.fetches and not applied(state)
+    assert bool(state.fetches) == (cancel_at=='candidate') and not applied(state)
     assert not state.choices and not state.inputs and not state.messages
-    previews = [body for _, action, body in state.calls if action == 'catalog_preview']
-    if cancel_at == 'candidate':
-        assert not previews and not state.confirmations and not state.views
-    else:
-        assert len(previews) == 1 and state.confirmations == ['确认分批保存？']
-        assert state.views[0][0] == '逐项预览（尚未保存）'
+    assert not state.confirmations and not state.views
     assert all(index.item(state.expected, state.files[0]['id'])['revision'] == 0 for index in state.indexes.values())
     assert not state.builtins
 
 
-def test_single_item_continuation_keeps_candidate_adapter_for_group(candidates):
+@pytest.mark.parametrize('choice,count', [(0,2), (6,101), (0,24)])
+def test_show_choice_commits_all_matching_episodes_in_the_original_profile(candidates, choice, count):
     state = candidates
-    state.seed(2)
-    state.choices, state.inputs = [0, 0], ['Show']
-    state.dialog.yesno = lambda title, message, *buttons: title != '需要逐项调整季集？'
+    state.seed(count)
+    state.choices, state.inputs = [choice, 0], ['Show']
     result = state.catalog.manage(state.params)
-    assert result['saved'] == 1  # The entry still returns its original single-item receipt.
-    assert [len(body['commands']) for body in applied(state)] == [1, 2]
-    assert [state.indexes['A'].item(state.expected, row['id'])['revision'] for row in state.files] == [2, 1]
-    assert len(state.fetches) == 1 and len(state.multi) == 1
-    assert not state.messages
-
-
-@pytest.mark.parametrize('skip_first', [False, True])
-def test_group_round_recursion_preserves_adapter_and_original_profile(candidates, skip_first):
-    state = candidates
-    state.seed(101)
-    state.choices, state.inputs = [6, 0], ['Show']
-    original_multi = state.dialog.multiselect
-
-    def multiselect(title, labels, preselect):
-        result = original_multi(title, labels, preselect)
-        return [] if skip_first and len(state.multi) == 1 else result
-
-    state.dialog.multiselect = multiselect
-    result = state.catalog.manage(state.params)
-    assert result['complete'] and result['saved'] == 1
-    assert [len(labels) for _, labels, _ in state.multi] == [100, 1]
-    assert [len(body['commands']) for body in applied(state)] == ([1] if skip_first else [5] * 20 + [1])
-    revisions = [state.indexes['A'].item(state.expected, row['id'])['revision'] for row in state.files]
-    assert sum(revisions) == (1 if skip_first else 101)
-    if skip_first:
-        assert [row['id'] for row, revision in zip(state.files, revisions) if revision] == [
-            max(row['id'] for row in state.files)]
-    else:
-        assert revisions == [1] * 101
+    assert result['complete'] and result['saved'] == count
+    assert not state.multi and not state.confirmations and not state.views
+    pages = applied(state)
+    assert len({p['request_id'] for p in pages}) == 1
+    assert sum(len(row['commands']) for row in pages) == count
+    assert all(state.indexes['A'].item(state.expected, row['id'])['revision'] == 1 for row in state.files)
     assert all(state.indexes['B'].item(state.expected, row['id'])['revision'] == 0 for row in state.files)
     assert state.bindings == ['A'] and all(profile == 'A' for profile, _, _ in state.calls)
-    assert len(state.fetches) == 1 and not state.messages
+    assert len(state.fetches) == 1 and len(state.messages) == 1
 
 
 @pytest.mark.parametrize('choice', [0, 6])
@@ -310,7 +279,7 @@ def test_group_round_recursion_preserves_adapter_and_original_profile(candidates
 def test_missing_candidate_capability_is_local_and_does_not_write(ui, choice, adapter):
     ui.choices = [choice]
     catalog_ui.review_item(ui.dialog, ui.expected, ui.item, candidate_tools=adapter)
-    assert ui.messages[0][0] == '候选搜索暂不可用'
+    assert ui.messages[0][0] == '搜索暂不可用'
     assert not ui.calls and not ui.views and not ui.builtins
     assert all(index.item(ui.expected, ui.extra['id'])['revision'] == 0 for index in ui.indexes.values())
 
@@ -318,7 +287,7 @@ def test_missing_candidate_capability_is_local_and_does_not_write(ui, choice, ad
 def test_missing_candidate_adapter_keeps_file_inspection_and_manual_tv_mapping(ui):
     ui.choices = [1]
     catalog_ui.review_item(ui.dialog, ui.expected, ui.item)
-    assert ui.messages[0][0] == '原文件与建议' and not ui.calls
+    assert ui.messages[0][0] == '文件详情' and not ui.calls
     ui.choices, ui.inputs = [5, 2], ['人工特别篇', '123', '0', '4']
     result = catalog_ui.review_item(ui.dialog, ui.expected, ui.item)
     assert result['complete'] and result['saved'] == 1
@@ -345,9 +314,9 @@ def test_personal_candidate_import_failure_only_disables_candidate_choices(ui, m
     if manual:
         assert result['complete'] and result['saved'] == 1
         assert ui.indexes['A'].item(ui.expected, ui.extra['id'])['mapping']['title'] == '手工名称'
-        assert ui.builtins == ['Container.Refresh'] and not ui.messages
+        assert ui.builtins == ['Container.Refresh'] and ui.messages[-1][1] == '已保存 1 项'
     else:
-        assert result is None and ui.messages[0][0] == '候选搜索暂不可用'
+        assert result is None and ui.messages[0][0] == '搜索暂不可用'
         assert not applied(ui) and not ui.builtins
     assert ui.indexes['B'].item(ui.expected, ui.extra['id'])['revision'] == 0
 

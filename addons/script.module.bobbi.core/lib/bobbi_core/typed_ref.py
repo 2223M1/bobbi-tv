@@ -80,11 +80,14 @@ def request_scope(expected):
 
 
 def network_metadata(size, modified):
-    # Require an actual time, retaining server precision/timezone verbatim.
-    # Matching metadata does not establish unchanged bytes or exact resume.
-    if (type(size) is not int or not 0 < size <= 512 * 1024**3 or
-            type(modified) is not str or not re.fullmatch(
-                r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?', modified)):
+    # Last-Modified is optional on WebDAV. The reference still binds the source,
+    # full relative filename and size, never a proof of unchanged content.
+    if type(size) is not int or not 0 < size <= 512 * 1024**3:
+        raise ValueError('CATALOG_NETWORK_METADATA_REQUIRED')
+    if modified in (None, ''):
+        return dict(size=size, modified='')
+    if type(modified) is not str or not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?)?', modified):
         raise ValueError('CATALOG_NETWORK_METADATA_REQUIRED')
     try:
         from datetime import datetime

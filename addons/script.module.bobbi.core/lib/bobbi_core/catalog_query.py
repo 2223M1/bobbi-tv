@@ -644,6 +644,13 @@ class CatalogQuery:
                 availability = "'source_unavailable'"
         if query['availability']:
             conditions.append('(' + availability + ')=' + bind(query['availability']))
+        elif not wall and (view in ('works', 'seasons', 'episodes') or parent):
+            # Only a completed enumeration withdraws membership. Keep unavailable
+            # sources and flat review pages accessible, including prior edits.
+            conditions.append("NOT EXISTS(SELECT 1 FROM memberships m JOIN catalog_sources s ON s.source=m.source "
+                              "WHERE m.file=p.id AND s.active=1 AND m.available=0 AND NOT EXISTS("
+                              "SELECT 1 FROM memberships n JOIN catalog_sources t ON t.source=n.source "
+                              "WHERE n.file=p.id AND t.active=1 AND n.available=1))")
         where = ' AND '.join(conditions)
         leaf = view in ('files', 'supplements')  # id is unique; no GROUP BY is needed to find its page.
         if leaf:

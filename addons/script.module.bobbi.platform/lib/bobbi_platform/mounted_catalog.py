@@ -26,8 +26,11 @@ class _Selection:
         if self.cancelled.is_set():
             raise ValueError('CATALOG_SELECTION_CANCELLED')
         if self.match is not None:
-            from .catalog_picker import require_match
-            require_match(owner, self.authority, self.object_id, self.match)
+            if isinstance(self.match, dict) and set(self.match) == {'query', 'projection_revision'}:
+                owner._single_selection(self.authority, self.object_id, self.match)
+            else:
+                from .catalog_picker import require_match
+                require_match(owner, self.authority, self.object_id, self.match)
 
 
 class MountedCatalog:
@@ -168,7 +171,7 @@ class MountedCatalog:
             'catalog_mount_items': ({'source', 'state', 'offset', 'limit'}, self.owner.index.items),
             'catalog_mount_group': ({'file_id', 'source_id', 'offset', 'limit', 'projection_revision'}, self.owner.index.group),
             'catalog_mount_preview': ({'commands'}, self.owner.index.preview),
-            'catalog_mount_apply': ({'request_id', 'commands'}, self.owner.index.apply),
+            'catalog_mount_apply': ({'request_id', 'commands', 'offset', 'total', 'projection_revision'}, self.owner.index.apply),
             'catalog_mount_receipt': ({'request_id'}, self.owner.index.receipt),
         }
         if action in index_actions:

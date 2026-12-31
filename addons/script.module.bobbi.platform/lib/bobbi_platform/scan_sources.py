@@ -273,22 +273,23 @@ class MountedPort:
 
     def path(self, source, relative):
         typed_ref.relative(relative, empty=True)
-        target = native_path(joined_path(source, relative))
         root = os.path.realpath(native_path(source.location))
-        # Reject symlinks at every level, including links which happen to point
-        # back inside the root. Path-only identities have no symlink contract.
-        probe = native_path(source.location)
+        # Resolve each ancestor under this registration. A link to an ancestor
+        # or to a different source cannot enlarge this traversal.
+        seen = {root}
+        probe = root
         for part in relative.split('/') if relative else ():
             probe = os.path.join(probe, native_path(part))
-            if os.path.islink(probe):
-                raise ValueError('CATALOG_SOURCE_UNSUPPORTED')
-        resolved = os.path.realpath(target)
-        try:
-            if os.path.commonpath((root, resolved)) != root:
-                raise ValueError
-        except ValueError:
-            raise ValueError('CATALOG_REFERENCE_INVALID') from None
-        return target
+            resolved = os.path.realpath(probe)
+            try:
+                if (os.path.commonpath((root, resolved)) != root or resolved in seen
+                        or os.path.islink(resolved)):
+                    raise ValueError
+            except ValueError:
+                raise ValueError('CATALOG_REFERENCE_INVALID') from None
+            seen.add(resolved)
+            probe = resolved
+        return probe
 
     @contextmanager
     def open_scan(self, authority, cancel=None, seconds=1800, max_pages=1200, max_items=12000):
@@ -362,10 +363,9 @@ class LocalPort(MountedPort):
         source = self.source(source_id)
         authority = self.source_snapshot(source, self.mounts())
         path = native_path(source.location)
-        if os.path.islink(path) or not os.path.isdir(path):
+        path = os.path.realpath(path)
+        if not os.path.isdir(path):
             raise ValueError('CATALOG_SOURCE_UNAVAILABLE')
-        if os.path.realpath(path) != os.path.abspath(path):
-            raise ValueError('CATALOG_SOURCE_UNSUPPORTED')
         info = os.stat(path, follow_symlinks=False)
         authority['root_signature'] = dict(device=info.st_dev, inode=info.st_ino)
         return source, authority
@@ -430,12 +430,24 @@ class MountedSession:
             child = parent + '/' + name if parent else name
             typed_ref.relative(child)
             if entry.is_symlink():
-                raise ValueError('CATALOG_SOURCE_UNSUPPORTED')
-            # Windows DirEntry.stat reports zero inode/device in CPython;
-            # os.stat supplies the actual attributes used by the recheck.
-            # CE's native scandir attributes already have the same semantics.
-            info = (os.stat(entry.path, follow_symlinks=False) if os.name == 'nt'
-                    else entry.stat(follow_symlinks=False))
+                try:
+                    resolved = self.port.path(self.source, child)
+                    info = os.stat(resolved, follow_symlinks=False)
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except ValueError as error:
+                    if str(error) != 'CATALOG_REFERENCE_INVALID':
+                        raise
+                    # Circular links within the registration are harmless. A
+                    # different root remains an incomplete, non-withdrawing scan.
+                    root = os.path.realpath(native_path(self.source.location))
+                    if os.path.commonpath((root, os.path.realpath(entry.path))) != root:
+                        raise ValueError('CATALOG_SOURCE_UNSUPPORTED') from None
+                    continue
+            else:
+                # Windows DirEntry.stat reports zero inode/device in CPython.
+                info = (os.stat(entry.path, follow_symlinks=False) if os.name == 'nt'
+                        else entry.stat(follow_symlinks=False))
             if stat.S_ISDIR(info.st_mode):
                 rows.append(dict(directory=True, relative=child))
             elif stat.S_ISREG(info.st_mode) and any(name.lower().endswith(ext) for ext in VIDEO_EXTENSIONS):

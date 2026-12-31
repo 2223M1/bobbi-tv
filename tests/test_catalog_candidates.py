@@ -94,7 +94,7 @@ def test_plan_12_items_5_5_2_fixed_ids_copied_commands_and_real_utf8_envelopes(c
     original = deepcopy(entries)
     chunks = plan(entries)
     assert [len(chunk['entries']) for chunk in chunks] == [5, 5, 2]
-    assert len({chunk['request_id'] for chunk in chunks}) == 3
+    assert len({chunk['request_id'] for chunk in chunks}) == 1
     for chunk in chunks:
         envelope = dict(action='catalog_apply', params=dict(request_id=chunk['request_id'],
                         commands=[item['command'] for item in chunk['entries']]))
@@ -110,7 +110,7 @@ def test_plan_rejects_illegal_mapping_and_never_repairs_multi_episode_implicitly
     with pytest.raises(ValueError):
         plan([invalid])
     with pytest.raises(ValueError):
-        plan([entry()]*101)
+        plan([entry()]*1025)
 
 
 def test_valid_large_unicode_envelopes_split_below_five_when_full_wire_budget_requires(candidates):

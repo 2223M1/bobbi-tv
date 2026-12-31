@@ -265,7 +265,7 @@ def test_source_status_never_turns_cancel_request_or_partial_scan_into_completio
     description = catalog_ui.source_status(dict(observation=dict(coverage='partial',
         availability='observed_present', recheck_required=True, latest_state='cancel_requested',
         indexed_count=8, counts=dict(scanned=11, discovered=8, pages=2))))
-    assert '等待后台确认' in description and '部分结果' in description and '11 项 / 发现 8 文件' in description
+    assert '正在取消' in description and '部分结果' in description and '11 项 / 发现 8 文件' in description
     assert '请重新扫描' not in description
     assert '已取消' not in description and '完整扫描' not in description and '挂载已变化' not in description
 

@@ -43,7 +43,7 @@ def ui(monkeypatch, tmp_path):
         assert action == expected_action
         return deepcopy(result)
 
-    state.dialog = SimpleNamespace(select=select, input=input_value, yesno=yesno, ok=ok,
+    state.dialog = SimpleNamespace(select=select, input=input_value, yesno=yesno, ok=ok, notification=ok,
                                    textviewer=lambda title,body:state.views.append((title,body)))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: state.dialog))
     monkeypatch.setattr(catalog_ui, 'call', call)
@@ -66,101 +66,52 @@ def item():
                 mapping=dict(kind='custom', title='Current title'), reason='manual', candidates=[])
 
 
-def preview(title='Preview title', status='ready'):
-    return dict(items=[dict(status=status, after=dict(kind='custom', title=title),
-                            after_state='confirmed')])
+@pytest.mark.parametrize('choice,action', [(2,'unbind'), (3,'ignore'), (4,'undo'), (5,'confirm'), (7,'confirm')])
+def test_one_selection_uses_cas_and_a_nonblocking_notice(ui, item, choice, action):
+    item['mapping'].update(tmdb_id=None, season=None, episode=None, version='Old note')
+    ui.choices, ui.inputs = [choice, 0], ['New title']
+    ui.responses = [('catalog_apply', dict(items=[dict(status='applied')]))]
+    result = catalog_ui.review_item(ui.dialog, ui.expected, item)
+    assert result['complete'] and not ui.prompts and not ui.views
+    assert ui.messages == [('整理资料库', '已保存 1 项')]
+    [(method, body)] = ui.calls
+    assert method == 'catalog_apply' and len(body['request_id']) == 32
+    [command] = body['commands']
+    assert command['file_id'] == item['file']['id'] and command['expected_revision'] == 4
+    assert command['action'] == action
+    if choice == 5:
+        assert command['mapping']['title'] == 'New title'
+    elif choice == 7:
+        assert command['mapping']['version'] == 'New title' and command['mapping']['title'] == 'Current title'
+    else:
+        assert command['mapping'] is None
 
 
-def test_preview_precedes_confirmation_and_same_revision_apply(ui, item):
-    ui.choices, ui.inputs, ui.confirmations = [5, 0], ['Requested title'], [True]
-    ui.responses = [('catalog_preview', preview()),
-                    ('catalog_preview', preview()),
-                    ('catalog_apply', dict(items=[dict(status='applied')]))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-
-    assert [event for event in ui.events if event[0] in ('call', 'confirm')] == [
-        ('call', 'catalog_preview'), ('confirm', '确认分批保存？'), ('call', 'catalog_preview'), ('call', 'catalog_apply')]
-    first, refreshed, second = (body for _, body in ui.calls)
-    assert first['commands'] == refreshed['commands'] == second['commands'] == [dict(
-        file_id=item['file']['id'], expected_revision=4, action='confirm',
-        mapping=dict(kind='custom', title='Requested title', tmdb_id=None,
-                     season=None, episode=None, version=None))]
-    assert len(second['request_id']) == 32 and int(second['request_id'], 16) >= 0
-    assert 'Preview title' in ui.views[0][1]
-    assert '已保存 1/1' in ui.views[-1][0]
-    assert ui.bound_paths == [ui.profile / 'script.module.bobbi.platform/runtime.json']
+def test_cancelled_selection_does_not_apply(ui, item):
+    ui.choices = [-1]
+    assert catalog_ui.review_item(ui.dialog, ui.expected, item) is None
+    assert not ui.calls and not ui.messages and not ui.prompts
 
 
-def test_stale_preview_refuses_confirmation_and_write(ui, item):
-    ui.choices = [2]
-    ui.responses = [('catalog_preview', preview(status='conflict'))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-    assert [action for action, _ in ui.calls] == ['catalog_preview']
-    assert not ui.prompts
-    assert ui.messages[0][0] == '预览包含冲突'
-    assert '未提交任何批次' in ui.messages[0][1]
-
-
-def test_cancelled_confirmation_does_not_apply(ui, item):
-    ui.choices, ui.confirmations = [3], [False]
-    ui.responses = [('catalog_preview', dict(items=[dict(
-        status='ready', after=None, after_state='ignored')]))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-    assert [action for action, _ in ui.calls] == ['catalog_preview']
-    assert ui.calls[0][1]['commands'][0]['action'] == 'ignore'
-    assert len(ui.prompts) == 1 and not ui.messages
-
-
-def test_profile_switch_during_confirmation_stops_real_bound_review(ui, item):
+def test_profile_switch_during_selection_stops_real_bound_review(ui, item):
     admission = ui.profile
-    ui.choices = [3]
-    ui.responses = [('catalog_preview', dict(items=[dict(
-        status='ready', after=None, after_state='ignored')]))]
     def switch_profile(*args):
         ui.profile = admission/'another-profile'
-        return True
-    ui.dialog.yesno = switch_profile
+        return 3
+    ui.dialog.select = switch_profile
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):
         catalog_ui.review_item(ui.dialog, ui.expected, item)
-    assert [action for action, _ in ui.calls] == ['catalog_preview']
+    assert not ui.calls and not ui.messages
     assert ui.bound_paths == [admission/'script.module.bobbi.platform/runtime.json']
     assert not ui.profile.exists()
 
 
-def test_undo_confirmation_displays_actual_restored_preview_title(ui, item):
-    ui.choices, ui.confirmations = [4], [True]
-    ui.responses = [('catalog_preview', preview('Earlier restored title')),
-                    ('catalog_preview', preview('Earlier restored title')),
-                    ('catalog_apply', dict(items=[dict(status='applied')]))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-    assert ui.calls[0][1]['commands'][0]['action'] == 'undo'
-    assert ui.calls[0][1]['commands'][0]['mapping'] is None
-    message = ui.views[0][1]
-    assert 'Earlier restored title' in message and 'Current title' not in message
-    assert '解除描述' not in message
-    assert '已保存 1/1' in ui.views[-1][0]
-
-
-def test_revision_change_after_preview_is_not_reported_as_saved(ui, item):
-    ui.choices, ui.confirmations = [2], [True]
-    ui.responses = [('catalog_preview', dict(items=[dict(
-        status='ready', after=None, after_state='unmatched')])),
-        ('catalog_preview', dict(items=[dict(status='ready', after=None, after_state='unmatched')])),
-        ('catalog_apply', dict(items=[dict(status='conflict', revision=5)]))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-    assert ui.calls[1][1]['commands'][0]['expected_revision'] == item['revision']
-    assert '已保存 0/1' in ui.views[-1][0] and '版本冲突' in ui.views[-1][1]
-
-
-def test_version_note_edit_uses_same_preview_and_cas_writer(ui, item):
-    item['mapping'].update(tmdb_id=None, season=None, episode=None, version='Old note')
-    ui.choices, ui.inputs, ui.confirmations = [7], ['影院加长版'], [True]
-    ui.responses = [('catalog_preview', preview()), ('catalog_preview', preview()),
-                    ('catalog_apply', dict(items=[dict(status='applied')]))]
-    catalog_ui.review_item(ui.dialog, ui.expected, item)
-    commands = [body['commands'][0] for _, body in ui.calls]
-    assert all(row['mapping']['version'] == '影院加长版' and row['expected_revision'] == 4 for row in commands)
-    assert all(row['mapping']['title'] == 'Current title' for row in commands)
+def test_revision_change_is_not_reported_as_saved(ui, item):
+    ui.choices = [2]
+    ui.responses = [('catalog_apply', dict(items=[dict(status='conflict', revision=5)]))]
+    result = catalog_ui.review_item(ui.dialog, ui.expected, item)
+    assert ui.calls[0][1]['commands'][0]['expected_revision'] == item['revision']
+    assert result['saved'] == 0 and not result['complete'] and '请刷新' in ui.messages[0][1]
 
 
 def test_legacy_offset_browser_is_retired():
@@ -183,4 +134,4 @@ def test_cancel_task_remains_request_state_until_backend_confirms(ui):
     assert '正在取消' not in ui.menus[0][1][0]
     assert '扫描中' in ui.menus[1][1][0] and '正在取消' in ui.menus[1][1][0]
     assert '已取消' not in ui.menus[1][1][0] and not ui.messages
-    assert '后台确认停止后才会显示已取消' in ui.prompts[0][1]
+    assert ui.prompts[0][0] == '停止扫描？' and '已取消' not in ui.prompts[0][1]

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from .filename_semantics import parse_filename
 
+MAX_SELECTION = 1024  # The existing receipt ledger retains this many items.
 STATES = ('unmatched', 'ambiguous', 'proposed', 'auto_matched', 'confirmed', 'ignored')
 
 
@@ -92,13 +93,13 @@ def command(value):
 
 def plan(entries):
     """Copy one review round into stable-ID bounded wire batches, without metadata IO."""
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 100:
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_SELECTION:
         raise ValueError('CATALOG_BATCH_LIMIT')
-    chunks, current = [], None
+    chunks, current, request_id = [], None, uuid4().hex
     for entry in entries:
         item = dict(name=entry['name'], command=command(entry['command']))
         if current is None:
-            current = dict(request_id=uuid4().hex, entries=[])
+            current = dict(request_id=request_id, entries=[])
         trial = current['entries'] + [item]
         envelope = dict(action='catalog_apply', params=dict(request_id=current['request_id'],
                         commands=[row['command'] for row in trial]))
@@ -107,7 +108,7 @@ def plan(entries):
             if not current['entries']:
                 raise ValueError('CATALOG_BATCH_LIMIT')
             chunks.append(current)
-            current = dict(request_id=uuid4().hex, entries=[])
+            current = dict(request_id=request_id, entries=[])
             envelope['params'] = dict(request_id=current['request_id'], commands=[item['command']])
             if len(json.dumps(envelope, ensure_ascii=False, separators=(',', ':')).encode('utf-8')) > 8192:
                 raise ValueError('CATALOG_BATCH_LIMIT')
@@ -115,3 +116,10 @@ def plan(entries):
     if current:
         chunks.append(current)
     return deepcopy(chunks)
+
+
+def reply(rows):
+    """Keep a full selection's response under Kodi's wire limit, including on replay."""
+    if len(rows) <= 200:
+        return dict(items=rows)
+    return dict(count=len(rows), saved=sum(row['status']=='applied' for row in rows))

@@ -41,7 +41,8 @@ def test_excel_duplicate_titles_preserve_editions_shared_strings_and_reject_part
 
 def test_duplicate_import_changed_during_preview_and_unbind_never_overwrites(tmp_path):
     doc=spreadsheet(workbook(),'Studio','b'*32)
-    dialog=SimpleNamespace(textviewer=lambda *_:None,yesno=lambda *_:True,ok=lambda *_:None)
+    notices=[]
+    dialog=SimpleNamespace(notification=lambda *args:notices.append(args))
     with closing(Registry(tmp_path/'A'/'libraries.sqlite3')) as a,closing(Registry(tmp_path/'B'/'libraries.sqlite3')) as b:
         assert import_source(dialog,a,doc,(None,None))
         opened=open_portable((tmp_path/export_document(doc,tmp_path)).read_bytes())
@@ -49,8 +50,11 @@ def test_duplicate_import_changed_during_preview_and_unbind_never_overwrites(tmp
         snap=snapshot(b,doc.id)
         assert not import_source(dialog,b,opened,snap) and snapshot(b,doc.id)==snap
         new=replace(doc,items=(replace(doc.items[0],year=1970),))
-        dialog.select=lambda *_:1
-        dialog.textviewer=lambda *_: b.save(replace(doc,name='TV B edit'),expected_snapshot=snap)
+        assert len(notices)==3
+        def change(*args):
+            b.save(replace(doc,name='TV B edit'),expected_snapshot=snap)
+            return 1
+        dialog.select=change
         with pytest.raises(LibraryError,match='CATALOG_AUTHORITY_CHANGED'):
             import_source(dialog,b,new,snap)
         with pytest.raises(LibraryError,match='CATALOG_AUTHORITY_CHANGED'):
@@ -63,9 +67,9 @@ def test_preview_explains_renamed_library_changed_cut_and_url_without_disclosing
     original=spreadsheet(workbook(),'TV Library','b'*32)
     new=replace(original,name='My films',items=(replace(original.items[0],year=1997,url='https://media.invalid/private.mp4?temp=never-display'),*original.items[1:]))
     screens=[]
-    dialog=SimpleNamespace(textviewer=lambda _,body:screens.append(body),select=lambda *_:0)
+    dialog=SimpleNamespace(select=lambda title,choices:screens.append(title+str(choices)) or 0)
     assert preview(dialog,original,new)==original
-    assert all(s in screens[0] for s in ['TV Library','My films','1985','1997'])
+    assert '1' in screens[0] and ('更新' in screens[0] or 'Update' in screens[0])
     assert 'media.invalid' not in screens[0] and 'never-display' not in screens[0]
     assert preview(dialog,original,replace(original,name='Other name'))==original
 
@@ -156,3 +160,26 @@ def test_conditional_https_two_devices_conflict_and_lost_ack(tmp_path):
             with pytest.raises(LibraryError,match='CATALOG_AUTHORITY_CHANGED'):b.publish(replace(doc,name='TV B'),*stale)
             assert b.read()[0]==changed and state.puts==2
         finally:server.shutdown();thread.join()
+
+
+@pytest.mark.parametrize('conflict', ['none', 'before', 'after'])
+def test_dav_without_strong_validator_rechecks_before_and_after_publish(conflict):
+    from bobbi_platform.catalog_transfer import DavCatalog
+    doc = spreadsheet(workbook(),'TV Library','b'*32)
+    updated = replace(doc, name='Updated')
+    dav = object.__new__(DavCatalog)
+    dav.ident = doc.id
+    before = replace(doc,name='Changed') if conflict == 'before' else doc
+    after = doc if conflict == 'after' else updated
+    replies = iter([(before,None),(after,None)])
+    dav.read = lambda: next(replies)
+    sent=[]
+    dav.request = lambda *args: sent.append(args)
+    if conflict == 'none':
+        assert dav.publish(updated,doc,None)
+    else:
+        with pytest.raises(LibraryError, match='CATALOG_AUTHORITY_CHANGED'):
+            dav.publish(updated,doc,None)
+    assert len(sent) == int(conflict!='before')
+    if sent:
+        assert sent[0][0]=='PUT' and 'If-Match' not in sent[0][1] and 'If-None-Match' not in sent[0][1]

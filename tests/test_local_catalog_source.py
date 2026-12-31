@@ -243,3 +243,82 @@ def test_existing_path_ids_and_generation_evidence_stay_typed(tmp_path, kind):
         copy = typed_ref.validate(row)
         copy['signature']['inode'] += 1
         assert not typed_ref.same_observation(row, copy)
+
+
+def test_local_source_follows_in_root_links_and_does_not_recurse_through_ancestor(local, monkeypatch):
+    owner, source, media, _ = local
+    # Use actual media stat and scandir. Windows test accounts may lack the
+    # filesystem privilege to create symbolic links, so stub link resolution.
+    import os
+    from bobbi_platform.library_listing import local_listing
+    target = media/'Movie.mkv'
+    alias = media/'Alias.mkv'
+    loop = media/'Loop'
+    directory = media/'Episodes'
+    alias.write_bytes(b'placeholder')
+    loop.mkdir()
+    directory.mkdir()
+    paths = {str(alias): str(target), str(loop): str(media), str(directory): str(media/'特别篇')}
+    realpath, islink, scandir = os.path.realpath, os.path.islink, os.scandir
+
+    def resolved(path, *args, **kwargs):
+        actual = paths.get(os.fsdecode(path))
+        if actual is None:
+            return realpath(path, *args, **kwargs)
+        return os.fsencode(actual) if isinstance(path,bytes) else actual
+
+    class Entry:
+        def __init__(self, delegate):
+            self.delegate = delegate
+        def __getattr__(self, name):
+            return getattr(self.delegate, name)
+        def is_symlink(self):
+            return os.fsdecode(self.path) in paths or self.delegate.is_symlink()
+
+    class Entries:
+        def __init__(self, path):
+            self.entries=scandir(path)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            self.close()
+        def close(self):
+            self.entries.close()
+        def __iter__(self):
+            return self
+        def __next__(self):
+            return Entry(next(self.entries))
+
+    monkeypatch.setattr(os.path, 'realpath', resolved)
+    monkeypatch.setattr(os.path, 'islink', lambda path: os.fsdecode(path) in paths or islink(path))
+    monkeypatch.setattr(os, 'scandir', Entries)
+    assert scan(local)['state']=='completed'
+    listing, _ = local_listing(str(media))
+    assert (False,'Alias.mkv') in listing and (True,'Episodes') in listing and (True,'Loop') not in listing
+    rows = files(local)
+    matched = [r for r in rows if r['file_name']=='Alias.mkv']
+    assert len(matched)==1 and matched[0]['file_size']==len(b'original video')
+    assert len([r for r in rows if r['file_name']=='Show.S00E01.mkv'])==2
+    ticket = prepare(local, matched[0]['entity_id'])
+    paths[str(alias)] = str(media/'特别篇'/'Show.S00E01.mkv')
+    with pytest.raises(ValueError):
+        owner.dispatch('catalog_local_claim', dict(ticket=ticket))
+
+
+def test_single_local_auto_match_rechecked_at_ticket_and_claim(local):
+    owner, source, media, _ = local
+    (media / 'Movie.nfo').write_text('<movie><tmdbid>123</tmdbid><title>Test</title></movie>')
+    assert scan(local)['state']=='completed'
+    page = owner.dispatch('catalog_local_query', dict(source_id=source.id, query=dict(view='works')))
+    work = next(row for row in page['items'] if row['metadata_key']=='tmdb:movie:123')
+    assert work['review_state']=='auto_matched'
+    guard = dict(query=dict(view='files', parent_entity_id=work['entity_id']),
+                 projection_revision=page['projection_revision'])
+    found = next(row for row in files(local) if row['file_name']=='Movie.mkv')
+    ticket = owner.dispatch('catalog_local_prepare', dict(source_id=source.id, object_id=found['entity_id'],
+        request_id=uuid4().hex, intent='play', picker_match=guard))['ticket']
+    (media/'Other.mkv').write_bytes(b'other cut')
+    (media/'Other.nfo').write_text('<movie><tmdbid>123</tmdbid><title>Test</title></movie>')
+    assert scan(local)['state']=='completed'
+    with pytest.raises(ValueError, match='CATALOG_SINGLE_CHANGED'):
+        owner.dispatch('catalog_local_claim', dict(ticket=ticket))

@@ -21,26 +21,26 @@ def test_tv_real_editor_displays_manual_evidence_and_uses_preview_apply_receipt(
     file = tv.files[0]
     tv.index.now = lambda: 1234
     item = tv.index.item(tv.expected, file['id'])
-    controls(tv, [8, choice], ['600', '5.125', '30.250'])
+    controls(tv, [8, choice], ['5.125', '30.250'])
     result = catalog_ui.review_item(tv.dialog, tv.expected, item)
     assert result['complete'] and result['saved'] == 1
-    assert [action for action, _ in tv.calls] == ['catalog_preview', 'catalog_preview', 'catalog_apply']
+    assert [action for action, _ in tv.calls] == ['catalog_apply']
     cmds = [body['commands'][0] for _, body in tv.calls]
-    assert cmds[0] == cmds[1] == cmds[2]
+    assert len(cmds) == 1
     assert cmds[0] == dict(file_id=file['id'], expected_revision=0, action='segments', mapping=dict(
-        observation_key=item['file']['observation_key'], duration_ms=600000,
+        observation_key=item['file']['observation_key'], duration_ms=None,
         items=[dict(kind=kind, start_ms=5125, end_ms=30250)]))
     request = writes(tv)[0]['request_id']
     assert tv.index.receipt(tv.expected, request)['items'] == [dict(index=0, status='applied', revision=1)]
-    preview = tv.views[0][1]
-    assert '人工观察' in preview and '并非媒体探测结果' in preview and '1234' in preview
-    assert kind in preview and '5.125–30.25 秒' in preview and '不自动跳过' in preview
+    assert not tv.views and tv.messages[-1][1] == '已保存 1 项'
     saved = tv.index.item(tv.expected, file['id'])
     calls = list(tv.calls)
     controls(tv, [9])
     catalog_ui.review_item(tv.dialog, tv.expected, saved)
     assert tv.calls == calls
-    assert saved['segments']['observation_key'] in tv.views[-1][1]
+    assert saved['segments']['observation_key'] not in tv.views[-1][1]
+    assert saved['segments']['duration_source'] == 'unknown'
+    assert '5.125–30.25 秒' in tv.views[-1][1] and not saved['segments']['auto_allowed']
 
 
 def test_tv_delete_one_clear_and_undo_retain_other_domains(tv):
@@ -63,36 +63,37 @@ def test_tv_delete_one_clear_and_undo_retain_other_domains(tv):
     controls(tv, [4])
     assert catalog_ui.review_item(tv.dialog, tv.expected, cleared)['complete']
     assert tv.index.item(tv.expected, file['id'])['segments'] == remaining['segments']
-    assert '修改后片段' in tv.views[-2][1] and 'credits_scene' in tv.views[-2][1]
+    assert not tv.views and len(tv.messages) == 3
 
 
 def test_cancel_unknown_duration_invalid_time_and_overlap_do_not_write(tv):
     file = tv.files[0]
     item = tv.index.item(tv.expected, file['id'])
-    for inputs in ([''], ['600', '1:30'], ['600', '30', '20'], ['600', '0', '601']):
+    item['file']['duration_ms'] = 600000
+    for inputs in ([''], ['1:30'], ['30', '20'], ['0', '601']):
         controls(tv, [8, 0], inputs)
         assert catalog_ui.review_item(tv.dialog, tv.expected, item) is None
     assert not writes(tv) and not tv.calls
     apply(tv.index, segment_command(tv.index, file,
         [dict(kind='outro', start_ms=500000, end_ms=600000)]), tv.expected)
     before = tv.index.item(tv.expected, file['id'])
-    controls(tv, [8, 3], ['600', '550', '590'])
+    controls(tv, [8, 3], ['550', '590'])
     assert catalog_ui.review_item(tv.dialog, tv.expected, before) is None
-    assert '重叠' in tv.messages[-1][0] and not writes(tv)
+    assert '重叠' in tv.messages[-1][1] and not writes(tv)
     assert tv.index.item(tv.expected, file['id']) == before
 
 
-def test_tv_cancel_confirmation_is_preview_only_and_lost_reply_uses_original_receipt(tv):
+def test_tv_cancel_time_does_not_write_and_lost_reply_uses_original_receipt(tv):
     file = tv.files[0]
     item = tv.index.item(tv.expected, file['id'])
     tv.confirm = lambda *args: False
-    controls(tv, [8, 0], ['100', '0', '10'])
+    controls(tv, [8, 0], ['0', ''])
     assert catalog_ui.review_item(tv.dialog, tv.expected, item) is None
-    assert [action for action, _ in tv.calls] == ['catalog_preview']
+    assert not tv.calls
     assert tv.index.item(tv.expected, file['id']) == item
     tv.confirm = lambda *args: True
     tv.lose_reply = True
-    controls(tv, [8, 0], ['100', '0', '10'])
+    controls(tv, [8, 0], ['0', '10'])
     result = catalog_ui.review_item(tv.dialog, tv.expected, item)
     assert result['complete'] and len(writes(tv)) == 1
     assert tv.calls[-1][0] == 'catalog_receipt'
@@ -103,14 +104,16 @@ def test_tv_observation_change_after_first_preview_stops_write(tv):
     file = tv.files[0]
     item = tv.index.item(tv.expected, file['id'])
 
-    def replace(title, message):
-        insert(tv.index, [dict(file, size=file['size'] + 1)])
-        return True
-
-    tv.confirm = replace
-    controls(tv, [8, 0], ['100', '0', '10'])
+    controls(tv, [8, 0], ['0','10'])
+    original = tv.dialog.input
+    def replace(title, **options):
+        value = original(title, **options)
+        if value == '10':
+            insert(tv.index, [dict(file, size=file['size'] + 1)])
+        return value
+    tv.dialog.input = replace
     result = catalog_ui.review_item(tv.dialog, tv.expected, item)
-    assert result['saved'] == 0 and not writes(tv)
+    assert result['saved'] == 0 and len(writes(tv)) == 1
     assert 'segments' not in tv.index.item(tv.expected, file['id'])
 
 
@@ -121,7 +124,7 @@ def test_tv_stale_edit_never_rebinds_other_old_ranges_and_undo_keeps_old_evidenc
     old = tv.index.item(tv.expected, file['id'])['segments']
     insert(tv.index, [dict(file, size=file['size'] + 1)])
     stale = tv.index.item(tv.expected, file['id'])
-    controls(tv, [8, 0], ['600', '5', '25'])
+    controls(tv, [8, 0], ['5', '25'])
     assert catalog_ui.review_item(tv.dialog, tv.expected, stale)['complete']
     saved = tv.index.item(tv.expected, file['id'])
     assert saved['segments']['items'] == [dict(kind='intro', start_ms=5000, end_ms=25000)]

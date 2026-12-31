@@ -256,7 +256,7 @@ def _sidecars(root, visible, candidates, metadata, cancelled, fallback):
                     k: data[k] for k in ('title', 'year', 'season', 'episode') if data.get(k) is not None})
 
 
-def local_listing(path, *, page=slice(None), cancelled=lambda: False, after=''):
+def local_listing(path, *, page=slice(None), cancelled=lambda: False, after='', root=None):
     """Keep only the requested sort window and one lookahead. No directory-wide stat."""
     metadata, sidecars, discs = _LocalMetadata(), [], []
     start = _order(after[:1] == 'd', after[1:]) if after else None
@@ -279,8 +279,18 @@ def local_listing(path, *, page=slice(None), cancelled=lambda: False, after=''):
             if page.stop is None and index >= MAX_DIRECTORY_ITEMS:
                 raise LibraryError('DIRECTORY_TOO_LARGE')
             name = _name(entry)
-            if not name or (hasattr(entry, 'is_symlink') and entry.is_symlink()):
+            if not name:
                 continue
+            if hasattr(entry, 'is_symlink') and entry.is_symlink():
+                target = os.path.realpath(entry.path)
+                base = os.path.realpath(scan_path if root is None else os.fsencode(root)
+                                        if isinstance(scan_path, bytes) else root)
+                try:
+                    if (not os.path.exists(target) or os.path.commonpath((base, target)) != base
+                            or os.path.commonpath((target, os.path.realpath(scan_path))) == target):
+                        continue
+                except ValueError:
+                    continue
             folder = entry.is_dir()
             if folder and name.casefold() in ('certificate', 'audio_ts'):
                 companions.append((name, entry))

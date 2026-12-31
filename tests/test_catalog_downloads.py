@@ -126,7 +126,8 @@ def test_repeated_observations_are_incremental_and_keep_manual_mapping(case, dat
     assert index.db.execute('SELECT count(*) FROM objects').fetchone()[0] == 2
     case.rows[ROOT] = []
     assert tick(case)['state'] == 'completed'
-    assert {row['availability'] for row in index.query(expected)['items']} == {'observed_absent'}
+    assert not index.query(expected)['items']
+    assert {row['availability'] for row in index.query(expected,query=dict(view='files'))['items']} == {'observed_absent'}
     case.rows[ROOT] = [entry(ROOT + '/Movie.mkv', 101)]
     tick(case)
     assert index.item(expected, file['id'])['mapping']['title'] == 'User title'
