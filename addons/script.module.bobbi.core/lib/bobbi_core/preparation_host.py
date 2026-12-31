@@ -276,12 +276,12 @@ class PreparationHost:
         return bool(lease and lease.valid() and lease.magnet and lease.magnet.claim(row, data, lease.playback_subtitles)
                     and lease.valid() and not self.stop.is_set())
 
-    def next_magnet(self, current, request, cancelled):
-        lease = self._playback_lease(current['_account'])
+    def next_magnet(self, handoff, request, cancelled):
+        lease = self._playback_lease(handoff.media['_account'])
         if not lease or not lease.magnet:
             return None
         stopped = lambda: self.stop.is_set() or cancelled() or not lease.valid()
-        return lease.magnet.next_file(current, request, lease.playback_subtitles, stopped)
+        return lease.magnet.next_file(handoff, request, lease.playback_subtitles, stopped)
 
     def claim_next_magnet(self, parent, data):
         lease = self._playback_lease(data['_account'])

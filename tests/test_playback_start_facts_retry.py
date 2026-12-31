@@ -1,5 +1,5 @@
 """One in-process player read. Timeouts and stale answers are not retried."""
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import pytest
 
@@ -39,7 +39,7 @@ def change(scene, what):
     elif what == 'generation':
         scene.row.generation += 1
     elif what == 'new_session':
-        scene.owner.session.current = deepcopy(scene.row)
+        scene.owner.session.current = copy(scene.row)
     elif what == 'stream':
         scene.owner.stream_revision += 1
     elif what == 'av_start':
@@ -61,8 +61,9 @@ def change(scene, what):
 @pytest.mark.parametrize('during', ['Player.GetActivePlayers', 'Player.GetProperties'])
 def test_read_cannot_refresh_its_identity_or_publish_after_a_change(scene, what, during):
     scene.before = lambda method: change(scene, what) if method == during else None
-    scene.data['_file_start_observation'] = {'stale': True}
-    assert not capture(scene) and '_file_start_observation' not in scene.data
+    scene.row.tracks.observation = {'stale': True}
+    assert not capture(scene) and scene.row.tracks.observation is None
+    assert '_file_start_observation' not in scene.data
     assert [method for method, _ in scene.calls] == (['Player.GetActivePlayers'] if during == 'Player.GetActivePlayers'
         else ['Player.GetActivePlayers', 'Player.GetProperties'])
 

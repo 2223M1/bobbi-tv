@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.next_episode_summary import NextPrompt
 from bobbi_core.ui_properties import OsdProperties as K
@@ -41,11 +42,12 @@ def episodes(product, pad, monkeypatch):
     def load(current, cancelled):
         assert not cancelled()
         calls.append(deepcopy(current))
-        episode = current['tv_data']['episode'] + 1
-        return dict(request_id=f'{episode:032x}', _account=deepcopy(current['_account']),
+        current.reply.proof = EpisodeProof('115', recheck=True)
+        episode = current.media['tv_data']['episode'] + 1
+        return dict(request_id=f'{episode:032x}', _account=deepcopy(current.media['_account']),
                     url=f'https://media.example/{episode}.mkv', mode='tv', ids={'tmdb_id': 123},
                     tv_data={'season': 1, 'episode': episode}, selection_policy='exact',
-                    file_evidence='AUTO_VERIFIED_FILE', _next_recheck=True, _next_transport='115',
+                    file_evidence='AUTO_VERIFIED_FILE',
                     prepared_version_key='b'*64, prepared_source_info_hash='c'*40,
                     video_context={'selected': {'torrent_file_id': episode}})
 
@@ -575,12 +577,12 @@ def test_toolbar_owns_one_verified_change_until_back_stop_or_handoff(episodes, m
     target = 12 + direction
 
     def find(current, cancelled):
-        call.append(current['_continuation_direction'])
-        assert current['_continuation_final']
+        call.append(current.intent.direction)
+        assert current.intent.final
         entered.set()
         assert release.wait(2)
-        return dict(request_id='d'*32, _account=deepcopy(current['_account']),
-                    mode='tv', ids=current['ids'], tv_data=dict(season=1, episode=target),
+        return dict(request_id='d'*32, _account=deepcopy(current.media['_account']),
+                    mode='tv', ids=current.media['ids'], tv_data=dict(season=1, episode=target),
                     selection_policy='exact', url=f'https://media.example/{target}.mkv',
                     subtitles_path=[f'/captions/{target}.zh.ass'])
 
@@ -679,8 +681,8 @@ def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, 
     assert not e.calls and K.NEXT_CARD not in e.props
     e.move(880)
     first, = e.calls
-    assert first['_continuation_same_pack'] and first['_continuation_request_id'] == 'd'*32
-    assert not {'_continuation_final', '_continuation_order', '_continuation_video_context'} & first.keys()
+    assert first.intent.same_pack and first.intent.advance_request == 'd'*32
+    assert not first.intent.final and first.reply.order is None and first.intent.video is None
     assert K.NEXT_CARD not in e.props
     e.move(950)
     assert e.props[K.NEXT_CARD] == 'notice' and e.props[K.NEXT_CHOICE] == 'auto'
@@ -700,9 +702,9 @@ def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, 
     e.move(1000)
     assert K.NEXT_CARD not in e.props and len(e.calls) == 1
     e.finish()
-    assert len(e.calls) == 2 and e.calls[1]['_continuation_final'] is True
-    assert e.calls[1]['_continuation_video_context'] == {'selected': {'torrent_file_id': 2}}
-    assert '_continuation_same_pack' not in e.calls[1]
+    assert len(e.calls) == 2 and e.calls[1].intent.final is True
+    assert e.calls[1].intent.video == {'selected': {'torrent_file_id': 2}}
+    assert not e.calls[1].intent.same_pack
     assert len(e.state.opened) == 2 and e.state.opened[-1][0].endswith('/2.mkv')
 
 
@@ -907,8 +909,8 @@ def test_manual_selection_resets_quota_and_cannot_import_a_private_choice(episod
     e.manual('c', next_choice='confirmed', auto_count=50, auto_from=49, av_reported=True,
              _continuation_same_pack=False, _continuation_order=[], _continuation_request_id='f'*32)
     e.move(995)
-    assert e.props[K.NEXT_CHOICE] == 'auto' and '_continuation_request_id' not in e.calls[-1]
-    assert '_continuation_order' not in e.calls[-1] and e.calls[-1]['_continuation_same_pack']
+    assert e.props[K.NEXT_CHOICE] == 'auto' and e.calls[-1].intent.advance_request is None
+    assert e.calls[-1].reply.order is None and e.calls[-1].intent.same_pack
     e.finish()
     e.child(1)
     e.move(995)
@@ -950,7 +952,7 @@ def test_repeated_cancel_discards_a_late_preview_and_its_order(episodes):
         started.set()
         release.wait(2)
         cancelled.append(guard())
-        current['_continuation_order'] = []
+        current.reply.order = []
         return {'url': 'https://media.example/late'}
 
     e.session.next_loader = slow
@@ -986,7 +988,7 @@ def test_osd_can_renew_a_limit_without_prefetch_or_an_unverified_card(episodes):
     e.view.tap('continue_next')
     assert e.props[K.NEXT_CHOICE] == 'confirmed' and len(e.calls) == before
     e.finish()
-    assert len(e.calls) == before + 1 and e.calls[-1]['_continuation_final']
+    assert len(e.calls) == before + 1 and e.calls[-1].intent.final
     assert len(e.state.opened) == 2
 
 
@@ -1029,7 +1031,7 @@ def test_a_duplicate_episode_or_different_show_cannot_start_another_run(episodes
         if foreign:
             candidate['ids'] = {'tmdb_id': 456}
         else:
-            candidate['tv_data'] = current['tv_data']
+            candidate['tv_data'] = current.media['tv_data']
         return candidate
 
     e.session.next_loader = changed
@@ -1093,14 +1095,15 @@ def test_same_pack_preview_never_reserves_a_transport_or_contacts_a_direct_provi
     def choose(current, snapshot, cancelled, **kw):
         assert snapshot is index and not cancelled()
         calls.append(kw)
-        return dict(_next_transport='115', prepared_resource_id='b'*64)
+        current.reply.proof = EpisodeProof('115', recheck=True)
+        return dict(prepared_resource_id='b'*64)
 
     monkeypatch.setattr(bt_continuity, 'choose_next', choose)
-    current = dict(selected(product), _continuation_same_pack=True, prepared_source_info_hash='d'*40)
+    current = EpisodeHandoff.start(dict(selected(product), prepared_source_info_hash='d'*40), same_pack=True)
     preview = product.module.next_data(current, lambda: False)
-    assert preview['_next_recheck'] is True and 'url' not in preview
+    assert current.reply.proof.recheck is True and 'url' not in preview
     for foreign in (dict(direct_source={}), dict(_owned_next={}), dict(file_evidence='USER_CONFIRMED_FILE')):
-        assert product.module.next_data(dict(current, **foreign), lambda: False) is None
+        assert product.module.next_data(EpisodeHandoff.start(dict(current.media, **foreign), same_pack=True), lambda: False) is None
     assert calls == [dict(session=None, same_pack_only=True)]
 
 
@@ -1125,9 +1128,9 @@ def test_special_visibility_is_rechecked_after_the_worker_returns(episodes, monk
 def test_confirmed_end_and_transient_miss_are_distinct(episodes):
     e = episodes
     def lookup(current, cancelled):
-        e.calls.append(current['request_id'])
+        e.calls.append(current.media['request_id'])
         if len(e.calls) > 1:
-            current['_continuation_order'] = []
+            current.reply.order = []
     e.session.next_loader = lookup
     e.move(920)
     assert e.props[K.NEXT_STATE] == 'unavailable' and K.NEXT_CARD not in e.props

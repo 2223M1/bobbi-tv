@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.preparation_host import PreparationHost
 from bobbi_core.prepared_transport import verified_playback
@@ -105,10 +106,10 @@ def playback(rig, product, monkeypatch):
             torrent_file_bytes=file['length'])
         if route in ('successor', 'forged'):
             video, = [row['video_context'] for row in rig.published() if row['season'] == 1]
-            data.update(_next_transport='bt', _bt_next_selected=video['selected'], video_context=video,
+            data.update(video_context=video,
                         size=file['length'], verified_bt_successor=True)
         if route == 'successor':
-            actor.open_next(data)
+            actor.open_next(data, proof=EpisodeProof('bt', selected=video['selected']))
             state.url, state.item = state.opened[-1]
             state.playing = True
         else:

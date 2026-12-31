@@ -20,11 +20,11 @@ def specials_visible():
         return False
 
 
-def next_cloud_data(current, index, *, step=None):
+def next_cloud_data(current, index, *, step=None, direction=None):
     from bobbi_core.prepared_continuity import episode_step
     if step is None:
         try:
-            step = episode_step(current, index)
+            step = episode_step(current, index, direction=direction)
             if step and step.target and step.target[0] == 0 and not specials_visible():
                 return None
         except (KeyError, TypeError, ValueError):

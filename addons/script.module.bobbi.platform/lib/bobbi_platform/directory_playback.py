@@ -100,7 +100,7 @@ def _directory_data(source, account, relative, kind, observation):
     return file_meta(source.id, account['generation'], typed_ref.digest(observation)), observation
 
 
-def _library(current, host, anchor, request, direction, final, check):
+def _library(current, host, anchor, request, intent, check):
     from .source_streams import local_media_url, check_stream_url
     account, meta = current['_account'], current['_owned_source']
     path = typed_ref.relative(current['_directory_relative'])
@@ -138,7 +138,7 @@ def _library(current, host, anchor, request, direction, final, check):
     original, _ = _directory_data(source, account, path, kind, matches[0])
     if original['content_fingerprint'] != meta['content_fingerprint']:
         raise ValueError('CATALOG_FILE_CHANGED')
-    choose = adjacent(anchor, rows, direction)
+    choose = adjacent(anchor, rows, intent.step)
     if not choose:
         return None
     relative, ref = choose
@@ -148,8 +148,8 @@ def _library(current, host, anchor, request, direction, final, check):
     data = dict(_owned_source=target, _account=account, _directory_relative=relative,
                 _directory_kind=authority['reference_kind'], title=title, source_title=title)
     bind(data)
-    _check_expected(current, data)
-    if not final:
+    _check_expected(intent, data)
+    if not intent.final:
         return data
     check()
     if pointer:
@@ -163,14 +163,14 @@ def _library(current, host, anchor, request, direction, final, check):
     return data
 
 
-def _check_expected(current, data):
+def _check_expected(intent, data):
     from .owned_playback import next_selection_identity
-    previous = current.get('_continuation_owned_identity')
+    previous = intent.identity
     if previous and previous != next_selection_identity(data):
         raise ValueError('CATALOG_FILE_CHANGED')
 
 
-def _cloud(current, host, anchor, request, direction, final, check):
+def _cloud(current, host, anchor, request, intent, check):
     from bobbi_core.file_ref import locator, validate
     from .scan_sources import NativePort
     from .pan_history import prepare_file_play
@@ -215,15 +215,15 @@ def _cloud(current, host, anchor, request, direction, final, check):
     check()
     if total not in (None, count) or not any(ref == source for _, (ref, _) in rows):
         raise ValueError('PAN_FILE_CHANGED')
-    chosen = adjacent(anchor, rows, direction)
+    chosen = adjacent(anchor, rows, intent.step)
     if not chosen:
         return None
     ref, hint = chosen
     data = dict(_account=account, _pan_file=True, _pan_locator=locator(ref), _file_history=dict(file_ref=ref),
                 title=ref['name'], source_title=ref['name'], size=ref['size'], ids={})
     bind(data)
-    _check_expected(current, data)
-    if not final:
+    _check_expected(intent, data)
+    if not intent.final:
         return data
     check()
     ticket = prepare_file_play(service, ref, account, request, locator=hint)['ticket']
@@ -244,7 +244,7 @@ def _cloud(current, host, anchor, request, direction, final, check):
         raise ValueError('PAN_REPLY_INVALID')
     history = dict(claim['history'], file_ref=ref)
     data.update(url=check_stream_url(stream['url']), _file_history=history)
-    if current.get('_continuation_direction') and history['generation'] > 1:
+    if intent.direction and history['generation'] > 1:
         files = getattr(host, 'file_history', None)
         saved = files.get(ref['id']) if files is not None else None
         if (saved and saved.get('file_ref') == ref and saved.get('completion_reason') != 'NATURAL_EOF'
@@ -256,8 +256,8 @@ def _cloud(current, host, anchor, request, direction, final, check):
 
 def release(host, data):
     request = data.get('request_id')
-    if data.get('_next_recheck'):
-        return  # Previews only enumerated the folder, no stream was opened.
+    if not data.get('url'):
+        return  # Previews only enumerate the folder.
     if request and data.get('_pan_file'):
         try:
             host._pans().close_stream(data['_account'], request)
@@ -267,11 +267,12 @@ def release(host, data):
         host.source_streams.revoke(request)
 
 
-def resolve(current, host, cancelled):
+def resolve(lookup, host, cancelled):
     """Preview lists only. A manual step or natural EOF obtains a new permit."""
+    from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeProof
+    handoff = EpisodeHandoff.lookup(lookup)
+    current, intent = handoff.media, handoff.intent
     account = current['_account']
-    direction = current.get('_continuation_direction', 1)
-    final = bool(current.get('_continuation_final'))
     request = uuid4().hex
     def check():
         if (cancelled() or host.stopping.is_set() or not host.check_profile()
@@ -282,23 +283,23 @@ def resolve(current, host, cancelled):
         check()
         family = current['_folder_series']
         anchor = bind(current)
-        if (not anchor or current.get('_folder_series') != family
-                or type(direction) is not int or direction not in (-1, 1)):
+        if not anchor or current.get('_folder_series') != family:
             raise ValueError('CATALOG_REFERENCE_INVALID')
         resolver = _cloud if current.get('_pan_file') else _library
-        child = resolver(current, host, anchor, request, direction, final, check)
+        child = resolver(current, host, anchor, request, intent, check)
         check()
         if not child:
-            current['_continuation_result'] = NextResolution('confirmed_end')
+            handoff.reply.reject(NextResolution('confirmed_end'))
             return
         if child.get('_folder_series') != family:
             raise ValueError('CATALOG_REFERENCE_INVALID')
         child.update(request_id=request, selection_policy='exact', direct_playback_handoff=True,
-                     file_evidence='USER_CONFIRMED_FILE', _next_recheck=not final)
+                     file_evidence='USER_CONFIRMED_FILE')
+        handoff.reply.proof = EpisodeProof('directory', recheck=not intent.final)
         accepted = True
         return child
     finally:
-        if final and not accepted:
+        if intent.final and not accepted:
             release(host, dict(current, request_id=request))
 
 

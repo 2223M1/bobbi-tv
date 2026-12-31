@@ -4,6 +4,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.next_episode_summary import media, same_series
 from bobbi_platform import emby_session, owned_playback
@@ -54,10 +55,9 @@ def series(tmp_path, monkeypatch, request):
             info=dict(season=season, episode=number), next_candidate=dict(resolver='emby_same_season',
                 profile_root=str(tmp_path), series_id='show', season_id=f's{season}', season=season, episode=number))
 
-    def resolve(data, direction=1, *, final=True, pick=None, cancelled=lambda: False):
-        if direction is not None:
-            data = dict(data, _continuation_direction=direction)
-        return owned_playback.resolve_owned_next_result(data, data['_owned_next'], cancelled, open_session=final,
+    def resolve(data, direction=1, *, final=True, pick=None, cancelled=lambda: False, identity=None):
+        intent = EpisodeIntent(direction=direction, final=final, identity=identity)
+        return owned_playback.resolve_owned_next_result(data, data['_owned_next'], cancelled, open_session=final, intent=intent,
             request_id='d' * 32, host_call=gateway, **({'pick_version': pick} if pick else {}))
 
     return SimpleNamespace(rows=rows, client=client, directory=directory, current=current,
@@ -94,7 +94,8 @@ def test_boundaries_never_connect_specials_implicitly(series, start, direction):
 
 @pytest.mark.parametrize('direction', [True, False, 0, 2, '-1', -1.0])
 def test_direction_is_private_and_strict(series, direction):
-    assert series.resolve(series.current(), direction).outcome == 'error'
+    with pytest.raises(ValueError, match='episode direction'):
+        series.resolve(series.current(), direction)
     assert not series.opened
 
 
@@ -165,12 +166,11 @@ def test_manual_version_choice_is_target_bound_and_never_runs_in_preview_or_auto
     assert result.candidate['_owned_source']['media_source_id'] == 'second'
     assert [entry['media_source_id'] for entry in series.opened] == ['second']
     expected = owned_playback.next_selection_identity(result.candidate)
-    data['_continuation_owned_identity'] = expected
     series.rows[2][-1]['MediaSources'].reverse()
-    assert series.resolve(data, pick=pick).candidate['_owned_source']['media_source_id'] == 'second'
+    assert series.resolve(data, pick=pick, identity=expected).candidate['_owned_source']['media_source_id'] == 'second'
     assert len(labels) == 2
     series.rows[2][-1]['MediaSources'].pop(0)
-    assert series.resolve(data, pick=pick).outcome == 'needs_selection'
+    assert series.resolve(data, pick=pick, identity=expected).outcome == 'needs_selection'
     assert len(series.opened) == 2
 
 
@@ -349,17 +349,14 @@ def test_server_bookmark_works_on_authenticated_edition_with_or_without_etag(ser
     data = series.current()
     target = 3 if case == 'autoplay' else 2 + direction
     prior = series.current(2, target)
-    data['_continuation_owned_identity'] = owned_playback.next_selection_identity(prior)
-    data['_continuation_owned_return'] = True
+    identity = owned_playback.next_selection_identity(prior)
     row = series.rows[2][target - 1]
     user = dict(Played=False, PlaybackPositionTicks=447_500_000)
     row.update(RunTimeTicks=1_200_000_000, UserData=user)
     media = row['MediaSources'][0]
     media.update(Size=8, RunTimeTicks=row['RunTimeTicks'])
     if case == 'no_identity':
-        data.pop('_continuation_owned_identity')
-    elif case == 'preview_identity':
-        data.pop('_continuation_owned_return')
+        identity = None
     elif case == 'played':
         user['Played'] = True
     elif case == 'unknown_played':
@@ -384,7 +381,7 @@ def test_server_bookmark_works_on_authenticated_edition_with_or_without_etag(ser
         row['MediaSources'].append(dict(media, Id='second'))
     elif case == 'alternates':
         row['AlternateMediaSources'] = [dict(media, Id='second')]
-    result = series.resolve(data, None if case == 'autoplay' else direction, final=case != 'preview')
+    result = series.resolve(data, None if case == 'autoplay' else direction, final=case != 'preview', identity=identity)
     assert result.outcome == 'candidate'
     resume = case not in ('preview', 'played', 'negative', 'at_end', 'other_user', 'other_item')
     assert result.candidate['_resume_offset_seconds'] == (44.75 if resume else 0)
@@ -427,8 +424,7 @@ def test_emby_alias_keeps_the_same_file_across_both_directions(series, direction
     for step in (-1, 1):
         other = series.resolve(selected, step).candidate
         assert other['tv_data']['episode'] == 2 + step
-        other.update(_continuation_owned_identity=expected, _continuation_owned_return=True)
-        restored = series.resolve(other, -step, pick=lambda _: pytest.fail('unnecessary version prompt'))
+        restored = series.resolve(other, -step, identity=expected, pick=lambda _: pytest.fail('unnecessary version prompt'))
         assert owned_playback.next_selection_identity(restored.candidate) == expected
         assert series.opened[-1]['item_id'] == entry
 
@@ -473,9 +469,8 @@ def test_osd_version_then_round_trip_returns_to_the_selected_emby_item(series, t
     assert series.opened[0]['item_id'] == switched['_owned_source']['item_id'] == expected['ItemId']
     assert switched['_owned_source']['media_source_id'] == expected['Id']
     other = series.resolve(switched, direction).candidate
-    other.update(_continuation_owned_identity=owned_playback.next_selection_identity(switched),
-                 _continuation_owned_return=True)
-    restored = series.resolve(other, -direction, pick=lambda _: pytest.fail('known cut'))
+    restored = series.resolve(other, -direction, identity=owned_playback.next_selection_identity(switched),
+                              pick=lambda _: pytest.fail('known cut'))
     assert restored.candidate['_owned_source']['item_id'] == expected['ItemId']
     assert restored.candidate['_owned_source']['media_source_id'] == expected['Id']
     assert len(series.opened) == 3

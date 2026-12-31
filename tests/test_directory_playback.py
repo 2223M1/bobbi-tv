@@ -8,6 +8,7 @@ import threading
 from urllib.parse import urlsplit
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core import typed_ref
 from bobbi_core.directory_episode import Episode, adjacent, bind
@@ -90,14 +91,15 @@ def test_directory_preview_never_opens_and_final_rechecks_original_selection(pro
     bind(data)
     host=product.actor.host
     assert episode_ref(data).startswith('folder:series:')
-    preview=product.module.next_data(deepcopy(data),lambda:False,host=host)
-    assert preview['_next_recheck'] and not preview.get('url') and not host.requests
+    lookup=EpisodeHandoff.start(data)
+    preview=product.module.next_data(lookup,lambda:False,host=host)
+    assert lookup.reply.proof.recheck and not preview.get('url') and not host.requests
     assert checked(project(data,preview))['next_media_ref'].endswith(':s1:e3')
-    final=dict(data,_continuation_final=True,_continuation_owned_identity=next_selection_identity(preview))
+    final=EpisodeHandoff.start(data, final=True, identity=next_selection_identity(preview))
     chosen=product.module.next_data(final,lambda:False,host=host)
     assert chosen['tv_data']==dict(season=1,episode=3) and chosen['request_id']!=data['request_id']
     assert bool(host.requests)==pointer and chosen['url']!=data['url']
-    previous=product.module.next_data(dict(chosen,_continuation_final=True,_continuation_direction=-1),
+    previous=product.module.next_data(EpisodeHandoff.start(chosen, final=True, direction=-1),
                                       lambda:False,host=host)
     assert previous['tv_data']==dict(season=1,episode=1)
     assert previous['_owned_source']['content_fingerprint']==data['_owned_source']['content_fingerprint']
@@ -123,7 +125,7 @@ def test_directory_change_never_submits_a_different_file(product,tmp_path,change
     if change=='stop':
         host.stopping.set()
     with pytest.raises((ValueError,OSError,RuntimeError)):
-        product.module.next_data(dict(data,_continuation_final=True),lambda:change=='cancel',host=host)
+        product.module.next_data(EpisodeHandoff.start(data, final=True),lambda:change=='cancel',host=host)
     assert not host.requests and not product.state.opened
 
 
@@ -180,7 +182,7 @@ def test_pan_episode_uses_a_new_ticket_and_file_writer_in_the_original_account(c
             stopping=threading.Event())
     preview=directories.resolve(deepcopy(data),host,lambda:False)
     assert not calls and not pans.play_tickets and preview['tv_data']['episode']==3
-    final=dict(data,_continuation_final=True,_continuation_owned_identity=next_selection_identity(preview))
+    final=EpisodeHandoff.start(data, final=True, identity=next_selection_identity(preview))
     choice=directories.resolve(final,host,lambda:False)
     assert calls==['pan_claim_play','stream'] and not pans.play_tickets
     assert choice['_file_history']['file_ref']['parent']=='folder' and choice['_file_history']['generation']==2
@@ -308,7 +310,7 @@ def test_mock_nas_in_order_uses_current_revision_and_transfers_credentials_only_
     host.root=tmp_path
     host.playback_accounts=NS(is_current=lambda value:value==data['_account'])
     preview=directories.resolve(deepcopy(data),host,lambda:False)
-    final=dict(data,_continuation_final=True,_continuation_owned_identity=next_selection_identity(preview))
+    final=EpisodeHandoff.start(data, final=True, identity=next_selection_identity(preview))
     chosen=directories.resolve(deepcopy(final),host,lambda:False)
     assert chosen['tv_data']['episode']==4
     assert 'test-secret' not in repr((data,preview,chosen))
@@ -350,8 +352,8 @@ def test_nas_episode_handoff_keeps_credentials_out_of_history_and_subtitle_conte
     p.actor.tick()
     current=p.actor.session.current
     preview=directories.resolve(deepcopy(current.data),host,lambda:False)
-    child=directories.resolve(dict(current.data,_continuation_final=True,
-                              _continuation_owned_identity=next_selection_identity(preview)),host,lambda:False)
+    child=directories.resolve(EpisodeHandoff.start(current.data, final=True,
+                              identity=next_selection_identity(preview)),host,lambda:False)
     assert p.actor.open_next(child,direction=1,require_current=lambda:None)=='submitted'
     assert 'test-secret' in p.state.opened[-1][0]
     observed=p.actor.session.current

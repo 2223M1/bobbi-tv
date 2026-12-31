@@ -169,7 +169,7 @@ class PlaybackSubtitleController:
             return
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
-            choices = row.data.get('_file_track_choices')
+            choices = row.tracks.personal
             if choices and row.facts_av is not None:
                 return  # Do not race a remembered choice with the general defaults.
             if choices or row.tracks.precise:

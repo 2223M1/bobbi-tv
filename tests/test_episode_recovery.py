@@ -25,11 +25,11 @@ def failures(e, result):
     original = e.session.next_loader
 
     def check(data, cancelled):
-        if not data.get('_continuation_final'):
+        if not data.intent.final:
             return original(data, cancelled)
-        calls.append(data.get('_continuation_direction'))
+        calls.append(data.intent.direction)
         if len(calls) == 1:
-            data['_continuation_result'] = result
+            data.reply.reject(result)
             return None
         return original(data, cancelled)
 
@@ -180,7 +180,7 @@ def test_transient_manual_failure_still_pins_the_original_file_at_eof(episodes):
     pump(e)
     assert e.props[K.NEXT_STATE] == 'offline'
     e.finish()
-    assert calls == [1, None] and e.calls[-1]['_continuation_video_context'] == pinned
+    assert calls == [1, None] and e.calls[-1].intent.video == pinned
 
 
 def test_new_native_seek_supersedes_a_previous_button_even_in_one_callback_batch(episodes):
@@ -190,7 +190,7 @@ def test_new_native_seek_supersedes_a_previous_button_even_in_one_callback_batch
     loader = e.session.next_loader
 
     def resolve(current, cancelled):
-        direction = current.get('_continuation_direction')
+        direction = current.intent.direction
         requests.append(direction)
         if direction == -1:
             return dict(e.session.current.next_episode.candidate, url='https://media.example/obsolete')

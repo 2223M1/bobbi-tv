@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from fake_kodi_host import ListItem
 
@@ -93,7 +94,7 @@ def test_ep3_to_ep4_prefetch_no_session_then_gateway_admission_and_etag_swap_rej
     media_before = len(env.srv.media_requests)
     prefetch = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=False)
     assert prefetch.outcome == 'candidate'
-    assert prefetch.candidate['_next_recheck'] is True
+    assert prefetch.proof.recheck is True
     assert prefetch.candidate['url'] == ''
     assert prefetch.candidate['_owned_source']['play_session_id'] == ''
     assert 'identity_mode' not in prefetch.candidate['_owned_source']
@@ -105,7 +106,7 @@ def test_ep3_to_ep4_prefetch_no_session_then_gateway_admission_and_etag_swap_rej
     # 2. Final admission (open_session=True) routes through Host media gateway with fresh E04 metadata.
     cand = resolve_next_episode_data(ep3_data, ep3_data['_owned_next'], lambda: False)
     assert cand is not None
-    assert cand['_next_recheck'] is False
+    assert '_next_recheck' not in cand
     parsed = urlsplit(cand['url'])
     assert parsed.scheme == 'http' and parsed.hostname == '127.0.0.1' and '/stream/' in parsed.path
     assert '|' not in cand['url'] and '/Videos/' not in cand['url']
@@ -241,7 +242,7 @@ def test_auto_next_multi_version_final_episode_cancel_and_unapproved_http_origin
     _allow_http_url(env, same_origin_url, monkeypatch)
     ep4['MediaSources'] = [dict(orig_ms[0], Protocol='Http', Path=same_origin_url)]
     http_pre = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=False)
-    assert http_pre.outcome == 'candidate' and http_pre.candidate['_next_recheck'] is True
+    assert http_pre.outcome == 'candidate' and http_pre.proof.recheck is True
     http_final = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=True)
     assert http_final.outcome == 'candidate' and '/stream/' in http_final.candidate['url']
     assert http_final.candidate['_owned_source']['identity_mode'] == 'strong_etag'
@@ -269,9 +270,9 @@ def test_explicit_steps_return_to_the_exact_bookmark_and_propagate_expired_login
     assert emby_version_resume.begin(env.tmp_path, meta, request)
     assert emby_version_resume.finish(env.tmp_path, meta, request, 180 * TICKS_PER_SECOND, 1200 * TICKS_PER_SECOND)
 
-    def step(current, direction, pick=None, **extra):
-        return resolve_owned_next_result(dict(current, _continuation_direction=direction, **extra),
-            current['_owned_next'], lambda: False, pick_version=pick)
+    def step(current, direction, pick=None, identity=None):
+        return resolve_owned_next_result(current, current['_owned_next'], lambda: False,
+            intent=EpisodeIntent(final=True, direction=direction, identity=identity), pick_version=pick)
 
     versions = env.srv.items['ua', 'ep4']['MediaSources']
     versions.append(dict(versions[0], Id='ms4-alt', Name='Alt', Path='/tv/s02e04-alt.mkv'))
@@ -288,14 +289,14 @@ def test_explicit_steps_return_to_the_exact_bookmark_and_propagate_expired_login
     originals = env.srv.items['ua', 'ep3']['MediaSources']
     originals.insert(0, dict(originals[0], Id='ms3-alt', Name='Another', Path='/tv/s02e03-alt.mkv'))
     old = next_selection_identity(ep3)
-    back = step(ep4, -1, _continuation_owned_identity=old).candidate
+    back = step(ep4, -1, identity=old).candidate
     assert back['_owned_source']['media_source_id'] == 'ms3'
     assert back['_resume_offset_seconds'] == 180 and not back['_bobbi_start_over']
     originals.pop(0)
     originals[0]['RunTimeTicks'] = 1200 * TICKS_PER_SECOND
     env.srv.items['ua', 'ep3']['UserData']['PlaybackPositionTicks'] = 180 * TICKS_PER_SECOND
     env.srv.media_etags['ms3'] = '"replacement"'
-    changed = step(ep4, -1, _continuation_owned_identity=old, _continuation_owned_return=True).candidate
+    changed = step(ep4, -1, identity=old).candidate
     assert changed['_resume_offset_seconds'] == 0 and changed['_bobbi_start_over']
     env.srv.auth_revoked_tokens.add(env.src_a.password)
     before = len(env.srv.media_requests)
@@ -318,12 +319,11 @@ def test_emby_directory_and_episode_return_bind_the_same_alternate_item(plugin, 
     assert meta['item_id'] == 'other' and meta['media_source_id'] == 'alt'
     assert int(meta['initial_ticks']) == 42 * TICKS_PER_SECOND
     assert current['_resume_offset_seconds'] == 42  # From the authenticated alternate, not the parent.
-    following = resolve_owned_next_result(dict(current, _continuation_direction=1),
-        current['_owned_next'], lambda: False).candidate
+    following = resolve_owned_next_result(current, current['_owned_next'], lambda: False,
+        intent=EpisodeIntent(final=True, direction=1)).candidate
     identity = next_selection_identity(current)
-    back = resolve_owned_next_result(dict(following, _continuation_direction=-1,
-        _continuation_owned_identity=identity, _continuation_owned_return=True),
-        following['_owned_next'], lambda: False, pick_version=lambda _: pytest.fail('known edition'))
+    back = resolve_owned_next_result(following, following['_owned_next'], lambda: False,
+        intent=EpisodeIntent(final=True, direction=-1, identity=identity), pick_version=lambda _: pytest.fail('known edition'))
     assert next_selection_identity(back.candidate) == identity
     assert back.candidate['_owned_source']['play_session_id'] == 'ps-ua-other-alt'
 
@@ -469,7 +469,7 @@ def test_standard_consumer_auto_next_prefetch_then_gateway_handoff_and_user_take
         actor.session.tick(playing=True)
         assert [c for c in env.srv.calls if c[1] == '/Items/ep4/PlaybackInfo'] == pb_before
         assert actor.session.current.next_episode.candidate is not None
-        assert actor.session.current.next_episode.candidate['_next_recheck'] is True
+        assert actor.session.current.next_episode.proof.recheck is True
 
         # 2. Reach NATURAL_EOF -> final scan opens Host gateway & submits /stream/ URL!
         clock[0] += 49.5

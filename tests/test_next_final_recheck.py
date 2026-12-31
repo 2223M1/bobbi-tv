@@ -3,6 +3,7 @@ from copy import deepcopy
 from threading import Event
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from test_standard_session import actor, begin, preview
 from test_standard_product import product, selected, handoff
@@ -11,13 +12,13 @@ from test_standard_product import product, selected, handoff
 @pytest.mark.parametrize('transport,recheck', [('bt', True), ('115', True), ('bt', False)])
 def test_cached_next_is_rechecked_at_eof_and_only_final_result_opens_once(actor, transport, recheck):
     data = begin(actor)
-    expected = dict(url='https://media.example/verified-115', _next_recheck=True, _next_transport='115')
+    expected = dict(url='https://media.example/verified-115')
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=recheck, _next_transport=transport))
+    preview(actor.owner, dict(url='magnet:?cached'), proof=EpisodeProof(transport, recheck=recheck))
     calls = []
     def load(current, cancelled):
         calls.append(deepcopy(current))
-        assert current['_continuation_final'] and not cancelled()
+        assert current.intent.final and not cancelled()
         return expected
     actor.owner.next_loader = load
     assert actor.owner.terminal(data['request_id'], 'ENDED')
@@ -36,10 +37,10 @@ def test_final_recheck_cannot_publish_after_new_intent_account_or_deadline(actor
     release = Event()
     data = begin(actor)
     actor.owner.observe(data['request_id'], data['url'], 99, 100)
-    preview(actor.owner, dict(url='magnet:?cached', _next_recheck=True, _next_transport='bt'))
+    preview(actor.owner, dict(url='magnet:?cached'), proof=EpisodeProof('bt', recheck=True))
     def load(current, cancelled):
         release.wait(1)
-        return dict(url='https://media.example/late', _next_recheck=True, _next_transport='115')
+        return dict(url='https://media.example/late')
     actor.owner.next_loader = load
     actor.owner.terminal(data['request_id'], 'ENDED')
     actor.clock[0] += .3
@@ -58,23 +59,22 @@ def test_final_recheck_cannot_publish_after_new_intent_account_or_deadline(actor
 
 def test_optional_subtitle_lookup_never_delays_final_verified_next(product, monkeypatch):
     data = selected(product)
-    data['_continuation_final'] = True
     expected = dict(data, url='https://media.example/next', request_id='b' * 32)
     monkeypatch.setattr(product.module, 'next_data', lambda *args, **kwargs: expected)
     monkeypatch.setattr(product.module, 'discover', lambda *args: pytest.fail('optional subtitles must be background'))
-    assert product.actor.next_with_subtitle(data, lambda: False) == expected
+    assert product.actor.next_with_subtitle(EpisodeHandoff.start(data, final=True), lambda: False) == expected
 
 
 def test_provisional_bt_can_yield_to_cloud_only_after_resident_retry(actor):
     session = actor.owner
     data = begin(actor)
     assert session.observe(data['request_id'], data['url'], 40, 100)
-    preview(session, dict(url='magnet:?cached', _next_recheck=True, _next_transport='bt'))
-    ready = dict(url='https://media.example/cloud', _next_transport='115', _next_cloud_verified=True)
+    preview(session, dict(url='magnet:?cached'), proof=EpisodeProof('bt', recheck=True))
+    ready = dict(url='https://media.example/cloud')
     calls = []
 
     def load(current, cancelled):
-        calls.append(current.get('_continuation_final', False))
+        calls.append(current.intent.final)
         return ready
 
     session.next_loader = load
@@ -103,7 +103,7 @@ def test_same_request_id_cannot_import_the_previous_generations_preview(actor):
     def late(current, cancelled):
         release.wait(2)
         checks.append(cancelled())
-        current['_continuation_order'] = []
+        current.reply.order = []
         return dict(url='https://media.example/stale')
 
     session.next_loader = late

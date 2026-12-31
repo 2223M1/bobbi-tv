@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core import preparation_client
 from bobbi_core.capabilities import descriptor
@@ -61,7 +62,8 @@ def rolling(product, ready, replay, tmp_path, monkeypatch, request):
             # The handoff itself requires continuity. Disable it afterwards
             # to verify that post-start preparation has its own permission.
             state.continuity = True
-            actor.open_next(playback)
+            proof = EpisodeProof('bt', selected=playback['video_context']['selected']) if playback.get('resolved_backend') == 'local_torrserver' else None
+            actor.open_next(playback, proof=proof)
             state.continuity = False
             product.state.url, product.state.item = product.state.opened[-1]
             product.state.playing = True
@@ -327,7 +329,7 @@ def test_rolling_from_local_bt_needs_separate_opt_in_and_verified_playback(rolli
         url=url, resolved_backend='local_torrserver',
         _torrent=torrent, info_hash=HASH, file_id=file['id'], torrent_path=file['path'])
     if route in ('successor', 'forged_successor'):
-        p.playback.update(video_context=video, _next_transport='bt', _bt_next_selected=video['selected'],
+        p.playback.update(video_context=video,
                           size=file['length'], torrent_file_bytes=file['length'], verified_bt_successor=True)
     if route == 'disabled':
         p.enabled, p.continuity = False, True

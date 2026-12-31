@@ -4,6 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from test_standard_product import product, selected, handoff
 
@@ -40,16 +41,15 @@ def test_bound_catalog_uses_requested_direction_and_requires_an_exact_unique_row
     anchor = rows[number-1]
     data['direct_source'].update(guid=anchor['guid'], title=anchor['title'], size=anchor['size'],
                                  locator=anchor['url'])
-    data.update(source_title=anchor['title'], tv_data=dict(season=1, episode=number),
-                _continuation_direction=direction)
-    item, _ = direct.next_direct_data(data)
+    data.update(source_title=anchor['title'], tv_data=dict(season=1, episode=number))
+    item, _ = direct.next_direct_data(data, direction=direction)
     if target is None:
         assert item is None
     else:
         assert item['tv_data']['episode'] == target
         assert item['url'] == rows[target-1]['url']
         rows.append(dict(rows[target-1], guid='duplicate'))
-        assert direct.next_direct_data(data)[0] is None
+        assert direct.next_direct_data(data, direction=direction)[0] is None
 
 
 def test_legacy_catalog_with_stale_torrent_fields_still_uses_its_bound_source(product, monkeypatch):
@@ -59,7 +59,7 @@ def test_legacy_catalog_with_stale_torrent_fields_still_uses_its_bound_source(pr
     assert not bt.applies(data)  # Also used by native EOF's fresh check.
     child, _ = direct.next_direct_data(data)
     assert child['direct_source']['guid'] == fields['guid']
-    assert child['_next_recheck'] and child['_account'] == data['_account']
+    assert '_next_recheck' not in child and child['_account'] == data['_account']
 
 
 def catalogue(product, monkeypatch, *, missing=False, legacy=False):
@@ -84,7 +84,8 @@ def catalogue(product, monkeypatch, *, missing=False, legacy=False):
             prepared_source_info_hash='f'*40)])])
     monkeypatch.setitem(sys.modules, 'lib.clients.bobbi_library', SimpleNamespace(
         load_prepared_index=index, local_path=lambda root, path: root+path))
-    def resolve(data, cancelled, *, session):
+    def resolve(data, cancelled, *, session, proof):
+        assert proof.transport == 'direct'
         resolutions.append(deepcopy(data))
         return dict(data, url='https://media.example/confirmed')
     monkeypatch.setattr(product.module, 'resolve_selected', resolve)
@@ -95,13 +96,14 @@ def catalogue(product, monkeypatch, *, missing=False, legacy=False):
 @pytest.mark.parametrize('missing', [False, True])
 def test_direct_discovery_ignores_same_title_size_and_family_in_other_index(product, monkeypatch, legacy, missing):
     data, fields, lookups, resolutions = catalogue(product, monkeypatch, missing=missing, legacy=legacy)
-    child = product.module.next_data(data, lambda: False)
+    handoff = EpisodeHandoff.start(data)
+    child = product.module.next_data(handoff, lambda: False)
     assert not lookups and not resolutions, 'No unrelated index read or playable URL before EOF'
     if missing:
         assert child is None
     else:
         assert child['direct_source']['guid'] == fields['guid']
-        assert child['url'] == fields['url'] and child['_next_recheck']
+        assert child['url'] == fields['url'] and handoff.reply.proof.recheck
         assert 'prepared_resource_id' not in child
         assert child['_account'] == data['_account']
 
