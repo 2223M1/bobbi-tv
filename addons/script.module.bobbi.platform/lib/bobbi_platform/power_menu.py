@@ -1,6 +1,7 @@
 """Capability-gated power actions, UI language handoff, and read-only display adaptation help."""
 from __future__ import annotations
 
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import threading
 
@@ -28,32 +29,51 @@ def is_english_ui(get_info=None) -> bool:
     return 'chinese' not in lang and '中文' not in lang and 'zh' not in lang
 
 
-def _power_copy(action: str, *, playing: bool, english: bool) -> tuple[str, str]:
+@contextmanager
+def transfer_activity():
+    """One OS-backed slot per active transfer, shared by Kodi interpreters."""
+    from .paths import installation_root
+    from .updates import _Lock, Busy, _safe_path
+    with ExitStack() as stack:
+        work = _safe_path(installation_root())
+        work.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Reuse the lowest idle slot. The OS releases it on process exit.
+        for index in range(64):
+            try:
+                stack.enter_context(_Lock(work / f'.bobbi-transfer-{index}.lock'))
+                break
+            except Busy:
+                continue
+        yield
+
+
+def _maintenance_busy():
+    """Probe the same non-blocking locks used by installers and transfers."""
+    from .paths import installation_root
+    from .updates import _Lock, UpdateError
+    try:
+        work = installation_root()
+        with ExitStack() as stack:
+            for name in ('installation.lock', '.bobbi-component-download.lock', '.bobbi-online-download.lock'):
+                path = work / name
+                if path.exists():
+                    stack.enter_context(_Lock(path))
+            for index in range(64):
+                path = work / f'.bobbi-transfer-{index}.lock'
+                if not path.exists():
+                    break
+                stack.enter_context(_Lock(path))
+    except (OSError, ValueError, UpdateError):
+        return True
+    return False
+
+
+def _power_copy(action, *, playing, english):
+    labels = {'powerdown': ('关机', 'Shut down'), 'reboot': ('重新启动', 'Restart'), 'quit': ('退出 Kodi', 'Quit Kodi')}
+    label = labels[action][int(english)]
     if english:
-        titles = {
-            'powerdown': 'Shut Down Host?',
-            'reboot': 'Restart Host?',
-            'quit': 'Quit Kodi?',
-        }
-        bodies = {
-            'powerdown': 'Power off this device completely.',
-            'reboot': 'Restart the host operating system.',
-            'quit': 'Exit the Kodi application (managed systems such as CoreELEC may relaunch the UI automatically).',
-        }
-        prefix = 'Playback is currently active and will be ended if you continue.\n' if playing else ''
-        return titles[action], prefix + bodies[action]
-    titles = {
-        'powerdown': '确定关闭主机？',
-        'reboot': '确定重启主机？',
-        'quit': '确定退出 Kodi？',
-    }
-    bodies = {
-        'powerdown': '将关闭当前主机电源。取消或按返回键不会产生任何影响。',
-        'reboot': '将重新启动当前主机系统。取消或按返回键不会产生任何影响。',
-        'quit': '仅退出 Kodi 应用本身（在 CoreELEC 等托管系统上，系统服务可能会自动重新拉起界面；如需断电请选择“关闭主机”）。',
-    }
-    prefix = '当前正在播放媒体，继续操作将结束当前播放。\n' if playing else ''
-    return titles[action], prefix + bodies[action]
+        return label + '?', 'Stop playback and continue?' if playing else 'An update or download is in progress. Continue?'
+    return label + '？', '正在播放，继续将停止播放。' if playing else '正在更新或下载，仍要继续吗？'
 
 
 def execute_power_action(
@@ -64,9 +84,10 @@ def execute_power_action(
     is_playing,
     execute,
     is_current=lambda: True,
+    maintenance_busy=lambda: False,
     english: bool = False,
 ) -> str:
-    """Validate host capability, ask explicit confirmation, and dispatch at most one power builtin."""
+    """Confirm interruptions only, then dispatch at most one supported power action."""
     if action not in POWER_CAPABILITIES:
         raise ValueError(f'INVALID_POWER_ACTION:{action}')
     if not _ACTION_LOCK.acquire(blocking=False):
@@ -77,15 +98,17 @@ def execute_power_action(
         cap_cond, builtin = POWER_CAPABILITIES[action]
         if not get_cond(cap_cond):
             if english:
-                dialog.ok('Action Unavailable', 'This power action is not supported by the current host.')
+                dialog.ok('Action Unavailable', 'Choose another power action.')
             else:
-                dialog.ok('当前设备不支持', '当前宿主环境未提供该电源能力。')
+                dialog.ok('当前设备不支持', '请选择其他电源操作。')
             return 'UNSUPPORTED'
         playing = bool(is_playing())
-        title, message = _power_copy(action, playing=playing, english=english)
-        confirmed = bool(dialog.yesno(title, message))
-        if not confirmed:
-            return 'CANCELLED'
+        if playing or maintenance_busy():
+            title, message = _power_copy(action, playing=playing, english=english)
+            if not dialog.yesno(title, message):
+                return 'CANCELLED'
+        elif is_playing() or maintenance_busy():
+            return 'ABORTED'
         if not is_current() or not get_cond(cap_cond):
             return 'ABORTED'
         try:
@@ -113,6 +136,7 @@ def run_power_action(dialog, action: str) -> str:
         is_playing=lambda: bool(xbmc.Player().isPlaying()),
         execute=lambda cmd: xbmc.executebuiltin(cmd),
         is_current=binding.is_current,
+        maintenance_busy=_maintenance_busy,
         english=eng,
     )
 
@@ -193,64 +217,19 @@ def show_display_adaptation(dialog, *, get_info=None, rpc_call=None, execute=Non
     english = is_english_ui(get_info)
     while is_current():
         snap = collect_display_summary(get_info=get_info, rpc_call=rpc_call)
-        if english:
-            status_row = f"Current Chain: GUI {snap['gui_resolution']} · HDMI {snap['hdmi_mode']} · Zoom {snap['skin_zoom']}"
-            rows = [
-                status_row,
-                'TV Overscan & Cropped Sidebar Guide (LG Just Scan = On)',
-                'Open Kodi System Display & Whitelist Settings',
-                'Open Kodi Interface & Skin Zoom Settings',
-                'Open Video Calibration (only if TV overscan cannot be turned off)',
-            ]
-            heading = 'Display Fit & Overscan Check'
-        else:
-            status_row = f"当前显示链：GUI {snap['gui_resolution']} · HDMI {snap['hdmi_mode']} · 缩放 {snap['skin_zoom']}"
-            rows = [
-                status_row,
-                '侧栏贴边 / 四边被裁切排查说明（电视开启点对点 Just Scan）',
-                '打开系统显示与分辨率白名单设置',
-                '打开界面与皮肤缩放设置',
-                '打开屏幕边界校准（仅电视无法关闭过扫描时使用）',
-            ]
-            heading = '显示适配与过扫描检查'
-
+        label = lambda zh, en: en if english else zh
+        status = f"{snap['gui_resolution']} · HDMI {snap['hdmi_mode']} · {snap['skin_zoom']}"
+        rows = [status, label('画面被裁切', 'Cropped picture'), label('显示与分辨率', 'Display and resolution'),
+                label('界面缩放', 'Interface zoom'), label('屏幕校准', 'Screen calibration')]
+        heading = label('显示与音频', 'Display and audio')
         pick = dialog.select(heading, rows)
         if pick < 0 or not is_current():
             return 'CANCELLED'
         if pick == 0:
-            if english:
-                detail = (
-                    f"GUI Plane: {snap['gui_resolution']} (Mode: {snap['screen_mode']})\n"
-                    f"HDMI mode reported by the box: {snap['hdmi_mode']}   ·   OSD Axis: {snap['fb0_window_axis']}\n"
-                    "TV/AVR received signal: unknown (receiver not measured).\n"
-                    f"Skin Zoom: {snap['skin_zoom']} (read-only check; existing calibration is preserved)."
-                )
-                dialog.ok('Live Display Chain', detail)
-            else:
-                detail = (
-                    f"Kodi 界面平面：{snap['gui_resolution']}（模式：{snap['screen_mode']}）\n"
-                    f"盒端 HDMI 模式：{snap['hdmi_mode']}   ·   OSD 坐标轴：{snap['fb0_window_axis']}\n"
-                    "电视／功放接收信号：未知（未读取接收端）。\n"
-                    f"当前皮肤缩放：{snap['skin_zoom']}（只读检查，不自动修改任何已有校准配置）。"
-                )
-                dialog.ok('当前显示链路状态', detail)
+            dialog.ok(heading, status + '\\n' + label('显示模式 ', 'Display mode ') + snap['screen_mode'])
         elif pick == 1:
-            if english:
-                guide = (
-                    'If Kodi screenshots show complete 35px margins while your TV crops all 4 edges:\n'
-                    '1. On LG TVs: Settings -> Picture -> Aspect Ratio -> 16:9 / Original, and set Just Scan = On (not Auto).\n'
-                    '2. On Sony / Samsung / TCL: enable Full Pixel / Fit to Screen / Overscan Off for this HDMI port.\n'
-                    'Disable TV overscan first instead of applying negative Skin Zoom so video planes stay unscaled.'
-                )
-                dialog.ok('TV Overscan Checklist', guide)
-            else:
-                guide = (
-                    '若内置截图完整（侧栏距左/上各 35px），但电视实拍四边被裁切：\n'
-                    '1. LG 电视：进入「设置 → 画面 → 画面比例」，保持 16:9 / 原始比例，将「点对点显示（Just Scan）」从自动改为「开（On）」。\n'
-                    '2. 索尼 / 三星 / 国产电视：开启当前 HDMI 口的「全像素 / 适配屏幕 / 关闭过扫描」。\n'
-                    '优先关闭电视过扫描，可同时恢复界面与视频真实边缘，无需负向缩小皮肤。'
-                )
-                dialog.ok('电视过扫描排查说明', guide)
+            dialog.ok(rows[1], label('请在电视上开启点对点显示（Just Scan）或关闭过扫描。仍有裁切时，选择“屏幕校准”。',
+                                     'Turn on Just Scan or disable overscan on the TV. If the edges are still cropped, use Screen calibration.'))
         elif pick == 2:
             execute('ActivateWindow(SystemSettings)')
             return 'NAVIGATED'

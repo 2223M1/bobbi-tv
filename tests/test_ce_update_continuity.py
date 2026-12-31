@@ -210,24 +210,25 @@ def test_kodi_automatic_entry_never_controls_player(tmp_path, monkeypatch, mode)
     assert bool(messages) == (mode == 'idle') == (tmp_path/'update-notified-stable.json').exists()
 
 
-@pytest.mark.parametrize('choice,switched', [(1, False), (0, False), (-1, False), (1, True)])
-def test_preference_tv_route_preselect_cancel_and_profile(setup_ui, tmp_path, monkeypatch, choice, switched):
-    work = tmp_path/'profiles'/'A'
+@pytest.mark.parametrize('choice,switched', [(5, False), (-1, False), (5, True)])
+def test_preference_tv_route_toggle_cancel_and_profile(setup_ui, tmp_path, monkeypatch, choice, switched):
+    work = tmp_path / 'profiles' / 'A'
     active = [work]
     monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda _: str(active[0]))
     calls = []
     def select(title, rows, **kw):
         calls.append(title)
-        if len(calls) == 1:
-            return rows.index('新版本提醒')
-        assert title == '新版本提醒' and kw['preselect'] == 0
-        if switched: active[0] = tmp_path/'profiles'/'B'
+        assert rows[5].startswith('新版本提醒')
+        if switched:
+            active[0] = tmp_path / 'profiles' / 'B'
         return choice
     setup_ui.dialog.select = select
-    assert setup_ui.module.show_updates(setup_ui.dialog) == (choice >= 0 and not switched)
-    assert notice.enabled(work) == (choice != 1 or switched)
-    assert work.exists() == (choice >= 0 and not switched)
-    assert not (tmp_path/'profiles'/'B').exists() and not setup_ui.builtins
+    assert setup_ui.module.show_updates(setup_ui.dialog) == (choice == 5 and not switched)
+    assert notice.enabled(work) == (choice != 5 or switched)
+    assert work.exists() == (choice == 5 and not switched)
+    assert len(calls) == 1 and not (tmp_path / 'profiles' / 'B').exists() and not setup_ui.builtins
+    if choice == 5 and not switched:
+        assert setup_ui.module.show_updates(setup_ui.dialog) and notice.enabled(work)
 
 
 def test_one_installation_lock_and_live_sequence_but_independent_profile_policy(tmp_path, monkeypatch):

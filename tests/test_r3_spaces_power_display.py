@@ -279,7 +279,7 @@ def test_power_menu_capability_gate_cancel_safety_and_single_builtin_dispatch():
         english=True,
     )
     assert res_cancel == 'CANCELLED'
-    assert 'Playback is currently active' in yesno_calls[-1][1]
+    assert 'Stop playback' in yesno_calls[-1][1]
     assert builtins == []
 
     # 3. Confirmed powerdown, reboot, quit -> exact mapped native builtin
@@ -291,7 +291,7 @@ def test_power_menu_capability_gate_cancel_safety_and_single_builtin_dispatch():
         builtins.clear()
         res_ok = power_menu.execute_power_action(
             action,
-            dialog=SimpleNamespace(ok=lambda *_a: None, yesno=lambda *_a: True),
+            dialog=SimpleNamespace(ok=lambda *_a: None, yesno=lambda *_a: pytest.fail('idle power modal')),
             get_cond=lambda c, cap=cap: c in (cap, 'Window.IsVisible(shutdownmenu)'),
             is_playing=lambda: False,
             execute=builtins.append,
@@ -395,7 +395,7 @@ def test_manage_home_spaces_draft_cancel_save_reset_and_python_xml_equivalence(m
             if item.findtext('visible') is None or _eval_bool(item.findtext('visible'), expressions, bools, strings)
         ]
 
-    # 1. Selecting fixed Home (0) shows pinned notice; modifying tv (1 -> hide=0) then cancelling (-1) writes 0 settings
+    # The pinned row does nothing. Back retains an edited row immediately.
     ok_notices = []
     seq_cancel = iter([0, 1, 0, -1])
     changed = gs.manage_home_spaces(
@@ -403,7 +403,8 @@ def test_manage_home_spaces_draft_cancel_save_reset_and_python_xml_equivalence(m
         get_bool, get_string, set_bool, set_string, reset_setting,
         english=True,
     )
-    assert changed is False and writes == [] and len(ok_notices) == 1
+    assert changed and writes and not ok_notices
+    assert 'tv' not in gs.read_home_space_prefs(get_bool, get_string)[1]
 
     # 2. Hide 'mine' (index 4 -> toggle=0), enable 'continue_watching' (index 5 -> toggle=0), move 'continue_watching' up (index 5 -> up=1), Save (14)
     seq_save = iter([4, 0, 5, 0, 5, 1, 14])
@@ -526,3 +527,29 @@ def test_home_search_is_a_single_shortcut_with_custom_hidden_and_topbar_fallback
     for visible in (True,False):
         assert _eval_bool(expressions['BobbiSpaceVis_search'],expressions,set(),{},
                           {'Control.IsVisible(9705)':visible}) is not visible
+
+
+@pytest.mark.parametrize('lock', ['installation.lock', '.bobbi-component-download.lock', '.bobbi-online-download.lock'])
+def test_power_requires_confirmation_during_install_or_transfer(tmp_path, monkeypatch, lock):
+    from bobbi_platform import power_menu, paths
+    from bobbi_platform.updates import _Lock
+    monkeypatch.setattr(paths, 'installation_root', lambda: tmp_path)
+    prompts = []
+    with _Lock(tmp_path / lock):
+        answer = power_menu.execute_power_action('quit', dialog=SimpleNamespace(yesno=lambda *a: prompts.append(a) or False),
+            get_cond=lambda _: True, is_playing=lambda: False, execute=pytest.fail, maintenance_busy=power_menu._maintenance_busy)
+    assert answer == 'CANCELLED' and len(prompts) == 1 and '正在更新' in prompts[0][1]
+    assert not power_menu._maintenance_busy()
+
+
+def test_power_busy_until_last_concurrent_transfer_exits(tmp_path, monkeypatch):
+    from bobbi_platform import power_menu, paths
+    monkeypatch.setattr(paths, 'installation_root', lambda: tmp_path)
+    assert not power_menu._maintenance_busy()
+    first = power_menu.transfer_activity()
+    first.__enter__()
+    with power_menu.transfer_activity():
+        assert power_menu._maintenance_busy()
+        first.__exit__(None, None, None)
+        assert power_menu._maintenance_busy()
+    assert not power_menu._maintenance_busy()

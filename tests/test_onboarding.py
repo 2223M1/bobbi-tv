@@ -125,9 +125,7 @@ def test_original_addon_menu_only_opens_native_browser(setup_ui, choice, target)
     assert setup_ui.module.show_updates(setup_ui.dialog) is True
     assert setup_ui.builtins == ['ActivateWindow(addonbrowser,%s,return)' % target]
     assert setup_ui.called == []
-    explanation = str(setup_ui.dialogs)
-    assert '管理插件和依赖' in explanation and '整包更新' in explanation
-    assert '勿用其他插件覆盖其组件' in explanation
+    assert not setup_ui.dialogs
 
 
 def test_bobbi_bundle_menu_opens_real_installer_without_applying(setup_ui):
@@ -177,22 +175,21 @@ def test_cancel_update_menu_does_nothing(setup_ui):
     assert setup_ui.builtins == [] and setup_ui.called == [] and setup_ui.dialogs == []
 
 
-@pytest.mark.parametrize('choice', [0, 1, 2, 3])
-def test_playing_blocks_update_menu_without_stopping_video(setup_ui, choice):
+@pytest.mark.parametrize('choice', range(7))
+def test_playing_keeps_maintenance_menu_and_preferences_accessible(setup_ui, choice):
     setup_ui.choice = choice
     setup_ui.playing = True
-    assert setup_ui.module.show_updates(setup_ui.dialog) is False
-    assert setup_ui.selections == [] and setup_ui.builtins == [] and setup_ui.called == []
-    assert '请先停止播放' in str(setup_ui.dialogs)
+    assert setup_ui.module.show_updates(setup_ui.dialog)
+    assert len(setup_ui.selections) == 1 and not setup_ui.called and not setup_ui.dialogs
+    assert all('Stop' not in cmd for cmd in setup_ui.builtins)
+    if choice in (0, 1):
+        assert setup_ui.builtins[0].startswith('ActivateWindow(addonbrowser,')
+    elif choice in (2, 3, 4):
+        assert setup_ui.builtins[0].startswith('RunScript(script.bobbi.start')
 
 
 @pytest.mark.parametrize('choice', [0, 1])
-def test_playback_started_during_menu_blocks_native_management(setup_ui, choice):
-    setup_ui.choice = choice
-    def explain_then_start(*args):
-        setup_ui.dialogs.append(args)
-        setup_ui.playing = True
-    setup_ui.dialog.ok = explain_then_start
-    assert setup_ui.module.show_updates(setup_ui.dialog) is False
-    assert setup_ui.builtins == [] and setup_ui.called == []
-    assert '当前正在播放' in str(setup_ui.dialogs)
+def test_playback_start_during_selection_keeps_native_management_reachable(setup_ui, choice):
+    setup_ui.dialog.select = lambda *_: setattr(setup_ui, 'playing', True) or choice
+    assert setup_ui.module.show_updates(setup_ui.dialog)
+    assert len(setup_ui.builtins) == 1 and not setup_ui.dialogs and not setup_ui.called

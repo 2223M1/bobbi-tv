@@ -143,12 +143,14 @@ class Preferences:
 
 def show(dialog, host, *, restore):
     import xbmcaddon
+    from .i18n import toast
     t = host.text
     title = t('恢复当前档案偏好', 'Restore profile preferences') if restore else t(
         '备份当前档案偏好', 'Back up profile preferences')
     try:
         target = ProfileFile(host.profile, _NAME)
-        if target.path.parent != host.binding.root() or not host.writable():
+        allowed = host.writable if restore else host.unlocked
+        if target.path.parent != host.binding.root() or not allowed():
             raise ValueError('PROFILE_CHANGED')
         existing = target.read()
         if restore and existing is None:
@@ -162,30 +164,20 @@ def show(dialog, host, *, restore):
             return
         prefs = Preferences(xbmcaddon.Addon('plugin.video.bobbi'), skin)
         before = prefs.snapshot(with_home)
-        detail = t('常用播放偏好', 'Quick playback preferences')
-        if with_home:
-            detail += t('、内置栏目、导航和界面偏好', ', built-in rows, navigation and interface preferences')
-        notice = (t('会替换这些当前偏好。', 'Replace these current preferences.') if restore else
-                  t('仅保存到本机，覆盖上次备份。', 'Replace the previous local backup.'))
-        explanation = detail + '\n' + notice + t('不含账号、来源、观看记录或遥控权限。',
-                                              ' Accounts, sources, history and remote permissions are excluded.')
-        action = t('恢复', 'Restore') if restore else t('备份', 'Back Up')
-        if not host.writable() or not dialog.yesno(title, explanation, t('取消', 'Cancel'), action):
-            return
-        if not host.writable():
+        if not allowed():
             return
         if restore:
+            if not dialog.yesno(title, t('用备份替换当前偏好？', 'Replace current preferences with this backup?'),
+                                t('取消', 'Cancel'), t('恢复', 'Restore')) or not allowed():
+                return
             if target.read() != existing or not prefs.restore(before, saved, host.writable):
                 raise ValueError('PROFILE_RESTORE_UNCONFIRMED')
         else:
             if before != prefs.snapshot(with_home):
                 raise ValueError('PROFILE_SETTINGS_CHANGED')
-            target.replace(existing, _encode(before), host.writable)
+            target.replace(existing, _encode(before), allowed)
         if host.current():
-            dialog.ok(title, t('已恢复并核对。', 'Restored and verified.') if restore else
-                      t('已在本档案保存。可在这里选择“恢复当前档案偏好”。',
-                        'Saved locally in this profile. Use Restore profile preferences here to restore.'))
+            toast(dialog, title, t('已恢复', 'Restored') if restore else t('已备份', 'Backed up'))
     except (ValueError, OSError, RuntimeError):
         if host.current():
-            dialog.ok(title, t('未能确认完成。请检查备份、档案权限及当前偏好，再重试。',
-                               'Could not confirm completion. Check the backup, profile permissions and preferences.'))
+            dialog.ok(title, t('请检查备份和档案权限后重试。', 'Check the backup and profile permissions.'))

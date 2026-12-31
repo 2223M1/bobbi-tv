@@ -12,19 +12,16 @@ def _front(first, keys):
 
 
 def _layouts(english):
-    def entry(zh, en, hint_zh, hint_en, rails=(), spaces=('home',), extra=()):
-        # Keep catalogue rows as fallbacks for users without a populated library.
-        return ((en if english else zh), (hint_en if english else hint_zh),
+    def entry(zh, en, rails=(), spaces=('home',), extra=()):
+        return ((en if english else zh),
                 (_front(rails, HOME_RAIL_KEYS), set(), _front(spaces, HOME_SPACE_KEYS),
                  HOME_DEFAULT_VISIBLE_SPACE_KEYS.union(extra)))
     return [
-        entry('标准', 'Standard', '沿用默认栏目和导航顺序。', 'Use the default row and navigation order.'),
-        entry('片库优先', 'Library first', '继续观看和资料库排在前面；导航增加影视海报库和媒体服务器。',
-              'Start with Continue Watching and Library. Add Poster Catalog and Media Servers to navigation.',
+        entry('标准', 'Standard'),
+        entry('资料库优先', 'Library first',
               ('continue_watching','personal_library','emby_recent'),
               ('home','personal_catalog','media_servers','mine'), ('personal_catalog','media_servers')),
-        entry('动漫优先', 'Anime first', '当季新番和动漫电影排在前面；动漫移到主页旁。',
-              'Start with Seasonal Anime and Anime Movies. Move Anime next to Home.',
+        entry('动漫优先', 'Anime first',
               ('current_anime','anime_movies','continue_watching'), ('home','anime')),
     ]
 
@@ -87,23 +84,22 @@ def choose_layout(dialog, access, current, *, english=False):
         return False
     before = _effective(access)
     options = _layouts(english)
-    selected = next((i for i, (_, _, state) in enumerate(options) if state == before), None)
+    selected = next((i for i, (_, state) in enumerate(options) if state == before), None)
     if selected is None:
-        options.insert(0, ('Keep my custom layout' if english else '保留当前自定义布局', '', before))
+        options.insert(0, ('Custom' if english else '自定义', before))
         selected = 0
     title = 'Home layout' if english else '主页布局'
-    pick = dialog.select(title, [name for name, _, _ in options], preselect=selected)
+    pick = dialog.select(title, [name for name, _ in options], preselect=selected)
     if not 0 <= pick < len(options) or pick == selected or not current():
         return False
-    name, detail, target = options[pick]
-    question = ('Apply “%s”?' if english else '应用「%s」？') % name
-    notice = ('This resets built-in row and navigation visibility. Your custom sections are kept.' if english else
-              '将重设内置栏目和导航的显隐，自建分区保留。')
-    if not dialog.yesno(question, detail + '\n' + notice) or not current():
-        return False
-    changed = _apply(before, target, access, current)
-    if not changed and current():
-        dialog.ok(title, 'Layout changed. Reopen to check it.' if english else '布局未应用，请重新打开核对当前布局。')
+    from .i18n import toast
+    name, target = options[pick]
+    changed = _apply(_effective(access), target, access, current)
+    if current():
+        if changed:
+            toast(dialog, title, name)
+        else:
+            dialog.ok(title, 'Try applying the layout again.' if english else '请重试。')
     return changed
 
 

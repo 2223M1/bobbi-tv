@@ -35,8 +35,8 @@ def test_backup_has_only_explicit_prefs_and_validated_layout_then_restore_on_dev
     device.slots.clear()
     device.playback.update(silent_resume='false', auto_play='false', token='NEW')
     menu(device, '恢复当前档案')
-    assert device.dialog.events[-2][2] == '已恢复并核对。'
-    assert [e[3:] for e in device.dialog.events if e[0] == 'confirm'] == [('取消', '备份'), ('取消', '恢复')]
+    assert device.dialog.events[-2][2] == '已恢复'
+    assert [e[3:] for e in device.dialog.events if e[0] == 'confirm'] == [('取消', '恢复')]
     assert device.flags['BobbiNavTopBar'] and device.flags['BobbiCompactHome']
     assert device.flags['BobbiHideRail_popular_movies'] and device.flags['BobbiShowSpace_media_servers']
     assert device.slots['BobbiRailSlot1'] == 'personal_library' and device.slots['BobbiSpaceSlot1'] == 'anime'
@@ -66,7 +66,7 @@ def test_existing_backup_with_layout_requires_bobbi_skin(device):
     assert not device.commands and not device.settings_written
 
 
-@pytest.mark.parametrize('choice', ['备份当前档案', '恢复当前档案'])
+@pytest.mark.parametrize('choice', ['恢复当前档案'])
 @pytest.mark.parametrize('change', ['decline', 'switch', 'locked', 'started', 'stale', 'replacement'])
 def test_old_confirmations_never_overwrite_preferences_or_another_backup(device, choice, change):
     menu(device, '备份当前档案')
@@ -143,7 +143,7 @@ def test_malformed_or_forged_backup_is_rejected_before_confirmation(device, case
     menu(device, '恢复当前档案')
     assert not device.settings_written and not device.commands
     assert not any(event[0] == 'confirm' for event in device.dialog.events)
-    assert '未能确认' in repr(device.dialog.events) and 'HIDDEN' not in repr(device.dialog.events)
+    assert '请检查备份' in repr(device.dialog.events) and 'HIDDEN' not in repr(device.dialog.events)
 
 
 def test_late_failure_rolls_back_only_our_writes_and_the_restore_point_is_kept(device):
@@ -184,7 +184,7 @@ def test_permission_failure_leaves_old_restore_point_and_no_temp_file(device, mo
     menu(device, '备份当前档案')
     assert device.backup.read_bytes() == raw
     assert list(device.backup.parent.iterdir()) == [device.backup]
-    assert '未能确认' in repr(device.dialog.events)
+    assert '请检查备份' in repr(device.dialog.events)
 
 
 @pytest.mark.parametrize('preset,action', [('Ugoos', 'contextmenu'), ('CMCC', 'ActivateWindow(OSDAudioSettings)'),
@@ -198,14 +198,14 @@ def test_packaged_keyboard_maps_have_real_stock_actions_and_restore_previous_fil
     actions = [node.text for node in root.findall('.//keyboard/*')]
     assert action in actions
     assert not any(x in repr(actions) for x in ('1144', '1145', '1116', '1126', 'globalsearch', 'hwdb', 'remote.conf'))
-    assert '其他档案继承' in repr(device.dialog.events)
+    assert any(e[0] == 'toast' for e in device.dialog.events)
     assert device.commands == ['Action(ReloadKeymaps)']
     menu(device, '按键预设', '还原原有按键')
     assert not device.keymap.exists() and user.read_text() == 'KEEP'
     menus = [e for e in device.dialog.events if e[:2] == ('menu', '遥控器按键预设')]
     assert menus[0][2][0] == '原有按键 · 当前'
     assert preset in menus[1][2][menus[1][3]['preselect']] and ' · 当前' in repr(menus[1])
-    assert [e[4] for e in device.dialog.events if e[0] == 'confirm'] == ['应用', '还原']
+    assert not any(e[0] == 'confirm' for e in device.dialog.events)
     assert device.commands == ['Action(ReloadKeymaps)'] * 2
 
 
@@ -226,11 +226,13 @@ def test_never_clobber_edited_or_unowned_maps_or_leak_confirmation(device, chang
         elif change == 'play':
             device.playing = True
         return change != 'decline'
-    device.dialog.confirm = confirm
     if change == 'foreign':
         menu(device, '按键预设')
     else:
-        menu(device, '按键预设', 'CMCC')
+        menu(device, '按键预设', lambda: 2 if confirm() else -1)
+    if change == 'play':
+        assert device.keymap.exists() and device.commands == ['Action(ReloadKeymaps)']
+        return
     if change in ('foreign', 'replace'):
         assert device.keymap.read_bytes() == b'CUSTOM'
     else:
@@ -295,3 +297,33 @@ def test_guest_keymap_does_not_change_master_profile(device):
     assert guest.read_bytes() != master
     menu(device, '按键预设', '还原原有按键')
     assert not guest.exists() and device.keymap.read_bytes() == master
+
+
+def test_playing_can_back_up_and_apply_preset_with_custom_file_preserved(device):
+    device.playing = True
+    device.keymap.parent.mkdir()
+    custom = b'<keymap><global/></keymap>'
+    device.keymap.write_bytes(custom)
+    menu(device, '备份当前档案', '按键预设', 'CMCC')
+    assert device.backup.exists() and device.keymap.read_bytes() != custom
+    assert device.keymap.with_suffix('.xml.bak').read_bytes() == custom
+    assert device.commands == ['Action(ReloadKeymaps)']
+    menu(device, '按键预设', '还原原有按键')
+    assert device.keymap.read_bytes() == custom
+    assert not any(e[0] == 'confirm' for e in device.dialog.events)
+
+
+@pytest.mark.parametrize('edited', [True, False])
+def test_uninstall_restores_only_unchanged_previous_keymap(device, edited):
+    device.keymap.parent.mkdir()
+    custom = b'<keymap><global/></keymap>'
+    device.keymap.write_bytes(custom)
+    menu(device, '按键预设', 'CMCC')
+    backup = device.keymap.with_suffix('.xml.bak')
+    if edited:
+        backup.write_bytes(b'<keymap>unrelated</keymap>')
+    assert remote_presets.remove_owned(device.master, lambda: True)
+    if edited:
+        assert not device.keymap.exists() and backup.read_bytes() == b'<keymap>unrelated</keymap>'
+    else:
+        assert device.keymap.read_bytes() == custom

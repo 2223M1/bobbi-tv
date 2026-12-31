@@ -23,7 +23,7 @@ def _tools(dialog, host):
     rows = [('health', t('一键设备体检', 'Device health check')),
             ('phone', t('手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))]
     if coreelec():
-        rows.append(('usb', t('USB 存储 · 添加到资料库或安全弹出', 'USB drives · Add to library or eject')))
+        rows.append(('usb', t('USB 和 SD 卡', 'USB and SD cards')))
     rows.extend((
         ('keys', t('遥控器按键预设', 'Remote key presets')),
         ('backup', t('备份当前档案偏好', 'Back up profile preferences')),
@@ -54,9 +54,9 @@ def _tools(dialog, host):
             from .library_ui import confirm_folder
             from .removable_media import show as usb
             usb(dialog, host, confirm_folder)
-        elif not host.writable():
-            dialog.ok(t('暂不能更改', 'Changes unavailable'),
-                      t('请先停止播放并解锁档案。', 'Stop playback and unlock the profile first.'))
+        elif not (host.writable() if action == 'restore' else host.unlocked()):
+            dialog.ok(t('设备与档案', 'Device and profile'),
+                      t('请先停止播放或解锁档案。', 'Stop playback or unlock the profile.'))
         elif action == 'keys':
             from .remote_presets import show as presets
             presets(dialog, host)

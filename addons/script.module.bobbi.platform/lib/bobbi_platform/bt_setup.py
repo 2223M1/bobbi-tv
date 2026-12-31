@@ -115,20 +115,41 @@ def adapter_status(translate, cancelled=lambda: False):
                 pass
 
 
+class AdapterRepair:
+    """An explicit adapter takes precedence over helper pairing. Set it aside
+    only after a working replacement has been saved in this same profile."""
+    def __init__(self, binding):
+        from .profile_files import ProfileFile
+        self.binding = binding
+        self.folder = binding.root().parent / ADAPTER_ID
+        self.config = ProfileFile(self.folder, 'backend.json')
+        self.snapshot = self.config.read()
+
+    def current(self):
+        return self.binding.is_current() and self.config.read() == self.snapshot
+
+    def finish(self):
+        from .profile_files import ProfileFile
+        from uuid import uuid4
+        if not self.current():
+            raise ValueError('ADAPTER_CHANGED')
+        if self.snapshot is None:
+            return
+        backup = ProfileFile(self.folder, 'backend-' + uuid4().hex + '.bak')
+        # Move, rather than reserializing potentially broken credential data.
+        # Do not touch the user's external server or any media.
+        if not self.current() or backup.read() is not None:
+            raise ValueError('ADAPTER_CHANGED')
+        self.config.path.rename(backup.path)
+
+
 def adapter_message(state):
     from .i18n import is_english
-    if is_english():
-        return {
-            'adapter_ready': 'Connected to the existing BT backend; ready for test playback without reinstalling.',
-            'adapter_offline': 'Cannot reach the existing BT backend. Make sure it is running and retry; no separate install needed.',
-            'adapter_invalid': 'Existing BT configuration cannot be read. Check the config; previous settings are kept.',
-            'adapter_unavailable': 'BT component is temporarily unavailable. Restart Kodi and try again; previous settings are kept.',
-            'adapter_configured': 'BT configuration saved (connection not checked yet); no re-pairing needed.',
-        }.get(state, 'BT connection needs checking; previous settings are kept.')
-    return {
-        'adapter_ready': '已连接现有 BT 后台，可以选择片源试播，无需重新安装。',
-        'adapter_offline': '无法连接现有 BT 后台，请确认它已启动后重试，无需另装后台。',
-        'adapter_invalid': '已有 BT 配置无法读取，请检查配置。原设置保留。',
-        'adapter_unavailable': 'BT 组件暂不可用，请重启 Kodi 后再试。原设置保留。',
-        'adapter_configured': '已保存 BT 配置，尚未检查连接，无需重新配对。',
-    }.get(state, 'BT 连接需要检查，原设置保留。')
+    messages = {
+        'adapter_ready': ('已连接 BT 后台', 'Connected to BT'),
+        'adapter_offline': ('无法连接，请检查 BT 后台。', 'Check the BT connection.'),
+        'adapter_invalid': ('请重新配置 BT 后台。', 'Set up BT again.'),
+        'adapter_unavailable': ('请重启 Kodi 后重试。', 'Restart Kodi and try again.'),
+        'adapter_configured': ('已配置 BT 后台', 'BT configured'),
+    }
+    return messages.get(state, ('请检查 BT 连接。', 'Check the BT connection.'))[int(is_english())]

@@ -74,7 +74,7 @@ def test_storage_diagnostic_is_readonly_and_not_an_install_pass(monkeypatch):
     monkeypatch.setattr(diagnostics_ui.shutil, 'disk_usage',
                         lambda path: SimpleNamespace(free=123*1024**2, total=900*1024**2))
     result = diagnostics_ui.storage_text('/fixture')
-    assert '123 MiB' in result and '安装时会另行计算所需空间' in result
+    assert '123 MB' in result and '900 MB' in result
     def failed(path):
         raise OSError('PRIVATE')
     monkeypatch.setattr(diagnostics_ui.shutil, 'disk_usage', failed)

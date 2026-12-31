@@ -71,11 +71,31 @@ class DeviceSession:
             self._revoked = True
         return not self._revoked
 
-    def writable(self):
+    def unlocked(self):
         if not self.current():
             return False
         unlocked = self._visible('System.HasLocks') is False or self._visible('System.IsMaster') is True
-        return unlocked and not self._playing() and self.current()
+        return unlocked and self.current()
+
+    def writable(self):
+        return self.unlocked() and not self._playing() and self.current()
+
+    def can_eject(self, path):
+        if self.profile != self.master or not self.unlocked():
+            return False
+        if self._playing():
+            import xbmc
+            try:
+                item = xbmc.Player().getPlayingFile()
+            except (AttributeError, OSError, RuntimeError):
+                return False
+            if not item:
+                return False
+            from urllib.parse import unquote
+            normalized = unquote(item).replace('\\', '/')
+            if normalized == path or path + '/' in normalized:
+                return False
+        return self.current()
 
     def can_manage_device(self):
         return self.profile == self.master and self.writable()

@@ -35,7 +35,8 @@ def screen(tmp_path, monkeypatch):
     state.dialog = SimpleNamespace(
         select=lambda title, choices: state.choices.pop(0),
         ok=lambda *args: state.dialogs.append(args),
-        yesno=lambda *args: state.confirm,
+        notification=lambda *args: state.dialogs.append(args),
+        yesno=lambda *args: pytest.fail('no confirmation for temporary logs'),
         textviewer=lambda *args: state.previews.append(args),
         browse=lambda *args: state.choose_folder)
     state.root = tmp_path
@@ -71,7 +72,7 @@ def test_menu_enables_and_disables_without_export_or_other_effects(screen):
     diagnostics_ui.show(screen.dialog)
     assert not search_trace.enabled(screen.root)
     assert not screen.files and not screen.previews
-    assert '已开启' in screen.dialogs[0][0] and '已关闭' in screen.dialogs[1][0]
+    assert '已开启' in screen.dialogs[0][1] and '已关闭' in screen.dialogs[1][1]
 
 
 def test_preview_explains_incomplete_queries_and_stale_snapshot(screen):
@@ -80,14 +81,13 @@ def test_preview_explains_incomplete_queries_and_stale_snapshot(screen):
     diagnostics_ui.show(screen.dialog)
     text = screen.previews[0][1]
     assert '超时 1' in text and '120 分钟' in text and '尚未搜遍' in text
-    assert '补查失败来源' in text and '不包含手动筛选和播放结果' in text
+    assert '补查失败来源' in text and '不包含手动筛选和播放结果' not in text
     assert not screen.files
 
 
-@pytest.mark.parametrize('cancel_at', ['selector', 'confirmation', 'folder'])
+@pytest.mark.parametrize('cancel_at', ['selector', 'folder'])
 def test_cancel_export_at_any_user_boundary_creates_nothing(screen, cancel_at):
     record(screen.root)
-    screen.confirm = cancel_at != 'confirmation'
     if cancel_at == 'folder': screen.choose_folder = ''
     screen.choices = [3, -1 if cancel_at == 'selector' else 0, -1]
     diagnostics_ui.show(screen.dialog)
@@ -99,7 +99,7 @@ def test_export_is_explicit_and_matches_the_sanitized_preview(screen):
     expected = search_trace.read_report(search_trace.reports(screen.root)[0])
     screen.choices = [3, 0, -1]
     diagnostics_ui.show(screen.dialog)
-    assert len(screen.files) == 1 and screen.previews
+    assert len(screen.files) == 1 and not screen.previews
     assert json.loads(Path(screen.files[0]).read_bytes()) == expected
     assert '诊断已保存' in screen.dialogs[-1][0]
     assert 'invocation' not in Path(screen.files[0]).read_text()
@@ -115,14 +115,9 @@ def test_failed_export_never_claims_saved(screen, written):
     assert '诊断已保存' not in str(screen.dialogs)
 
 
-def test_clear_requires_confirmation_and_preserves_other_files(screen):
+def test_clear_is_immediate_and_preserves_other_files(screen):
     record(screen.root)
     (screen.root/'config.json').write_text('KEEP')
-    screen.confirm = False
-    screen.choices = [4, -1]
-    diagnostics_ui.show(screen.dialog)
-    assert search_trace.reports(screen.root)
-    screen.confirm = True
     screen.choices = [4, -1]
     diagnostics_ui.show(screen.dialog)
     assert not search_trace.reports(screen.root) and not search_trace.enabled(screen.root)
@@ -137,3 +132,15 @@ def test_full_report_quota_has_a_user_recovery_path(screen):
     diagnostics_ui.show(screen.dialog)
     assert '记录已满' in screen.dialogs[0][0]
     assert search_trace.enabled(screen.root) and not search_trace.reports(screen.root)
+
+
+def test_profile_switch_while_choosing_export_folder_creates_nothing(screen):
+    import xbmcvfs
+    record(screen.root)
+    screen.choices = [3, 0, -1]
+    def switch(*args):
+        xbmcvfs.translatePath = lambda path: str(screen.root / 'other' / path.rsplit('/', 1)[-1])
+        return screen.choose_folder
+    screen.dialog.browse = switch
+    diagnostics_ui.show(screen.dialog)
+    assert not screen.files and not screen.previews
