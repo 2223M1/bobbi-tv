@@ -1,8 +1,8 @@
-<addon id="script.module.bobbi.catalog" name="波比 TV · 115 资源目录" version="0.1.13" provider-name="AM6B">
+<addon id="script.module.bobbi.catalog" name="波比 TV · 115 资源目录" version="0.1.14" provider-name="AM6B">
   <requires>
     <import addon="xbmc.python" version="3.0.0" />
-    <import addon="script.module.bobbi.core" version="0.1.121" />
-    <import addon="script.module.bobbi.platform" version="0.1.156" />
+    <import addon="script.module.bobbi.core" version="0.1.143" />
+    <import addon="script.module.bobbi.platform" version="0.1.177" />
   </requires>
   <extension point="xbmc.python.module" library="lib" />
   <extension point="xbmc.addon.metadata">

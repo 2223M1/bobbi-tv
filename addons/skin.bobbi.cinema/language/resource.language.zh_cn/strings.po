@@ -2569,8 +2569,8 @@ msgid "Edit home sections"
 msgstr "编辑主页分区"
 
 msgctxt "#31924"
-msgid "Switch back to the previous Kodi skin"
-msgstr "切换回原来的 Kodi 皮肤"
+msgid "Return to Kodi"
+msgstr "返回 Kodi 界面"
 
 msgctxt "#31925"
 msgid "Cinema navigation sounds"
@@ -2593,8 +2593,8 @@ msgid "USB, remotes & profile backup"
 msgstr "USB、遥控器与档案备份"
 
 msgctxt "#31930"
-msgid "Remove Bobbi TV and launcher"
-msgstr "卸载波比影院与安装入口"
+msgid "Uninstall Bobbi TV"
+msgstr "卸载波比 TV"
 
 msgctxt "#31931"
 msgid "Open a plugin or pin it to Home from its context menu"

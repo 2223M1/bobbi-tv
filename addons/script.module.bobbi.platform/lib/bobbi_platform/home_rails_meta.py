@@ -3,7 +3,7 @@
 HOME_RAIL_SPECS = (
     ('continue_watching', 9810, '继续观看', 'wide'),
     ('emby_recent', 9825, '最近添加 · 媒体服务器', 'poster'),
-    ('popular_tv', 9830, '热门电视节目', 'poster'),
+    ('popular_tv', 9830, '热门剧集', 'poster'),
     ('popular_movies', 9840, '热门电影', 'poster'),
     ('current_anime', 9850, '当季新番', 'poster'),
     ('anime_movies', 9860, '动漫电影', 'poster'),
@@ -14,7 +14,7 @@ HOME_RAIL_SPECS = (
 HOME_RAIL_I18N_SPECS = (
     ('continue_watching', '继续观看', 'Continue Watching', 31550),
     ('emby_recent', '最近添加 · 媒体服务器', 'Recently Added · Media Servers', 31552),
-    ('popular_tv', '热门电视节目', 'Popular TV Shows', 31553),
+    ('popular_tv', '热门剧集', 'Popular Series', 31553),
     ('popular_movies', '热门电影', 'Popular Movies', 31554),
     ('current_anime', '当季新番', 'Seasonal Anime', 31555),
     ('anime_movies', '动漫电影', 'Anime Movies', 31556),
@@ -44,12 +44,12 @@ HOME_RAIL_CONTROL_IDS = {key: control_id for key, control_id, _, _ in HOME_RAIL_
 
 HOME_SPACE_SPECS = (
     ('home', 31521, '主页', 'Home', 'house', True, True, 'window', 'ActivateWindow(Home)'),
-    ('tv', 31522, '电视节目', 'TV Shows', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
+    ('tv', 31522, '剧集', 'Series', 'tv', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=tv&page=1'),
     ('movie', 31523, '电影', 'Movies', 'film', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=am6b_streaming_catalog&section=movie&page=1'),
     ('anime', 31524, '动漫', 'Anime', 'sparkles', False, True, 'directory', 'plugin://plugin.video.bobbi/?action=search_item&api=tmdb&mode=anime&submode=tv&category=Anime_Current_Quarter'),
     ('mine', 31525, '资料库', 'Library', 'stack', False, True, 'window', 'ActivateWindow(1197)'),
     ('continue_watching', 31526, '继续观看', 'Continue Watching', 'clock-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=continue_watching_menu'),
-    ('personal_catalog', 31527, '影视海报库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
+    ('personal_catalog', 31527, '资料库', 'Poster Catalog', 'stack-outline', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog'),
     ('saved_views', 31528, '已保存的视图', 'Saved Views', 'bookmark', False, False, 'directory', 'plugin://plugin.video.bobbi/?action=personal_catalog&mode=views'),
     ('sources', 31529, '云盘与共享源', 'Cloud & Shares', 'cloud-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/'),
     ('media_servers', 31530, '媒体服务器', 'Media Servers', 'drive-outline', False, False, 'directory', 'plugin://plugin.video.bobbi.library/?action=root&kind=media_server'),

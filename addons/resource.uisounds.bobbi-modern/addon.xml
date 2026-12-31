@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <addon id="resource.uisounds.bobbi-modern"
        name="波比 TV · 导航音效"
-       version="2026.9.6.0"
+       version="2026.9.6.1"
        provider-name="2223M1">
   <extension point="kodi.resource.uisounds"/>
   <extension point="xbmc.addon.metadata">

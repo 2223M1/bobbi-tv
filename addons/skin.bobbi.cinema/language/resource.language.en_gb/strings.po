@@ -2568,7 +2568,7 @@ msgid "Edit home sections"
 msgstr ""
 
 msgctxt "#31924"
-msgid "Switch back to the previous Kodi skin"
+msgid "Return to Kodi"
 msgstr ""
 
 msgctxt "#31925"
@@ -2592,7 +2592,7 @@ msgid "USB, remotes & profile backup"
 msgstr ""
 
 msgctxt "#31930"
-msgid "Remove Bobbi TV and launcher"
+msgid "Uninstall Bobbi TV"
 msgstr ""
 
 msgctxt "#31931"

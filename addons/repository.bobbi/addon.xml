@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="repository.bobbi" version="0.1.4" name="波比 TV · 安装与更新" provider-name="bobbi TV contributors">
+<addon id="repository.bobbi" version="0.1.5" name="波比 TV · 安装与更新" provider-name="bobbi TV contributors">
   <extension point="xbmc.addon.repository" name="波比 TV">
     <dir minversion="21.0.0">
       <info compressed="false">https://raw.githubusercontent.com/2223M1/bobbi-tv/main/repository/stable/addons.xml</info>
