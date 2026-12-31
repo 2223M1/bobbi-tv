@@ -47,23 +47,13 @@ def test_speed_survives_real_backend_buffer_timeout_log_and_wait(speed, expected
 
 
 @pytest.mark.parametrize('detail,text', [
-    ({'download_bps': 98409}, '98,409 B/s'),
-    ({'download_bps': 0}, '0 B/s'), ({}, '未知'),
+    ({'download_bps':98409},'96.1 KB/s'), ({'download_bps':0},'0.0 KB/s'), ({},''),
 ])
-def test_actual_wait_dialog_keeps_zero_distinct_from_unknown(monkeypatch, detail, text):
-    shown, logged = [], []
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(
-        yesno=lambda *args, **kwargs: shown.append((args, kwargs)) or False)))
-    owner = Owner('1'*32, window=SimpleNamespace(), monitor=SimpleNamespace())
-    owner.active = lambda: None
-    owner.diagnostic = logged.append
-    closed = []
-    owner._dialog = SimpleNamespace(close=lambda: closed.append(True))
-    assert not owner.wait_for_buffer(detail)
-    assert closed == [True] and owner._dialog is None
-    assert text in shown[0][0][1]
-    assert '总下载速度' in shown[0][0][1]
-    assert logged == [dict(detail, stage='buffering')]
+def test_progress_distinguishes_measured_zero_from_unknown(detail,text):
+    from bobbi_torrent.owner import _buffer_status
+    pct,label = _buffer_status(dict(percent=0, received=0, span={}),detail)
+    assert pct==0
+    assert text in label if text else '/s' not in label
 
 
 def test_first_byte_delivery_and_wait_are_measured_separately():

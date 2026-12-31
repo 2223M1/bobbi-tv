@@ -503,3 +503,46 @@ def test_selected_url_never_replaces_the_transport_or_sends_the_locator(scene, p
         changed = dict(operation='torrent_bind', request_id=RID, generation=row.generation,
                        selection_identity=selected_source(address), info_hash='e' * 40)
         assert scene.player.dispatch(changed) == {} and row.source.info_hash == actual
+
+
+def test_public_torrent_routes_still_require_public_address_and_complete_file_table(picker):
+    from bobbi_core.public_torrent import download_origin,jackett_origin,selected_origin
+    from bobbi_torrent.torrent_identity import TorrentPolicy
+    link = 'https://cdn.example.org/releases/season.torrent?id=817'
+    marker = download_origin(link)
+    assert marker and marker == 'web-cdn.example.org'
+    item = dict(jackettindexer={'@id':'other','@type':'public'})
+    proof = jackett_origin('other',FEED,link,[],item)
+    assert selected_origin(proof,link)=='other'
+    assert not selected_origin(proof,link+'1')
+    assert not jackett_origin('other',FEED,link,[{'@name':'private','@value':'1'}],item)
+    policy = TorrentPolicy(marker,selected_source(link))
+    assert not policy.verified
+    for unsafe in ('https://127.0.0.1/a.torrent','https://192.168.1.3/a.torrent',
+                   'http://169.254.169.254/test.torrent','https://user:pass@example.org/a.torrent',
+                   'https://cdn.example.org/secret.torrent?passkey=abc'):
+        assert not download_origin(unsafe)
+        with pytest.raises(ValueError):
+            policy.redirect(unsafe)
+    with pytest.raises(ValueError):
+        policy.redirect(link+'1')
+    body,btih = metainfo(b'7:privatei1e')
+    assert torrent_hash(body,torrent_policy=policy)==btih and not policy.verified
+
+
+@pytest.mark.parametrize('index,magnet_index,allowed',[(0,0,True),(1,None,True),(True,None,False),
+                                                        (-1,None,False),(2,1,False),(4096,None,False)])
+def test_public_magnet_metadata_preserves_one_exact_file_index(scene,picker,index,magnet_index,allowed):
+    btih='a'*40
+    magnet='magnet:?xt=urn:btih:'+btih+'&dn=Film&kt=HD&xl=120000'
+    if magnet_index is not None:
+        magnet+='&so='+str(magnet_index)
+    card=source(type='Torrent',url=magnet,guid='',infoHash=btih,stremioMetadata={'fileIdx':index})
+    window=picker.window([])
+    window._picker_account,window.prepared_session=scene.scope,scene.client
+    choice=picker.module._offline_candidate(window,card)
+    assert bool(choice) is allowed
+    if allowed:
+        assert choice.file_index == index
+    card.url += '&tr=https://private.example.org/announce?passkey=demo'
+    assert picker.module._offline_candidate(window,card) is None

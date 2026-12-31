@@ -369,13 +369,14 @@ def test_session_tick_verifies_real_pack_layout_and_corrects_the_estimate(rig, e
         assert len(rig.cloud.adds) == 1
 
 
-@pytest.mark.parametrize('case', ['movie', 'wrong_year', 'wrong_release', 'two_cuts', 'short_film', 'missing_identity'])
+@pytest.mark.parametrize('case', ['movie','opaque','disc_file','wrong_year', 'wrong_release', 'two_cuts', 'short_film', 'missing_identity'])
 def test_one_movie_at_task_root_requires_real_catalogue_year_and_media(scene, cold, case):
     media = dict(scene.intent['media'], kind='movie', season=0, episode=0, title='Film', release_title='Film 2026')
     if case == 'wrong_release':
         media.update(release_title='Film 2004')
     catalog = dict(scene.service.catalog.lookup(media), kind='movie', aliases=['Film'])
     name = 'Film.2025.1080p.mkv' if case == 'wrong_year' else 'Film.2026.1080p.mkv'
+    name = {'opaque':'movie.mkv','disc_file':'00001.m2ts'}.get(case,name)
     item = dict(name=name, path=DEST + '/' + name, directory=False, file_id='root', bytes=100000)
     if case == 'two_cuts':
         cold.files.clear()
@@ -389,7 +390,7 @@ def test_one_movie_at_task_root_requires_real_catalogue_year_and_media(scene, co
         catalog['id'] = 17
     def resolve():
         return resolve_file(cold.provider, DEST, cold.ready, media, catalog, cold.qualifier, lambda: False)
-    if case == 'movie':
+    if case in ('movie','opaque','disc_file'):
         assert resolve() == dict(path='http://127.0.0.1:19798/fixture/root', bytes=item['bytes'], filename=name)
     else:
         with pytest.raises(ValueError):

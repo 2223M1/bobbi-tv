@@ -13,8 +13,9 @@ from threading import Event, Lock, Thread
 
 
 class RequestIO:
-    def __init__(self, session, check, *, poll=None):
+    def __init__(self, session, check, *, poll=None, public_only=False):
         self.session, self.check = session, check
+        self.public_only = public_only
         self.poll = check if poll is None else poll
         self.done, self.lock = Event(), Lock()
         self.sockets, self.error, self.adapters = [], None, None
@@ -67,6 +68,13 @@ class RequestIO:
             addresses = socket.getaddrinfo(host, port, allowed_gai_family(), socket.SOCK_STREAM)
         except socket.gaierror as error:
             raise NameResolutionError(host, connection, error) from error
+        if self.public_only:
+            from ipaddress import ip_address
+            for *_, address in addresses:
+                ip = ip_address(address[0])
+                ip = getattr(ip, 'ipv4_mapped', None) or ip
+                if not ip.is_global or ip.is_multicast or ip.is_reserved:
+                    raise ValueError('Invalid torrent transport')
         pending = {errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY,
                    getattr(errno, 'WSAEWOULDBLOCK', 10035)}
         error = OSError('No usable address')

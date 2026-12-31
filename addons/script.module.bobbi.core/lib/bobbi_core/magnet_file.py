@@ -73,7 +73,7 @@ def _choose(files, destination, root, source, media, catalog):
     stats = [dict(id=n, path=item['path'][len(destination) + 1:], length=item['bytes'])
              for n, item in enumerate(files)]
     metadata = dict(hash=source, title=root['name'], file_stats=stats)
-    chosen = select_release_file(media, metadata, select_exact_file, catalog)
+    chosen = select_release_file(media, metadata, select_exact_file, catalog, manual=True)
     return files[chosen['id']], metadata
 
 

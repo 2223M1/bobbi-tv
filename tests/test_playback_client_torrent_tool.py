@@ -315,14 +315,16 @@ def test_progressive_tv_picker_keeps_adapter_request_without_helper_pairing(surf
         # A stop request can arrive while the backend is reading its first metadata.
         monkeypatch.setattr(entry.Resolver,'resolve',lambda self,req:self.owner.active())
     elif interrupt:
-        answer = 2 if interrupt == 'cancel' else 0
-        monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog',
-                            lambda: SimpleNamespace(yesnocustom=lambda *a, **kw: answer), raising=False)
-        monkeypatch.setattr(entry.Resolver, 'resolve',
-                            lambda self, req: self.owner.wait_for_buffer({'wait_reason': 'deadline'}))
+        def interrupted(self,req):
+            if interrupt == 'cancel':
+                self.owner.cancel_probe = lambda: True
+                self.owner.active()
+            assert self.owner.wait_for_buffer({'wait_reason':'deadline'}) is False
+            raise entry.BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
+        monkeypatch.setattr(entry.Resolver, 'resolve', interrupted)
     assert picker.manual_modal(win, None) is (not interrupt)
     assert len(monitors) == 2  # One picker and one resolver, including every cancellation probe.
-    assert events == (['show','close','retry'] if interrupt in (True, 'sources') else ['show','close'])
+    assert events == (['show','close','retry'] if interrupt else ['show','close'])
     assert surface.operations.count('torrent_reserve') == 1
     assert surface.operations.count('cancel') == int(bool(interrupt))
     assert surface.operations.count('register') == len(surface.opened) == int(not interrupt)

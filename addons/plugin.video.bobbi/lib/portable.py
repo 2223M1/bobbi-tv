@@ -292,7 +292,8 @@ def offline_115_source(source):
     # A magnet GUID can constrain the expected hash of a download. It cannot
     # replace the selected URL or bypass its private flag and file table.
     if url.startswith(('https://', 'http://')):
-        station = origin if indexer == 'Jackett' else download_origin(url)
+        direct = download_origin(url)
+        station = direct if direct or indexer != 'Jackett' else origin
         if not station:
             raise ValueError('OFFLINE_ORIGIN_UNKNOWN')
         return info_hash, '', url, station
@@ -310,11 +311,16 @@ def _offline_choice(window, source):
         return None, 'source_type'
     try:
         metadata = getattr(source, 'stremioMetadata', None) or {}
-        if not isinstance(metadata, dict) or any(metadata.get(k) is not None for k in ('fileIdx', 'file_idx')):
+        if not isinstance(metadata, dict):
             return None, 'file_index'
-        from bobbi_core.public_torrent import download_origin
+        from bobbi_core.public_torrent import download_origin, file_index, public_magnet_parameters
         from bobbi_torrent.stock import OfflineChoice, selected_source
         info_hash, magnet, url, origin = offline_115_source(source)
+        index = file_index(metadata, {key:getattr(source,key,None) for key in ('fileIdx','file_idx')})
+        if magnet:
+            selections = [{'fileIdx':int(v)} for k,v in public_magnet_parameters(magnet, from_feed=bool(origin))
+                          if k.lower() == 'so']
+            index = file_index({'fileIdx':index}, *selections)
         account = prepared.account
         if account.get('authenticated') is not True:
             return None, 'guest'
@@ -325,7 +331,7 @@ def _offline_choice(window, source):
             for link in (url, getattr(source, 'guid', '')):
                 station = download_origin(link)
                 if station:
-                    if station != origin or canonical and canonical != selected_source(link):
+                    if (station != origin and not station.startswith('web-')) or canonical and canonical != selected_source(link):
                         return None, 'download_identity'
                     canonical = selected_source(link)
         # Only an established public feed reports the entire transfer size.
@@ -335,7 +341,7 @@ def _offline_choice(window, source):
             size = int(size)
         if type(size) is not int or not 0 < size < 2**63:
             size = 0
-        choice = OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical, size)
+        choice = OfflineChoice(selected_source(magnet or url, info_hash), info_hash, origin, canonical, size, index)
         return choice, 'download' if url else 'magnet'
     except (ImportError, AttributeError, TypeError, ValueError, OSError, RuntimeError) as error:
         if error.args == ('OFFLINE_ORIGIN_UNKNOWN',):
@@ -430,9 +436,12 @@ def queue_selected(window, source, pack_select=False, subtitle_download=False, l
         if expected is not None and account != expected:
             raise ValueError('PLAYBACK_ACCOUNT_CHANGED')
         selection_args = {}
+        if (pack_select and not offline_115 and not local_bt and not subtitle_download and not local_subtitle
+                and getattr(source, 'type', '') == 'Torrent'):
+            offline_115 = offline_115_available(window, source, selected=True)
         if offline_115:
             choice = _offline_candidate(window, source)
-            if pack_select or subtitle_download or local_subtitle or local_bt or not choice:
+            if subtitle_download or local_subtitle or local_bt or not choice:
                 raise ValueError('OFFLINE_PLAYBACK_UNAVAILABLE')
             selection_args['offline_115'] = True
             if choice.selection_identity.startswith('transport:'):
@@ -533,10 +542,15 @@ def _offline_failure(stage, error):
         xbmc.log('[BOBBI-115-HANDOFF] stage={} reason={}'.format(stage, reason), xbmc.LOGWARNING)
     except (AttributeError, RuntimeError):
         pass
-    message = {'source': '115 未能解析所选片源', 'verify': '115 未能核验所选文件',
-               'subtitle': '字幕处理未完成', 'register': '播放器未能登记所选文件',
-               'handoff': '播放器未能打开所选文件'}[stage]
-    return message + '，已提交的任务会保留。请返回选源。'
+    from bobbi_platform.i18n import tr
+    message = {
+        'source': ('115 无法打开，请换源。', 'Cannot open on 115. Try another source.'),
+        'verify': ('115 文件不可用，请换源。', 'File unavailable on 115. Try another source.'),
+        'subtitle': ('字幕加载失败，请重试。', 'Cannot load subtitles. Try again.'),
+        'register': ('无法播放，请重试。', 'Cannot start playback. Try again.'),
+        'handoff': ('无法播放，请换源。', 'Cannot play. Try another source.'),
+    }[stage]
+    return tr(None, *message)
 
 
 def _retry_allowed(window):

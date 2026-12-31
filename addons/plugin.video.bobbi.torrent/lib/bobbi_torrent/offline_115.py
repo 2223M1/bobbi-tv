@@ -140,6 +140,13 @@ def _receipt(reply, request_id):
 def wait_for_ready(owner, info_hash, file, clock, keep_alive=None):
     data, session = owner.offline_data, owner.prepared_session
     request = owner.request_id
+    from bobbi_core.public_torrent import file_index
+    try:
+        index = file_index(data)
+    except ValueError:
+        raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing') from None
+    if index is not None and file['id'] != index + 1:
+        raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing')
     target = dict(session=request, request_id=request, source_info_hash=info_hash,
                   torrent_file_id=file['id'], torrent_path=file['path'], torrent_file_bytes=file['length'])
     intent = source_intent(data, target)

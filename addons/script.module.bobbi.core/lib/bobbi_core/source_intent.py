@@ -160,7 +160,7 @@ class _Source:
             from .pack_selection import PackFiles
             self.pack = PackFiles(self.videos, metadata, media['release_title'])
 
-    def _choose(self, media):
+    def _choose(self, media, manual_file=None):
         from .catalog_identity import release_context, release_binding
         from .episode_sequence import catalog_episode, release_number
         from .torrent_selection import ExactSelectionError
@@ -188,6 +188,9 @@ class _Source:
                 binding = bind_selected_episode({'tmdb_id': media['tmdb_id']},
                                                 {'season': season, 'episode': episode}, self.source_hash)
             strong, weak = self.pack.candidates(season, episode, binding)
+        if manual_file is not None:
+            strong = [row for row in strong if row == manual_file]
+            weak = [row for row in weak if row == manual_file]
         rows = strong + weak
         if not rows:
             raise ExactSelectionError('no_candidate' if self.pack.empty else 'target_unresolved')
@@ -226,14 +229,21 @@ class _Source:
                 or specifications(anchor['path']) != specifications(item['path'])):
             raise ValueError('Unverified release of a numbered special')
 
-    def prove(self, media, expected=None):
+    def prove(self, media, expected=None, *, manual=False):
         from .catalog_identity import prove_work
         if self.tv:
             from .episode_sequence import release_anchor
             position = media['season'], media['episode']
             if expected is None and self.anchor and position == release_anchor(self.catalog):
                 return self.anchor
-            item, number = self._choose(media)
+            # A manually selected edition still needs the current pack's
+            # episode markers, release scope and exact catalog checks.
+            item, number = self._choose(media, expected if manual else None)
+        elif manual and expected:
+            from .torrent_selection import movie_candidates
+            if expected not in movie_candidates(self.videos):
+                raise SourceIntentError('selected_file_mismatch')
+            item = expected
         else:
             item = self.selector(self.videos, '', '', self.title, self.source_hash, '')
         if (not isinstance(item, dict) or self.files.get(item.get('id')) != item
@@ -242,7 +252,17 @@ class _Source:
         try:
             work = prove_work(media, item['path'], self.catalog)
         except ValueError:
-            raise SourceIntentError('work_identity_unresolved') from None
+            # A generic file name can borrow the selected release title only
+            # for one manually requested feature. Never derive an episode, an
+            # automatic preparation or a sibling from an opaque file name.
+            stem = PurePosixPath(item['path']).stem
+            if (not manual or self.tv or len(self.videos) != 1 or
+                    not re.fullmatch(r'(?i)(?:movie|video|film|main|[0-9]{1,6})', stem)):
+                raise SourceIntentError('work_identity_unresolved') from None
+            try:
+                work = prove_work(media, media['release_title'] + '.mkv', self.catalog)
+            except ValueError:
+                raise SourceIntentError('work_identity_unresolved') from None
         try:
             release_family = (mapped_family(media, item['path'], self.catalog)
                               if self.tv else family(PurePosixPath(item['path']).name))
@@ -272,13 +292,13 @@ def select_episode(media, metadata, selector, catalog):
     return select_release_file(media, metadata, selector, catalog)
 
 
-def select_release_file(media, metadata, selector, catalog):
+def select_release_file(media, metadata, selector, catalog, *, manual=False):
     """Select one proved movie or episode without granting publication rights."""
     _check_media(media)
     source = metadata.get('hash') if isinstance(metadata, dict) else None
     if not isinstance(source, str) or not re.fullmatch('[0-9a-f]{40}', source):
         raise SourceIntentError('intent_invalid')
-    return _Source(media, metadata, source, selector, catalog).prove(media).file
+    return _Source(media, metadata, source, selector, catalog).prove(media, manual=manual).file
 
 
 def next_pack_file(media, metadata, selector, catalog, *, reverse=False):
@@ -348,7 +368,7 @@ def _targets(body, metadata, account, destination, selector, catalog, include_ne
         catalog = dict(catalog, episode_order=IndexedOrder(catalog['episode_order']))
     source = _Source(media, metadata, source_hash, selector, catalog)
     expected = dict(id=selected['torrent_file_id'], path=selected['torrent_path'], length=selected['torrent_file_bytes'])
-    current = source.prove(media, expected)
+    current = source.prove(media, expected, manual=purpose == 'manual' and not harvest)
     from .metadata_cache import file_table_digest
     table_digest = file_table_digest(metadata['file_stats'])
 

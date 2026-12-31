@@ -230,7 +230,9 @@ def download_url(locator, owner, session, clock=time.monotonic):
 
     local = getattr(owner, 'check_cancelled', owner.active)
     try:
-        with RequestIO(session, check_download, poll=lambda: check_download(local)):
+        from bobbi_core.public_torrent import download_origin
+        public_only = bool(download_origin(locator))
+        with RequestIO(session, check_download, poll=lambda: check_download(local), public_only=public_only):
             options = {'torrent_policy': owner.torrent_policy} if getattr(owner, 'torrent_policy', None) else {}
             return resolve_http(locator, session.get, check_download, clock, deadline, **options)
     except BackendError:
@@ -284,7 +286,7 @@ class Resolver:
         start = self.clock()
         try:
             accepted = callback(dict(self.buffer_snapshot)) is True
-            self.buffer_snapshot['wait_choice'] = 'continue' if accepted else 'sources'
+            self.buffer_snapshot['wait_choice'] = 'continue' if accepted else 'timeout'
             return accepted
         except BackendError as error:
             self.buffer_snapshot['wait_choice'] = 'sources' if error.code == 'TORRENT_BACK_TO_SOURCES' else 'cancel'
@@ -297,7 +299,7 @@ class Resolver:
         if extended or not self.wait_more(reason):
             raise BackendError('TORRENT_BUFFER_TIMEOUT', 'buffer_timeout')
         self.owner.active()
-        # Both the local opening and the final cloud check use this one consent.
+        # One bounded slow-source window, shared by local and cloud reads.
         self.buffer_deadline = self.clock() + CONTINUE_SECONDS
         return self.buffer_deadline
 
@@ -411,7 +413,8 @@ class Resolver:
         evidence = 'AUTO_VERIFIED_FILE'
         choose = getattr(owner, 'choose_file', None)
         file = None
-        explicit = expected is None and choose and getattr(owner, 'force_picker', False)
+        selected_index = getattr(owner, 'file_index', None)
+        explicit = expected is None and (selected_index is not None or choose and getattr(owner, 'force_picker', False))
         if not explicit:
             try:
                 file = select_file(info, request, info_hash, resolution, owner.protocol)
@@ -424,12 +427,12 @@ class Resolver:
         if file is None:
             from bobbi_core.file_evidence import PlayOnceAction
             candidates = manual_candidates(info, request, info_hash, resolution, owner.protocol)
+            if selected_index is not None:
+                candidates = [row for row in candidates if row['id'] == selected_index + 1]
+                if len(candidates) != 1:
+                    raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing')
             action = PlayOnceAction.for_candidates(candidates)
             if action is PlayOnceAction.NO_MATCH:
-                raise unresolved
-            # Only a single, episode-matched proposal can enter cloud revalidation.
-            # Ambiguous packs keep the original Kodi handle until the user picks.
-            if offline and action is PlayOnceAction.USE_SOLE and unresolved.code != 'TORRENT_EPISODE_FILE_IDENTITY_UNRESOLVED':
                 raise unresolved
             file = (candidates[0] if action is PlayOnceAction.USE_SOLE
                     else self.choose_with_status(choose, candidates, info_hash))
@@ -438,13 +441,13 @@ class Resolver:
                 raise BackendError('TORRENT_CANCELLED', 'cancelled') from None
             if file not in candidates:
                 raise BackendError('TORRENT_SELECTED_FILE_CHANGED', 'selected_file_missing') from None
-            evidence = action.value
+            evidence = 'USER_CONFIRMED_FILE' if selected_index is not None else action.value
             # Re-read after selection: a new second row invalidates an implicit choice.
             self.substage = 'sole_recheck' if evidence == 'SOLE_ELIGIBLE_FILE' else 'manual_recheck'
             info = backend.status(info_hash, self.clock() + CONTROL_SECONDS, owner.active)
             recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
         local_reason = 'unverified_download' if getattr(owner, 'torrent_policy', None) else 'not_requested'
-        if offline and evidence != 'USER_CONFIRMED_FILE':
+        if offline:
             from .offline_115 import wait_for_ready
             def keep_alive(limit):
                 backend.status(info_hash, min(limit, self.clock() + CONTROL_SECONDS), owner.active)
@@ -468,8 +471,6 @@ class Resolver:
                     recheck_play_once(info, file, evidence, request, info_hash, resolution, owner.protocol)
             else:
                 raise BackendError('TORRENT_PREPARED_READY', 'prepared_ready')
-        elif offline:
-            local_reason = 'manual_file'
         if evidence == 'AUTO_VERIFIED_FILE':
             owner.selected(info_hash, file)  # Only automatic identity can seed cloud preparation.
         owner.progress('local' if offline else 'buffering')
@@ -477,7 +478,7 @@ class Resolver:
         self.buffer_deadline = self.clock() + backend.config['buffering_seconds']
         can_probe = evidence == 'AUTO_VERIFIED_FILE'
         if offline:
-            can_probe = evidence != 'USER_CONFIRMED_FILE' and getattr(owner, 'ready_probe', None) is not None
+            can_probe = getattr(owner, 'ready_probe', None) is not None
         callback = getattr(owner, 'prepared_source_ready', None) if can_probe else None
 
         def prefer_ready(limit):
@@ -581,6 +582,7 @@ class Resolver:
                         resume.set()
                 poll = self.clock() + 3
             visible_percent = max(visible_percent, progress_percent(self.buffer_snapshot, received, target))
+            owner.buffer_metrics = self.buffer_snapshot
             owner.progress('buffering', dict(percent=visible_percent, received=received,
                                              span=current_span(observation)))
             opening.wait(min(.4, max(0, deadline - self.clock())))
@@ -639,6 +641,7 @@ class Resolver:
                     self.buffer_snapshot.update(getattr(backend, 'opening_detail', {}))
                 self.buffer_snapshot['selected_opening_bytes'] = file['length']
                 break
+            owner.buffer_metrics = self.buffer_snapshot
             owner.progress('buffering', 100 * done / threshold if
                 type(done) is int and done >= 0 and threshold > 0 else 0)
             owner.wait(min(.5, max(0, deadline - self.clock())))

@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from .backend import BackendError, MAX_DIAGNOSTIC_NUMBER
+from .backend import BackendError
 from .stock import Selection
 
 
@@ -131,11 +131,11 @@ class Owner:
             return
         import xbmcgui
         messages = {
-            'download': (32006, '正在连接 BT 后台', 'Connecting to BT backend'),
-            'metainfo': (None, '正在核验种子文件', 'Verifying torrent file'),
+            'download': (32006, '正在连接 BT', 'Connecting to BitTorrent'),
+            'metainfo': (None, '正在读取种子', 'Reading torrent'),
             'metadata': (32007, '正在读取文件列表', 'Reading file list'),
             'buffering': (32008, '正在缓冲所选文件', 'Buffering selected file'),
-            'local': (None, '正在用本机 BT 缓冲所选文件', 'Buffering the selected file via local BitTorrent'),
+            'local': (None, '正在缓冲', 'Buffering'),
         }
         message = message or _tr(*messages[phase])
         if self._dialog is None:
@@ -148,8 +148,10 @@ class Owner:
         message = None
         if phase == 'offline':
             percent, message = _offline_status(percent)
-        elif phase == 'buffering' and isinstance(percent, dict):
-            percent, message = _buffer_status(percent)
+        elif phase == 'buffering':
+            if not isinstance(percent, dict):
+                percent = dict(percent=percent, received=0, span={})
+            percent, message = _buffer_status(percent, getattr(self, 'buffer_metrics', {}))
         self._paint(phase, percent, message)
         self.window.setProperty('bobbi_cinema_progress', json.dumps(dict(
             session=self.request_id, request_id=self.request_id,
@@ -183,62 +185,10 @@ class Owner:
             return None
 
     def wait_for_buffer(self, detail):
-        import xbmcgui
-        from .opening import current_span
+        """Keep the existing cancellable progress UI. A hard deadline goes back to sources."""
         self.active()
         self.diagnostic(dict(detail, stage='buffering'))
-        span = current_span(detail)
-        if detail.get('reserve_seconds'):
-            message = _tr(32017,
-                '当前片源的下载跟不上播放。已缓冲 %.1f MiB，继续等待最多再缓冲 %d 秒。也可返回换源。',
-                'This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source.'
-            ) % (detail['selected_opening_bytes'] / 1048576, detail['reserve_seconds'])
-        elif span and detail.get('wait_reason') == 'underfed':
-            from bobbi_core.torrent_startup import CONTINUE_SECONDS
-            message = _tr(None,
-                '片头下载较慢，已读取 %.1f MiB。可返回换源，或再等待 %d 秒。',
-                'Slow start. Read %.1f MiB. Choose another source or wait %d more seconds.'
-            ) % (span['bytes'] / 1048576, CONTINUE_SECONDS)
-        elif span and detail.get('wait_reason') == 'stalled':
-            message = _tr(32014,
-                '所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。',
-                'No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality.'
-            ) % (span['idle_ms'] // 1000)
-        elif span:
-            message = _tr(32015,
-                '所选视频仍在缓冲，已读取 %.1f MiB。继续等待会保留当前片源和画质。',
-                'Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality.'
-            ) % (detail['selected_opening_bytes'] / 1048576)
-        else:
-            speed = detail.get('download_bps')
-            rate = ('{:,} B/s'.format(speed) if type(speed) is int
-                    and 0 <= speed <= MAX_DIAGNOSTIC_NUMBER else _tr(32000, '未知', 'unknown'))
-            message = _tr(32002,
-                '所选视频仍在缓冲，是否再等一轮？\n种子总下载速度 %s，不代表当前视频的速度。\n等待期间不换片源、不降画质。',
-                'Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting.') % rate
-        if detail.get('slow_limit'):
-            message += '\n' + _tr(32018, '若实测仍跟不上播放，额外缓冲总计最多 %d 秒。',
-                'If the file still downloads too slowly, the additional wait is capped at %d seconds.') % detail['slow_limit']
-        self._close_progress()
-        dialog = xbmcgui.Dialog()
-        title = _tr(32001, 'BT 下载较慢', 'Slow BT Buffering')
-        options = dict(nolabel=_tr(32003, '返回选源', 'Back to Sources'),
-                       yeslabel=_tr(32004, '继续等待', 'Keep Waiting'), autoclose=30000)
-        choose = getattr(dialog, 'yesnocustom', None)
-        if callable(choose):
-            answer = choose(title, message, _tr(32016, '取消播放', 'Cancel Playback'), **options)
-            self.active()
-            if type(answer) is int and answer == 1:
-                return True
-            if answer == 2:
-                # Revoke only this selection. Back to Sources instead lets
-                # the caller retire it and restore its existing picker.
-                self.failure('cancelled')
-                raise BackendError('TORRENT_CANCELLED', 'cancelled')
-            raise BackendError('TORRENT_BACK_TO_SOURCES', 'cancelled')
-        answer = dialog.yesno(title, message, **options)
-        self.active()  # A newer selection/stop while the dialog was up wins.
-        return answer
+        return detail.get('wait_reason') != 'deadline'
 
     def renew_login(self, ticket, clock, deadline):
         """Release the progress modal and keep the same selection through the QR."""
@@ -271,8 +221,8 @@ class Owner:
         # never an assertion that its release/episode has been auto-verified.
         self._close_progress()
         choice = xbmcgui.Dialog().select(
-            _tr(32005, '请选择正片文件（本次不自动续播）', 'Select Main Feature File (No Auto-Continue)'),
-            ['%s  ·  %.2f GiB' % (f['path'].replace('[', '［').replace(']', '］'),
+            _tr(32005, '选择视频文件', 'Choose a Video File'),
+            ['%s  ·  %.2f GB' % (f['path'].replace('[', '［').replace(']', '］'),
                                   f['length'] / 1024**3) for f in files], autoclose=FILE_CHOICE_SECONDS * 1000)
         self.active()
         return dict(files[choice]) if type(choice) is int and 0 <= choice < len(files) else None
@@ -303,17 +253,25 @@ class Owner:
 
 
 def _speed(rate):
-    return f'{rate/1048576:.2f} MiB/s' if rate >= 1048576 else f'{rate/1024:.1f} KiB/s'
+    return f'{rate/1048576:.2f} MB/s' if rate >= 1048576 else f'{rate/1024:.1f} KB/s'
 
 
-def _buffer_status(update):
+def _buffer_status(update, metrics=None):
+    metrics = metrics or {}
     span = update['span']
-    label = _tr(None, '本机 BT · 已读取 %.1f MiB', 'Local BT · Read %.1f MiB') % (update['received'] / 1048576)
+    received = metrics.get('torrent_preloaded', update['received'])
+    speed = metrics.get('download_bps')
+    peers = metrics.get('peers')
+    label = _tr(None, '已缓冲 %.1f MB', 'Buffered %.1f MB') % (received / 1048576)
+    if type(peers) is int and peers >= 0:
+        label += _tr(None, ' · %d 个节点', ' · %d peers') % peers
     elapsed = span.get('elapsed_ms', 0)
+    if type(speed) is int and speed >= 0:
+        label += ' · ' + _speed(speed)
+    elif elapsed >= 1000 and span.get('bytes') and span.get('idle_ms',0) < 2000:
+        label += ' · ' + _speed(span['bytes'] * 1000 / elapsed)
     if span.get('idle_ms', 0) >= 2000:
-        label += _tr(None, ' · 等待数据 %d 秒', ' · Waiting %d s') % (span['idle_ms'] // 1000)
-    elif elapsed >= 1000 and span.get('bytes'):
-        label += _tr(None, ' · 平均 ', ' · Avg ') + _speed(span['bytes'] * 1000 / elapsed)
+        label += _tr(None, ' · 等待 %d 秒', ' · Waiting %d s') % (span['idle_ms'] // 1000)
     return update['percent'], label
 
 
@@ -322,7 +280,7 @@ def _offline_status(task):
     if state == 'lookup':
         return 0, _tr(None, '正在查找 115 已有文件', 'Checking for an existing file on 115')
     if state in ('mapping', 'checking', 'ready'):
-        return 100, _tr(None, '115 下载完成，正在核验文件', '115 download complete, checking the file')
+        return 100, _tr(None, '115 正在准备播放', 'Preparing playback on 115')
     label = _tr(None, '等待 115 离线下载', 'Waiting for 115 offline download')
     progress, rate = task.get('progress_percent'), task.get('download_bps')
     if type(progress) in (float, int) and 0 <= progress <= 100:
@@ -331,7 +289,7 @@ def _offline_status(task):
         progress = 0
     if type(rate) is int and rate >= 0:
         label += _tr(None, '  约 ', '  ~') + _speed(rate)
-    return int(progress), label + _tr(None, ' · 取消等待后已提交的任务会继续', ' · Cancel keeps submitted tasks')
+    return int(progress), label
 
 
 def _tr(msg_id, zh_text, en_text):
