@@ -120,7 +120,9 @@ def test_visible_media_catalogs_share_ids_english_text_and_placeholders(componen
     for key,(english,chinese) in zh.items():
         assert en[key][0] == english and chinese.strip(), key
         assert marks.findall(english) == marks.findall(chinese), key
-\n\ndef test_script_catalogs_agree_on_language_fields_and_placeholders():
+
+
+def test_script_catalogs_agree_on_language_fields_and_placeholders():
     from bobbi_platform import bootstrap_i18n
     from string import Formatter
 
