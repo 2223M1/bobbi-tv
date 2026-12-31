@@ -113,7 +113,10 @@ class Video:
                     or not matches_path(row.data, self.path)):
                 raise ValueError('OSD_CHANGED')
             if self.projection is not None:
-                if self.path != self.projection.path or not self.projection.current(owner, row):
+                same_path = (matches_path(row.data, self.path) and player.getPlayingFile() == self.path
+                             if self.projection.proof and self.projection.proof[0] == 'library_plugin'
+                             else self.path == self.projection.path)
+                if not same_path or not self.projection.current(owner, row):
                     raise ValueError('OSD_CHANGED')
         elif row and row.state in ('selected', 'submitted', 'playing'):
             # A missing ListItem tag during takeover isn't a foreign player.

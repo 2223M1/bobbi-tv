@@ -145,7 +145,8 @@ def _audio():
 class PlaybackSubtitleController:
     """Only the owner thread may change tracks. Workers publish inspected files."""
     def __init__(self, now):
-        self.started = self.due = now
+        self.created = self.started = self.due = now
+        self.settled = False
         self.revision = None
         self.baseline = None
         self.opening_default = None
@@ -167,6 +168,22 @@ class PlaybackSubtitleController:
             confirm_choices(owner, row)
         if self.audio_checked and self.stop.is_set() and 'audio' not in self.restoring:
             return
+        now = owner.session.clock()
+        if not self.settled:
+            clock = row.clock
+            # Wait for Kodi to finish opening the demuxer (valid duration) and
+            # leave position zero on a verified resume seek before starting the
+            # track window or sending a one-shot subtitle command.
+            opening = (clock is not None and (
+                clock._progress_at is None
+                or (clock.resume_target is not None and clock.resume_target > 0 and clock.position == 0)))
+            if opening:
+                if now - self.created > 32:
+                    self.audio_checked = True
+                    self.finish()
+                return
+            self.settled = True
+            self.started = self.due = now
         if self.revision is None:
             from bobbi_platform.kodi import resume_position
             choices = row.tracks.personal
@@ -175,7 +192,6 @@ class PlaybackSubtitleController:
             if choices or row.tracks.precise:
                 self.restoring = dict.fromkeys(('audio', 'subtitle'))
             self.resuming = any(resume_position(row.data))
-        now = owner.session.clock()
         age = now - self.started
         if self.resuming or age > _AUDIO_WINDOW or row.tracks.manual_audio:
             self.audio_checked = True

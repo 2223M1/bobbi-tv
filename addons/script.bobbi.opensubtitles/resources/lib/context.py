@@ -123,12 +123,16 @@ def capture(rpc, visit, *, hash_local=False):
         raise ContextUnavailable("MEDIA_CONTEXT_UNAVAILABLE")
     extra = visit.metadata
     path = item.get("file")
-    release = text(extra.get('release')) or _release(path)
+    visit_path = getattr(visit, 'path', None)
+    local_path = (visit_path if isinstance(path, str) and path.startswith('plugin://plugin.video.bobbi.library/')
+                  and isinstance(visit_path, str) and visit_path and '://' not in visit_path and '|' not in visit_path
+                  else path)
+    release = text(extra.get('release')) or _release(local_path)
     show = keyword(item.get("showtitle")) or keyword(extra.get('showtitle'))
     series = item.get("type") == "episode" or bool(show)
     title = show or keyword(item.get("originaltitle")) or keyword(item.get("title")) or keyword(extra.get('title'))
     # Only a local filename can supply a missing title. A remote path may be a credential.
-    local = isinstance(path, str) and path and '://' not in path and '|' not in path
+    local = isinstance(local_path, str) and local_path and '://' not in local_path and '|' not in local_path
     year = _integer(item.get("year"), 1888, 2100) or _integer(extra.get('year'), 1888, 2100)
     season, episode = _integer(item.get("season"), 0, 999), _integer(item.get("episode"), 1, 99999)
     if season is None:
@@ -166,8 +170,8 @@ def capture(rpc, visit, *, hash_local=False):
     tmdb = tmdb or _integer(extra.get('tmdb'), 1, 999999999)
     imdb = imdb or _imdb(extra.get('imdb'))
     moviehash = None
-    if not (tmdb or imdb) and local and hash_local and path == getattr(visit, 'path', None):
-        moviehash = _local_hash(path)
+    if not (tmdb or imdb) and local and hash_local and local_path == visit_path:
+        moviehash = _local_hash(local_path)
         if not visit.current():
             raise ContextUnavailable('PLAYBACK_CHANGED')
     return dict(mode="tv" if series else "movie", title=title, showtitle=show,

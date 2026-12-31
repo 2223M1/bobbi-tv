@@ -114,6 +114,72 @@ def magnet_projection(row):
         return None
 
 
+def _library_plugin_proof(row, label):
+    """Bind a setResolvedUrl library plugin label to this exact registered source item."""
+    if (not isinstance(label, str) or not label.startswith('plugin://plugin.video.bobbi.library/?')
+            or len(label) > 4096 or row.cancel.is_set() or row.state not in ('submitted', 'playing')):
+        return None
+    data = row.data
+    meta = data.get('_owned_source')
+    if not isinstance(meta, dict):
+        return None
+    provider = meta.get('provider')
+    source_id = meta.get('source_id')
+    generation = meta.get('source_generation')
+    if (not isinstance(source_id, str) or not re.fullmatch('[0-9a-f]{32}', source_id)
+            or row.account.get('source_id') != source_id):
+        return None
+    if generation and row.account.get('generation') != generation:
+        return None
+    from urllib.parse import parse_qsl, urlsplit
+    parsed = urlsplit(label)
+    if (parsed.scheme != 'plugin' or parsed.netloc != 'plugin.video.bobbi.library'
+            or parsed.path not in ('', '/') or parsed.fragment or not parsed.query):
+        return None
+    try:
+        fields = parse_qsl(parsed.query, keep_blank_values=True, strict_parsing=True, max_num_fields=16)
+    except ValueError:
+        return None
+    params = dict(fields)
+    if len(params) != len(fields) or params.get('source') != source_id:
+        return None
+    action = params.get('action')
+    if action == 'play' and provider == 'vfs':
+        from bobbi_core.typed_ref import relative
+        try:
+            rel = relative(params.get('relative', ''))
+        except ValueError:
+            return None
+        if rel != data.get('_directory_relative') or ('rev' in params and params['rev'] != generation):
+            return None
+        item_key = rel
+    elif action == 'play_pointer' and provider == 'strm':
+        from bobbi_core.typed_ref import relative
+        try:
+            rel = relative(params.get('relative', ''))
+        except ValueError:
+            return None
+        if (rel != data.get('_directory_relative') or rel[:256] != meta.get('item_id')
+                or ('rev' in params and params['rev'] != generation)):
+            return None
+        item_key = rel
+    elif action == 'emby_play' and provider in ('emby', 'jellyfin', 'plex'):
+        item_id = params.get('id')
+        if (not item_id or item_id != meta.get('item_id')
+                or ('revision' in params and params['revision'] != generation)):
+            return None
+        item_key = item_id
+    elif action == 't4_play' and provider == 't4':
+        ptok = params.get('ptok')
+        if (not ptok or params.get('rev') != generation
+                or ('queue_ep' not in params and ptok != meta.get('item_id'))):
+            return None
+        item_key = meta.get('item_id') or ptok
+    else:
+        return None
+    return ('library_plugin', provider, source_id, generation or '', action, item_key)
+
+
 class LocalProjection(NamedTuple):
     """A queryless GetItem label is never enough to control the player."""
     label: str
@@ -127,6 +193,9 @@ class LocalProjection(NamedTuple):
         from bobbi_core.prepared_transport import exact_local_request, verified_playback
         data = row.data
         url = data['url']
+        plugin_proof = _library_plugin_proof(row, label)
+        if plugin_proof is not None:
+            return cls(label, url, row.request_id, row.generation, plugin_proof)
         base, _, query = url.partition('?')
         if not query or label != base:
             return None
@@ -157,6 +226,16 @@ class LocalProjection(NamedTuple):
             return False
         player = owner.player
         item = player.getPlayingItem()
+        if self.proof and self.proof[0] == 'library_plugin':
+            from bobbi_platform.standard_session import matches_path
+            from bobbi_platform.standard_subtitle_ui import request_id
+            playing = player.getPlayingFile()
+            if not playing or not matches_path(row.data, playing) or request_id(player) != self.request:
+                return False
+            item_path = item.getPath() if callable(getattr(item, 'getPath', None)) else ''
+            if item_path and item_path not in (self.label, playing) and not matches_path(row.data, item_path):
+                return False
+            return True
         if item.getProperty('bobbi.standard.request') != self.request or item.getPath() != self.path:
             return False
         if (row.preparation.binding or row.source.magnet_projection) and (

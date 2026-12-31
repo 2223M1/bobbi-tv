@@ -616,20 +616,13 @@ class Session:
                                  self.metadata_cache, self._recover_subtitle_metadata, self.lease,
                                  self.protection_lane.active_file)
         address = None
-        if c.get('playback_transport') == 'http' or c['download_capability'] == 'GetDownloadUrlPath':
+        if c.get('playback_transport') == 'http':
             from .prepared_transport import resolve_address
-            def address(provider, item):
-                try:
-                    return resolve_address(provider, item, qualifier)
-                except (OSError, RuntimeError, ValueError) as error:
-                    from .prepared_transport import verification_reason
-                    if c.get('playback_transport') == 'http' or verification_reason(error) == 'auth_required':
-                        raise
-                    return None  # Keep the original mount when the local route is absent.
+            address = lambda provider, item: resolve_address(provider, item, qualifier)
         from .prepared_subtitles import PreparedSubtitles
         self.lease.playback_subtitles = PreparedSubtitles(provider_client, qualifier, store=store)
         self.resolve_lane = ResolveLane(PreparedResolver(self.queue, c['account'], resolve_provider, protection,
-            address=address, subtitles=self.lease.playback_subtitles, allow_mount=c.get('playback_transport') != 'http'))
+            address=address, subtitles=self.lease.playback_subtitles))
         self.resources.callback(self.resolve_lane.close)
         direct_io = DirectIO(self.provider, provider_client, qualifier, cancelled, address=address)
         self.direct_queue = DirectQueue(state / 'direct.sqlite3', root / 'bobi-direct.json',

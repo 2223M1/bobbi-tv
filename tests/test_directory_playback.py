@@ -364,3 +364,100 @@ def test_conflicting_show_tags_do_not_authorize_an_episode():
     start=Episode.read('Show.S01E02.{tmdb-tv-123}.mkv')
     assert start and not adjacent(start,[('Show.S01E03.{tmdb-tv-124}.mkv',123)],1)
     assert Episode.read('Show.S01E02.{tmdb-tv-123}.{tmdb-tv-124}.mkv') is None
+
+
+@pytest.mark.parametrize('kind', ['local_vfs', 'smb_vfs', 'strm', 'emby', 't4'])
+def test_library_plugin_getitem_label_keeps_subtitle_visit_and_osd_bound(product, tmp_path, kind):
+    from urllib.parse import urlencode
+    from lib.services.native_streams import LocalProjection
+    from lib.services.osd_session import observation
+    p = product
+    p.actor.history.directory_offset = lambda _: 0
+    source_id = 'a' * 32
+    rev = 'b' * 64
+    p.account.clear()
+    data = selected(p)
+    data.pop('tv_data', None)
+    data.pop('mode', None)
+    if kind in ('local_vfs', 'smb_vfs'):
+        p.account.update(library_source_scope(source_id, rev))
+        playing_url = ('smb://user:secret@nas.example/Videos/Coast.S01E01.mp4'
+                       if kind == 'smb_vfs' else str(tmp_path / 'Coast.S01E01.mp4').replace('\\', '/'))
+        data.update(
+            _account=deepcopy(p.account), _mounted_path=True, _directory_relative='Coast.S01E01.mp4',
+            _directory_kind='network_path' if kind == 'smb_vfs' else 'local_path',
+            url='smb://nas.example/Videos/Coast.S01E01.mp4' if kind == 'smb_vfs' else playing_url,
+            title='Coast.S01E01.mp4', source_title='Coast.S01E01.mp4',
+            _owned_source=directories.file_meta(source_id, rev, 'c' * 64),
+        )
+        route = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='play', source=source_id, relative='Coast.S01E01.mp4', rev=rev))
+        wrong = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='play', source=source_id, relative='Other.S01E02.mp4', rev=rev))
+    elif kind == 'strm':
+        p.account.update(library_source_scope(source_id, rev))
+        playing_url = 'http://127.0.0.1:9000/stream/' + 'd' * 32 + '/video.mkv'
+        data.update(
+            _account=deepcopy(p.account), _directory_relative='Coast.S01E01.strm', url=playing_url,
+            title='Coast.S01E01', source_title='Coast.S01E01',
+            _owned_source=dict(provider='strm', source_id=source_id, source_generation=rev,
+                               item_id='Coast.S01E01.strm', content_fingerprint='c' * 64),
+        )
+        route = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='play_pointer', source=source_id, relative='Coast.S01E01.strm', rev=rev))
+        wrong = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='play', source=source_id, relative='Coast.S01E01.strm', rev=rev))
+    elif kind == 'emby':
+        from bobbi_platform.owned_playback import emby_source_scope
+        p.account.update(emby_source_scope(provider='emby', source_id=source_id, generation=rev,
+                                           server_id='srv1', user_id='usr1'))
+        playing_url = 'http://127.0.0.1:9000/stream/' + 'e' * 32 + '/video.mkv'
+        data.update(
+            _account=deepcopy(p.account), url=playing_url, title='Coast', source_title='Coast',
+            _owned_source=dict(provider='emby', source_id=source_id, source_generation=rev,
+                               server_id='srv1', user_id='usr1', item_id='item-42'),
+        )
+        route = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='emby_play', source=source_id, revision=rev, id='item-42'))
+        wrong = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='emby_play', source=source_id, revision=rev, id='item-99'))
+    else:
+        p.account.update(library_source_scope(source_id, rev))
+        playing_url = 'http://127.0.0.1:9000/stream/' + 'f' * 32 + '/video.m3u8'
+        data.update(
+            _account=deepcopy(p.account), url=playing_url, title='Coast', source_title='Coast',
+            _owned_source=dict(provider='t4', source_id=source_id, source_generation=rev, item_id='tok-1'),
+        )
+        route = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='t4_play', source=source_id, rev=rev, site='0', ptok='tok-1'))
+        wrong = 'plugin://plugin.video.bobbi.library/?' + urlencode(
+            dict(action='t4_play', source=source_id, rev=rev, site='0', ptok='tok-other'))
+
+    p.actor.dispatch(dict(operation='select', request_id=data['request_id'], account=deepcopy(p.account)))
+    handoff(p, data)
+    p.state.url = playing_url
+    p.state.item.getPath = lambda: route
+    p.state.position, p.state.total = 12.0, 1200.0
+    p.actor.player.onAVStarted()
+    p.actor.tick()
+    row = p.actor.session.current
+
+    def make_rpc(item_file):
+        def rpc(method, params):
+            if method == 'Player.GetActivePlayers':
+                return [dict(playerid=1, type='video')]
+            if method == 'Player.GetItem':
+                return dict(item=dict(type='video', id=-1, file=item_file))
+            if method == 'Player.GetProperties':
+                return dict(subtitles=[], currentsubtitle={}, subtitleenabled=False)
+            raise AssertionError(method)
+        return rpc
+
+    obs = observation(p.actor, make_rpc(route), subtitles=True, metadata=True)
+    assert len(obs['proof']) == 64 and 'secret' not in repr(obs)
+    assert LocalProjection.capture(row, wrong) is None
+    with pytest.raises(ValueError, match='OSD_CHANGED'):
+        observation(p.actor, make_rpc(wrong), subtitles=True, metadata=True)
+    with pytest.raises(ValueError, match='OSD_CHANGED'):
+        observation(p.actor, make_rpc('plugin://plugin.video.bobbi.library/?action=play&source=' + '9' * 32 + '&relative=Coast.S01E01.mp4'),
+                    subtitles=True, metadata=True)

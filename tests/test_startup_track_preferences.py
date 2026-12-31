@@ -989,3 +989,38 @@ def test_failed_chinese_search_falls_back_after_the_worker_even_if_slow(tracks, 
     p.start()
     assert p.changes() == ([] if manual else [('Player.SetSubtitle', dict(playerid=1, subtitle=3, enable=True))])
     assert starts[0].is_set()
+
+
+@pytest.mark.parametrize('lands', [True, False])
+def test_slow_opening_resume_waits_for_clock_landing_before_enabling_chinese(tracks, product, lands):
+    p = tracks
+    p.settings['auto_audio'] = False
+    p.sub_rows = [dict(index=i, language='eng', isdefault=False, isforced=False) for i in range(46)]
+    p.sub_rows.append(dict(index=46, language='chi', isdefault=False, isforced=False))
+    p.sub, p.visible = 0, False
+    p.row.data['_resume_offset_seconds'] = 86.803
+    p.row.clock.resume_target = 86.803
+    p.row.clock._progress_at = None
+    p.row.clock.position = 0.0
+    p.row.clock.duration = 0.0
+    p.state.position, p.state.total = 0.0, 0.0
+    p.start()
+    # Stay in DialogBusy (duration=0) past the normal 8s cutoff, then expose
+    # duration before StartOffset lands at 86.8s.
+    for delta, pos, total in ((4.0, 0.0, 0.0), (5.0, 0.0, 0.0), (5.0, 0.0, 3765.28)):
+        product.clock[0] += delta
+        p.state.position, p.state.total = pos, total
+        p.actor.tick()
+    assert not p.changes() and not p.reads
+    assert not p.row.tracks.controller.stop.is_set()
+    if lands:
+        product.clock[0] += 2.0
+        p.state.position, p.state.total = 86.808, 3765.28
+        p.actor.tick()
+        assert p.changes() == [('Player.SetSubtitle', dict(playerid=1, subtitle=46, enable=True))]
+        assert p.row.tracks.controller.stop.is_set()
+    else:
+        product.clock[0] += 20.0
+        p.actor.tick()
+        assert not p.changes() and not p.reads
+        assert p.row.tracks.controller.stop.is_set()

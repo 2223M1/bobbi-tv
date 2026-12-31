@@ -328,6 +328,8 @@ def test_real_host_composition_captures_profile_and_platform_capabilities(setup,
         try:
             assert (host.downloads is not None) == downloads
             assert callable(session.lease.download_provider) == downloads
+            assert (session.resolve_lane.resolver.address is not None) == (transport == 'http')
+            assert (session.direct_resolve.resolver.io.address is not None) == (transport == 'http')
             assert session.ledger.path.is_relative_to(setup.root)
             assert not (tmp_path / 'plugin-b').exists()
         finally:

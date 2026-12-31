@@ -482,3 +482,25 @@ def test_user_can_add_a_year_to_distinguish_remakes_without_changing_the_video_b
     assert info['_manual_query'] == 'Film' and info['_query_year'] == 2010 and info['year'] is None
     context.search_query(info, 'Another Title')
     assert info['_manual_query'] == 'Another Title' and '_query_year' not in info
+
+
+def test_library_plugin_route_uses_local_visit_path_for_filename_and_hash_only(tmp_path):
+    rpc = RPC()
+    file = tmp_path / 'Coast.S01E01.mp4'
+    file.write_bytes((2).to_bytes(8, 'little') * 16384)
+    route = 'plugin://plugin.video.bobbi.library/?action=play&source=' + 'a' * 32 + '&relative=Coast.S01E01.mp4'
+    rpc.item = {'file': route}
+    rpc.metadata = {'title': 'Coast.S01E01.mp4', 'release': 'Coast.S01E01.mp4'}
+    visit = rpc.visit()
+    visit.path = str(file)
+    info = context.capture(rpc, visit, hash_local=True)
+    assert info['mode'] == 'tv' and info['title'] == 'Coast' and info['showtitle'] == 'Coast'
+    assert (info['season'], info['episode']) == (1, 1) and info['release'] == 'Coast.S01E01.mp4'
+    assert info['moviehash'] == f'{131072 + 2 * 16384:016x}' and str(tmp_path) not in str(info)
+
+    rpc.metadata = {'title': 'Coast', 'showtitle': 'Coast', 'season': 1, 'episode': 1, 'release': 'Coast.S01E01.mp4'}
+    remote_visit = rpc.visit()
+    remote_visit.path = 'smb://user:secret-pass@nas.example/Videos/Coast.S01E01.mp4'
+    remote = context.capture(rpc, remote_visit, hash_local=True)
+    assert remote['mode'] == 'tv' and remote['title'] == 'Coast' and remote['moviehash'] is None
+    assert 'secret-pass' not in json.dumps(remote)
