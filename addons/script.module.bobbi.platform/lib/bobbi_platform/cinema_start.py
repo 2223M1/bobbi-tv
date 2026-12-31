@@ -43,11 +43,6 @@ def after_switch(profile, dialog, *, first=None, upgrade=None, optics=None, live
                     xbmc.log('[bobbi] AUDIO_PREFERENCE_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
             if not kept() or kodi.skin() != glass.SKIN:
                 return
-            try:
-                from .subtitle_defaults import SubtitleDefaults
-                SubtitleDefaults(kodi, profile, current=kept).initialize(first)
-            except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
-                pass  # Older versions have no first-visit subtitle preference.
         # An older Cinema may predate the sound pack. Only the sound choice
         # is eligible on upgrade, never first-install track initialization.
         if first is not None or upgrade is not None:

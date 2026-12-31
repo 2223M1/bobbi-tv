@@ -116,7 +116,7 @@ def test_local_timeout_reserves_exactly_one_fresh_local_request(retry, picker):
     assert retry.attempts == ['a', 'b'] and len(picker.opened) == 1
     first, second = retry.selected
     assert first['request_id'] == second['retry_of'] != second['request_id']
-    assert retry.ticks == list(range(0, 101, 5)) + ['closed']
+    assert not retry.ticks
     registered = picker.actor.current
     assert registered.state == 'submitted' and registered.source.mode == 'local_bt'
     assert registered.preparation.state == 'closed' and registered.source.retry_of == first['request_id']
@@ -181,7 +181,7 @@ def test_no_authority_from_cancellation_or_uncertain_identity(retry, picker, cas
         retry.file = retry.file.replace('E02', 'E03')
     def interrupt():
         if case == 'during':
-            picker.progress_cancelled = True
+            retry.session.cancel()
         if case == 'disabled':
             retry.enabled = False
         if case == 'account':
@@ -194,7 +194,7 @@ def test_no_authority_from_cancellation_or_uncertain_identity(retry, picker, cas
             picker.aborted = True
     retry.on_tick = interrupt
     assert not retry.run()
-    assert retry.attempts == (['a', 'b'] if case in ('wrong_file', 'second_timeout') else ['a'])
+    assert retry.attempts == (['a', 'b', 'c'] if case == 'second_timeout' else ['a', 'b'] if case == 'wrong_file' else ['a'])
     assert not picker.opened and not picker.dialogs
     if case == 'replacement':
         assert picker.actor.current_request('d' * 32)
@@ -260,8 +260,10 @@ def test_resident_refuses_late_or_expanded_retry_even_after_a_successful_current
     if case == 'offline':
         actor.current.source.mode = 'offline_115'
     if case == 'replay':
-        assert actor.dispatch(retry)['request_id'] == child
-        retry.update(retry_of=child, request_id='c' * 32)
+        for index in 'bcd':
+            assert actor.dispatch(retry)['request_id'] == index * 32
+            assert actor.dispatch(retry) == {}
+            retry.update(retry_of=index * 32, request_id=chr(ord(index)+1) * 32)
     if case == 'cloud':
         retry['offline_115'] = True
         assert not _ownership_request('standard_playback', retry)

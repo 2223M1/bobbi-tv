@@ -328,7 +328,7 @@ class SourceSelect(BaseWindow):
         self._source_ready, self._source_closed = Event(), Event()
         self._next_source_batch = self._navigation_until = 0.0
         opened = monotonic()
-        self._auto_select_deadline = opened + 30.0
+        self._auto_select_deadline = opened + 2.5
         opening_deadline = opened + 10.0
         monitor = xbmc.Monitor()
         current = partial(search_visit_current, self.source_pump)
@@ -463,7 +463,7 @@ class SourceSelect(BaseWindow):
                 and not self._selection_locked)
 
     def _maybe_auto_select(self):
-        """Try once after a complete search. Any user action keeps the picker manual."""
+        """Start a trusted match when results settle or the fast search window closes."""
         if (not self._auto_select_pending or self._source_interacted
                 or self._selection_locked or self._source_closed.is_set()):
             return
@@ -478,8 +478,6 @@ class SourceSelect(BaseWindow):
         if not providers or status['cancelled'] or status['confirmed']:
             return
         if not self.source_pump.scope_current() or not getattr(session, 'auto_quality', None):
-            return
-        if any(row['state'] != 'COMPLETE' for row in providers):
             return
 
         snapshot = session.snapshot(full=True, pin_focus=False)
@@ -1103,7 +1101,7 @@ class SourceSelect(BaseWindow):
         selected_position = previous_keys.index(selected_key) if selected_key in previous_keys else 0
         context = getattr(self, 'item_information', {})
         film_quality = cinema_quality_order(context)
-        hold_order = bool(getattr(self, '_source_interacted', False)) and not focused
+        hold_order = focused or bool(getattr(self, '_source_interacted', False))
         if (focused or hold_order) and selected_key in previous_keys and hasattr(session, 'focus'):
             session.focus(selected_key, selected_position)
         if (session and incremental and not focused and not hold_order and not filter_change

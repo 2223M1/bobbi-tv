@@ -188,6 +188,7 @@ class _SourceSelection:
 
     mode: Literal['default', 'local_bt', 'offline_115'] = 'default'
     retry_of: str | None = None
+    retries: int = 0
     target: dict | None = None
     ticket: str = ''
     info_hash: str | None = None
@@ -605,7 +606,7 @@ class StandardSession:
         return (set(body) == {'operation', 'request_id', 'account', 'retry_of'}
                 and self.current_request(body['retry_of']) and self.current is prior and prior.state == 'selected'
                 and prior.account == body['account'] and prior.source.mode != 'offline_115'
-                and prior.source.retry_of is None and body['request_id'] != prior.request_id
+                and prior.source.retries < 3 and body['request_id'] != prior.request_id
                 and isinstance(body['request_id'], str) and bool(re.fullmatch('[0-9a-f]{32}', body['request_id'])))
 
     @staticmethod
@@ -770,6 +771,7 @@ class StandardSession:
             if offline:
                 from bobbi_core.account_scope import validate_snapshot
                 validate_snapshot(body['account'], authenticated=True)
+            retries = self.current.source.retries + 1 if 'retry_of' in body else 0
             result = self.select(body['request_id'], body['account'])
             if offline or body.get('local_bt') is True or 'retry_of' in body:
                 # The pre-play transfer belongs to the picker. A retry may
@@ -778,6 +780,7 @@ class StandardSession:
                 row.source.mode = 'offline_115' if offline else 'local_bt'
                 row.source.target = deepcopy(body.get('offline_target'))
                 row.source.retry_of = body.get('retry_of')
+                row.source.retries = retries
                 row.preparation.state = 'closed'
             return result
         if operation == 'register':

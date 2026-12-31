@@ -431,13 +431,12 @@ def plan_incremental_list_order(
     keys = list(previous_keys) if incremental else []
     surviving = [key for key in keys if key in desired]
     final_keys = list(desired)
-    if not filter_change and pinned_key in surviving:
+    if hold_order and not filter_change:
+        existing = set(surviving)
+        final_keys = surviving + [key for key in desired if key not in existing]
+    elif not filter_change and pinned_key in surviving:
         final_keys.remove(pinned_key)
         final_keys.insert(keys.index(pinned_key), pinned_key)
-    elif hold_order and not filter_change:
-        existing = set(surviving)
-        incoming = (key for key in desired if key not in existing)
-        final_keys = surviving + list(incoming)
     removed_positions = [pos for pos in range(len(keys) - 1, -1, -1) if keys[pos] not in desired]
     # removeItem queues a whole-list bind for each removal on stock Kodi.
     reorder = final_keys[:len(surviving)] != surviving or len(removed_positions) > 1

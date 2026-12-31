@@ -545,7 +545,8 @@ def _retry_allowed(window):
         return False  # A host without a recorded manual choice has no retry grant.
     session = getattr(window, 'source_session', None)
     return (getattr(session, 'retry_enabled', None) and getattr(window, '_source_interacted', False)
-            and not any(options.get(k) for k in ('retry_of', 'offline_115', 'pack_select', 'manual', 'subtitle_download'))
+            and len(options.get('failed_sources', ())) < 3
+            and not any(options.get(k) for k in ('offline_115', 'pack_select', 'manual', 'subtitle_download'))
             and not window.item_information.get('playnext_context'))
 
 
@@ -576,7 +577,9 @@ def _try_alternative(window, source, failure, monitor, still_selected, current_r
             return None
         window.item_information.pop('episode_binding', None)
         window.item_information.update(request_id=request, selection_policy='exact')
-        window._standard_options = dict(retry_of=parent, local_bt=alternative.type == 'Torrent')
+        tried = window._standard_options.get('failed_sources', ())
+        window._standard_options = dict(retry_of=parent, local_bt=alternative.type == 'Torrent',
+                                        failed_sources=(*tried, session.key(source)))
         window._restore_key, window.position = key, position
         xbmcgui.Window(10000).setProperty(SELECTION, request)
         return alternative
