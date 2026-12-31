@@ -1,5 +1,5 @@
 """IO-free descriptions shared by version rows, history and management clients."""
-from datetime import datetime, timezone
+from datetime import datetime
 import re
 
 
@@ -66,8 +66,8 @@ def _duration(value):
 def size_label(value):
     if type(value) is not int or value <= 0:
         return ''
-    for suffix in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
-        if value < 1024 or suffix == 'TiB':
+    for suffix in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if value < 1024 or suffix == 'TB':
             return ('%.1f' % value).rstrip('0').rstrip('.') + ' ' + suffix
         value /= 1024
 
@@ -75,14 +75,14 @@ def size_label(value):
 def _file_details(card):
     pieces = []
     if card.get('version_label'):
-        pieces.append('人工备注：' + card['version_label'])
+        pieces.append('备注：' + card['version_label'])
     size = size_label(card.get('file_size'))
     if size:
-        pieces.append(size + '（来源目录记录）')
+        pieces.append(size)
     facts = _media_facts(card)
     changed = facts is not None and facts['state'] != 'matched'
     if changed:
-        pieces.append('文件记录已变化，旧播放信息不适用')
+        pieces.append('文件已更改')
         facts = None
     return pieces, facts, changed
 
@@ -90,9 +90,9 @@ def _file_details(card):
 def file_description(card, position=None, duration=None):
     pieces, facts, changed = _file_details(card)
     if facts and facts['duration_seconds'] is not None:
-        pieces.append('历史观测时长 ' + _duration(facts['duration_seconds']))
+        pieces.append('片长 ' + _duration(facts['duration_seconds']))
     if position is not None and position > 0:
-        progress = '历史进度' if changed else '上次播放此文件'
+        progress = '历史进度' if changed else '上次播放'
         pieces.append('%s · %d:%02d' % (progress, position // 60, position % 60))
         if not duration:
             pieces.append('总时长未知')
@@ -100,7 +100,7 @@ def file_description(card, position=None, duration=None):
 
 
 def _start_details(observed):
-    lines = ['启动时：%d 条音轨 · %d 条字幕 · 字幕显示%s' % (
+    lines = ['音轨 %d · 字幕 %d · 字幕%s' % (
         observed['audio_count'], observed['subtitle_count'], '开启' if observed['subtitle_visible'] else '关闭')]
 
     def add(label, *values):
@@ -143,9 +143,9 @@ def media_facts_text(card):
     if facts:
         start = facts.get('playback_start')
         timestamp = start['recorded_at'] if start else facts['recorded_at']
-        lines.append('上次播放 · ' + datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC'))
+        lines.append('上次播放 · ' + datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M'))
         if facts['duration_seconds'] is not None:
-            lines.append('播放器时长：' + _duration(facts['duration_seconds']))
+            lines.append('片长：' + _duration(facts['duration_seconds']))
         if start:
             lines.extend(_start_details(start['facts']))
     elif not changed:

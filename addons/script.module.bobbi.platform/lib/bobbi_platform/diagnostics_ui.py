@@ -18,11 +18,11 @@ STATES = {'PENDING': '等待中', 'RUNNING': '查询中', 'COMPLETE': '已完成
     'PARTIAL': '部分结果', 'FAILED': '失败', 'TIMEOUT': '超时', 'CANCELLED': '已结束等待'}
 STATES_EN = {'PENDING': 'Pending', 'RUNNING': 'Running', 'COMPLETE': 'Completed',
     'PARTIAL': 'Partial', 'FAILED': 'Failed', 'TIMEOUT': 'Timed Out', 'CANCELLED': 'Cancelled'}
-STAGES = {'rss_parsed': '索引解析', 'catalog_input': '身份过滤前',
-    'catalog_kept': '身份过滤后', 'provider_return': '来源返回', 'processed': '处理后',
+STAGES = {'rss_parsed': '索引解析', 'catalog_input': '匹配前',
+    'catalog_kept': '匹配后', 'provider_return': '来源返回', 'processed': '处理后',
     'session_pool': '匹配结果', 'ranked': '排序 / 合并后', 'visible': '可选片源'}
-STAGES_EN = {'rss_parsed': 'Feed Parsed', 'catalog_input': 'Pre-Identity Filter',
-    'catalog_kept': 'Post-Identity Filter', 'provider_return': 'Provider Return', 'processed': 'Processed',
+STAGES_EN = {'rss_parsed': 'Feed Parsed', 'catalog_input': 'Before matching',
+    'catalog_kept': 'After matching', 'provider_return': 'Provider Return', 'processed': 'Processed',
     'session_pool': 'Session Pool', 'ranked': 'Ranked / Merged', 'visible': 'Visible Candidates'}
 ERRORS = {'PREVIOUS_SEARCH_IO_BUSY': '上次搜索仍在进行，请稍后重试。',
           'SEARCH_DEADLINE': '搜索超时。',
@@ -65,8 +65,8 @@ def report_text(report):
             origin = {'cache': '（本地缓存）', 'network': '（本次查询）'}.get(event['state'], '')
             lines.append('{} · {} 条{}'.format(stage_map.get(key, '阶段'), event['count'], origin))
     if not report['events']:
-        lines.append('No recorded events yet; enable recording and open source selection once.'
-                     if en else '尚无可读取的事件，请开启记录后重新进入一次选源。')
+        lines.append('Start recording and open the source picker.'
+                     if en else '请开启记录后重新选源。')
     for row in providers:
         if en:
             lines.append('\n{} · {} · Last batch {} items'.format(
@@ -81,15 +81,15 @@ def report_text(report):
                     counts.get('succeeded', 0), counts.get('planned', 0), counts.get('failed', 0),
                     counts.get('timed_out', 0), counts.get('skipped', 0)))
             else:
-                lines.append('查询 {}/{}；失败 {}；超时 {}；未执行 {}'.format(
+                lines.append('查询 {}/{} · 失败 {} · 超时 {} · 未执行 {}'.format(
                     counts.get('succeeded', 0), counts.get('planned', 0), counts.get('failed', 0),
                     counts.get('timed_out', 0), counts.get('skipped', 0)))
         if counts.get('stale'):
             lines.append(('Using cache from ~{} min ago; sources may have changed.' if en else
                           '使用约 {} 分钟前的缓存，资源可能已变化。').format(counts.get('snapshot_age', 0) // 60))
         if counts.get('truncated'):
-            lines.append('Reached query or page limit; provider was not exhaustively searched.'
-                         if en else '达到查询 / 分页上限，尚未搜遍该来源。')
+            lines.append('Limit reached. Showing partial results.'
+                         if en else '已达上限，仅显示部分结果。')
         if row.get('error') in err_map:
             lines.append(err_map[row['error']])
         if row['state'] in ('FAILED', 'TIMEOUT') or counts.get('failed') or counts.get('timed_out'):
@@ -107,7 +107,7 @@ def _select_report(dialog, directory):
     paths = reports(directory)
     if not paths:
         dialog.ok(
-            tr(None, '尚无搜索记录', 'No Search Logs Yet'),
+            tr(None, '暂无搜索记录', 'No Search Logs Yet'),
             tr(None, '先开启记录，再重新进入影片选源页。', 'Enable recording first, then open source selection for a title.'),
         )
         return None

@@ -212,9 +212,9 @@ def share_for(cell, path=CATALOG):
 
 def fields(row):
     fid, cell = row['fid'], row['cell']
-    source_ref = '补充分享 · ' + cell if cell.startswith('supp-') else '汇总!' + cell
+    source_ref = '补充分享' if cell.startswith('supp-') else '腾讯文档目录'
     return dict(title=row['name'], type='Direct', indexer=SITE,
-                subindexer=row['origin'] + ' / ' + source_ref,
+                subindexer=source_ref,
                 guid='qqdocs:' + cell + ':' + fid, size=row['size'],
                 url='am6bqqdocs://' + cell + '/' + fid)
 

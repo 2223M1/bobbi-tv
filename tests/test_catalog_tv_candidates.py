@@ -94,7 +94,7 @@ def test_preview_mapping_is_readable_without_changing_values(kind, season, episo
 
 
 @pytest.mark.parametrize('action,label,state', [
-    ('unbind', '解除绑定', '待匹配'),
+    ('unbind', '取消匹配', '待匹配'),
     ('ignore', '忽略此项', '已忽略'),
     ('undo', '撤回上次修改', '文件名建议'),
 ])

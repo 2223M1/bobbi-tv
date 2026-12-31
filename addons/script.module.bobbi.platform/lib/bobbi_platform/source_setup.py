@@ -53,7 +53,7 @@ def _catalog(dialog, store, binding, raw, name, origin=''):
 
 
 def from_file(dialog, vfs, store, binding):
-    path = dialog.browse(1, _t('选择片库或订阅文件', 'Choose a library or subscription file'),
+    path = dialog.browse(1, _t('选择资料库或订阅文件', 'Choose a library or subscription file'),
                          'files', mask='.json|.xlsx|.txt|.png')
     if not path:
         return False
@@ -181,7 +181,7 @@ def _nearby(dialog, store, binding, handoff):
             choices.append((str(i), title, provider + ' · ' + urlsplit(row.address).netloc))
         choices.extend([('manual', _t('手动输入地址', 'Enter address'), 'Emby · Jellyfin · Plex'),
                         ('retry', _t('重新查找', 'Search again'),
-                         _t('请确认电视与服务器接入同一网络', 'Connect the TV and server to the same network'))])
+                         _t('请将设备连接到同一网络。', 'Connect both devices to the same network.'))])
         pick = _pick(dialog, _t('附近的服务器', 'Nearby servers') if found else
                      _t('未找到媒体服务器', 'No media servers found'), choices)
         if not pick:
@@ -197,9 +197,9 @@ def _nearby(dialog, store, binding, handoff):
                                  heading=_t('连接服务器', 'Connect to server'),
                                  message_text=urlsplit(row.address).netloc)
         except (LibraryError, OSError, RuntimeError):
-            dialog.ok(_t('未能确认服务器', 'Could not verify server'),
-                      _t('服务器没有回应或身份已改变，请检查地址后重试。',
-                         'The server did not respond or its identity changed. Check the address and try again.'))
+            dialog.ok(_t('无法连接服务器', 'Cannot connect to server'),
+                      _t('请检查服务器地址后重试。',
+                         'Check the server address and try again.'))
             return False
         if not provider:
             return False
@@ -237,8 +237,8 @@ def _network_browser(dialog, store, binding, scheme):
     binding.require_current()
     if scheme == 'zeroconf' and path.startswith(start):
         dialog.ok(_t('请选择共享中的文件夹', 'Choose a folder inside the share'),
-                  _t('先打开设备，再选取影片目录。也可以返回粘贴完整地址。',
-                     'Open the device, then choose a video folder. You can also paste an address.'))
+                  _t('打开设备并选择影片目录。',
+                     'Open the device and choose a media folder.'))
         return False
     root, user, password = library_ui.split_location(path)
     parts = urlsplit(root)
@@ -252,16 +252,16 @@ def _network_browser(dialog, store, binding, scheme):
 def _native_rows(local):
     rows = [
         ('paste', _t('粘贴地址或分享码', 'Paste a link or code'),
-         _t('支持 Yatse 和 Kodi 官方遥控器的手机键盘', 'Use the Yatse or official Kodi Remote keyboard')),
+         _t('使用 Yatse 或 Kodi 遥控器输入', 'Type with Yatse or Kodi Remote')),
         ('phone_catalog', _t('从手机上传文件', 'Upload a file from your phone'),
-         _t('扫码上传片库或订阅文件，在电视上核对', 'Scan to upload a library or subscription file, then review on TV')),
+         _t('扫码上传资料库或订阅文件', 'Scan to send a library or subscription')),
         ('server', _t('连接媒体服务器', 'Connect a media server'), 'Emby · Jellyfin · Plex'),
         ('cloud', _t('登录网盘', 'Sign in to a cloud drive'),
          _t('选择网盘，扫码登录或管理账号', 'Choose a drive, sign in or manage accounts')),
         ('folder', _t('添加文件夹', 'Add a folder'),
          _t('本机、U 盘或家庭共享', 'This device, USB or home network')),
         ('file', _t('从文件导入', 'Import a file'),
-         _t('选择片库表格或订阅配置', 'Library spreadsheet or subscription file')),
+         _t('选择资料库或订阅文件', 'Choose a library or subscription file')),
         ('browse_zeroconf', _t('浏览附近的共享', 'Find nearby shares'), 'SMB · NFS · WebDAV'),
         ('manual', _t('更多方式', 'More options'),
          _t('手动选择来源类型', 'Choose a source type manually')),

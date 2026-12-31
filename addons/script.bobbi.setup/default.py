@@ -203,7 +203,7 @@ def pair_helper(dialog, path):
             return
         except TorrServerError as error:
             dialog.ok(
-                _tr(32027, '尚未连接', 'Not Connected Yet'),
+                _tr(32027, '未连接', 'Not connected'),
                 _tr(32028, '%s', '%s') % engine_message(error.code),
             )
             return
@@ -447,14 +447,14 @@ def main():
             if xbmc.Player().isPlaying():
                 dialog.ok(
                     _tr(32038, '当前正在播放', 'Playback in Progress'),
-                    _tr(32039, '请先手动停止，再开始测试。', 'Stop playback manually before starting test playback.'),
+                    _tr(32039, '请先停止播放。', 'Stop playback first.'),
                 )
                 continue
             video = dialog.browse(1, _tr(32040, '选择视频试播', 'Select Video for Test Playback'), 'video',
                 mask='.mkv|.mp4|.m4v|.mov|.avi|.webm|.ts|.m2ts', defaultt=config['library_root'])
             if video:
                 identity = selected_identity(video)
-                standard_handoff(identity, -1).submit(identity, {'url': video, 'title': _tr(32041, 'bobbi 播放测试', 'bobbi Playback Test')})
+                standard_handoff(identity, -1).submit(identity, {'url': video, 'title': _tr(32041, '波比 TV 试播', 'Bobbi TV playback test')})
                 return  # Do not reopen setup over a newly started video.
         elif action == 'language':
             from bobbi_platform.track_preferences import show
@@ -484,9 +484,9 @@ def main():
             from bobbi_platform.paths import installation_root
             if blocked(installation_root()):
                 dialog.ok(
-                    _tr(32048, '安装尚未完成', 'Setup Incomplete'),
-                    _tr(32049, '请打开“波比 TV · 开始使用”，完成恢复后再进入影院。',
-                        'Open "bobbi TV · Get Started" and finish recovery before entering Cinema.'),
+                    _tr(32048, '安装未完成', 'Setup incomplete'),
+                    _tr(32049, '请打开“开始使用”恢复安装。',
+                        'Open Get Started to finish setup.'),
                 )
                 return
             if xbmc.Player().isPlaying():
@@ -539,13 +539,13 @@ def show_playback_prefs(dialog, *, full=False):
         return False
     title = _tr(32074, '常用播放偏好', 'Quick Playback Preferences') if ready else pending_labels()
     toggles = [
-        ('cinema_continuity_enabled', 32075, '连续剧自动续播下一集', 'Auto-Play Next Episode'),
-        ('silent_resume', 32076, '静默续播（跳过恢复弹窗）', 'Silent Resume (Skip Prompt)'),
-        ('skip_intro_enabled', 32077, '显示跳过片头按钮', 'Show Skip Intro Button'),
-        ('subtitle_automation', 32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles'),
-        ('auto_play', 32080, '自动选源直接播放', 'Auto-Select Source & Play'),
-        ('autoscrape_next_episode', 32081, '后台准备后续剧集（可能消耗 115 配额）', 'Prepare next episodes (may use 115 quota)'),
-        ('source_retry_once', 32134, '片源失效时自动换源一次', 'Try one alternative if a source fails'),
+        ('cinema_continuity_enabled', 32075, '自动播放下一集', 'Autoplay next episode'),
+        ('silent_resume', 32076, '自动续播', 'Resume automatically'),
+        ('skip_intro_enabled', 32077, '显示“跳过片头”', 'Show Skip Intro'),
+        ('subtitle_automation', 32079, '自动下载字幕', 'Download subtitles automatically'),
+        ('auto_play', 32080, '自动选源播放', 'Choose a source automatically'),
+        ('autoscrape_next_episode', 32081, '预加载下一集', 'Preload next episode'),
+        ('source_retry_once', 32134, '片源失效时自动换源', 'Switch sources when playback fails'),
     ]
     preselect = 0
     changed = False
@@ -557,7 +557,7 @@ def show_playback_prefs(dialog, *, full=False):
             enabled = (addon.getSetting(key) or '').strip().lower() == 'true'
             rows.append('%s  ·  %s' % (_tr(sid, zh, en), on_txt if enabled else off_txt))
         if ready:
-            rows.append(_tr(32084, '打开波比核心插件全部设置…', 'Open Full bobbi Add-on Settings...'))
+            rows.append(_tr(32084, '全部播放设置', 'All playback settings'))
         choice = dialog.select(title, rows, preselect=preselect)
         if not 0 <= choice < len(rows):
             return changed

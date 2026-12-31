@@ -8,43 +8,43 @@ from .libraries import (ProfileRegistryGate, LibraryError, MAX_CATALOG_BYTES, im
                         vfs_source, joined_path, directory_items, split_location)
 
 ERRORS = {
-    'INVALID_SPREADSHEET': '请选择含一张工作表的 .xlsx 文件。首行填“片名、直链”，可加“编号、年份”；请把公式转为值。',
+    'INVALID_SPREADSHEET': '请选择单页 Excel 表格，首行填写“片名”和“直链”。',
     'CATALOG_AUTHORITY_CHANGED': '资料库已更改，请刷新后重试',
-    'CATALOG_NOT_PORTABLE': '只能分享自己导入的直链片库；含查询参数的链接请先换成长期地址。',
-    'CATALOG_EXPORT_CONFLICT': '导出目录有不同内容的同名文件。原文件已保留，请选择其他目录。',
-    'CATALOG_DAV_FAILED': '未能确认 WebDAV 结果。请检查网络与目录权限后重试。',
-    'INVALID_LOCATION': '地址格式不正确，请按输入框中的示例填写。',
-    'INVALID_MEDIA_URL': '片库只接受 HTTP(S) 视频直链，不接受插件命令、脚本或带账号密码的链接。',
-    'INVALID_DOCUMENT': '无法读取片库文件，请选择 bobbi-library-v1 格式的 JSON 文件。',
-    'DUPLICATE_ITEM': '片库文件中有重复条目，请修正后重新导入。',
-    'CATALOG_TOO_LARGE': '片库文件过大；每份最多 2 MB、2000 个条目。',
-    'SOURCE_NOT_FOUND': '此连接已移除或变更，请返回“资料库”刷新。',
-    'SOURCE_UNAVAILABLE': '无法打开目录，请检查网络、账号及共享权限。',
-    'DIRECTORY_TOO_LARGE': '目录条目过多，请把连接指向更具体的子目录。',
-    'TOO_MANY_SOURCES': '已达到 32 个连接上限，请移除不再使用的连接。',
-    'STORAGE_UNAVAILABLE': '无法保存片库设置，请稍后重试。',
-    'UNKNOWN_STORAGE_VERSION': '片库需要较新版波比 TV，请更新后再打开，勿删除配置。',
-    'INVALID_SOURCE': '片库配置无法读取，请保留原文件并联系维护者。',
+    'CATALOG_NOT_PORTABLE': '请选择使用长期直链的个人资料库。',
+    'CATALOG_EXPORT_CONFLICT': '文件已存在，请换个目录。',
+    'CATALOG_DAV_FAILED': '请检查 WebDAV 网络和目录权限。',
+    'INVALID_LOCATION': '请按示例填写地址。',
+    'INVALID_MEDIA_URL': '请输入不含账号密码的 HTTP 或 HTTPS 视频直链。',
+    'INVALID_DOCUMENT': '请选择有效的 JSON 资料库文件。',
+    'DUPLICATE_ITEM': '请移除重复条目后再导入。',
+    'CATALOG_TOO_LARGE': '每份资料库最多 2 MB、2000 项。',
+    'SOURCE_NOT_FOUND': '连接已更改，请刷新资料库。',
+    'SOURCE_UNAVAILABLE': '请检查网络、账号和共享权限。',
+    'DIRECTORY_TOO_LARGE': '文件太多，请选择子目录。',
+    'TOO_MANY_SOURCES': '最多添加 32 个来源，请先移除一个。',
+    'STORAGE_UNAVAILABLE': '保存失败，请稍后重试。',
+    'UNKNOWN_STORAGE_VERSION': '请更新波比 TV 后再打开资料库。',
+    'INVALID_SOURCE': '无法读取资料库，请检查来源。',
 }
 
 ERRORS_EN = {
-    'INVALID_SPREADSHEET': 'Select a single-sheet .xlsx file with title and url columns, optional id and year. Use values instead of formulas.',
+    'INVALID_SPREADSHEET': 'Use one .xlsx sheet with title and url in the first row.',
     'CATALOG_AUTHORITY_CHANGED': 'Library changed. Refresh and try again.',
-    'CATALOG_NOT_PORTABLE': 'Only personal direct catalogs can be shared. Replace addresses containing a query with permanent links first.',
-    'CATALOG_EXPORT_CONFLICT': 'The destination contains a different pointer with the same name. Choose another folder.',
-    'CATALOG_DAV_FAILED': 'Could not confirm the WebDAV result. Check the network and folder permissions, then retry.',
-    'INVALID_LOCATION': 'Invalid address format. Follow the example shown in the input prompt.',
-    'INVALID_MEDIA_URL': 'Catalogs accept direct HTTP(S) media URLs only — no plugin commands, scripts, or embedded credentials.',
-    'INVALID_DOCUMENT': 'Cannot read catalog file. Select a valid bobbi-library-v1 JSON file.',
-    'DUPLICATE_ITEM': 'Catalog file contains duplicate items. Fix them and import again.',
-    'CATALOG_TOO_LARGE': 'Catalog file is too large; each catalog supports up to 2 MB and 2000 items.',
-    'SOURCE_NOT_FOUND': 'This connection was removed or changed. Return to "Library" and refresh.',
-    'SOURCE_UNAVAILABLE': 'Cannot open folder. Check network connectivity, credentials, and share permissions.',
-    'DIRECTORY_TOO_LARGE': 'Folder has too many entries. Point the connection to a more specific subfolder.',
-    'TOO_MANY_SOURCES': 'Reached the 32-connection limit. Remove unused connections first.',
-    'STORAGE_UNAVAILABLE': 'Cannot save library settings right now. Please try again later.',
-    'UNKNOWN_STORAGE_VERSION': 'Library requires a newer version of bobbi TV. Update before opening; do not delete your config.',
-    'INVALID_SOURCE': 'Library configuration cannot be read. Keep the file and contact maintainers.',
+    'CATALOG_NOT_PORTABLE': 'Choose a personal library with permanent links.',
+    'CATALOG_EXPORT_CONFLICT': 'File already exists. Choose another folder.',
+    'CATALOG_DAV_FAILED': 'Check WebDAV connectivity and folder access.',
+    'INVALID_LOCATION': 'Follow the address example.',
+    'INVALID_MEDIA_URL': 'Use a direct HTTP or HTTPS video link without sign-in details.',
+    'INVALID_DOCUMENT': 'Choose a valid JSON library file.',
+    'DUPLICATE_ITEM': 'Remove duplicate items and import again.',
+    'CATALOG_TOO_LARGE': 'Limit each library to 2 MB and 2,000 items.',
+    'SOURCE_NOT_FOUND': 'Connection changed. Refresh the library.',
+    'SOURCE_UNAVAILABLE': 'Check the network, account and sharing permissions.',
+    'DIRECTORY_TOO_LARGE': 'Too many files. Select a subfolder.',
+    'TOO_MANY_SOURCES': 'Limit of 32 sources. Remove one to continue.',
+    'STORAGE_UNAVAILABLE': 'Save failed. Try again later.',
+    'UNKNOWN_STORAGE_VERSION': 'Update Bobbi TV to open this library.',
+    'INVALID_SOURCE': 'Cannot read the library. Check its sources.',
 }
 
 
@@ -54,8 +54,8 @@ def message(error):
     if code in MESSAGES:
         return localized_message(code)
     if is_english():
-        return ERRORS_EN.get(code, 'This step did not finish. Check the address, permissions, or file format and retry.')
-    return ERRORS.get(code, '这一步未完成，请检查地址、权限或文件格式后重试。')
+        return ERRORS_EN.get(code, 'Check the address, access and file format.')
+    return ERRORS.get(code, '请检查地址、权限和文件格式。')
 
 
 def registry(translate):
@@ -73,12 +73,12 @@ def _cd2_source(dialog, store):
     mounts = cd2_mounts.discover()
     if not mounts:
         dialog.ok(
-            tr(None, '未发现 CD2 挂载', 'No CD2 Mounts Found'),
-            tr(None, '请先在 CloudDrive 挂载网盘。远程 CD2 可通过 SMB 或 WebDAV 添加。',
-               'Mount your cloud drive in CloudDrive first. Remote CD2 instances can be added via SMB or WebDAV.'),
+            tr(None, '找不到 CD2 网盘', 'No CD2 drives'),
+            tr(None, '请先在 CloudDrive 中连接网盘。',
+               'Connect a drive in CloudDrive first.'),
         )
         return None
-    choice = dialog.select(tr(None, '选择 CD2 挂载目录', 'Select CD2 Mount Folder'), list(mounts)) if len(mounts) > 1 else 0
+    choice = dialog.select(tr(None, '选择 CD2 目录', 'Choose a CD2 folder'), list(mounts)) if len(mounts) > 1 else 0
     if choice < 0 or choice >= len(mounts):
         return None
     path = mounts[choice]
@@ -89,9 +89,9 @@ def _cd2_source(dialog, store):
     # silently save a stale path or label an ordinary directory as live CD2.
     if path not in cd2_mounts.discover():
         dialog.ok(
-            tr(None, 'CD2 挂载已变化', 'CD2 Mount Changed'),
-            tr(None, '请检查 CloudDrive 后重新打开。未修改片库来源。',
-               'Check CloudDrive and reopen. Library sources were not modified.'),
+            tr(None, 'CD2 目录已更改', 'CD2 folder changed'),
+            tr(None, '请检查 CloudDrive 后重试。',
+               'Check CloudDrive and try again.'),
         )
         return None
     if source is None:
@@ -113,9 +113,9 @@ def open_existing_cd2(dialog=None):
     dialog = dialog or xbmcgui.Dialog()
     if not xbmc.getCondVisibility('System.HasAddon(plugin.video.bobbi.library)'):
         dialog.ok(
-            tr(None, '片库组件未安装', 'Library Add-on Not Installed'),
-            tr(None, '请用波比 TV 完整安装包修复，CD2 设置保留。',
-               'Repair using the full bobbi TV release bundle; CD2 settings are kept.'),
+            tr(None, '缺少资料库组件', 'Library unavailable'),
+            tr(None, '请重新安装波比 TV。',
+               'Reinstall Bobbi TV.'),
         )
         return False
     store = None
@@ -131,7 +131,7 @@ def open_existing_cd2(dialog=None):
             dict(action='browse', source=source.id))
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
         if binding is None or binding.is_current():
-            dialog.ok(tr(None, '未能打开 CD2 网盘', 'Could Not Open CD2 Drive'), message(error))
+            dialog.ok(tr(None, '无法打开 CD2 网盘', 'Cannot open CD2'), message(error))
         return False
     finally:
         if store is not None:
@@ -147,9 +147,9 @@ def open_library(dialog):
     import xbmc
     if not xbmc.getCondVisibility('System.HasAddon(plugin.video.bobbi.library)'):
         dialog.ok(
-            tr(None, '片库组件未安装', 'Library Add-on Not Installed'),
-            tr(None, '请用波比 TV 完整安装包修复，已保存的来源保留。',
-               'Repair using the full bobbi TV release bundle; saved sources are kept.'),
+            tr(None, '缺少资料库组件', 'Library unavailable'),
+            tr(None, '请重新安装波比 TV。',
+               'Reinstall Bobbi TV.'),
         )
         return False
     xbmc.executebuiltin('ActivateWindow(Videos,plugin://plugin.video.bobbi.library/)')
@@ -208,9 +208,9 @@ def _network_account(dialog, kind, root, name, previous=None):
             credential_action = dialog.select(
                 tr(None, '连接账号', 'Connection Credentials'),
                 [
-                    tr(None, '保留当前账号', 'Keep Current Credentials'),
+                    tr(None, '使用当前账号', 'Use current account'),
                     tr(None, '修改账号密码', 'Change Username & Password'),
-                    tr(None, '匿名访问', 'Anonymous Access'),
+                    tr(None, '访客访问', 'Guest access'),
                 ],
             )
             if credential_action < 0:
@@ -218,7 +218,7 @@ def _network_account(dialog, kind, root, name, previous=None):
         if credential_action == 0:
             username, password = previous.username, previous.password
         elif credential_action == 1:
-            username = dialog.ask(_credential_input, tr(None, '账号（匿名访问可以留空）', 'Username (leave empty for anonymous access)'))
+            username = dialog.ask(_credential_input, tr(None, '账号（访客留空）', 'Username (blank for guests)'))
             if username is None:
                 return None
             if username:
@@ -269,8 +269,8 @@ def _saved_share(dialog, binding):
     binding.require_current()
     title = tr(None, 'Kodi 已保存的共享', 'Saved Kodi Shares')
     if not shares:
-        dialog.ok(title, tr(None, '未找到 SMB、NFS 或 WebDAV 共享。可以返回手动输入地址。',
-                            'No SMB, NFS or WebDAV shares found. Go back to enter an address.'))
+        dialog.ok(title, tr(None, '找不到共享，请手动输入地址。',
+                            'No shares found. Enter the address manually.'))
         return None
     selected = dialog.select(title, [entry[0] for entry in shares.values()])
     if not 0 <= selected < len(shares):
@@ -289,7 +289,7 @@ def connect_share(dialog, root):
 
 def _catalog(dialog, vfs, source_id=None):
     from bobbi_core.catalog_exchange import from_file
-    path = dialog.browse(1, tr(None, '选择自己的片库 JSON 或 Excel 文件', 'Choose a personal JSON or Excel catalog'), 'files', mask='.json|.xlsx')
+    path = dialog.browse(1, tr(None, '选择资料库文件（JSON 或 Excel）', 'Choose a JSON or Excel library'), 'files', mask='.json|.xlsx')
     if not path:
         return None
     file = vfs.File(path)
@@ -318,7 +318,7 @@ def edit_source(dialog, vfs, store, previous):
             path = dialog.browse(0, tr(None, '选择媒体目录', 'Select Media Folder'), 'files', defaultt=previous.location)
             if not path:
                 return False
-            name = dialog.input(tr(None, '给这个片库起名', 'Name this library'), defaultt=previous.name)
+            name = dialog.input(tr(None, '资料库名称', 'Library name'), defaultt=previous.name)
             source = vfs_source(name, path, source_id=previous.id) if name else None
     if source is None:
         return False
@@ -346,16 +346,16 @@ def _choose_type(dialog):
         ('smb', tr(32096, 'SMB 共享', 'SMB Share')),
         ('nfs', tr(32097, 'NFS 共享', 'NFS Share')),
         ('webdav', tr(32098, 'WebDAV 网盘', 'WebDAV Cloud')),
-        ('folder', tr(32099, '本机 / U盘 / 已保存目录', 'Local / USB / Saved Folder')),
-        ('catalog', tr(32100, '导入直链片库', 'Import Direct-Link Catalog')),
+        ('folder', tr(32099, '本机、U 盘或已存目录', 'Device, USB or saved folders')),
+        ('catalog', tr(32100, '导入直链资料库', 'Import direct links')),
     ]
     if cd2_mounts.discover():
-        entries.append(('cd2', tr(32101, '已有 CD2 网盘（无需扫码）', 'Existing CD2 Mount (No QR Needed)')))
+        entries.append(('cd2', tr(32101, '打开 CD2 网盘', 'Open CD2')))
     entries.append(('source_library', tr(32102, '源库网址', 'Source Library URL')))
-    entries.append(('media_server', tr(32103, '媒体服务器 · Plex / Jellyfin / Emby', 'Media Server · Plex / Jellyfin / Emby')))
+    entries.append(('media_server', tr(32103, '媒体服务器', 'Media servers')))
     entries.append(('t4', tr(32094, '小雅 / TVBox（T3 / T4）', 'Xiaoya / TVBox (T3 / T4)')))
     entries.append(('share_code',tr(None,'通过 WebDAV 分享码导入','Import a WebDAV catalog code')))
-    entries.append(('phone_catalog',tr(None,'从手机发送片库或配置','Send a catalog or configuration from a phone')))
+    entries.append(('phone_catalog',tr(None,'从手机上传文件','Upload from phone')))
     choice = dialog.select(tr(32082, '添加来源', 'Add Source'), [label for _, label in entries])
     if choice < 0 or choice >= len(entries):
         return False
@@ -396,7 +396,7 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
         path = dialog.browse(0, tr(None, '选择媒体目录', 'Select Media Folder'), 'files')
         if not path:
             return False
-        name = dialog.input(tr(None, '给这个片库起名', 'Name this library'), defaultt='My Videos' if en else '我的视频')
+        name = dialog.input(tr(None, '资料库名称', 'Library name'), defaultt='My Videos' if en else '我的视频')
         source = vfs_source(name, path) if name else None
     else:
         from .catalog_transfer import import_source, snapshot
@@ -465,8 +465,8 @@ def _save_folder(dialog, store, source, current):
 def check_source(dialog, vfs, source):
     if source.kind == 'catalog':
         dialog.ok(
-            tr(None, '片库格式正确', 'Catalog Format Valid'),
-            (tr(None, '共 %d 个视频条目，尚未逐个试播。', '%d video items found; individual playback not tested yet.')
+            tr(None, '资料库格式正确', 'Valid library'),
+            (tr(None, '共 %d 个视频', '%d videos')
              % len(source.items)),
         )
         return
@@ -474,22 +474,22 @@ def check_source(dialog, vfs, source):
     if not vfs.exists(path):
         dialog.ok(
             tr(None, '连接失败', 'Connection Failed'),
-            tr(None, '请确认设备在线，并检查地址、账号和共享权限。',
-               'Verify the host is online and check the address, credentials, and share permissions.'),
+            tr(None, '请检查地址、账号和共享权限。',
+               'Check the address, account and share access.'),
         )
         return
     rows = directory_items(*vfs.listdir(path))
     if not rows:
         dialog.ok(
-            tr(None, '目录中没有可显示的内容', 'No Visible Items in Folder'),
-            tr(None, '请检查目录是否有视频，以及当前账号是否有读取权限。',
-               'Check whether the folder contains videos and whether the account has read permission.'),
+            tr(None, '目录为空', 'Empty folder'),
+            tr(None, '请检查视频文件和读取权限。',
+               'Check the video files and folder access.'),
         )
     else:
         dialog.ok(
             tr(None, '连接成功', 'Connection Successful'),
-            (tr(None, '找到 %d 个文件夹或视频，可以到“资料库”选片。',
-                'Found %d folders or videos. Open "Library" to browse.')
+            (tr(None, '找到 %d 个文件夹或视频',
+                'Found %d folders or videos')
              % len(rows)),
         )
 
@@ -519,9 +519,9 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                 changed = store.migrate_legacy(legacy_root)
             except LibraryError:
                 dialog.ok(
-                    tr(None, '原目录未能导入', 'Could Not Import Previous Folder'),
-                    tr(None, '原设置保留，请用“添加来源”重新选择。',
-                       'Previous setting kept; reselect it via "Add Source".'),
+                    tr(None, '导入目录失败', 'Cannot import folder'),
+                    tr(None, '请在“添加来源”中重新选择。',
+                       'Choose the folder again in Add source.'),
                 )
         if add_only:
             # The empty Home screen already identified the user's intent.
@@ -590,15 +590,15 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                         changed = (outcome in (CHANGED, True)) or changed
                         continue
                     actions = [
-                        (tr(None, '检查连接', 'Check Connection') if source.kind == 'vfs' else tr(None, '检查片库格式', 'Check Catalog Format')),
-                        (tr(None, '修改连接', 'Edit Connection') if source.kind == 'vfs' else tr(None, '重新导入片库', 'Re-import Catalog')),
+                        (tr(None, '检查连接', 'Check Connection') if source.kind == 'vfs' else tr(None, '检查资料库格式', 'Check library format')),
+                        (tr(None, '修改连接', 'Edit Connection') if source.kind == 'vfs' else tr(None, '重新导入资料库', 'Import library again')),
                         tr(None, '移除来源', 'Remove Source'),
                     ]
                     if source.kind=='catalog':
-                        actions.extend([tr(None,'复制片库','Duplicate catalog'),tr(None,'导出 STRM','Export STRM'),
-                            tr(None,'分享至 HTTPS WebDAV','Share to HTTPS WebDAV'),tr(None,'导出可共享的片库文件','Export a shareable catalog file')])
+                        actions.extend([tr(None,'复制资料库','Copy library'),tr(None,'导出 STRM','Export STRM'),
+                            tr(None,'分享至 HTTPS WebDAV','Share to HTTPS WebDAV'),tr(None,'导出资料库文件','Export library file')])
                         fav, poster = cards.get(source.id, (False, ''))
-                        actions.extend([tr(None, '取消收藏', 'Remove from favourites') if fav else tr(None, '收藏片库', 'Add to favourites'),
+                        actions.extend([tr(None, '取消收藏', 'Remove from favourites') if fav else tr(None, '收藏资料库', 'Favorite library'),
                                         tr(None, '选择本机海报', 'Choose a local poster')])
                         if poster:
                             actions.append(tr(None, '移除本机海报', 'Remove local poster'))
@@ -617,7 +617,7 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                             try:
                                 NetworkPort.source_scope(source)
                                 network_source = True
-                                actions.append(tr(None, '作品、整理与扫描（网络实验）', 'Works, Organize & Scan (Network Experimental)'))
+                                actions.append(tr(None, '整理与扫描', 'Organize and scan'))
                             except ValueError:
                                 pass
                     action = dialog.select(source.name, actions)
@@ -627,7 +627,7 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                         changed = edit_source(dialog, xbmcvfs, store, source) or changed
                     elif action == 2 and dialog.yesno(
                         tr(None, '移除来源？', 'Remove Source?'),
-                        (f'Remove connection and saved credentials for "{source.name}"? Media files are kept.'
+                        (f'Remove the connection and saved account for "{source.name}"? Media files are kept.'
                          if en else ('将移除“' + source.name + '”的连接和已存账号，媒体文件保留。')),
                         *action_labels('移除', 'Remove'),
                     ):
@@ -636,12 +636,12 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                         changed = True
                         dialog.ok(
                             tr(None, '来源已移除', 'Source Removed'),
-                            tr(None, '媒体文件保留，需要时可重新添加。', 'Media files are kept; you can add it again anytime.'),
+                            tr(None, '需要时可重新添加。', 'You can add it again later.'),
                         )
                     elif source.kind=='catalog' and action in (7,8,9):
                         selected = poster
                         if action == 8:
-                            path = dialog.browse(2, tr(None, '选择保留在本机或 U 盘的海报', 'Choose a poster kept on this device or USB'),
+                            path = dialog.browse(2, tr(None, '选择海报图片', 'Choose a poster'),
                                                  'files', '.jpg|.jpeg|.png|.webp', True)
                             if not path:
                                 continue
@@ -661,14 +661,14 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                                 store.save(replace(source,id=uuid4().hex,name=name),expected_snapshot=(None,None))
                                 changed=True
                         elif action in (4,6):
-                            directory=dialog.browse(0,tr(None,'选择本机或 U 盘导出目录','Choose a local or USB export folder'),'files')
+                            directory=dialog.browse(0,tr(None,'选择导出目录','Choose export folder'),'files')
                             if directory:
                                 binding.require_current()
                                 if store.source_snapshot(source.id)!=observed:raise LibraryError('CATALOG_AUTHORITY_CHANGED')
                                 folder=xbmcvfs.translatePath(directory)
                                 if action==4:
                                     written,kept=export_strm(source,folder)
-                                    dialog.ok('STRM',tr(None,'已导出 %d，已有 %d。目标 Kodi 需导入同一片库。','Exported %d, already present %d. Import the same catalog on the target Kodi.')%(written,kept))
+                                    dialog.ok('STRM',tr(None,'已导出 %d 项 · 已有 %d 项','Exported %d · Already present %d')%(written,kept))
                                 else:
                                     filename=export_document(source,folder)
                                     dialog.ok(tr(None,'在另一台设备导入此文件','Import this file on the other device'),filename)
@@ -696,7 +696,7 @@ def manage_outcome(legacy_root='', *, add_only=False, menu=None):
                 dialog.ok(tr(None, '未完成', 'Not Completed'), message(error))
     except (LibraryError, OSError, RuntimeError, ValueError) as error:
         if binding is None or binding.is_current():
-            dialog.ok(tr(None, '片库设置暂时不可用', 'Library Settings Temporarily Unavailable'), message(error))
+            dialog.ok(tr(None, '无法打开资料库设置', 'Library settings unavailable'), message(error))
     finally:
         if store is not None:
             store.close()

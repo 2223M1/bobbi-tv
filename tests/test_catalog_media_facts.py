@@ -4,6 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from datetime import datetime
 
 from bobbi_core.catalog_display import file_description, media_facts_text
 from bobbi_core.catalog_query import opaque, wire
@@ -48,9 +49,9 @@ def test_completed_file_fact_is_visible_and_history_schema_and_bytes_are_unchang
     value = card(scene, file)
     assert value['media_facts'] == dict(source='playback_history', observation_key=opaque(file),
         duration_seconds=100., recorded_at=1700000000, state='matched')
-    assert '历史观测时长 0:01:40' in file_description(value)
+    assert '片长 0:01:40' in file_description(value)
     text = media_facts_text(value)
-    assert '上次播放 · 2023-11-14 22:13:20 UTC' in text and '播放器时长：0:01:40' in text
+    assert '上次播放 · ' + datetime.fromtimestamp(1700000000).strftime('%Y-%m-%d %H:%M') in text and '片长：0:01:40' in text
     assert text.count('0:01:40') == 1 and opaque(file) not in text and '未知' not in text
     assert path.read_bytes() == original and list(scene.index.db.iterdump()) == before
     stored = pickle.loads(original)
@@ -75,7 +76,7 @@ def test_every_saved_observation_field_invalidates_duration_and_retains_original
     detail = media_facts_text(value)
     assert replacement['name'] in detail and '上次播放' not in detail and '暂无播放信息' not in detail
     for text in (file_description(value), detail):
-        assert text.count('文件记录已变化，旧播放信息不适用') == 1
+        assert text.count('文件已更改') == 1
         assert '0:01:40' not in text and '待重新核验' not in text
     progress = file_description(value, original['position'], original['duration'])
     assert '历史进度 · 0:25' in progress and '上次播放此文件' not in progress
@@ -118,7 +119,7 @@ def test_file_details_keep_source_and_notes_without_exposing_private_keys():
     row = dict(file_name='Film.mkv', version_label='导演剪辑', file_size=1024, server_description=description,
                sources=[dict(name='收藏', id='a'*32)], observation_key='b'*64)
     text = media_facts_text(row)
-    assert 'Film.mkv' in text and '人工备注：导演剪辑' in text and '1 KiB' in text
+    assert 'Film.mkv' in text and '备注：导演剪辑' in text and '1 KB' in text
     assert '来源：收藏' in text and '服务器资料：Plex · Server title · 2024 · tmdb=42' in text
     assert 'Summary' in text and 'a'*32 not in text and 'b'*64 not in text
     invalid = media_facts_text(dict(row, server_description=dict(description, token='SECRET')))
@@ -336,7 +337,7 @@ def test_existing_file_facts_tv_entry_displays_real_history_and_never_starts_pla
         ok=lambda *args: pytest.fail('file facts entry failed')))
     catalog.catalog.manage(dict(catalog.params, mode='file_facts', object_id=file['id']), rpc=rpc)
     assert len(views) == 1 and views[0][0] == '本文件信息与依据'
-    assert '播放器时长：0:02:03' in views[0][1] and '上次播放 · 2023-11-14' in views[0][1]
+    assert '片长：0:02:03' in views[0][1] and '上次播放 · ' + datetime.fromtimestamp(1700000000).strftime('%Y-%m-%d') in views[0][1]
     assert all(k not in views[0][1] for k in ('未知', '已移除或未命名来源', '选中音轨', '视频：', opaque(file)))
     assert calls == ['pan_status', 'catalog_describe', 'pan_status']
     assert not catalog.resolved

@@ -6,11 +6,11 @@ import re
 import time
 from .runtime import call
 
-LABELS = {'none': '尚未扫描', 'cancel_requested': '正在取消',
+LABELS = {'none': '未扫描', 'cancel_requested': '正在取消',
           'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
           'interrupted': '已中断', 'failed': '未完成', 'canceled': '已取消',
           'unmatched': '待匹配', 'ambiguous': '待确认', 'proposed': '文件名建议',
-          'confirmed': '人工确认', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '待确认',
+          'confirmed': '手动匹配', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '待确认',
           'unknown': '状态未知', 'suppressed': '已停止准备'}
 PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
 SEGMENT_LABELS = {'intro': '片头', 'recap': '回顾', 'outro': '片尾', 'credits_scene': '彩蛋'}
@@ -38,9 +38,9 @@ def _scan_hint(state, reason):
         if reason == 'SCAN_IDLE_PAUSED':
             return _t(None, '已暂停，空闲时自动续扫', 'Paused · Resumes when idle')
         if reason == 'SCAN_RESUMED_PARTIAL':
-            return _t(None, '已分批核对', 'Checked in batches')
+            return _t(None, '已扫描部分目录', 'Partially scanned')
     if state in ('interrupted', 'failed') and reason in ('ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
-        return _t(None, '请核对账号和目录权限后重扫', 'Check account access')
+        return _t(None, '检查账号权限后重扫', 'Check access and rescan')
     return ''
 
 
@@ -72,7 +72,7 @@ def source_status(source, *, compact=False):
     if observation.get('coverage') == 'partial':
         lines.append(_t(None, '部分结果', 'Partial results'))
     if state != 'none':
-        lines.append(_t(None, '本次扫描 %s 项 / 发现 %s 文件 · 累计收录 %s', 'Scanned %s / Found %s files this time · %s indexed in total') % (
+        lines.append(_t(None, '扫描 %s 项 · 发现 %s 个文件 · 收录 %s 项', 'Scanned %s · Found %s files · Added %s') % (
             counts.get('scanned', 0), counts.get('discovered', 0), total))
     if rescan:
         lines.append(_t(None, '请重新扫描以更新文件状态', 'Rescan to update file status'))
@@ -93,7 +93,7 @@ def add_directory(expected, parent, context=None):
     binding.require_current()
     dialog = xbmcgui.Dialog()
     from .pan_accounts import SERVER_PROVIDERS
-    name = dialog.input(_t(None, '资料库名称', 'Library Name'), defaultt=_t(None, '我的服务器片库', 'My Server Library') if expected['provider'] in dict(SERVER_PROVIDERS) else _t(None, '我的网盘片库', 'My Cloud Library'))
+    name = dialog.input(_t(None, '资料库名称', 'Library Name'), defaultt=_t(None, '服务器资料库', 'Server library') if expected['provider'] in dict(SERVER_PROVIDERS) else _t(None, '网盘资料库', 'Cloud library'))
     if not name:
         return False
     binding.require_current()
@@ -123,8 +123,8 @@ def _mapping(dialog, item):
             return None
         value['tmdb_id'] = int(raw)
     if kind == 2:
-        season = dialog.input(_t(None, '季号（特别篇为 0，未知请取消）', 'Season Number (0 for specials; cancel if unknown)'))
-        episode = dialog.input(_t(None, '集号（未知请取消）', 'Episode Number (cancel if unknown)'))
+        season = dialog.input(_t(None, '季号（特别篇填 0）', 'Season (0 for specials)'))
+        episode = dialog.input(_t(None, '集号', 'Episode'))
         if not season.isdecimal() or not episode.isdecimal():
             return None
         value['season'], value['episode'] = int(season), int(episode)
@@ -137,10 +137,10 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     binding.require_current()
     automatic = item.get('automatic')
     choices = [_t(None, '搜索作品', 'Find a Title'), _t(None, '文件详情', 'File Details'),
-        _t(None, '解除绑定', 'Unbind'), _t(None, '忽略此项', 'Ignore Item'), _t(None, '撤回上次修改', 'Undo Last Edit'), _t(None, '手动填写', 'Enter Details'), _t(None, '整理同目录分集', 'Organize Folder Episodes'), _t(None, '编辑文件版本备注', 'Edit Version Note'),
+        _t(None, '取消匹配', 'Remove match'), _t(None, '忽略此项', 'Ignore Item'), _t(None, '撤回上次修改', 'Undo Last Edit'), _t(None, '手动填写', 'Enter Details'), _t(None, '整理同目录分集', 'Organize Folder Episodes'), _t(None, '编辑文件版本备注', 'Edit Version Note'),
         _t(None, '编辑片段标记', 'Edit Markers'), _t(None, '查看片段标记', 'View Markers')]
     if automatic:
-        choices.append(_t(None, '确认自动匹配 · ', 'Confirm automatic match · ') + automatic['title'])
+        choices.append(_t(None, '采用匹配结果 · ', 'Use match · ') + automatic['title'])
     choice = dialog.select(item['file']['name'], choices)
     binding.require_current()
     candidate = None
@@ -167,10 +167,10 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
         evidence = item.get('candidates') or []
         reasons = {
             'folder_series': _t(None, '同目录剧集', 'Series in this folder'),
-            'nfo': _t(None, '本机 NFO 作品编号', 'Local NFO work ID'),
+            'nfo': _t(None, '本地 NFO', 'Local NFO'),
             'tag': _t(None, '文件名中的 TMDb 编号', 'TMDb ID in filename'),
-            'server': _t(None, '媒体服务器提供的电影编号', 'Movie ID from media server'),
-            'public_cache': _t(None, '本机缓存中的片名和年份唯一匹配', 'Unique cached title and year'),
+            'server': _t(None, '媒体服务器', 'Media server'),
+            'public_cache': _t(None, '片名和年份匹配', 'Title and year match'),
             'IDENTITY_CONFLICT': _t(None, '请检查片名和集数', 'Check the title and episode number.'),
         }
         detail = item['file']['parent'] + '\n' + reasons.get(item['reason'], item['reason'])
@@ -259,7 +259,7 @@ def choose_candidate(dialog, item, *, candidate_tools=None):
 
 def _candidate_episode(dialog, candidate):
     from bobbi_core.catalog_review import mapping
-    season = dialog.input(_t(None, '明确季号（特别篇为 0；合集 / 多集文件请取消）', 'Season Number (0 for specials; cancel for multi-episode packs)'))
+    season = dialog.input(_t(None, '季号（特别篇填 0）', 'Season (0 for specials)'))
     episode = dialog.input(_t(None, '集号', 'Episode'))
     if not season.isdecimal() or not episode.isdecimal():
         return None
@@ -277,7 +277,7 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
     if not _candidate_tools_available(dialog, candidate_tools):
         return
     if candidate['media_kind'] != 'tv':
-        dialog.ok(_t(None, '请选择剧集', 'Choose a Series'), _t(None, '电影不生成季集映射。', 'Movies do not generate season/episode mappings.'))
+        dialog.ok(_t(None, '请选择剧集', 'Choose a Series'), _t(None, '请选择剧集后再填写季号。', 'Choose a series to enter the season.'))
         return
     rows, offset, group, revision = [], start, None, None
     deadline = time.monotonic() + 60
@@ -311,7 +311,7 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
             except ValueError as changed:
                 if str(changed) != 'CATALOG_SOURCE_UNAVAILABLE':
                     raise
-                dialog.ok(_t(None, '所选来源不包含此文件', 'Selected Source Does Not Contain This File'), _t(None, '请重新选择来源', 'Choose a different source.'))
+                dialog.ok(_t(None, '来源中找不到此文件', 'File missing from source'), _t(None, '请重新选择来源', 'Choose a different source.'))
                 return
         if group is not None and (group != result['group_id'] or revision != result['projection_revision']):
             raise ValueError('CATALOG_CURSOR_STALE')
@@ -367,12 +367,12 @@ def _mapping_description(value):
     if not value:
         return _t(None, '未设置', 'Unset')
     parts = [value.get('title') or _t(None, '未填写名称', 'Untitled'),
-             {'tv': _t(None, '剧集', 'TV'), 'movie': _t(None, '电影', 'Movie'), 'custom': _t(None, '自定义名称', 'Custom')}.get(value.get('kind'), _t(None, '类型待核对', 'Unknown kind'))]
+             {'tv': _t(None, '剧集', 'TV'), 'movie': _t(None, '电影', 'Movie'), 'custom': _t(None, '自定义名称', 'Custom')}.get(value.get('kind'), _t(None, '未知类型', 'Unknown kind'))]
     if value.get('tmdb_id') is not None:
         parts.append('TMDb %s' % value['tmdb_id'])
     if value.get('kind') == 'tv':
         season, episode = value.get('season'), value.get('episode')
-        parts.append('S%02dE%02d' % (season, episode) if type(season) is int and type(episode) is int else _t(None, '季集未明确', 'S/E unset'))
+        parts.append('S%02dE%02d' % (season, episode) if type(season) is int and type(episode) is int else _t(None, '待填写季和集', 'S/E unset'))
     parts.append(_t(None, '版本备注 %s', 'Version note %s') % (value.get('version') or _t(None, '未填写', 'None')))
     return plain_label(' · '.join(parts))
 
@@ -395,7 +395,7 @@ def _edit_segments(dialog, item):
     from bobbi_core.catalog_segments import KINDS, descriptor
     key = item['file'].get('observation_key')
     if type(key) is not str or not re.fullmatch('[0-9a-f]{64}', key):
-        dialog.ok(_t(None, '请刷新原文件', 'Refresh Original File'), _t(None, '请刷新后重试', 'Refresh and try again.'))
+        dialog.ok(_t(None, '文件已更改', 'File changed'), _t(None, '请刷新后重试', 'Refresh and try again.'))
         return
     saved = item.get('segments')
     choice = dialog.select(_t(None, '编辑片段标记', 'Edit Markers'),
@@ -613,7 +613,7 @@ def _jobs(dialog, expected, context=None):
         result = invoke('catalog_jobs', offset=offset)
         rows = result['items']
         if not rows:
-            dialog.ok(_t(None, '暂无后台任务', 'No Background Tasks'), _t(None, '尚未提交目录扫描。', 'No folder scans have been submitted yet.'))
+            dialog.ok(_t(None, '暂无后台任务', 'No Background Tasks'), _t(None, '暂无扫描任务', 'No scans yet'))
             return
         choice = dialog.select(_t(32086, '扫描任务', 'Scan Tasks'), [
             _t(None, '%s · 已扫描 %d / 已发现 %d%s', '%s · Scanned %d / Discovered %d%s') % (_scan_label(r),
@@ -647,7 +647,7 @@ def watch_preparation(expected=None, dialog=None):
             raise ValueError('ACCOUNT_CHANGED')
         _watch_jobs(current, kind='preparation')
     except (ValueError, OSError, RuntimeError):
-        dialog.ok(_t(None, '准备任务暂不可读', 'Preparation Tasks Unavailable'), _t(None, '请检查当前 115 登录和后台状态。未重新登录、创建或重试任何准备任务。', 'Check current 115 sign-in and background service status. No tasks were created or retried.'))
+        dialog.ok(_t(None, '无法查看任务', 'Tasks unavailable'), _t(None, '请检查 115 登录和网络连接。', 'Check your 115 account and connection.'))
 
 
 def _watch_jobs(expected, offset=0, kind='scan', context=None):
@@ -655,7 +655,7 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
     import xbmc
     import xbmcgui
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
-    progress.create(_t(None, '任务进度', 'Task Progress'), _t(None, '只显示真实已扫描 / 已发现数量；总数未知，不估算完成百分比。', 'Displays actual scanned/discovered counts without guessing percentages.'))
+    progress.create(_t(None, '任务进度', 'Task Progress'), _t(None, '正在读取任务进度', 'Loading task progress'))
     deadline, delay = time.monotonic() + 120, 5
     try:
         while time.monotonic() < deadline and not progress.iscanceled() and not monitor.abortRequested():
@@ -675,7 +675,7 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
             except (ValueError, OSError, RuntimeError) as error:
                 if str(error) in ('CATALOG_ACCOUNT_MISMATCH', 'CATALOG_SERVICE_CLOSED', 'ACCOUNT_SCOPE_INVALID',
                                   'PROFILE_CHANGED', 'CATALOG_PROFILE_CHANGED', 'RUNTIME_INSTANCE_CHANGED'):
-                    progress.update(0, _t(None, '账号或服务已变化，已停止读取。请返回重新选择账号。', 'Account or service changed; stopped reading. Return and reselect your account.'))
+                    progress.update(0, _t(None, '账号已更改，请重新选择。', 'Account changed. Choose again.'))
                     return
                 progress.update(0, _t(None, '正在更新进度', 'Updating progress'))
                 delay = min(30, delay * 2)
@@ -711,15 +711,15 @@ def manage_scope(expected, dialog=None, context=None, *, organize=None):
     dialog = dialog or xbmcgui.Dialog()
     choices = []
     if organize:
-        choices.append((_t(None, '批量整理片库', 'Organize library'), organize))
+        choices.append((_t(None, '批量整理资料库', 'Organize library'), organize))
     choices.extend((
-        (_t(32113, '待整理工作台', 'Organize Workbench'), lambda: _open_catalog(expected, mode='review')),
-        (_t(32115, '管理索引来源', 'Manage Indexed Sources'), lambda: manage_sources(expected, dialog, context=context)),
+        (_t(32113, '待整理', 'To organize'), lambda: _open_catalog(expected, mode='review')),
+        (_t(32115, '管理扫描目录', 'Manage scan folders'), lambda: manage_sources(expected, dialog, context=context)),
         (_t(32110, '后台任务', 'Background Tasks'), lambda: _jobs(dialog, expected, context=context)),
-        (_t(32111, '实时查看任务', 'Live Task Status'), lambda: _watch_jobs(expected, context=context)),
+        (_t(32111, '查看进度', 'View progress'), lambda: _watch_jobs(expected, context=context)),
         (_t(None, '保存进度', 'Save Progress'), lambda: query_receipt(dialog, expected, context=context)),
     ))
-    index = dialog.select(_t(32085, '当前片库管理', 'Current Library Management'), [label for label, _ in choices])
+    index = dialog.select(_t(32085, '管理资料库', 'Manage library'), [label for label, _ in choices])
     binding.require_current()
     if 0 <= index < len(choices):
         return choices[index][1]()
@@ -733,12 +733,12 @@ def manage_sources(expected, dialog, context=None):
         from .library_ui import open_library
         return open_library(dialog)
     sources = invoke('catalog_sources')['items']
-    selected = dialog.select(_t(None, '索引来源 · 在原目录中添加', 'Sources · Add from Files'),
+    selected = dialog.select(_t(None, '添加扫描目录', 'Add scan folder'),
         ['\n'.join(filter(None, (plain_label(row['name']), source_status(row, compact=True)))) for row in sources])
     if not 0 <= selected < len(sources):
         return
     source = sources[selected]
-    options = [_t(None, '查看作品', 'View Works'), _t(None, '待整理工作台', 'Organize Workbench'),
+    options = [_t(None, '查看作品', 'View Works'), _t(None, '待整理', 'To organize'),
                _t(None, '重新完整扫描', 'Run Full Rescan'), _t(None, '移除此索引来源', 'Remove Indexed Source')]
     matching = source.get('title_match')
     if type(matching) is bool:
@@ -777,7 +777,7 @@ def manage(scope_check=None):
             from .library_ui import open_library
             scope_check()
             return open_library(dialog)
-        selected = dialog.select(_t(None, '选择当前账号的片库', 'Select Account Library'), [provider_display_name(r['provider']) for r in accounts]) if len(accounts) > 1 else 0
+        selected = dialog.select(_t(None, '选择资料库', 'Choose a library'), [provider_display_name(r['provider']) for r in accounts]) if len(accounts) > 1 else 0
         if not 0 <= selected < len(accounts):
             return
         scope_check()
@@ -797,12 +797,12 @@ LABELS_EN = {
     'failed': 'Incomplete',
     'canceled': 'Cancelled',
     'unmatched': 'Unmatched',
-    'ambiguous': 'Ambiguous identity',
+    'ambiguous': 'Review match',
     'proposed': 'Filename suggestion',
     'auto_matched': 'Automatic match',
-    'confirmed': 'Confirmed',
+    'confirmed': 'Matched manually',
     'ignored': 'Ignored',
-    'uncertain': 'Needs verification',
+    'uncertain': 'Review match',
     'unknown': 'Unknown state',
     'suppressed': 'Preparation stopped',
 }

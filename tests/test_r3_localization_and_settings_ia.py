@@ -246,7 +246,7 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     assert "检查播放器" in zh_steps["check"]
     assert all(len(v) <= 32 for v in zh_steps.values())
     win_zh = account_dialog.create(tmp_path / "qr.png")
-    assert "扫码后在手机确认" in win_zh.message
+    assert "请在手机上完成登录" in win_zh.message
 
     # Pair a live PhoneManagement session while TV is in ZH
     from bobbi_platform.paths import ProfileBinding
@@ -288,7 +288,7 @@ def test_cinema_context_labels_removed_and_live_zh_en_zh_roundtrip(monkeypatch, 
     assert "1. Player · OK" == en_steps["check"]
     assert all(len(v) <= 32 for v in en_steps.values())
     win_en = account_dialog.create(tmp_path / "qr.png")
-    assert "Confirm on your phone" in win_en.message
+    assert "Finish signing in on your phone" in win_en.message
 
     sess_en, _ = manager.handle(
         "/manage/api/session",

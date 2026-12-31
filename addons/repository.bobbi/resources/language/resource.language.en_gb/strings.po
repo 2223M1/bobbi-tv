@@ -11,9 +11,9 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 msgctxt "#32000"
-msgid "bobbi TV · Install & Updates"
+msgid "Bobbi TV · Installation and updates"
 msgstr ""
 
 msgctxt "#32001"
-msgid "Online installer and update repository for bobbi Cinema"
+msgid "Install and update Bobbi TV"
 msgstr ""

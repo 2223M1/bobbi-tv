@@ -177,7 +177,7 @@ def login(*, qr_only=False):
         expected = validate_snapshot(call('account_status', {}))
     except (ValueError, OSError, RuntimeError):
         dialog.ok(tr(None, '115 暂时无法登录', '115 Sign-In Unavailable'),
-                  tr(None, '请稍等片刻再试，已有账号保留。', 'Try again shortly. Your saved account is kept.'))
+                  tr(None, '请稍后重试。', 'Try again later.'))
         return False
     if expected['authenticated'] and not qr_only:
         choice = dialog.select(tr(None, '115 分享播放', '115 Share Playback'),
@@ -187,13 +187,13 @@ def login(*, qr_only=False):
             return False
         if choice == 1:
             if not dialog.yesno(tr(None, '退出 115？', 'Sign Out of 115?'),
-                                tr(None, '将停止此账号的播放和待处理任务，网盘文件保留。',
-                                   'Stops playback and pending tasks for this account. Cloud files are kept.')):
+                                tr(None, '退出后将停止播放和待处理任务。',
+                                   'Signing out stops playback and pending tasks.')):
                 return False
             try:
                 call('account_logout', {'expected': expected})
             except (ValueError, OSError, RuntimeError):
-                dialog.ok(tr(None, '未确认退出结果', 'Sign-Out Outcome Unconfirmed'),
+                dialog.ok(tr(None, '请刷新账号状态', 'Refresh account status'),
                           tr(None, '请重新打开账号管理查看当前状态。', 'Reopen Account Management to check current status.'))
                 return False
             refresh_account_view()

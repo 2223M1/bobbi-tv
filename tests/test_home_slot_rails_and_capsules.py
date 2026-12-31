@@ -604,7 +604,7 @@ def test_osd_next_episode_capsule_and_emby_summary_projection():
     assert proj['current_media_ref'] == 'emby:season:0123456789abcdef:s1:e1'
     assert proj['next_media_ref'] == 'emby:season:0123456789abcdef:s1:e2'
     assert 'SECRET' not in str(proj) and 'emby-secret' not in str(proj)
-    assert '同版下一集已就绪' in label(proj) and 'S01E02' in label(proj)
+    assert '下一集已就绪' in label(proj) and 'S01E02' in label(proj)
 
     osd_xml = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/VideoOSD.xml').getroot()
     capsule = osd_xml.find(".//control[@id='9650']")

@@ -464,8 +464,8 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             dialog.ok(
                 label,
                 _t(
-                    '当前单次平铺列表已达上限（前 10,000 页 / 200,000 项）。\n请使用「搜索」输入更精确的关键词，或从媒体库按「剧集 → 季」分级进入浏览完整内容。',
-                    'Reached the single flat-list browse cap (first 10,000 pages / 200,000 items).\nUse "Search" with a narrower keyword, or browse via Library -> Series -> Season to reach all items.',
+                    '列表已达上限，请搜索或按季浏览。',
+                    'List limit reached. Search or browse by season.',
                 ),
             )
             outcome = 'ok'
@@ -786,8 +786,8 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
             else:
                 rows.append(
                     item(
-                        _t('已达单列表浏览上限（前 200,000 项）· 请缩小搜索或按剧集季浏览',
-                           'Browse Limit Reached (First 200,000 Items) · Narrow Search or Browse by Season'),
+                        _t('请搜索或按季浏览',
+                           'Search or browse by season'),
                         route('emby_limit_notice'),
                         False,
                         playable=False,
@@ -814,15 +814,15 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
         if browsing and (listing.dismissed() or aborted() or str(error) == 'PAN_OPERATION_CANCELLED'):
             return
         if str(error) == 'PAN_ACCOUNT_CHANGED':
-            message = _t('账号已切换或连接已更改，请重新打开片库。',
-                         'The account or connection changed. Reopen the library.')
+            message = _t('账号已切换，请重新打开资料库。',
+                         'Account changed. Reopen the library.')
         elif isinstance(error, PanError):
             # Loading the error UI imports the cloud providers on a cold invoker.
             from .pan_ui import _failure
             message = _failure(error)
         else:
-            message = _t('连接、账号或所选内容已变化，请返回片库重试。',
-                         'Connection, account, or selected item changed; return to library and retry.')
+            message = _t('连接已更改，请重新打开资料库。',
+                         'Connection changed. Reopen the library.')
         if browsing and cancelled_at_boundary():
             return
         outcome = {'PAN_ACCOUNT_CHANGED': 'changed', 'PAN_AUTH_REQUIRED': 'auth',

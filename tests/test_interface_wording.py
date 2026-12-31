@@ -87,3 +87,38 @@ def test_home_and_library_navigation_use_the_same_visible_destinations():
     assert skin[31563] == '添加来源'
     assert skin[31525] in skin[31565]
     assert all(skin[31680] in skin[n] and '清除' not in skin[n] for n in (31858, 31859))
+
+
+def test_script_catalogs_agree_on_language_fields_and_placeholders():
+    from bobbi_platform import bootstrap_i18n
+    from string import Formatter
+
+    def slots(text):
+        return (sorted(re.findall(r'%[.0-9]*[dsf]', text)), text.count('[CR]'),
+                sorted((name, fmt) for _, name, fmt, _ in Formatter().parse(text) if name is not None))
+
+    for folder in ADDONS.iterdir():
+        if not folder.name.startswith(('script.', 'repository.')):
+            continue
+        base = folder / 'resources/language'
+        if not base.exists():
+            continue
+        def read(lang):
+            return bootstrap_i18n.parse_po((base / ('resource.language.' + lang) / 'strings.po').read_text('utf-8'))
+        zh, en = read('zh_cn'), read('en_gb')
+        assert zh.keys() == en.keys() and zh
+        for code, (original, translated) in zh.items():
+            assert original and translated and en[code] == (original, ''), (folder, code)
+            assert slots(translated) == slots(original), (folder, code)
+    for key, (_, zh, en) in bootstrap_i18n.STRINGS.items():
+        assert slots(zh) == slots(en) and zh and en, key
+
+
+def test_runtime_error_tables_are_bilingual_and_do_not_echo_server_responses():
+    from bobbi_platform import library_ui, source_media_http
+    for a, b in ((library_ui.ERRORS, library_ui.ERRORS_EN),
+                 (source_media_http.MESSAGES, source_media_http.MESSAGES_EN)):
+        assert set(a) == set(b) and a
+        for key in a:
+            assert re.search('[一-龥]', a[key]) and not re.search('[一-龥]', b[key]), key
+            assert not any(word in a[key] + b[key] for word in ('{error}', '{url}', '{address}', '{password}'))

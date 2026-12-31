@@ -56,9 +56,9 @@ def test_native_observer_shows_requested_then_confirmed_cancel_without_inventing
 @pytest.mark.parametrize('locale', ['zh_cn', 'en_gb'])
 @pytest.mark.parametrize('reason,state,zh,en', [
     ('SCAN_IDLE_PAUSED', 'interrupted', '空闲时自动续扫', 'Resumes when idle'),
-    ('SCAN_RESUMED_PARTIAL', 'interrupted', '已分批核对', 'Checked in batches'),
-    ('ACCOUNT_REVOKED', 'interrupted', '核对账号', 'Check account'),
-    ('CATALOG_AUTHORITY_CHANGED', 'failed', '核对账号', 'Check account'),
+    ('SCAN_RESUMED_PARTIAL', 'interrupted', '已扫描部分目录', 'Partially scanned'),
+    ('ACCOUNT_REVOKED', 'interrupted', '检查账号', 'Check access and rescan'),
+    ('CATALOG_AUTHORITY_CHANGED', 'failed', '检查账号', 'Check access and rescan'),
 ], ids=['idle', 'resumed', 'revoked', 'changed'])
 def test_scan_guidance_matches_source_job_and_live_view(observer, monkeypatch, locale, reason, state, zh, en):
     monkeypatch.setattr(i18n, 'current_locale', lambda: locale)
@@ -105,7 +105,7 @@ def test_two_line_tv_picker_keeps_the_action_and_total_visible(observer, monkeyp
 def test_english_picker_keeps_six_digit_totals_on_the_status_line(monkeypatch):
     monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
     for state, reason, label in [('cancel_requested', '', 'Cancel requested'),
-                                 ('interrupted', 'ACCOUNT_REVOKED', 'Check account access')]:
+                                 ('interrupted', 'ACCOUNT_REVOKED', 'Check access and rescan')]:
         row = dict(observation=dict(latest_state=state, indexed_count=123456, scan_hint=reason))
         assert catalog_ui.source_status(row, compact=True) == label + ' · 123456 indexed'
 
@@ -129,7 +129,7 @@ def test_account_generation_failure_stops_old_summary_immediately(observer):
     observer.responses=[job(),ValueError('CATALOG_ACCOUNT_MISMATCH')]
     catalog_ui._watch_jobs({'provider':'quark'})
     assert len(observer.calls)==2 and observer.now<6
-    assert '账号或服务已变化' in observer.messages[-1][1] and observer.closed
+    assert '账号已更改' in observer.messages[-1][1] and observer.closed
 
 
 def test_preparation_observer_uses_current_115_scope_and_keeps_uncertain_as_uncertain(observer):
@@ -148,7 +148,7 @@ def test_preparation_explicit_stale_scope_cannot_query_new_account(observer):
     messages=[]
     catalog_ui.watch_preparation(dict(observer.expected,epoch=0),dialog=SimpleNamespace(ok=lambda *args:messages.append(args)))
     assert [action for _,action,_ in observer.calls]==['account_status']
-    assert messages[0][0]=='准备任务暂不可读'
+    assert messages[0][0]=='无法查看任务'
 
 
 def test_preparation_scope_rechecked_before_every_snapshot(observer,monkeypatch):
@@ -161,7 +161,7 @@ def test_preparation_scope_rechecked_before_every_snapshot(observer,monkeypatch)
     monkeypatch.setattr(catalog_ui,'call',call)
     catalog_ui.watch_preparation(dialog=SimpleNamespace(ok=lambda *args:None))
     assert [action for action,_ in calls].count('jobs')==1
-    assert '账号或服务已变化' in observer.messages[-1][1] and observer.closed
+    assert '账号已更改' in observer.messages[-1][1] and observer.closed
 
 
 def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_indexes(observer,monkeypatch,tmp_path):
@@ -179,6 +179,6 @@ def test_cloud_detailed_menu_has_live_preparation_entry_and_preserves_existing_i
     cloud_hub.details(dialog)
     assert len(seen)==1 and seen[0]['dialog'].binding.is_current()
     assert seen[0]['dialog']._dialog is dialog
-    assert menus[0][6]=='原生多网盘 · 接入与验证'
-    assert menus[0][7]=='115 准备任务 · 只读实时状态'
+    assert menus[0][6]=='网盘账号'
+    assert menus[0][7]=='115 任务进度'
     assert preselected==[-1,7]

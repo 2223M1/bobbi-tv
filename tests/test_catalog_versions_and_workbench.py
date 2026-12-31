@@ -265,7 +265,7 @@ def test_source_status_never_turns_cancel_request_or_partial_scan_into_completio
     description = catalog_ui.source_status(dict(observation=dict(coverage='partial',
         availability='observed_present', recheck_required=True, latest_state='cancel_requested',
         indexed_count=8, counts=dict(scanned=11, discovered=8, pages=2))))
-    assert '正在取消' in description and '部分结果' in description and '11 项 / 发现 8 文件' in description
+    assert '正在取消' in description and '部分结果' in description and '扫描 11 项 · 发现 8 个文件' in description
     assert '请重新扫描' not in description
     assert '已取消' not in description and '完整扫描' not in description and '挂载已变化' not in description
 
@@ -275,7 +275,7 @@ def test_rescan_prompt_is_not_an_instruction_to_restart_an_active_scan(state):
     label = catalog_ui.source_status(dict(observation=dict(latest_state=state, recheck_required=True)))
     assert ('请重新扫描' in label) == (state in ('failed', 'interrupted', 'completed'))
     if state == 'none':
-        assert label == '尚未扫描'
+        assert label == '未扫描'
 
 
 @pytest.mark.parametrize('mounted', [False, True])

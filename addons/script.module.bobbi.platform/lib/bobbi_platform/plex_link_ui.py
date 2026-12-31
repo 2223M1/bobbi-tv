@@ -93,11 +93,11 @@ def link(dialog, store, previous, current, address, discovered, *, quick):
         elif str(error) in ('PAN_ATTEMPT_EXPIRED', 'PAN_QR_EXPIRED'):
             message = _t('登录短码已失效。重新打开 Plex 获取新短码。', 'The code expired. Reopen Plex to request another one.')
         elif str(error) in ('PAN_SERVER_FORBIDDEN', 'PAN_CREDENTIALS_INVALID'):
-            message = _t('请核对所选用户的 PIN 和服务器权限。', 'Check this user’s PIN and server permissions.')
+            message = _t('请检查 PIN 和服务器权限。', 'Check the PIN and server access.')
         elif str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_ACCOUNT_ID_INVALID'):
             message = _t('服务器或账号发生变化，请重新选择。', 'The server or user changed. Choose again.')
         elif str(error) == 'PAN_SERVER_NOT_FOUND':
-            message = _t('此用户没有可用的直连服务器，请核对地址和共享权限。', 'No matching direct connection. Check the address and sharing permissions.')
+            message = _t('无法直连，请检查服务器地址。', 'Check the server address.')
         else:
             message = _failure(error)
         dialog.ok('Plex', message)

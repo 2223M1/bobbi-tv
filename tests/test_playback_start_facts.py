@@ -8,6 +8,7 @@ from threading import Event
 from types import SimpleNamespace, ModuleType
 
 import pytest
+from datetime import datetime
 
 from bobbi_core.catalog_display import media_facts_text
 from bobbi_core.catalog_query import opaque, wire
@@ -100,8 +101,8 @@ def test_real_start_projection_roundtrip_is_one_atomic_history_row_and_readonly_
     assert start['facts']['audio'] == dict(codec='aac', channels=2, language='jpn')
     assert start['facts']['subtitle'] == dict(language='zho', name='简体', forced=False, impaired=True)
     text = media_facts_text(value)
-    assert '上次播放 · 2023-11-14 22:13:20 UTC' in text
-    assert '启动时：1 条音轨 · 1 条字幕 · 字幕显示开启' in text
+    assert '上次播放 · ' + datetime.fromtimestamp(1700000000).strftime('%Y-%m-%d %H:%M') in text
+    assert '音轨 1 · 字幕 1 · 字幕开启' in text
     assert '选中音轨：aac · 2 声道 · jpn' in text and '选中字幕：zho · 简体 · 听障' in text
     assert not any(k in text for k in ('视频：', 'HDR', '未知', opaque(scene.file), 'SECRET'))
     assert path.read_bytes() == raw and list(scene.index.db.iterdump()) == before
@@ -206,7 +207,7 @@ def test_replacement_reservation_retains_old_evidence_but_new_report_never_inher
     from bobbi_core.file_media_facts import checked
     value = dict(media_facts=checked(evidence, opaque(replacement)), observation_key=opaque(replacement))
     assert value['media_facts']['state'] == 'verification_required'
-    assert media_facts_text(value) == '文件记录已变化，旧播放信息不适用'
+    assert media_facts_text(value) == '文件已更改'
     next_context = scene.files.begin(replacement)
     saved = scene.files.get(scene.file['id'])
     assert saved['file_ref'] == old['file_ref'] and saved['position'] == old['position']

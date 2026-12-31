@@ -684,7 +684,7 @@ def test_same_pack_without_prefetch_is_media_timed_and_rechecked_once(episodes, 
     assert K.NEXT_CARD not in e.props
     e.move(950)
     assert e.props[K.NEXT_CARD] == 'notice' and e.props[K.NEXT_CHOICE] == 'auto'
-    assert e.props[K.NEXT_STATE] == 'preparing' and e.props[K.NEXT_LABEL] == '片尾核对下一集 · S01E02'
+    assert e.props[K.NEXT_STATE] == 'preparing' and e.props[K.NEXT_LABEL] == '即将播放下一集 · S01E02'
     assert not any('media.example' in v or 'd'*32 in v for v in e.props.values())
     e.move(990)
     assert e.props[K.NEXT_CARD] == 'countdown'
@@ -727,7 +727,7 @@ def test_quota_and_explicit_responses_do_not_control_the_current_player(episodes
     if response.startswith('confirm'):
         e.view.tap('continue_next')
         assert e.props[K.NEXT_CHOICE] == 'confirmed'
-        assert '已确认' in e.props[K.NEXT_LABEL]
+        assert '继续连播' in e.props[K.NEXT_LABEL]
     if response.endswith('stop'):
         e.view.tap('stop_after')
         assert K.NEXT_CARD not in e.props and e.props[K.NEXT_CHOICE] == 'stop'

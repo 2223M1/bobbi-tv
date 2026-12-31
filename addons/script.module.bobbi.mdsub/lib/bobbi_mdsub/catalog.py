@@ -141,8 +141,9 @@ def source_fields(row):
     if part:
         suffix += ' · 分段 ' + part[1].upper() + '，需另选后续段'
     title = path.rsplit('/', 1)[-1]
-    # Preserve the original filename, including the actual credited team.
+    # Direct continuity includes title in its stable key. Keep its existing
+    # episode hint exactly once, never duplicate it in the provider row.
     return dict(title=title + suffix, type='Direct', indexer='漫迪 MDsub',
-                subindexer='公开片库 · 直连' + suffix,
+                subindexer='直连',
                 guid='mdsub:' + hashlib.sha256(path.encode('utf-8')).hexdigest(),
                 url=raw_url(path), size=row['size'])

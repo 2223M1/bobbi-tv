@@ -7,7 +7,11 @@ from bobbi_core.library_labels import ref
 
 @lru_cache(maxsize=1)
 def headings():
-    return json.loads((Path(__file__).resolve().parents[2]/'resources/collection-headings.json').read_bytes())
+    # The package preserves the provider's original public directory. Only
+    # the display copy receives local numbering, never the filter key.
+    from bobbi_core.library_labels import display_headings
+    original = json.loads((Path(__file__).resolve().parents[2] / 'resources/collection-headings.json').read_bytes())
+    return display_headings(original)
 
 
 def membership(group):

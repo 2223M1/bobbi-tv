@@ -11,9 +11,9 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 msgctxt "#32000"
-msgid "115 Resource Catalog"
+msgid "115 catalog"
 msgstr ""
 
 msgctxt "#32001"
-msgid "Show unified 115 catalog in Cinema source selection"
+msgid "Show 115 shares in the source list"
 msgstr ""

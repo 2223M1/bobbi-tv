@@ -46,3 +46,13 @@ def test_every_shipped_catalog_path_still_validates():
     for row in data['files']:
         assert catalog.checked_path(row['path']) == original(row['path'])
     assert catalog.validate(data) is data
+
+
+def test_display_suffix_appears_once_without_changing_the_direct_playback_identity():
+    from hashlib import sha256
+    path = '/Show/Episodes/Show.S01E03A.mkv'
+    row = catalog.source_fields(dict(path=path, episodes=[3, 4], size=100000))
+    assert row['title'] == 'Show.S01E03A.mkv · 合并集，需手动定位 · 分段 A，需另选后续段'
+    assert row['subindexer'] == '直连'
+    assert row['url'] == catalog.raw_url(path) and row['size'] == 100000
+    assert row['guid'] == 'mdsub:' + sha256(path.encode()).hexdigest()

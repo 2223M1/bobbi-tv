@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<addon id="script.module.bobbi.platform" version="0.1.177" name="bobbi Platform" provider-name="bobbi TV contributors">
+<addon id="script.module.bobbi.platform" version="0.1.177" name="波比 TV · 设备与服务" provider-name="bobbi TV contributors">
   <requires>
     <import addon="script.module.bobbi.core" version="0.1.143"/>
     <import addon="xbmc.python" version="3.0.1"/>
@@ -9,10 +9,10 @@
   </requires>
   <extension point="xbmc.python.module" library="lib"/>
   <extension point="xbmc.addon.metadata">
-    <summary lang="zh_CN">独立平台配置、能力探测与发行校验</summary>
-    <description lang="zh_CN">影院安装、更新、账号与宿主适配。不修改固件、音画参数或原生播放器。</description>
-    <summary lang="en_GB">Standalone platform configuration, capability probing, and release verification</summary>
-    <description lang="en_GB">Cinema installation, updates, account scopes, and host adaptation without altering firmware, AV output, or native player behavior.</description>
+    <summary lang="zh_CN">连接媒体服务和设备</summary>
+    <description lang="zh_CN">管理账号、设备设置和软件更新。</description>
+    <summary lang="en_GB">Connect media services and devices</summary>
+    <description lang="en_GB">Manage accounts, device settings and software updates.</description>
     <license>GPL-3.0-or-later</license><platform>all</platform>
     <source>https://github.com/2223M1/bobbi-tv</source>
   </extension>

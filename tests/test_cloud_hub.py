@@ -93,12 +93,12 @@ def test_runtime_unavailable_is_not_reported_as_logged_out(monkeypatch, error):
 
 
 def test_running_owner_is_not_claimed_ready_without_dependency_check():
-    assert cloud_hub.cd2_label({'state': 'RUNNING'}) == '尚未检查连接'
+    assert cloud_hub.cd2_label({'state': 'RUNNING'}) == '连接待检查'
     assert cloud_hub.cd2_label(dict(state='RUNNING', dependency='DEPENDENCY_UNAVAILABLE')) == '连接失败，请检查登录'
     assert '最近' in cloud_hub.cd2_label(dict(state='RUNNING', dependency='READY', ready=True))
     text = cloud_hub.cd2_details({'state': 'NOT_CONFIGURED'})
-    assert '无需 CD2' in text and '相同的 115 账号' in text
-    assert '不会创建转存任务' in text and '文件是否就绪，请以选源页为准' in text
+    assert '播放分享请登录 115' in text and '同一 115 账号' in text
+    assert '预加载下一集' in text and '播放偏好' in text
 
 
 @pytest.mark.parametrize('signed_in, ready', [(False, True), (True, False), (True, True)])
@@ -112,7 +112,7 @@ def test_only_ready_115_links_to_existing_preferences_without_enabling_tasks(
     preparation = dict(state='RUNNING', dependency='READY', ready=ready)
     monkeypatch.setattr(cloud_hub, 'status', lambda: dict(authenticated=signed_in, preparation=preparation))
     def select(title, rows):
-        return next((i for i, label in enumerate(rows) if '常用播放偏好' in label and '115 配额' in label), -1)
+        return next((i for i, label in enumerate(rows) if label == '预加载下一集'), -1)
     outcome = cloud_hub.show_outcome(SimpleNamespace(select=select))
     if signed_in and ready:
         assert outcome == cloud_hub.NAVIGATED
@@ -139,7 +139,7 @@ def test_overview_cd2_and_refresh_are_read_only(monkeypatch, choices, tmp_path):
     assert len(menus) == len(choices)
     assert calls == [('cloud_status', {})] * len(choices)
     assert len(messages) == int(1 in choices)
-    assert '已保存登录' in str(menus) and '已登录且可播放' not in str(menus)
+    assert '已登录' in str(menus) and '已登录且可播放' not in str(menus)
 
 
 def test_cloud_route_goes_directly_to_hub_without_setup_probes(setup_ui, monkeypatch):

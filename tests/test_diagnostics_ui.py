@@ -80,7 +80,7 @@ def test_preview_explains_incomplete_queries_and_stale_snapshot(screen):
     screen.choices = [2, 0, -1]
     diagnostics_ui.show(screen.dialog)
     text = screen.previews[0][1]
-    assert '超时 1' in text and '120 分钟' in text and '尚未搜遍' in text
+    assert '超时 1' in text and '120 分钟' in text and '仅显示部分结果' in text
     assert '补查失败来源' in text and '不包含手动筛选和播放结果' not in text
     assert not screen.files
 

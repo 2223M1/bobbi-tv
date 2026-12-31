@@ -286,7 +286,7 @@ def test_failed_or_cancelled_ui_does_not_replace_existing(profile, monkeypatch, 
     def fail(action):raise api.ShareLibError('HTTP_503')
     monkeypatch.setattr(ui, 'operation', fail)
     assert not ui.add(dialog, None, old) and library.current() == old
-    assert '原来源保留' in shown[-1][1]
+    assert '请检查网址和网络连接' in shown[-1][1]
 
 
 def test_remote_json_uses_normal_catalog_validation_and_byte_limit(monkeypatch, library):

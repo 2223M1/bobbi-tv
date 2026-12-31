@@ -40,12 +40,12 @@ def test_default_layer_hides_transport_and_keeps_quick_actions(ui, monkeypatch):
     assert len(labels) == 6
     assert labels[:5] == [
         '115 分享播放 · 未登录',
-        '115 提前存片（CD2） · 未设置（可选）',
+        '115 预加载（CD2） · 未设置（可选）',
         '资料库 · 多网盘 / NAS',
         '详细管理',
         '刷新状态',
     ]
-    assert labels[5] == '我的文件 · 原生网盘'
+    assert labels[5] == '我的网盘文件'
     assert '读取方式' not in str(labels)
 
 
@@ -75,8 +75,8 @@ def test_read_only_summary_and_refresh_do_not_login_or_manage_connections(ui, mo
     cloud_hub.show()
     assert len(ui.messages) == 1 and len(ui.calls) == 5
     text = ui.messages[0][1]
-    assert '扫码登录、浏览个人文件及各网盘支持的操作，请看“原生多网盘”' in text
-    assert '不会重新登录、扫描网盘、转存或删除文件' in text
+    assert '在“资料库”中浏览文件' in text
+    assert '通过 WebDAV、SMB 添加远程网盘' in text
 
 
 @pytest.mark.parametrize('account', [False, True, None])
@@ -84,7 +84,7 @@ def test_summary_never_exposes_paths_account_ids_or_claims_mount_authenticated(u
     text = cloud_hub.connection_details(dict(authenticated=account,
         preparation={'state': 'RUNNING', 'account_id': 'secret-identity', 'error': 'secret-error'}),
         ('/private/mount-secret',))
-    assert '发现 1 个' in text and '不代表已验证' in text
+    assert 'CD2 网盘 · 1 个' in text and '已验证' not in text
     assert 'secret' not in text
     assert '后台暂不可用' in text if account is None else '后台暂不可用' not in text
 
@@ -96,7 +96,7 @@ def test_account_action_reuses_existing_generation_guard_and_refreshes(ui, monke
     ui.choices = [1, -1]
     cloud_hub.details(ui.dialog)
     assert '未登录' in ui.menus[0][1][1]
-    assert '已保存登录' in ui.menus[1][1][1]
+    assert '已登录' in ui.menus[1][1][1]
 
 
 def test_details_library_navigation_closes_both_parent_menus(context, monkeypatch):

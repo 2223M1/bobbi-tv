@@ -354,7 +354,7 @@ def test_list_only_provider_menu_never_invents_a_qr_action(ui, monkeypatch, sign
     if signed_in:
         assert ui.menus[1][1] == ['浏览我的文件', '退出此网盘']
     else:
-        assert '当前能力尚不可用' in repr(ui.messages)
+        assert '暂时无法登录' in repr(ui.messages)
 
 
 def test_runner_statuses_follow_live_english_language(scene, monkeypatch):
@@ -367,7 +367,7 @@ def test_runner_statuses_follow_live_english_language(scene, monkeypatch):
     assert any('Code scanned' in text for text in scene.statuses)
     assert any('Connection unavailable' in text for text in scene.statuses)
     assert any('phone confirmation' in text for text in scene.statuses)
-    assert any('sign-in exchange' in text for text in scene.statuses)
+    assert any('Retrying sign-in' in text for text in scene.statuses)
     assert any('account verification' in text for text in scene.statuses)
     assert all(not any('\u4e00' <= char <= '\u9fff' for char in text) for text in scene.statuses)
 

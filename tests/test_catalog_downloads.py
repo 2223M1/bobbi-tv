@@ -312,7 +312,7 @@ def test_resumed_same_name_directory_replacement_is_rejected(case, monkeypatch):
     assert tick(case)['result_summary'] == 'CATALOG_AUTHORITY_CHANGED'
     assert ROOT + '/B' not in case.visits
     [source] = case.host.catalog.dispatch('catalog_sources', dict(expected=case.drive.expected))['items']
-    assert '核对账号和目录权限' in catalog_ui.source_status(source)
+    assert '检查账号权限后重扫' in catalog_ui.source_status(source)
 
 
 def test_one_local_page_per_checkpoint_and_one_cd2_call_per_directory(case, monkeypatch):

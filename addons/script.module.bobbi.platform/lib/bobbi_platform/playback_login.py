@@ -22,8 +22,8 @@ def login_for_file(binding, send, dialog, request, previous, *, original=None, c
         if (binding.is_current() and not xbmc.Monitor().abortRequested()
                 and not (isinstance(error, PanError) and error.args == ('PAN_SELECTION_CANCELLED',))):
             dialog.ok(tr(None, '未继续播放', 'Playback Not Resumed'),
-                      tr(None, '无法确认本次登录与原文件。请在网盘管理中查看账号状态。',
-                         'Could not verify this sign-in and file. Check your account in Cloud Management.'))
+                      tr(None, '请重新登录后再选片。',
+                         'Sign in and choose the video again.'))
         return None
 
 

@@ -247,7 +247,7 @@ def test_baidu_real_identity_disconnect_recovers_without_reexchange(login_host, 
     assert not any(path == '/api/gettemplatevariable' for _, path in provider_wire.requests)
     assert provider_wire.requests.count(('GET', '/v3/login/main/qrbdusslogin')) == 1
     assert len(login_host.writes) == 1
-    assert any('核对账号' in message for message in window.messages)
+    assert any('重试账号验证' in message for message in window.messages)
 
 
 @pytest.mark.parametrize('mode,code,phase', [

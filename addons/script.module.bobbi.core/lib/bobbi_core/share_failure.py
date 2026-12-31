@@ -182,7 +182,7 @@ def proofs(value):
 
 def message(code, *, english=False):
     if english:
-        return {'login_required': '115 sign-in expired. Sign in again in Cloud accounts & CD2.',
+        return {'login_required': 'Sign in to 115 again.',
                 'share_unavailable': 'This share is temporarily unavailable. Retry or choose another source.',
                 'share_revoked': 'This share was revoked. Choose another source.',
                 'identity_changed': 'The shared file changed. Refresh and select the source again.',
@@ -191,12 +191,12 @@ def message(code, *, english=False):
                 'network_timeout': 'The 115 share timed out. Retry or choose another source.',
                 'deadline': 'The 115 share timed out. Retry or choose another source.'}.get(code, 'This 115 share is unavailable. Retry or choose another source.')
     return {
-        'login_required': '115 登录已失效，请到“网盘账号与 CD2”重新登录。',
-        'share_unavailable': '这个分享暂时无法访问，请选择其他来源或稍后重试。',
-        'share_revoked': '这个分享已被取消，请选择其他来源。',
-        'identity_changed': '分享文件已变化，请刷新片源后重新选择。',
-        'refresh_required': '请刷新片源后重新选择 115 分享文件。',
-        'network': '115 分享网络暂时不可用，请稍后重试或选择其他片源。',
-        'network_timeout': '115 分享请求超时，请稍后重试或选择其他片源。',
-        'deadline': '115 分享请求超时，请稍后重试或选择其他片源。',
-    }.get(code, '115 分享暂时无法播放，请重试或选择其他片源。')
+        'login_required': '请重新登录 115。',
+        'share_unavailable': '分享暂不可用，请换源。',
+        'share_revoked': '分享已取消，请换源。',
+        'identity_changed': '分享文件已更改，请刷新片源。',
+        'refresh_required': '请刷新并重新选择 115 分享。',
+        'network': '115 连接失败，请重试或换源。',
+        'network_timeout': '115 连接超时，请重试或换源。',
+        'deadline': '115 连接超时，请重试或换源。',
+    }.get(code, '115 无法播放，请重试或换源。')

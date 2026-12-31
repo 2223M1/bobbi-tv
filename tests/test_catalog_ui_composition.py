@@ -325,7 +325,7 @@ def test_missing_phone_launcher_does_not_grant_or_read_or_write(ui):
     seen = []
     ui.dialog.select = lambda title, labels: seen.extend(labels) or -1
     catalog_ui.manage_scope(ui.expected)
-    assert '待整理工作台' in seen and all('手机' not in row for row in seen)
+    assert '待整理' in seen and all('手机' not in row for row in seen)
     assert not ui.messages
     assert not ui.calls and not ui.views and not ui.builtins
     assert ui.bindings == ['A']  # Admission only; no second phone-session binding.

@@ -188,7 +188,7 @@ def test_hub_task_menu_separate_confirmation_and_refresh(drive, offline, monkeyp
     if confirm:
         assert offline.calls == ['GET', 'GET', 'POST', 'GET']
         assert offline.form['flag'] == ['0' if mode == 2 else '1']
-        assert '已接收' in messages[0][1] and '已删除' not in messages[0][1]
+        assert '已提交删除请求' in messages[0][1] and '已删除' not in messages[0][1]
     else:
         assert not messages and offline.calls == ['GET', 'GET']
 

@@ -16,7 +16,7 @@ msgstr "OpenSubtitles"
 
 msgctxt "#32001"
 msgid "Personal OpenSubtitles API Key"
-msgstr "个人 OpenSubtitles API Key"
+msgstr "个人 OpenSubtitles API 密钥"
 
 msgctxt "#32002"
 msgid "Find Subtitles · OpenSubtitles"
@@ -36,7 +36,7 @@ msgstr "中文"
 
 msgctxt "#32006"
 msgid "Enter your API Key in add-on settings."
-msgstr "请在插件设置中填写 API Key"
+msgstr "请在插件设置中填写 API 密钥"
 
 msgctxt "#32007"
 msgid "This player cannot search for subtitles."

@@ -43,20 +43,22 @@ def _local_artwork(root, listing, images):
 
 
 def source_presentation(source):
+    from .i18n import tr
     if source.kind == 'media_server':
         provider = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex'}[source.metadata['provider']]
-        hint = '动态片库 · 在线浏览，无需同步到本机' if source.password else '· 使用已有服务器连接'
-        return 'media_server', provider + ' ' + hint
+        hint = (tr(None, '在线资料库', 'Online library') if source.password else
+                tr(None, '已存服务器', 'Saved server'))
+        return 'media_server', provider + ' · ' + hint
     if source.kind == 't4':
-        return 't4', '小雅 / TVBox · %d 个站点' % len(source.metadata['sites'])
+        return 't4', tr(None, '小雅 / TVBox · %d 个站点', 'TVBox · %d sites') % len(source.metadata['sites'])
     if source.kind == 'catalog':
-        return 'catalog', '目录 · %d 项' % len(source.items)
+        return 'catalog', tr(None, '目录 · %d 项', 'Catalog · %d items') % len(source.items)
     location = urlsplit(source.location)
     kind = {'smb': 'smb', 'nfs': 'nfs', 'dav': 'webdav', 'davs': 'webdav'}.get(location.scheme)
     if kind:
         # Host only: no username, password, path, query or access token.
         return kind, {'smb': 'SMB', 'nfs': 'NFS', 'webdav': 'WebDAV'}[kind] + ' · ' + location.hostname
-    return 'local', '本机目录'
+    return 'local', tr(None, '本机目录', 'Local folder')
 
 
 def file_info(size=None, modified=''):

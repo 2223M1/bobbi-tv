@@ -36,7 +36,7 @@ def choose_pin(dialog, binding, current, *, english=False):
         ('server', tr('媒体服务器', 'Media server')),
         ('library', tr('本地、USB 与共享文件夹', 'Local, USB & shared folders')),
         ('drives', tr('我的网盘', 'Cloud drives')),
-        ('wall', tr('影视海报库 · 最近添加', 'Poster Catalog · Recently Added')),
+        ('wall', tr('资料库 · 最近添加', 'Poster Catalog · Recently Added')),
         ('collection', tr('电影合集 · TMDB 编号', 'Movie collection · TMDB ID')),
     ]
     kind = pick(heading, kinds)
@@ -111,8 +111,8 @@ def choose_pin(dialog, binding, current, *, english=False):
             raise ValueError('SOURCE_CHANGED')
     except (ValueError, OSError, RuntimeError):
         if current():
-            dialog.ok(heading, tr('暂无可用来源，请在资料库添加来源或重新连接。原栏目已保留。',
-                                  'Add or reconnect a source in Library. The existing row was kept.'))
+            dialog.ok(heading, tr('请先在资料库添加来源。',
+                                  'Add a source in Library first.'))
     return None
 
 

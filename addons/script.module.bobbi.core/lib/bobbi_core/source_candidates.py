@@ -81,7 +81,7 @@ def source_identity(source):
         return 'prepared:' + digest(prepared)
     url = getattr(source, 'url', '') or getattr(source, 'guid', '')
     if not isinstance(url, str) or not url:
-        raise ValueError('片源缺少稳定身份，未启动未知资源')
+        raise ValueError('片源已失效，请重新选源')
     return 'transport:' + digest(url)
 
 

@@ -275,7 +275,7 @@ def test_browse_switch_revokes_old_page_play_and_mark_routes_without_reassigning
     assert not plugin.rows and not online.calls
     assert plugin.ended[-1][1] == dict(succeeded=False, cacheToDisc=False)
     assert [ok for _, ok, _ in plugin.resolved] == [False]
-    assert len(online.dialogs) == 3 and all('重新打开片库' in msg for _, msg in online.dialogs)
+    assert len(online.dialogs) == 3 and all('重新打开资料库' in msg for _, msg in online.dialogs)
 
     plugin.module.execute(17, dict(action='emby_page', source=online.src.id, revision=latest_rev_a, parent='recent'))
     assert params(plugin.rows[0][0])['revision'] == latest_rev_a

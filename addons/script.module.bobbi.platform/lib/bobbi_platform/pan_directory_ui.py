@@ -49,7 +49,7 @@ def _folder(item, route, name, entry, detail):
                properties={'Bobbi.Library.Kind': 'native_pan', 'Bobbi.Library.Open': target})
     if hasattr(row[1], 'addContextMenuItems'):
         add = route(action='pan_catalog', entry=entry)
-        row[1].addContextMenuItems([(tr(None, '将此目录加入片库', 'Add Folder to Library'),
+        row[1].addContextMenuItems([(tr(None, '加入资料库', 'Add Folder to Library'),
                                      'RunPlugin(' + add + ')')])
     return row
 

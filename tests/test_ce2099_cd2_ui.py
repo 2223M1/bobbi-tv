@@ -62,7 +62,7 @@ def test_native_files_offer_existing_cd2_without_native_login(ui):
     ui.choices = [0]
     assert pan_ui.choose_files(ui.dialog) is True
     assert ui.opened == ['cd2'] and not ui.messages
-    assert ui.menus[0][1] == ['使用已有 CD2 网盘 · 无需扫码', '原生网盘登录 / 管理']
+    assert ui.menus[0][1] == ['打开 CD2 网盘', '管理网盘']
     assert ui.row['account']['authenticated'] is False
 
 
@@ -71,7 +71,7 @@ def test_mounted_and_native_files_remain_distinct_choices(ui):
     ui.choices = [1]
     assert pan_ui.choose_files(ui.dialog) is True
     assert ui.opened == ['quark']
-    assert ui.menus[0][1][1] == '夸克 · 原生登录'
+    assert ui.menus[0][1][1] == '夸克'
 
 
 @pytest.mark.parametrize('entry', [pan_ui.choose_files, pan_ui.manage])
@@ -85,8 +85,8 @@ def test_native_account_page_labels_login_scope_and_links_existing_mount(ui):
     ui.choices = [2]  # Existing provider and support rows retain their indexes.
     assert pan_ui.manage(ui.dialog) is True
     assert ui.opened == ['cd2']
-    assert '原生未登录' in ui.menus[0][1][0]
-    assert '无需扫码' in ui.menus[0][1][2]
+    assert '未登录' in ui.menus[0][1][0]
+    assert '打开 CD2 网盘' in ui.menus[0][1][2]
     assert '/mounted-fixture' not in repr(ui.menus)
 
 
@@ -102,8 +102,8 @@ def test_support_text_never_counts_mount_as_native_authentication(ui):
     ui.choices = [1, -1]
     pan_ui.manage(ui.dialog)
     text = ui.messages[0][1]
-    assert '相互独立' in text and '无需在这里再次扫码' in text
-    assert '不代表账号已验证或文件可读' in text
+    assert '选择网盘登录' in text and '打开 CD2 浏览文件' in text
+    assert '已登录' not in text and '已验证' not in text
     assert ui.row['account']['authenticated'] is False and not ui.opened
 
 
@@ -140,35 +140,29 @@ def test_immediate_account_menu_uses_first_reply_then_observes_an_account_switch
     monkeypatch.setattr(pan_ui, '_status', lambda: next(replies))
     ui.choices = [1, -1]  # View availability, then return to the refreshed account list.
     pan_ui.choose_files(ui.dialog)
-    assert '原生未登录' in ui.menus[0][1][0] and '已保存登录' in ui.menus[1][1][0]
+    assert '未登录' in ui.menus[0][1][0] and '已登录' in ui.menus[1][1][0]
     assert not ui.opened
 
 
-@pytest.mark.parametrize('mounted,label', [(True, '片库与 CD2 索引'), (False, '浏览片库')])
-def test_index_explains_supported_cd2_and_preserves_file_access(ui, mounted, label):
+@pytest.mark.parametrize('mounted', [True, False])
+def test_index_opens_library_without_extra_scope_prompt(ui, mounted):
     ui.mounts = ui.mounts if mounted else ()
-    ui.confirmations = [True]
     assert catalog_ui.manage() is True
-    assert ui.opened == ['library']
-    _, message, buttons = ui.prompts[0]
-    assert '个人网盘作品索引需要原生登录' in message and '115 私盘索引为实验功能' in message
-    assert '管理片库来源' in message and '资料库' in message
-    assert 'CD2 / WebDAV / SMB / NFS / 本机目录暂不支持此索引' not in message
-    assert '普通本机目录可直接索引' in message
-    assert 'SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间' in message
-    assert '原文件浏览保留；已有挂载无需再次扫码' in message and buttons['yeslabel'] == label
+    assert ui.opened == ['library'] and not ui.prompts and not ui.messages
+    assert not ui.row['account']['authenticated']
 
 
-def test_index_scope_dialog_cancel_preserves_everything(ui):
-    ui.confirmations = [False]
-    assert catalog_ui.manage() is None
-    assert not ui.opened
+def test_index_profile_change_does_not_open_library(ui):
+    def stale():
+        raise ValueError('PROFILE_CHANGED')
+    assert catalog_ui.manage(scope_check=stale) is None
+    assert not ui.opened and not ui.prompts
 
 
 def test_cd2_preparation_copy_only_requires_matching_115_for_115_preparation():
     text = cloud_hub.cd2_details({'state': 'WAITING_ACCOUNT'})
-    assert text.startswith('115 提前存片（CD2）')
-    assert '仅使用 115 提前存片时' in text and '其他网盘挂载不需要 115 登录' in text
+    assert text.startswith('115 预加载（CD2）')
+    assert '预加载请在 CloudDrive 和波比 TV 登录同一 115 账号' in text and '已挂载的 CD2 可在资料库浏览' in text
     assert '或挂载网盘时' not in text
 
 

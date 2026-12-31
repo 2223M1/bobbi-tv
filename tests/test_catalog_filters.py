@@ -53,7 +53,7 @@ def test_filter_native_source_type_state_availability_sort_and_text_reach_real_q
             return index.query(body['expected'], query=body['query'], cursor=body['cursor'], limit=body['limit'])
         return catalog.rpc(action, body)
     monkeypatch.setattr(sys.modules['xbmc'], 'getInfoLabel', lambda _: 'plugin://origin/')
-    dialog_steps(catalog, monkeypatch, ['来源', '来源 B', '作品类型', '电影', '整理状态', '人工确认',
+    dialog_steps(catalog, monkeypatch, ['来源', '来源 B', '作品类型', '电影', '整理状态', '手动匹配',
         '来源状态', '已收录', '排序', '最近整理', '关键词', '应用筛选'], text='春宵')
     catalog.catalog.manage(params, rpc)
     stable = targets(catalog)
