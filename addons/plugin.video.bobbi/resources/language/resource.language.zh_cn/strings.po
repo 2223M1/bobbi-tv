@@ -5435,14 +5435,6 @@ msgctxt "#91238"
 msgid "Saved View Name (max 80 chars)"
 msgstr "常用视图名称（最多 80 字）"
 
-msgctxt "#91239"
-msgid "Update Saved View?"
-msgstr "更新常用视图？"
-
-msgctxt "#91240"
-msgid "Replace \"%s\" with current source and filters. Original files and watch history are kept."
-msgstr "用当前来源和筛选替换“%s”。原文件与观看记录不变。"
-
 msgctxt "#91241"
 msgid "Saved View Updated"
 msgstr "已保存常用视图"
@@ -6050,22 +6042,6 @@ msgstr "本文件信息与依据"
 msgctxt "#91574"
 msgid "Search Personal Library"
 msgstr "搜索自己的片库"
-
-msgctxt "#91575"
-msgid "Check Original Submission Receipt?"
-msgstr "查询原提交回执？"
-
-msgctxt "#91576"
-msgid "Result still pending verification. Queries only the original submission ID without rewriting; you can also check later from Library Management."
-msgstr "结果尚待核对。只查询原提交编号，不重新写入；也可稍后从片库管理继续查询。"
-
-msgctxt "#91577"
-msgid "Scan Current Registered Source?"
-msgstr "扫描当前已登记来源？"
-
-msgctxt "#91578"
-msgid "Builds a local work index only; never moves or modifies original files."
-msgstr "只建立本机作品索引，不移动或修改原文件。"
 
 msgctxt "#91579"
 msgid "Phone management component not ready; no grant created. TV library and original file browsing remain available."

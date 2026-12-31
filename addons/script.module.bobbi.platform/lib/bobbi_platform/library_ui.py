@@ -9,11 +9,10 @@ from .libraries import (ProfileRegistryGate, LibraryError, MAX_CATALOG_BYTES, im
 
 ERRORS = {
     'INVALID_SPREADSHEET': '请选择含一张工作表的 .xlsx 文件。首行填“片名、直链”，可加“编号、年份”；请把公式转为值。',
-    'CATALOG_AUTHORITY_CHANGED': '片库在预览后已改变。请重新预览，再决定是否保存。',
+    'CATALOG_AUTHORITY_CHANGED': '资料库已更改，请刷新后重试',
     'CATALOG_NOT_PORTABLE': '只能分享自己导入的直链片库；含查询参数的链接请先换成长期地址。',
     'CATALOG_EXPORT_CONFLICT': '导出目录有不同内容的同名文件。原文件已保留，请选择其他目录。',
     'CATALOG_DAV_FAILED': '未能确认 WebDAV 结果。请检查网络与目录权限后重试。',
-    'CATALOG_DAV_ETAG': '服务器未提供可核对的版本标识，无法安全更新已有片库。',
     'INVALID_LOCATION': '地址格式不正确，请按输入框中的示例填写。',
     'INVALID_MEDIA_URL': '片库只接受 HTTP(S) 视频直链，不接受插件命令、脚本或带账号密码的链接。',
     'INVALID_DOCUMENT': '无法读取片库文件，请选择 bobbi-library-v1 格式的 JSON 文件。',
@@ -30,11 +29,10 @@ ERRORS = {
 
 ERRORS_EN = {
     'INVALID_SPREADSHEET': 'Select a single-sheet .xlsx file with title and url columns, optional id and year. Use values instead of formulas.',
-    'CATALOG_AUTHORITY_CHANGED': 'The catalog changed after preview. Review it again before saving.',
+    'CATALOG_AUTHORITY_CHANGED': 'Library changed. Refresh and try again.',
     'CATALOG_NOT_PORTABLE': 'Only personal direct catalogs can be shared. Replace addresses containing a query with permanent links first.',
     'CATALOG_EXPORT_CONFLICT': 'The destination contains a different pointer with the same name. Choose another folder.',
     'CATALOG_DAV_FAILED': 'Could not confirm the WebDAV result. Check the network and folder permissions, then retry.',
-    'CATALOG_DAV_ETAG': 'The server did not supply a strong version identifier for this existing catalog.',
     'INVALID_LOCATION': 'Invalid address format. Follow the example shown in the input prompt.',
     'INVALID_MEDIA_URL': 'Catalogs accept direct HTTP(S) media URLs only — no plugin commands, scripts, or embedded credentials.',
     'INVALID_DOCUMENT': 'Cannot read catalog file. Select a valid bobbi-library-v1 JSON file.',

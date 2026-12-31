@@ -465,7 +465,7 @@ def single(params):
     """An explicit movie/episode click may skip one redundant file directory."""
     import xbmc
     import xbmcgui
-    from lib.utils.views.personal_catalog import account_for, FILTER_FIELDS, route, scope_params
+    from lib.utils.views.personal_catalog import FILTER_FIELDS, single_target
     from bobbi_core.catalog_query import parameters
     from bobbi_platform.pan_ui import _failure
     transport = None
@@ -477,21 +477,15 @@ def single(params):
             **{key: value for key, value in params.items() if key in FILTER_FIELDS}))
         transport = _entry_transport()
         binding, _, call = transport
-        accounts = [scope(row['account'], authenticated=True) for row in call('pan_status', {})['providers']
-                    if 'provider' in row['account'] and row['account'].get('authenticated')]
-        expected = account_for(params, accounts)
-        versions = route(action='personal_catalog', **query, **scope_params(expected))
-        page = call('catalog_query', dict(expected=expected, query=query, limit=2))
-        rows = page['items']
-        if (page.get('projection_revision') != int(revision) or page.get('next_cursor') is not None
-                or page.get('truncated') or len(rows) != 1 or rows[0].get('review_state') != 'confirmed'
-                or rows[0].get('availability') != 'observed_present' or rows[0].get('supplement')):
-            binding.require_current()
+        versions, selection = single_target(params, call, query, int(revision))
+        binding.require_current()
+        if selection is None:
             xbmc.executebuiltin('ActivateWindow(Videos,"' + versions + '",return)')
             return
-        indexed(dict(params, object_id=rows[0]['entity_id']),
-            single=dict(query=query, projection_revision=int(revision)), versions=versions,
-            transport=transport)
+        target, guard = selection
+        if target.get('source'):
+            return mounted(target, handle=-1, transport=transport, picker_match=guard)
+        return indexed(target, single=guard, versions=versions, transport=transport)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         xbmcgui.Dialog().ok('未打开片库文件', _failure(error))
 

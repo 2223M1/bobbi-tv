@@ -5439,14 +5439,6 @@ msgctxt "#91238"
 msgid "Saved View Name (max 80 chars)"
 msgstr ""
 
-msgctxt "#91239"
-msgid "Update Saved View?"
-msgstr ""
-
-msgctxt "#91240"
-msgid "Replace \"%s\" with current source and filters. Original files and watch history are kept."
-msgstr ""
-
 msgctxt "#91241"
 msgid "Saved View Updated"
 msgstr ""
@@ -6053,22 +6045,6 @@ msgstr ""
 
 msgctxt "#91574"
 msgid "Search Personal Library"
-msgstr ""
-
-msgctxt "#91575"
-msgid "Check Original Submission Receipt?"
-msgstr ""
-
-msgctxt "#91576"
-msgid "Result still pending verification. Queries only the original submission ID without rewriting; you can also check later from Library Management."
-msgstr ""
-
-msgctxt "#91577"
-msgid "Scan Current Registered Source?"
-msgstr ""
-
-msgctxt "#91578"
-msgid "Builds a local work index only; never moves or modifies original files."
 msgstr ""
 
 msgctxt "#91579"

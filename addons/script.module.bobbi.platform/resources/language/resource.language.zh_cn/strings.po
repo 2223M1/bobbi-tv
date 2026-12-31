@@ -450,10 +450,6 @@ msgctxt "#32113"
 msgid "Organize Workbench"
 msgstr "待整理工作台"
 
-msgctxt "#32114"
-msgid "Check Pending Receipts"
-msgstr "查询待核对的原提交"
-
 msgctxt "#32115"
 msgid "Manage Indexed Sources"
 msgstr "管理索引来源"
