@@ -75,7 +75,7 @@ class TmdbAnimeClient(BaseTmdbClient):
 
     def process_anime_results(self, data, submode, page, mode, category, catalog_title_map=None):
         if data.total_results == 0:
-            notification("No results found")
+            notification(translation(92213))
             return
         execute_thread_pool(
             data.results,

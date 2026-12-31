@@ -361,7 +361,7 @@ def tmdb_get(path, params=None) -> Optional[AsObj]:
                     recent = 0
                 if time.time() - recent > 30:
                     window.setProperty('AM6B.MetadataCacheNotice', str(time.time()))
-                    xbmcgui.Dialog().notification('波比TV', '资料网络暂不可用，正在使用最近缓存', time=4000, sound=False)
+                    xbmcgui.Dialog().notification(translation(92307), translation(92318), time=4000, sound=False)
         lock_root = None
         if os.name == 'posix':
             from lib.db.cached import ADDON_DATA

@@ -58,7 +58,7 @@ def _choose(dialog, title, options, check, focus=None):
 
 def _select(dialog, rows, selected, check):
     ids = [r['file']['id'] for r in rows]
-    indices = dialog.multiselect(_t('选择文件 · 尚未修改', 'Select files · No changes yet'),
+    indices = dialog.multiselect(_t('选择文件', 'Select files'),
                                  [_row(r) for r in rows], useDetails=True,
                                  preselect=[n for n, key in enumerate(ids) if key in selected])
     check()
@@ -68,7 +68,7 @@ def _select(dialog, rows, selected, check):
             or len(set(indices)) != len(indices)):
         raise ValueError('CATALOG_SELECTION_INVALID')
     if len(selected.keys() - set(ids)) + len(indices) > _MAX:
-        dialog.ok(_t('本次最多选择 100 项', 'Select up to 100 files'), _t('原选择已保留。', 'Previous selection kept.'))
+        dialog.ok(_t('本次最多选择 100 项', 'Select up to 100 files'), _t('请减少选择数量。', 'Select fewer files.'))
         return
     for key in ids:
         selected.pop(key, None)
@@ -84,9 +84,9 @@ def _edit(dialog, expected, selected, context):
     binding, _ = context
     choices = []
     if all(map(_matched, selected)):
-        choices.append(('confirm_match', _t('确认各自的自动匹配', 'Confirm each automatic match')))
+        choices.append(('confirm_match', _t('应用自动匹配', 'Apply automatic matches')))
     if len(selected) == 1:
-        choices.append(('details', _t('单独核对 · 匹配作品或编辑分集', 'Review title or episodes')))
+        choices.append(('details', _t('匹配作品或编辑分集', 'Review title or episodes')))
     if all(r.get('mapping') for r in selected):
         choices.append(('version', _t('统一版本备注', 'Set version notes')))
     choices.append(('ignore', _t('忽略所选文件', 'Ignore selected files')))
@@ -94,7 +94,7 @@ def _edit(dialog, expected, selected, context):
         choices.append(('unbind', _t('解除作品关联', 'Remove title links')))
     if all(r['revision'] > 0 for r in selected):
         choices.append(('undo', _t('逐个撤回上次修改', 'Undo the last edit for each file')))
-    action = _choose(dialog, _t('核对 %d 项', 'Review %d files') % len(selected), choices, binding.require_current)
+    action = _choose(dialog, _t('整理 %d 项', 'Review %d files') % len(selected), choices, binding.require_current)
     if not action:
         return
     if action == 'details':
@@ -137,13 +137,13 @@ def choose_scope(dialog, candidates, unavailable, check):
     if not candidates:
         from bobbi_platform.library_ui import open_library
         if dialog.yesno(_t('还没有可整理的来源', 'No libraries ready'),
-                        _t('先添加或检查资料库来源，打开文件夹后选择扫描。现在打开资料库吗？',
+                        _t('现在打开资料库添加来源并扫描？',
                            'Add or check a library source, then choose Scan in the folder. Open Library?'),
                         *action_labels('打开资料库', 'Open Library')):
             check()
             open_library(dialog)
         return None
-    title = _t('选择要整理的片库', 'Choose a library')
+    title = _t('选择资料库', 'Choose a library')
     if unavailable:
         title += _t(' · %d 个来源暂不可用', ' · %d unavailable') % len(unavailable)
     return _choose(dialog, title, [(pair, catalog_ui.plain_label(pair[0])) for pair in candidates], check)
@@ -174,8 +174,8 @@ def _automatic(dialog, expected, context):
     binding.require_current()
     matched = [row for row in rows if _matched(row)]
     if not matched:
-        dialog.ok(_t('没有可确认的自动匹配', 'No matches to confirm'),
-                  _t('可以先扫描来源，或勾选文件单独核对。', 'Scan the source or select individual files to review.'))
+        dialog.ok(_t('暂无自动匹配', 'No matches to confirm'),
+                  _t('请先扫描来源或手动匹配。', 'Scan the source or select individual files to review.'))
         return
     return _preview(dialog, expected, matched, context, 'confirm_match')
 

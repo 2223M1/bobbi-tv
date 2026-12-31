@@ -18,7 +18,7 @@ def _share_choice(dialog, address, rpc, binding, account):
     share, parent, fid = share_url(address)
     if not share['password']:
         from bobbi_platform.library_ui import _credential_input
-        code = _credential_input(_t('115 提取码 · 无需提取码可留空', '115 access code · Leave blank if not required'),
+        code = _credential_input(_t('115 提取码（可选）', '115 access code (optional)'),
                                  hidden=True)
         if code is None:
             return None
@@ -130,7 +130,7 @@ def _play(dialog, kind, address, binding):
         return False
     except UnsupportedPlayback:
         dialog.ok(_t('BT 播放', 'BT playback'),
-                  _t('请在「影院设置 → BT 播放」检查现有后台或连接助手，再重试。',
+                  _t('请在「影院设置 → BT 播放」检查连接。',
                      'Check your BT backend or connect Helper in Cinema Settings → BT playback.'))
         return False
     except TorrServerError as error:
@@ -198,9 +198,9 @@ def _prompt(binding=None):
     except (ValueError, KeyError, OSError, RuntimeError, TypeError, ImportError) as error:
         from bobbi_platform import library_ui
         if getattr(error, 'code', '') == 'INVALID_LOCATION':
-            message = _t('请粘贴一行完整地址或分享码。账号和密码请在连接时单独输入。',
-                         'Paste a complete link or code on one line. Enter sign-in details separately.')
+            message = _t('请粘贴完整地址或分享码。',
+                         'Paste the complete link or share code.')
         else:
             message = library_ui.message(error)
-        dialog.ok(_t('未能打开来源', 'Could not open source'), message)
+        dialog.ok(_t('来源打开失败', 'Could not open source'), message)
     return False

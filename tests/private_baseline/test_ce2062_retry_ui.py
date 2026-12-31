@@ -104,7 +104,7 @@ def test_failed_empty_query_preserves_detail_and_only_offers_available_actions(
 
 
 @pytest.mark.parametrize('receipt,title', [
-    (SearchCompletion(10, failed=4, skipped=6, local_refused=True), '本机 BT 检索服务拒绝连接'),
+    (SearchCompletion(10, failed=4, skipped=6, local_refused=True), 'BT 搜索连接失败'),
     (SearchCompletion(10, timed_out=10, failed_stations=('mikan', 'nyaasi')), 'BT 检索全部超时'),
 ])
 def test_empty_jackett_failure_keeps_manual_retry_and_reports_fast_clicks(window, monkeypatch, receipt, title):
@@ -148,9 +148,9 @@ def test_other_failed_sources_keep_their_own_diagnostics_and_actions():
         'ShareLib:2': dict(state='FAILED', completion=dict(failed=1, sharelib_issue='auth')),
     }
     assert empty_search_failure(providers, True) == ('来源查询未完成', '选择“补查失败来源”重试')
-    assert search_status(providers, True)[2] == '本机 BT 检索服务拒绝连接；共享目录授权检查未通过，请检查共享目录授权'
+    assert search_status(providers, True)[2] == 'BT 搜索连接失败；共享目录连接失败，请检查权限'
     del providers['ShareLib:2']
-    assert empty_search_failure(providers, False) == ('本机 BT 检索服务拒绝连接', '')
+    assert empty_search_failure(providers, False) == ('BT 搜索连接失败', '')
 
 
 def test_provider_status_does_not_republish_unchanged_window_metadata(window, monkeypatch):

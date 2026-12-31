@@ -442,9 +442,9 @@ def _catalog_context(dialog, required_scope=None):
         (required_scope is None or all(row['account'].get(key) == value for key, value in required_scope.items()))]
     binding.require_current()
     if not accounts:
-        dialog.ok('人工片库描述', '请先在当前 Kodi 用户中登录对应网盘并登记、扫描文件。此操作不会复制或切换账号。')
+        dialog.ok(translation(92251), translation(92252))
         return None
-    selected = dialog.select('当前 Kodi 用户 · 选择片库账号', [row['label'] for row in accounts]) if len(accounts) > 1 else 0
+    selected = dialog.select(translation(92253), [row['label'] for row in accounts]) if len(accounts) > 1 else 0
     if not 0 <= selected < len(accounts):
         return None
     expected = accounts[selected]['account']
@@ -481,7 +481,7 @@ def _export_catalog_descriptions(dialog):
                 raise ValueError('CATALOG_CURSOR_STALE')
             offset = following
         if not records:
-            dialog.ok('没有可导出的人工描述', '自动候选、账号凭据、播放进度和临时授权均不导出。')
+            dialog.ok(translation(92254), translation(92255))
             return
         raw = catalog_transfer.dumps(catalog_transfer.export_records(expected, records))
         target = _get_export_path('bobbi-manual-descriptions-{timestamp}-' + str(start) + '.json')
@@ -494,9 +494,9 @@ def _export_catalog_descriptions(dialog):
         # or settings backup and never bundle this with credential settings.
         with open(target, 'x', encoding='utf-8') as stream:
             stream.write(raw)
-        dialog.ok('已导出人工片库描述', '%s 项；包含人工片段及花絮关联，不含账号凭据或观看进度。' % len(records))
-        if following is None or not dialog.yesno('继续导出下一份？',
-                '当前文件只包含本轮最多 100 项；还有人工描述未导出。下一份继续同一只读修订。'):
+        dialog.ok(translation(92256), translation(92257) % len(records))
+        if following is None or not dialog.yesno(translation(92258),
+                translation(92259)):
             return
 
 
@@ -527,18 +527,16 @@ def _restore_catalog_descriptions(payload, dialog):
                 raise ValueError('CATALOG_REPLY_LIMIT')
             pending = remainder
     result = catalog_transfer.preview(payload, expected, current)['items']
-    labels = {'unchanged': '已有相同描述，无需修改', 'ready': '身份和内容证据匹配',
-              'review_required': '缺少内容哈希，需逐项人工核对', 'conflict': '目标已有人工修改，不覆盖',
-              'unresolved': '未找到当前文件或证据已变，不导入'}
+    labels = {'unchanged': translation(92260), 'ready': translation(92261),
+              'review_required': translation(92262), 'conflict': translation(92263),
+              'unresolved': translation(92264)}
     scope_check()
-    dialog.textviewer('导入差异（尚未保存）', '\n'.join(row['name'] + ' · ' + labels[row['status']]
-        for row in result) + '\n\n只迁移人工描述，不导入播放授权、文件秒数、旧请求编号或账号。'
-        '\n人工片段保留原观察与时间，不授予自动跳过。花絮关联会重新核对父文件；请先导入父作品的描述，再导入关联。'
-        '目标已有不同人工记录时不覆盖。')
+    dialog.textviewer(translation(92265), '\n'.join(row['name'] + ' · ' + labels[row['status']]
+        for row in result) + '\n\n' + translation(92272))
     candidates = [row for row in result if row['status'] in ('ready', 'review_required')]
     if not candidates:
         return
-    selected = dialog.multiselect('逐项选择描述；缺少内容证据的文件默认不选',
+    selected = dialog.multiselect(translation(92266),
         [row['name'] + ' · ' + labels[row['status']] for row in candidates],
         preselect=[index for index, row in enumerate(candidates) if row['status'] == 'ready'])
     if not selected:
@@ -551,10 +549,10 @@ def _restore_catalog_descriptions(payload, dialog):
 def export_settings_backup(params=None):
     dialog = xbmcgui.Dialog()
     kind = dialog.select(
-        '插件配置与人工描述备份',
+        translation(92267),
         [
-            '本插件偏好备份（沿用敏感信息剥离选项，不含媒体服与 115 登录）',
-            '人工片库描述（当前 Kodi 用户与账号范围，不含账号凭据）',
+            translation(92268),
+            translation(92269),
         ],
     )
     if kind not in (0, 1):
@@ -563,7 +561,7 @@ def export_settings_backup(params=None):
         try:
             return _export_catalog_descriptions(dialog)
         except (ValueError, OSError, RuntimeError):
-            dialog.ok('人工描述未完成导出', '账号、文件索引或当前 Kodi 用户可能已变化；原文件和人工记录均保留，请刷新后重试。')
+            dialog.ok(translation(92270), translation(92271))
         return
     export_path = _get_export_path()
     if not export_path:

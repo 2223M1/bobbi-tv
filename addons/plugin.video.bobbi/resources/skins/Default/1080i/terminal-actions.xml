@@ -37,11 +37,11 @@
       </control>
       <control type="label" id="101">
         <left>52</left><top>116</top><width>976</width><height>40</height>
-        <font>Plot26</font><label>可返回选源重试，不会自动更换版本。</label><textcolor>D9EBEBF5</textcolor>
+        <font>Plot26</font><label>请返回选源重试。</label><textcolor>D9EBEBF5</textcolor>
       </control>
       <control type="label">
         <left>52</left><top>166</top><width>976</width><height>40</height>
-        <font>Plot26</font><label>20 秒无操作自动返回；已保留续看进度。</label><textcolor>E6EBEBF5</textcolor>
+        <font>Plot26</font><label>20 秒后自动返回。</label><textcolor>E6EBEBF5</textcolor>
         <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
       </control>
       <control type="button" id="9001">

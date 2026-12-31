@@ -1,4 +1,5 @@
 """Finish failed navigation handles, without closing unrelated widget dialogs."""
+from bobbi_platform.i18n import addon_po_string
 import sys
 
 
@@ -14,5 +15,5 @@ def fail_directory(message="资料请求失败，可重试"):
     # A failed directory retains the parent, so the same card can be retried.
     if handle >= 0:
         xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
-    xbmcgui.Dialog().notification("波比TV", message, time=4000, sound=False)
+    xbmcgui.Dialog().notification(addon_po_string('plugin.video.bobbi', 92307), message, time=4000, sound=False)
     return False

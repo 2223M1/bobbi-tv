@@ -11,8 +11,8 @@ from bobbi_core.server_ref import PROVIDERS as SERVER_PROVIDERS, verified_resume
 from bobbi_core.catalog_display import wide_title
 FILTER_CHOICES = {
     'media_kind': ('作品类型', ((None, '全部类型'), ('movie', '电影'), ('tv', '剧集'), ('unknown', '未分类'))),
-    'review_state': ('整理状态', ((None, '全部状态'), ('unmatched', '待匹配'), ('ambiguous', '身份不明确'),
-        ('proposed', '文件名建议'), ('confirmed', '人工确认'), ('ignored', '已忽略'), ('auto_matched', '自动匹配'))),
+    'review_state': ('整理状态', ((None, '全部状态'), ('unmatched', '待匹配'), ('ambiguous', '待整理'),
+        ('proposed', '文件名建议'), ('confirmed', '手动匹配'), ('ignored', '已忽略'), ('auto_matched', '自动匹配'))),
     'availability': ('来源状态', ((None, '全部来源状态'), ('observed_present', '已收录'),
         ('observed_absent', '来源未发现此文件'), ('source_unavailable', '来源暂不可用'), ('unverified', '需重新扫描'))),
     'sort': ('排序', (('name', '按名称'), ('recent_added', '最近添加'), ('recent_edited', '最近整理'))),
@@ -47,7 +47,7 @@ def filters(dialog, params, expected, origin, rpc, scope_check=None):
     selected.setdefault('sort', 'name')
     if mounted:
         selected['source_id'] = expected['source_id']
-    source_name = _tr(91553, '当前已登记来源') if mounted else _tr(91551, '已选来源') if selected.get('source_id') else _tr(91554, '当前账号全部来源')
+    source_name = _tr(91553, '当前来源') if mounted else _tr(91551, '已选来源') if selected.get('source_id') else _tr(91554, '当前账号全部来源')
     while True:
         fields = ([] if mounted else ['source_id']) + list(_filter_choices()) + ['text']
         labels = []
@@ -55,12 +55,12 @@ def filters(dialog, params, expected, origin, rpc, scope_check=None):
             if key == 'source_id':
                 labels.append(_tr(91555, '来源 · %s') % source_name)
             elif key == 'text':
-                labels.append(_tr(91556, '关键词 · %s') % (selected.get('text') or _tr(91557, '全部作品 / 原文件 / 版本备注')))
+                labels.append(_tr(91556, '关键词 · %s') % (selected.get('text') or _tr(91557, '作品、文件或版本备注')))
             else:
                 title, choices = _filter_choices()[key]
                 labels.append(title + ' · ' + dict(choices).get(selected.get(key), choices[0][1]))
-        action = dialog.select(_tr(91558, '片库筛选与排序') + (_tr(91559, ' · 当前已登记来源') if mounted else ''),
-            labels + [_tr(91560, '应用筛选'), _tr(91561, '清除筛选（保留当前来源）'), _tr(91562, '保存为常用视图')])
+        action = dialog.select(_tr(91558, '资料库筛选与排序') + (_tr(91559, ' · 当前来源') if mounted else ''),
+            labels + [_tr(91560, '应用筛选'), _tr(91561, '清除筛选'), _tr(91562, '保存为常用视图')])
         scope_check()
         if action < 0:
             return
@@ -92,11 +92,11 @@ def filters(dialog, params, expected, origin, rpc, scope_check=None):
             rows = rpc('catalog_sources', dict(expected=expected))['items']
             options = [(None, _tr(91554, '当前账号全部来源'))] + [(row['id'], row['name']) for row in rows]
         elif key == 'text':
-            text = dialog.input(_tr(91563, '搜索作品 / 原文件 / 版本备注（最多 160 字）'), defaultt=selected.get('text', '')).strip()
+            text = dialog.input(_tr(91563, '搜索作品、文件或版本备注'), defaultt=selected.get('text', '')).strip()
             scope_check()
             if text:
                 if len(text) > 160 or re.search(r'[\x00-\x1f\x7f]', text):
-                    dialog.ok(_tr(91564, '关键词过长或含控制字符'), _tr(91565, '请使用 160 字以内的关键词。当前筛选保留。'))
+                    dialog.ok(_tr(91564, '关键词过长或含控制字符'), _tr(91565, '请输入 160 字以内的关键词。'))
                 else:
                     selected['text'] = text
             continue
@@ -260,12 +260,12 @@ def manage(params=None, rpc=None):
             return manage_view(params, rpc or call)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
             xbmcgui.Dialog().ok(_tr(91568, '常用视图未修改'), _tr(91569, '记录已变化，请重新打开后再操作。') if
-                str(error) == 'CATALOG_VIEW_CONFLICT' else _tr(91570, '来源或记录暂不可用，可重试、删除或重新保存筛选。'))
+                str(error) == 'CATALOG_VIEW_CONFLICT' else _tr(91570, '记录不可用，请重试或重新保存筛选。'))
             return
     try:
         binding, rpc = _profile_rpc(rpc)
     except (ValueError, OSError, RuntimeError):
-        xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
+        xbmcgui.Dialog().ok(_tr(91571, '来源已变化'), _tr(91572, '请重新选择来源。'))
         return
     if params.get('mode') == 'batch' and not params.get('provider') and not params.get('source'):
         try:
@@ -279,7 +279,7 @@ def manage(params=None, rpc=None):
             context = catalog_ui._review_context(expected, binding=binding, rpc=rpc)
             return run(dialog, expected, context, name=name)
         except _READ_ERRORS:
-            xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
+            xbmcgui.Dialog().ok(_tr(91571, '来源已变化'), _tr(91572, '请重新选择来源。'))
             return
     if not params.get('provider') and not params.get('source'):
         return catalog_ui.manage(scope_check=binding.require_current)
@@ -318,7 +318,7 @@ def manage(params=None, rpc=None):
                 xbmcgui.Dialog().textviewer(_tr(91573, '本文件信息与依据'), media_facts_text(page['items'][0]))
             return
         if params.get('mode') == 'search':
-            text = xbmcgui.Dialog().input(_tr(91574, '搜索自己的片库'), defaultt=params.get('text', '')).strip()
+            text = xbmcgui.Dialog().input(_tr(91574, '搜索自己的资料库'), defaultt=params.get('text', '')).strip()
             if text and origin_is_current(params, expected, origin, rpc):
                 query = {key: params[key] for key in ('view', 'source_id', 'review_state',
                     'availability', 'media_kind', 'parent_entity_id', 'sort') if params.get(key)}
@@ -361,7 +361,7 @@ def manage(params=None, rpc=None):
             return catalog_ui._jobs(xbmcgui.Dialog(), expected, context=context)
         return catalog_ui.manage_scope(expected, context=context, organize=organize)
     except (ValueError, OSError, RuntimeError, KeyError, TypeError):
-        xbmcgui.Dialog().ok(_tr(91571, '片库范围已变化'), _tr(91572, '请返回重新选择来源。已保存的整理与原文件均保留。'))
+        xbmcgui.Dialog().ok(_tr(91571, '来源已变化'), _tr(91572, '请重新选择来源。'))
 
 
 def file_progress(items, account, history):
@@ -551,7 +551,7 @@ def _append_cards(entry, account, query, page, mode, source_name):
                 descriptions.append(_tr(91613, '等 %d 个来源') % card['source_total'])
             detail += ''.join(' · ' + value for value in descriptions if value)
             if card.get('truncated'):
-                detail += _tr(91614, ' · 显示已截短，原记录保留')
+                detail += _tr(91614, ' · 仅显示部分内容')
         properties = {'Bobbi.CardKey': 'catalog:' + presentation_scope + ':' + card['entity_id'],
             'Bobbi.File.State': card.get('availability', 'unverified'),
             'Bobbi.Review.State': card.get('review_state', ''),
@@ -570,7 +570,7 @@ def _append_cards(entry, account, query, page, mode, source_name):
             supplement = card['supplement']
             detail += _tr(91615, ' · %s：%s') % (supplement_label(supplement['kind']), supplement['title'])
             if supplement.get('state') != 'confirmed':
-                detail += _tr(91616, ' · 主作品或版本已变化，请核对关联')
+                detail += _tr(91616, ' · 请重新关联主作品或版本')
         if rail and account and not mounted:
             properties['node.visible'] = ('String.IsEqual(Window(Home).Property(Bobbi.Rail.Scope.%s),%s)'
                 % ('115.personal' if account['provider'] == '115' else account['provider'], presentation_scope))
@@ -585,7 +585,7 @@ def _append_cards(entry, account, query, page, mode, source_name):
                 # Only records already matched to this account and file reach here.
                 if server and not verified_resume_record(history[card['entity_id']]):
                     from_start = True
-                    detail += _tr(91612, ' · 从头播放，历史进度仅供查看')
+                    detail += _tr(91612, ' · 从头播放')
             if mode == 'review':
                 action = _tr(91618, '整理原文件')
             elif from_start:
@@ -676,7 +676,7 @@ def _wall_page(params, handle, binding, rpc, entry, rows):
               cursor=page['next_cursor'], **query), properties={'Bobbi.NextPage': 'true'})
     empty = not rows and not rail and not query.get('parent_entity_id')
     if empty and getattr(xbmc, 'getSkinDir', lambda: '')() != 'skin.bobbi.cinema':
-        entry(_tr(92009, '片库还没有收录作品'), route(action='personal_catalog', mode='index_sources'))
+        entry(_tr(92009, '资料库还没有收录作品'), route(action='personal_catalog', mode='index_sources'))
     if decorated:
         _flush_metadata()
     if rail:
@@ -842,7 +842,7 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
     incomplete = prior_failure or bool(failed)
     if following is not None:
         seen = populated or bool(rows)
-        entry(_tr(92005, '继续搜索其余片库'), route(action='personal_catalog', mode='search_scopes',
+        entry(_tr(92005, '继续搜索其余资料库'), route(action='personal_catalog', mode='search_scopes',
             view='works', text=term, profile=profile, partition=identity(following, seen, incomplete),
             offset=following, seen=int(seen), incomplete=int(incomplete)),
             properties={'Bobbi.NextPage':'true'})
@@ -853,7 +853,7 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
     xbmcplugin.setContent(handle, 'videos')
     if failed:
         # Never pass exception bodies, credentials or remote paths to Kodi.
-        xbmcgui.Dialog().notification(_tr(92006, '部分片库未能读取') if rows else _tr(92007, '片库暂时无法读取'),
+        xbmcgui.Dialog().notification(_tr(92006, '部分资料库暂不可用') if rows else _tr(92007, '资料库暂时无法读取'),
                                       '、'.join(dict.fromkeys(failed))[:90])
     state = ''
     if rows:
@@ -862,7 +862,7 @@ def _search_indexes(params, handle, binding, rpc, entry, rows):
         state = 'error' if incomplete else 'empty' if populated else 'unindexed'
         if not hasattr(xbmcplugin, 'setProperty') and not incomplete:
             xbmcgui.Dialog().notification(category, _tr(92008, '没有匹配的作品') if state == 'empty'
-                                          else _tr(92009, '片库还没有收录作品'))
+                                          else _tr(92009, '资料库还没有收录作品'))
     finish_results(handle, empty_state=state)
 
 
@@ -940,7 +940,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             params = dict(params, provider=accounts[0]['provider'], scope=scope_key(accounts[0]))
         if not mounted and not params.get('provider'):
             if mode == 'index_sources':
-                category = _tr(92072, '管理片库来源')
+                category = _tr(92072, '管理资料库来源')
             if not rail and mode != 'index_sources':
                 if (accounts or mounts) and mode != 'owned':
                     entry(_tr(91601, '全部作品'), route(action='personal_catalog', wall='1'))
@@ -958,19 +958,19 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None,
                     section=params.get('section') if mode == 'owned' else None,
                     mode='owned' if mode == 'owned' else None, metadata_key=params.get('metadata_key') if mode == 'owned' else None),
-                      detail=observed or (_tr(91585, '使用已有挂载，保留片库信息') if source.get('available') else
+                      detail=observed or (_tr(91585, '使用已有挂载') if source.get('available') else
                              _tr(91586, '挂载暂不可用 · 已有作品和任务仍可查看')), glyph='drive')
                 if source.get('has_jobs'):
                     entry(source['name'] + _tr(91587, ' · 扫描任务'), route(action='personal_catalog_manage',
                         source=source['id'], mode='jobs', reference_kind=source.get('reference_kind') if source.get('reference_kind') != 'mounted_path' else None),
-                        False, _tr(91588, '直接查看或取消，无需读取挂载目录'))
+                        False, _tr(91588, '查看或取消扫描'))
             if not accounts and not mounts:
                 state = 'auth_required'
                 entry(_tr(91589, '添加或管理个人网盘'), route(action='personal_catalog_manage'), False,
-                      _tr(91590, '原有 CD2、NAS 和本机视频仍可从原目录浏览'))
-            entry(_tr(91591, '浏览原文件与已有挂载'), 'plugin://plugin.video.bobbi.library/')
+                      _tr(91590, '打开 CD2、NAS 和本地目录'))
+            entry(_tr(91591, '浏览文件和挂载目录'), 'plugin://plugin.video.bobbi.library/')
             if mode != 'index_sources':
-                entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
+                entry(_tr(91592, '已有资料库'), route(action='bobbi_library'))
         else:
             menu = mode == '' and not params.get('view') and not params.get('search')
             if mounted:
@@ -994,9 +994,9 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                                   'seasons' if owned['media_kind'] == 'tv' else 'files',
                                   parent_entity_id=owned['entity_id'])
                 else:
-                    entry(_tr(91593, '当前片库未收录此作品') if owned.get('state') == 'not_indexed' else _tr(91594, '暂时无法读取片库状态'),
+                    entry(_tr(91593, '当前资料库未收录此作品') if owned.get('state') == 'not_indexed' else _tr(91594, '暂时无法读取资料库状态'),
                           route(action='personal_catalog', **scope_params(account)),
-                          detail=_tr(91595, '公共作品可继续浏览；可进入片库扫描或整理原文件。'))
+                          detail=_tr(91595, '打开资料库扫描或整理文件。'))
                     # Keep the original public page in navigation history.
                     if mounted:
                         mounted_for(dict(params, **scope_params(account)), rpc)
@@ -1022,32 +1022,32 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     entry(_tr(91603, '扫描此来源'), route(action='personal_catalog_manage',
                         mode='scan', **scope_params(account)), False, glyph='scan')
                 if not params.get('source_id'):
-                    entry(_tr(92071, '批量整理片库'), route(action='personal_catalog_manage',
+                    entry(_tr(92071, '批量整理资料库'), route(action='personal_catalog_manage',
                         mode='batch', **scope_params(account)), False, glyph='edit')
             if mode == 'review' and not params.get('view'):
                 category = _tr(91596, '待整理工作台')
-                for state_name, label in (('unmatched', _tr(91597, '未匹配原文件')), ('ambiguous', _tr(91324, '身份不明确')),
+                for state_name, label in (('unmatched', _tr(91597, '未匹配原文件')), ('ambiguous', _tr(91324, '待整理')),
                         ('proposed', _tr(91325, '文件名建议')), ('ignored', _tr(91598, '已忽略原文件'))):
                     entry(label, route(**base, view='files', review_state=state_name, source_id=params.get('source_id')))
                 entry(_tr(91599, '筛选与排序'), filter_target(account, params, review=True), False)
-                entry(_tr(91600, '当前片库管理与原提交查询'), route(action='personal_catalog_manage', **scope_params(account)), False)
+                entry(_tr(91600, '管理资料库和查看整理结果'), route(action='personal_catalog_manage', **scope_params(account)), False)
             elif not params.get('view') and mode != 'rail' and not params.get('search'):
                 for label, values in (
                     (_tr(91601, '全部作品'), dict(view='works', sort='name')),
                     (_tr(91336, '最近添加'), dict(view='works', sort='recent_added')),
                     (_tr(91597, '未匹配原文件'), dict(view='files', review_state='unmatched')),
-                    (_tr(91324, '身份不明确'), dict(view='files', review_state='ambiguous')),
+                    (_tr(91324, '待整理'), dict(view='files', review_state='ambiguous')),
                     (_tr(91325, '文件名建议'), dict(view='files', review_state='proposed')),
                     (_tr(91598, '已忽略原文件'), dict(view='files', review_state='ignored'))):
                     entry(label, route(**base, **values, **(dict(mode='review') if values.get('review_state') else {})))
-                entry(_tr(91602, '搜索片库'), route(action='personal_catalog_manage', mode='search',
+                entry(_tr(91602, '搜索资料库'), route(action='personal_catalog_manage', mode='search',
                     source_id=params.get('source_id'), **scope_params(account)), False)
                 entry(_tr(91599, '筛选与排序'), filter_target(account, params), False, glyph='filter')
                 entry(_tr(91581, '常用视图'), route(action='personal_catalog', mode='views'))
                 entry(_tr(90200, '继续观看'), route(action='continue_watching_menu'), glyph='history')
                 entry(_tr(91604, '整理作品与扫描任务'), route(action='personal_catalog_manage', **scope_params(account)), False, glyph='manage')
-                entry(_tr(91591, '浏览原文件与已有挂载'), 'plugin://plugin.video.bobbi.library/')
-                entry(_tr(91592, '已有聚合片库'), route(action='bobbi_library'))
+                entry(_tr(91591, '浏览文件和挂载目录'), 'plugin://plugin.video.bobbi.library/')
+                entry(_tr(91592, '已有资料库'), route(action='bobbi_library'))
             else:
                 query = {key: params[key] for key in ('view', 'source_id', 'review_state',
                     'availability', 'media_kind', 'text', 'parent_entity_id', 'sort') if params.get(key)}
@@ -1067,7 +1067,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                     page = query_page(rpc, account, query=query, cursor=cursor, limit=20)
                 except (OSError, RuntimeError, ValueError) as error:
                     if str(error) == 'CATALOG_CURSOR_STALE' and cursor:
-                        xbmcgui.Dialog().notification(_tr(91605, '片库已更新'), _tr(91606, '已回到第一页，请重新选择。'))
+                        xbmcgui.Dialog().notification(_tr(91605, '资料库已更新'), _tr(91606, '已回到第一页，请重新选择。'))
                         page = query_page(rpc, account, query=query, cursor=None, limit=20)
                     elif (rail and rail_cache is not None and not cursor
                           and str(error) not in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED', 'PAN_SCOPE_INVALID')):
@@ -1094,7 +1094,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
                         recovery = dict(action='personal_catalog', source_id=query.get('source_id'),
                             **scope_params(account))
                         entry(_tr(91630, '返回当前来源作品'), route(**recovery, view='works', sort='name'),
-                              detail=_tr(91631, '此分组暂时没有文件，整理后的作品可能已归入新分组'))
+                              detail=_tr(91631, '这个分组暂无文件。'))
                         entry(_tr(91632, '继续整理当前来源'), route(**recovery, mode='review'))
                     else:
                         entry(_tr(91633, '当前筛选没有作品 · 调整筛选'), filter_target(account, query, review=mode == 'review'), False)
@@ -1134,7 +1134,7 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             from lib.cinema.frontend_contract import apply_rail_state
             rows.clear()
             auth = str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED', 'PAN_SCOPE_INVALID')
-            entry(_tr(91634, '常用视图需重新选择来源') if saved_error else _tr(91635, '登录或重新选择网盘') if auth else _tr(91636, '片库暂不可用 · 选择重试'),
+            entry(_tr(91634, '常用视图需重新选择来源') if saved_error else _tr(91635, '登录或重新选择网盘') if auth else _tr(91636, '资料库暂不可用 · 重试'),
                   route(action='personal_catalog', mode='views') if saved_error else route(action='personal_catalog_manage') if auth else
                   route(action='bobbi_retry_rail', rail='personal_library'), False)
             apply_rail_state(rows, 'auth_required' if auth else 'error',
@@ -1144,10 +1144,10 @@ def execute(params, handle=None, rpc=None, rail_cache=None):
             return
         if params.get('wall') == '1' and params.get('parent_entity_id'):
             return xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
-        message = (_tr(91637, '常用视图仍保留；请从常用视图管理重命名或删除，或在当前来源重新筛选并更新此视图。') if saved_error else
-                   _tr(91638, '账号已变化，请返回片库重新选择。') if str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED')
-                   else _tr(91639, '片库暂不可用，原文件、观看记录与已保存的整理结果仍保留。'))
-        xbmcgui.Dialog().ok(_tr(91640, '未读取片库'), message)
+        message = (_tr(91637, '请更新常用视图或重新筛选。') if saved_error else
+                   _tr(91638, '账号已切换，请重新选择资料库。') if str(error) in ('PAN_ACCOUNT_CHANGED', 'PAN_LOGIN_REQUIRED')
+                   else _tr(91639, '资料库暂不可用，请稍后重试。'))
+        xbmcgui.Dialog().ok(_tr(91640, '资料库未加载'), message)
         xbmcplugin.endOfDirectory(handle, succeeded=False, cacheToDisc=False)
 
 
@@ -1165,9 +1165,9 @@ def _review_label(state_key):
         return _lbl(state_key)
     mapping = {
         'unmatched': (91323, '待匹配'),
-        'ambiguous': (91324, '身份不明确'),
+        'ambiguous': (91324, '待整理'),
         'proposed': (91325, '文件名建议'),
-        'confirmed': (91326, '人工确认'),
+        'confirmed': (91326, '手动匹配'),
         'ignored': (91327, '已忽略'),
     }
     if state_key in mapping:
@@ -1187,9 +1187,9 @@ def _filter_choices():
         'review_state': (_tr(91321, '整理状态'), (
             (None, _tr(91322, '全部状态')),
             ('unmatched', _tr(91323, '待匹配')),
-            ('ambiguous', _tr(91324, '身份不明确')),
+            ('ambiguous', _tr(91324, '待整理')),
             ('proposed', _tr(91325, '文件名建议')),
-            ('confirmed', _tr(91326, '人工确认')),
+            ('confirmed', _tr(91326, '手动匹配')),
             ('ignored', _tr(91327, '已忽略')),
             ('auto_matched', _review_label('auto_matched')),
         )),

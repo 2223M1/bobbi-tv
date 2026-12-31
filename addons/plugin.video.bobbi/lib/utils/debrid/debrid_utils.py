@@ -113,7 +113,7 @@ def _build_debrid_cache_scope() -> str:
 def get_debrid_helper(debrid_type: str):
     descriptor = DEBRID_HELPERS.get(debrid_type)
     if not descriptor:
-        notification(f"Unknown debrid type: {debrid_type}")
+        notification(translation(92248))
         raise ValueError(f"Unknown debrid type: {debrid_type}")
     from importlib import import_module
     module, name = descriptor

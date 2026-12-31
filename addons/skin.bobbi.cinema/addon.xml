@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<addon id="skin.bobbi.cinema" version="0.1.93" name="bobbi TV" provider-name="bobbi TV">
+<addon id="skin.bobbi.cinema" version="0.1.93" name="波比 TV" provider-name="Bobbi TV">
 	<requires>
 		<import addon="xbmc.gui" version="5.17.0" />
 		<import addon="script.bobbi.setup" version="0.1.39" />
@@ -15,9 +15,9 @@
 			<fanart>media/bobbi/glass/settings-bg.png</fanart>
 			</assets>
 		<news>Home shelves, media server libraries and playback controls for stock Kodi. Switch skins in Appearance settings.</news>
-		<summary lang="zh_CN">波比TV：独立家庭影院皮肤，简洁导航、大海报和中文优先。</summary>
-		<summary lang="zh_TW">波比TV：獨立家庭影院面板。</summary>
-		<description lang="zh_CN">波比TV 家庭影院：浏览海报、查看影片详情、手动选择片源，使用字幕、音轨和剧集播放控制。</description>
-		<description lang="zh_TW">波比TV 家庭影院面板，在流暢執行的前提下提供直觀的海報瀏覽、劇集選擇、影片詳情與播放控制。</description>
-	<description lang="en_GB">TV cinema interface for browsing posters, choosing sources and controlling playback, subtitles and audio tracks.</description></extension>
+		<summary lang="zh_CN">波比 TV 家庭影院</summary>
+		<summary lang="zh_TW">波比 TV：獨立家庭影院面板。</summary>
+		<description lang="zh_CN">浏览海报、查看影片详情、选择剧集，播放时切换字幕和音轨。</description>
+		<description lang="zh_TW">波比 TV 家庭影院面板，在流暢執行的前提下提供直觀的海報瀏覽、劇集選擇、影片詳情與播放控制。</description>
+	<description lang="en_GB">Browse posters, view details, choose episodes and switch subtitles and audio tracks.</description></extension>
 </addon>

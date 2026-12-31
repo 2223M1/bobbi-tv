@@ -44,7 +44,7 @@ msgid "Client Key"
 msgstr ""
 
 msgctxt "#30025"
-msgid "Host"
+msgid "Server Address"
 msgstr ""
 
 msgctxt "#30026"
@@ -80,7 +80,7 @@ msgid "Client Key"
 msgstr ""
 
 msgctxt "#30052"
-msgid "Host"
+msgid "Server Address"
 msgstr ""
 
 msgctxt "#30053"
@@ -160,7 +160,7 @@ msgid "Client ID"
 msgstr ""
 
 msgctxt "#30221"
-msgid "No Client Key provided for"
+msgid "Enter a client key:"
 msgstr ""
 
 msgctxt "#30223"
@@ -232,11 +232,11 @@ msgid "Cache cleared"
 msgstr ""
 
 msgctxt "#30249"
-msgid "Addon bobbi TV Burst not found - (script.bobbi.burst)"
+msgid "Install the Burst add-on."
 msgstr ""
 
 msgctxt "#30250"
-msgid "Addon Torrest not found - (plugin.video.torrest)"
+msgid "Install the Torrest add-on."
 msgstr ""
 
 msgctxt "#30251"
@@ -244,11 +244,11 @@ msgid "No sources found to play"
 msgstr ""
 
 msgctxt "#30252"
-msgid "Addon Elementum not found - (plugin.video.elementum)"
+msgid "Install the Elementum add-on."
 msgstr ""
 
 msgctxt "#30253"
-msgid "BT playback component is not installed (plugin.video.jacktorr)"
+msgid "Install the BitTorrent player."
 msgstr ""
 
 msgctxt "#30254"
@@ -264,11 +264,11 @@ msgid "Do you want to install Torrest?"
 msgstr ""
 
 msgctxt "#30257"
-msgid "Do you want to install bobbi TV Burst?"
+msgid "Do you want to install Bobbi TV Burst?"
 msgstr ""
 
 msgctxt "#30258"
-msgid "Invalid host for %s. Use http:// or https://"
+msgid "Check the %s address. Use http:// or https://."
 msgstr ""
 
 msgctxt "#30259"
@@ -280,7 +280,7 @@ msgid "Jackgram: OK"
 msgstr ""
 
 msgctxt "#30261"
-msgid "Host not reachable"
+msgid "Cannot connect. Check the address."
 msgstr ""
 
 msgctxt "#30262"
@@ -316,7 +316,7 @@ msgid "Allocating"
 msgstr ""
 
 msgctxt "#30657"
-msgid "Checking resume data"
+msgid "Resuming download"
 msgstr ""
 
 msgctxt "#30658"
@@ -448,7 +448,7 @@ msgid "Silent Resume"
 msgstr ""
 
 msgctxt "#30939"
-msgid "Auto-resume from last position without asking"
+msgid "Continue where you left off."
 msgstr ""
 
 msgctxt "#30940"
@@ -460,11 +460,11 @@ msgid "Show notice at this percentage"
 msgstr ""
 
 msgctxt "#30942"
-msgid "Use playback progress to decide when the next episode notice appears."
+msgid "Show the next episode prompt at a set playback percentage."
 msgstr ""
 
 msgctxt "#30943"
-msgid "For example, 95 shows the notice when playback reaches 95%."
+msgid "Set to 95 to show the prompt at 95% of the episode."
 msgstr ""
 
 msgctxt "#30944"
@@ -472,7 +472,7 @@ msgid "Notice and countdown duration (seconds)"
 msgstr ""
 
 msgctxt "#30945"
-msgid "Show the notice for this long and count down the same number of seconds at the end. Autoplay waits for the episode to finish."
+msgid "Choose how long to show the next episode prompt and countdown."
 msgstr ""
 
 msgctxt "#30946"
@@ -485,23 +485,23 @@ msgstr "Enable Offcloud cached torrent and cloud transfer support."
 
 msgctxt "#30948"
 msgid "Your Offcloud account username/email."
-msgstr "Your Offcloud account username/email."
+msgstr ""
 
 msgctxt "#30949"
 msgid "Offcloud API key from Account API Key settings."
-msgstr "Offcloud API key from Account API Key settings."
+msgstr ""
 
 msgctxt "#30950"
 msgid "View Offcloud account information."
-msgstr "View Offcloud account information."
+msgstr ""
 
 msgctxt "#30951"
-msgid "Authorize add-on to access Offcloud account."
-msgstr "Authorize add-on to access Offcloud account."
+msgid "Sign in to Offcloud"
+msgstr ""
 
 msgctxt "#30952"
-msgid "Revoke Offcloud account access."
-msgstr "Revoke Offcloud account access."
+msgid "Sign out of Offcloud"
+msgstr ""
 
 msgctxt "#30728"
 msgid "Seeds"
@@ -532,7 +532,7 @@ msgid "Enable"
 msgstr ""
 
 msgctxt "#30735"
-msgid "Ask “Still watching?” after this many episodes"
+msgid "Ask after this many episodes"
 msgstr ""
 
 msgctxt "#30736"
@@ -664,7 +664,7 @@ msgid "Jackgram Configuration"
 msgstr ""
 
 msgctxt "#30768"
-msgid "Host"
+msgid "Server Address"
 msgstr ""
 
 msgctxt "#30769"
@@ -680,11 +680,11 @@ msgid "Zilean Configuration"
 msgstr ""
 
 msgctxt "#30772"
-msgid "Zilean Host"
+msgid "Zilean Address"
 msgstr ""
 
 msgctxt "#30773"
-msgid "Count only episodes started by autoplay. Choose Keep playing in the playback menu to continue. Without a reply, playback stops at the end of the episode, even if notices are hidden. Set 0 to turn this off."
+msgid "By default, ask after 8 episodes. Set to 0 to turn off the prompt."
 msgstr ""
 
 msgctxt "#30774"
@@ -708,7 +708,7 @@ msgid "Manifest Url"
 msgstr ""
 
 msgctxt "#30780"
-msgid "bobbi TV Burst Configuration"
+msgid "Bobbi TV Burst Configuration"
 msgstr ""
 
 msgctxt "#30781"
@@ -720,11 +720,11 @@ msgid "User"
 msgstr ""
 
 msgctxt "#30783"
-msgid "Authorize"
+msgid "Sign In"
 msgstr ""
 
 msgctxt "#30784"
-msgid "Remove Authorization"
+msgid "Sign Out"
 msgstr ""
 
 msgctxt "#30785"
@@ -856,40 +856,40 @@ msgid "Show All Shows in Calendar"
 msgstr "Show All Shows in Calendar"
 
 msgctxt "#30918"
-msgid "{provider} cannot directly play packed releases (.rar/.zip). Choose a source with video files instead."
-msgstr "{provider} cannot directly play packed releases (.rar/.zip). Choose a source with video files instead."
+msgid "{provider} cannot play archives. Choose a video file."
+msgstr ""
 
 msgctxt "#30910"
-msgid "Show all airing shows instead of just your watchlist/collection."
-msgstr "Show all airing shows instead of just your watchlist/collection."
+msgid "Show all currently airing series."
+msgstr ""
 
 msgctxt "#30911"
 msgid "Your Torbox account username/email."
-msgstr "Your Torbox account username/email."
+msgstr ""
 
 msgctxt "#30912"
-msgid "Authorize add-on to access Torbox account."
-msgstr "Authorize add-on to access Torbox account."
+msgid "Sign in to TorBox"
+msgstr ""
 
 msgctxt "#30913"
-msgid "Revoke Torbox account access."
-msgstr "Revoke Torbox account access."
+msgid "Sign out of TorBox"
+msgstr ""
 
 msgctxt "#30914"
 msgid "Trakt Sync Interval (minutes)"
 msgstr "Trakt Sync Interval (minutes)"
 
 msgctxt "#30915"
-msgid "How often bobbi TV checks Trakt for remote activity changes while Kodi is running."
-msgstr "How often bobbi TV checks Trakt for remote activity changes while Kodi is running."
+msgid "Set how often to sync Trakt history, in minutes."
+msgstr ""
 
 msgctxt "#30916"
 msgid "Account Info"
-msgstr "Account Info"
+msgstr ""
 
 msgctxt "#30917"
 msgid "View your Trakt account profile and library stats."
-msgstr "View your Trakt account profile and library stats."
+msgstr ""
 
 msgctxt "#30924"
 msgid "Trakt List Name"
@@ -908,12 +908,12 @@ msgid "Choose Trakt List"
 msgstr "Choose Trakt List"
 
 msgctxt "#30936"
-msgid "Enable or disable Trakt scrobbling and resume playback from the last tracked position."
-msgstr "Enable or disable Trakt scrobbling and resume playback from the last tracked position."
+msgid "Sync playback status and progress with Trakt."
+msgstr ""
 
 msgctxt "#30937"
-msgid "Clear cached Trakt data and force bobbi TV to fetch fresh Trakt results the next time you open a Trakt view."
-msgstr "Clear cached Trakt data and force bobbi TV to fetch fresh Trakt results the next time you open a Trakt view."
+msgid "Refresh Trakt history the next time you open it."
+msgstr ""
 
 msgctxt "#90970"
 msgid "Simkl Configuration"
@@ -924,44 +924,44 @@ msgid "Enable Simkl"
 msgstr "Enable Simkl"
 
 msgctxt "#90972"
-msgid "Enable Simkl account integration."
-msgstr "Enable Simkl account integration."
+msgid "Sync your Simkl account"
+msgstr ""
 
 msgctxt "#90973"
 msgid "Advanced Simkl Client ID Override"
 msgstr "Advanced Simkl Client ID Override"
 
 msgctxt "#90974"
-msgid "Optional. Leave empty to use bobbi TV's built-in Simkl application."
-msgstr "Optional. Leave empty to use bobbi TV's built-in Simkl application."
+msgid "Leave blank to use the built-in Simkl settings."
+msgstr ""
 
 msgctxt "#90975"
-msgid "Authorize Simkl"
-msgstr "Authorize Simkl"
+msgid "Sign In to Simkl"
+msgstr ""
 
 msgctxt "#90976"
 msgid "Link your Simkl account using PIN authorization."
 msgstr "Link your Simkl account using PIN authorization."
 
 msgctxt "#90977"
-msgid "Reset Simkl Authorization"
-msgstr "Reset Simkl Authorization"
+msgid "Sign Out of Simkl"
+msgstr ""
 
 msgctxt "#90978"
-msgid "Remove the saved Simkl access token from bobbi TV."
-msgstr "Remove the saved Simkl access token from bobbi TV."
+msgid "Sign out of Simkl on this device."
+msgstr ""
 
 msgctxt "#90979"
 msgid "Enable Simkl Scrobbling"
 msgstr "Enable Simkl Scrobbling"
 
 msgctxt "#90980"
-msgid "Send movie and TV episode playback start, pause, resume, and stop events to Simkl."
-msgstr "Send movie and TV episode playback start, pause, resume, and stop events to Simkl."
+msgid "Sync playback progress with Simkl."
+msgstr ""
 
 msgctxt "#90981"
 msgid "Simkl Library"
-msgstr "Simkl Library"
+msgstr ""
 
 msgctxt "#90983"
 msgid "Plan to Watch"
@@ -1008,8 +1008,8 @@ msgid "Remove Movie from Simkl?"
 msgstr "Remove Movie from Simkl?"
 
 msgctxt "#90994"
-msgid "Removing a movie from its Simkl watch history also removes it from your Simkl library. Continue?"
-msgstr "Removing a movie from its Simkl watch history also removes it from your Simkl library. Continue?"
+msgid "Remove this movie from both your Simkl history and library?"
+msgstr ""
 
 msgctxt "#90995"
 msgid "Simkl watch history updated."
@@ -1020,12 +1020,12 @@ msgid "Unable to update Simkl watch history."
 msgstr "Unable to update Simkl watch history."
 
 msgctxt "#90997"
-msgid "Enable and authorize Simkl in settings to access your library."
-msgstr "Enable and authorize Simkl in settings to access your library."
+msgid "Sign in to Simkl to open your library."
+msgstr ""
 
 msgctxt "#90998"
-msgid "Enable and authorize Trakt in settings to access your library."
-msgstr "Enable and authorize Trakt in settings to access your library."
+msgid "Sign in to Trakt to open your library."
+msgstr ""
 
 msgctxt "#40000"
 msgid "Arabic (United Arab Emirates)"
@@ -1304,7 +1304,7 @@ msgid "Language and country"
 msgstr ""
 
 msgctxt "#42419"
-msgid "The language and country settings used when looking up data from TMDb"
+msgid "Choose a language and region for movie details and posters."
 msgstr ""
 
 msgctxt "#42420"
@@ -1312,11 +1312,11 @@ msgid "EN"
 msgstr ""
 
 msgctxt "#30801"
-msgid "Zilean server address (include port if required)."
+msgid "Enter the Zilean address and port."
 msgstr ""
 
 msgctxt "#30803"
-msgid "Display torrents not yet cached on your debrid service."
+msgid "Include uncached torrents."
 msgstr ""
 
 msgctxt "#30808"
@@ -1328,7 +1328,7 @@ msgid "Improve performance by caching metadata."
 msgstr ""
 
 msgctxt "#30810"
-msgid "Seconds before Jackett requests time out (e.g., 30)."
+msgid "Jackett search timeout in seconds"
 msgstr ""
 
 msgctxt "#30811"
@@ -1340,7 +1340,7 @@ msgid "Limit TV show results to specific seasons/episodes."
 msgstr ""
 
 msgctxt "#30813"
-msgid "Hours before cached data is automatically refreshed (e.g., 24)."
+msgid "Set how often to refresh the cache, in hours."
 msgstr ""
 
 msgctxt "#30814"
@@ -1368,7 +1368,7 @@ msgid "Connect Trakt.tv account to sync watch progress."
 msgstr ""
 
 msgctxt "#30820"
-msgid "Seconds before Zilean requests time out (e.g., 30)."
+msgid "Zilean search timeout in seconds"
 msgstr ""
 
 msgctxt "#30821"
@@ -1400,11 +1400,11 @@ msgid "Jackgram server URL (e.g., http://localhost:9117)."
 msgstr ""
 
 msgctxt "#30828"
-msgid "Debrider Client Key for authentication."
+msgid "Enter your Debrider key."
 msgstr ""
 
 msgctxt "#30829"
-msgid "Delay (in seconds) before next episode dialog appears (e.g., 10)."
+msgid "Choose how many seconds before the end to show the next episode."
 msgstr ""
 
 msgctxt "#30830"
@@ -1424,11 +1424,11 @@ msgid "Trakt refresh token (auto-managed)."
 msgstr ""
 
 msgctxt "#30834"
-msgid "Show a reminder near the end. Press OK to open the playback menu and choose Stop at end."
+msgid "Press Select and choose Stop After This Episode."
 msgstr ""
 
 msgctxt "#30835"
-msgid "Authorize add-on to access Real-Debrid account."
+msgid "Sign in to Real-Debrid"
 msgstr ""
 
 msgctxt "#30836"
@@ -1436,27 +1436,27 @@ msgid "Enable torrent-based media content"
 msgstr ""
 
 msgctxt "#30837"
-msgid "Indicates if Real-Debrid account is linked."
+msgid "Check your Real-Debrid sign-in status."
 msgstr ""
 
 msgctxt "#30838"
-msgid "Automatically play next media item when current playback ends."
+msgid "After 2.5 seconds, play the best available source."
 msgstr ""
 
 msgctxt "#30839"
-msgid "Check for and install the latest add-on updates."
+msgid "View software updates and recovery options."
 msgstr ""
 
 msgctxt "#30840"
-msgid "Comma-separated Prowlarr indexer IDs to use (e.g., 1,5,7)."
+msgid "Separate site IDs with commas, such as 1,5,7."
 msgstr ""
 
 msgctxt "#30841"
-msgid "Timeout (seconds) for Prowlarr requests (e.g., 20)."
+msgid "Prowlarr search timeout in seconds"
 msgstr ""
 
 msgctxt "#30842"
-msgid "Trakt authorization expiration date (read-only)."
+msgid "Trakt sign-in expiry"
 msgstr ""
 
 msgctxt "#30843"
@@ -1464,7 +1464,7 @@ msgid "Enable Torbox.de cloud torrent integration."
 msgstr ""
 
 msgctxt "#30844"
-msgid "Trakt Access Token (auto-filled after auth)."
+msgid "Filled in when you sign in to Trakt."
 msgstr ""
 
 msgctxt "#30845"
@@ -1472,7 +1472,7 @@ msgid "Link Premiumize.me account to add-on."
 msgstr ""
 
 msgctxt "#30846"
-msgid "Clear cached data automatically after updating the add-on."
+msgid "Clear the cache after add-on updates."
 msgstr ""
 
 msgctxt "#30847"
@@ -1480,7 +1480,7 @@ msgid "Click to delete all cached data immediately."
 msgstr ""
 
 msgctxt "#30848"
-msgid "Real-Debrid Client Token (auto-filled after auth)."
+msgid "Filled in when you sign in to Real-Debrid."
 msgstr ""
 
 msgctxt "#30849"
@@ -1500,15 +1500,15 @@ msgid "Maximum number of search results to display (e.g., 50)."
 msgstr ""
 
 msgctxt "#30853"
-msgid "Revoke Real-Debrid account access."
+msgid "Sign out of Real-Debrid"
 msgstr ""
 
 msgctxt "#30854"
-msgid "Prowlarr Client Key (found in Settings > General)."
+msgid "Find the key in Prowlarr under Settings, General."
 msgstr ""
 
 msgctxt "#30855"
-msgid "Trakt.tv username (auto-populated after auth)."
+msgid "Shows your username after signing in to Trakt."
 msgstr ""
 
 msgctxt "#30856"
@@ -1556,7 +1556,7 @@ msgid "Sign in to your Stremio account to access add-ons and personalized featur
 msgstr ""
 
 msgctxt "#30867"
-msgid "Sign out of your Stremio account. This will disconnect your account but won't delete your data."
+msgid "Sign out of Stremio on this device."
 msgstr ""
 
 msgctxt "#30868"
@@ -1668,7 +1668,7 @@ msgid "Add Custom Addon"
 msgstr "Add Custom Addon"
 
 msgctxt "#90002"
-msgid "Add a custom Stremio addon by entering its URL"
+msgid "Enter the Stremio add-on address."
 msgstr ""
 
 msgctxt "#90003"
@@ -1860,7 +1860,7 @@ msgid "Thread Number"
 msgstr ""
 
 msgctxt "#90053"
-msgid "Select the number of threads (1-30)"
+msgid "Sites searched at once (1–30)"
 msgstr ""
 
 msgctxt "#90054"
@@ -1872,7 +1872,7 @@ msgid "Kodi old logs"
 msgstr ""
 
 msgctxt "#90056"
-msgid "Displays Kodi logs to help diagnose issues."
+msgid "View the Kodi log."
 msgstr ""
 
 msgctxt "#90057"
@@ -1900,7 +1900,7 @@ msgid "Enable Cached Search"
 msgstr ""
 
 msgctxt "#90063"
-msgid "Only show cached streams from external services"
+msgid "Show cached sources."
 msgstr ""
 
 msgctxt "#90064"
@@ -2100,7 +2100,7 @@ msgid "Webdav Client Configuration"
 msgstr ""
 
 msgctxt "#90126"
-msgid "Host"
+msgid "Server Address"
 msgstr ""
 
 msgctxt "#90127"
@@ -2124,7 +2124,7 @@ msgid "Remote Path"
 msgstr ""
 
 msgctxt "#90133"
-msgid "The hostname or IP address of your WebDAV server (e.g., http://mywebdav.com or https://192.168.1.100)."
+msgid "Enter the WebDAV URL or IP address."
 msgstr ""
 
 msgctxt "#90134"
@@ -2136,11 +2136,11 @@ msgid "The password for the specified username to authenticate with your WebDAV 
 msgstr ""
 
 msgctxt "#90136"
-msgid "The base path or directory on the WebDAV server where your media files are located (e.g., /movies)."
+msgid "Enter the video folder, such as /movies."
 msgstr ""
 
 msgctxt "#90137"
-msgid "Click to verify if the WebDAV client can successfully connect to the configured server using the provided credentials."
+msgid "Test the WebDAV connection."
 msgstr ""
 
 msgctxt "#90138"
@@ -2176,16 +2176,16 @@ msgid "Prepare next episodes in the background"
 msgstr "Prepare next episodes in the background"
 
 msgctxt "#90172"
-msgid "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
-msgstr "After playback starts, look for upcoming episodes. If 115 is connected, this can use offline download quota. Episodes in the same completed pack need no new task."
+msgid "Find the next episode during playback."
+msgstr ""
 
 msgctxt "#90173"
 msgid "Autoscrape Threshold"
 msgstr "Autoscrape Threshold"
 
 msgctxt "#90174"
-msgid "Percentage of playback to trigger background pre-resolution."
-msgstr "Percentage of playback to trigger background pre-resolution."
+msgid "Start preparing the next episode at the selected playback percentage."
+msgstr ""
 
 msgctxt "#90175"
 msgid "Autoscrape Episode Count"
@@ -2196,19 +2196,19 @@ msgid "Number of upcoming episodes to pre-resolve."
 msgstr "Number of upcoming episodes to pre-resolve."
 
 msgctxt "#90177"
-msgid "Autoscrape Cache TTL"
-msgstr "Autoscrape Cache TTL"
+msgid "Next Episode Cache (Hours)"
+msgstr ""
 
 msgctxt "#90178"
-msgid "Hours to keep resolved playback data in cache."
-msgstr "Hours to keep resolved playback data in cache."
+msgid "Keep next episode results for this many hours."
+msgstr ""
 
 msgctxt "#30901"
 msgid "Show Only Stremio Catalogs"
 msgstr ""
 
 msgctxt "#30902"
-msgid "Hides embedded items (TMDb, Trakt, etc.) and shows only Stremio catalogs in menus."
+msgid "Hide built-in lists and show the Stremio catalog."
 msgstr ""
 
 msgctxt "#30903"
@@ -2312,16 +2312,16 @@ msgid "Enable Skip Intro"
 msgstr "Enable Skip Intro"
 
 msgctxt "#90166"
-msgid "Detect intros and recaps using IntroDB and offer to skip them during playback"
-msgstr "Detect intros and recaps using IntroDB and offer to skip them during playback"
+msgid "Show a skip button for intros and recaps."
+msgstr ""
 
 msgctxt "#90167"
 msgid "Auto-skip"
 msgstr "Auto-skip"
 
 msgctxt "#90168"
-msgid "Automatically skip intros and recaps without showing the button"
-msgstr "Automatically skip intros and recaps without showing the button"
+msgid "Automatically skip intros and recaps."
+msgstr ""
 
 msgctxt "#90160"
 msgid "Skip Intro"
@@ -2336,7 +2336,7 @@ msgid "Paste a link or code"
 msgstr ""
 
 msgctxt "#90163"
-msgid "Paste the manifest into the Kodi keyboard on TV or in your remote app."
+msgid "Paste the add-on address on your TV or phone remote."
 msgstr ""
 
 msgctxt "#90200"
@@ -2345,7 +2345,7 @@ msgstr "Continue Watching"
 
 msgctxt "#90201"
 msgid "Library"
-msgstr "Library"
+msgstr ""
 
 msgctxt "#90202"
 msgid "My Shows"
@@ -2357,11 +2357,11 @@ msgstr "My Movies"
 
 msgctxt "#90204"
 msgid "Remove from Library"
-msgstr "Remove from Library"
+msgstr ""
 
 msgctxt "#90205"
 msgid "Add to Library"
-msgstr "Add to Library"
+msgstr ""
 
 msgctxt "#90206"
 msgid "Remove"
@@ -2384,11 +2384,11 @@ msgid "Clear All Search History"
 msgstr ""
 
 msgctxt "#90211"
-msgid "Bypass Stremio Addons Native Sorting"
+msgid "Use Add-on Order"
 msgstr ""
 
 msgctxt "#90212"
-msgid "If enabled, addons specified won't have their results re-ordered or filtered by bobbi TV's native quality and size thresholds."
+msgid "Show all results in the order supplied by each selected Stremio add-on."
 msgstr ""
 
 msgctxt "#90213"
@@ -2396,7 +2396,7 @@ msgid "Select Bypassed Addons"
 msgstr ""
 
 msgctxt "#90214"
-msgid "Select which Stremio addons bypass bobbi TV's native size and quality filtering."
+msgid "Choose which add-ons keep their original order."
 msgstr ""
 
 msgctxt "#90215"
@@ -2404,7 +2404,7 @@ msgid "Downgrade"
 msgstr ""
 
 msgctxt "#90671"
-msgid "Install an older published version of bobbi TV. The current version is backed up and restored automatically if the downgrade fails."
+msgid "Install a previous release."
 msgstr ""
 
 msgctxt "#30932"
@@ -2412,7 +2412,7 @@ msgid "Update Action"
 msgstr ""
 
 msgctxt "#30933"
-msgid "Choose how to handle background update checks."
+msgid "Manage new version alerts in Updates and Recovery."
 msgstr ""
 
 msgctxt "#30934"
@@ -2456,7 +2456,7 @@ msgid "Client Key"
 msgstr ""
 
 msgctxt "#90224"
-msgid "Your personal Fanart.tv client key for higher quality assets."
+msgid "Enter your Fanart.tv key for high-resolution backgrounds."
 msgstr ""
 
 msgctxt "#90225"
@@ -2556,8 +2556,8 @@ msgid "Cancelled"
 msgstr "Cancelled"
 
 msgctxt "#90249"
-msgid "Your personal Jackgram API token for authentication."
-msgstr "Your personal Jackgram API token for authentication."
+msgid "Enter your Jackgram key."
+msgstr ""
 
 msgctxt "#90252"
 msgid "No subtitles found"
@@ -2584,24 +2584,24 @@ msgid "Export Plugin Preferences Backup"
 msgstr ""
 
 msgctxt "#90260"
-msgid "Export addon settings and custom Stremio addons to a JSON backup file."
-msgstr "Export addon settings and custom Stremio addons to a JSON backup file."
+msgid "Export cinema preferences and custom add-on sources as JSON."
+msgstr ""
 
 msgctxt "#90261"
 msgid "Restore Backup"
 msgstr "Restore Backup"
 
 msgctxt "#90262"
-msgid "Restore addon settings and replace custom Stremio addons from a JSON backup file."
-msgstr "Restore addon settings and replace custom Stremio addons from a JSON backup file."
+msgid "Restore preferences and custom add-on sources from a JSON backup."
+msgstr ""
 
 msgctxt "#90263"
-msgid "Remove Sensitive Data"
-msgstr "Remove Sensitive Data"
+msgid "Exclude Sign-In Details From Backup"
+msgstr ""
 
 msgctxt "#90264"
-msgid "Remove API keys, passwords, usernames, emails, auth state, and custom Stremio addon URLs from exported backups."
-msgstr "Remove API keys, passwords, usernames, emails, auth state, and custom Stremio addon URLs from exported backups."
+msgid "Leave accounts, keys and custom add-on URLs out of the backup."
+msgstr ""
 
 msgctxt "#90265"
 msgid "Settings backup exported"
@@ -2648,8 +2648,8 @@ msgid "Restore Backup"
 msgstr "Restore Backup"
 
 msgctxt "#90276"
-msgid "This will overwrite your current addon settings and replace your custom Stremio addons with the backup. Continue?"
-msgstr "This will overwrite your current addon settings and replace your custom Stremio addons with the backup. Continue?"
+msgid "Replace current preferences and custom add-on sources with the backup?"
+msgstr ""
 
 msgctxt "#90277"
 msgid "Restore cancelled"
@@ -2660,8 +2660,8 @@ msgid "Reset Plugin Preferences"
 msgstr ""
 
 msgctxt "#90279"
-msgid "This will reset all addon settings to their defaults and remove your custom Stremio addons. Continue?"
-msgstr "This will reset all addon settings to their defaults and remove your custom Stremio addons. Continue?"
+msgid "Restore default settings and remove custom add-on sources?"
+msgstr ""
 
 msgctxt "#90280"
 msgid "Reset cancelled"
@@ -2680,16 +2680,16 @@ msgid "Unable to reset addon settings."
 msgstr "Unable to reset addon settings."
 
 msgctxt "#90284"
-msgid "Reset every addon setting back to its default value and clear custom Stremio addons."
-msgstr "Reset every addon setting back to its default value and clear custom Stremio addons."
+msgid "Restore default preferences and remove custom add-on sources."
+msgstr ""
 
 msgctxt "#90285"
 msgid "Clear Plugin Data"
 msgstr ""
 
 msgctxt "#90286"
-msgid "This will reset settings, clear caches, remove custom Stremio addons, and wipe local addon history/database data. Continue?"
-msgstr "This will reset settings, clear caches, remove custom Stremio addons, and wipe local addon history/database data. Continue?"
+msgid "Reset cinema preferences and clear the cache and local history? Stremio and Nuvio selections will also reset."
+msgstr ""
 
 msgctxt "#90287"
 msgid "Factory reset cancelled"
@@ -2708,12 +2708,12 @@ msgid "Unable to complete factory reset."
 msgstr "Unable to complete factory reset."
 
 msgctxt "#90291"
-msgid "Reset settings to defaults, clear caches, and wipe local addon history/database data."
-msgstr "Reset settings to defaults, clear caches, and wipe local addon history/database data."
+msgid "Reset cinema settings and clear the cache and local history."
+msgstr ""
 
 msgctxt "#90292"
 msgid "Trakt Library"
-msgstr "Trakt Library"
+msgstr ""
 
 msgctxt "#90293"
 msgid "Trakt Discovery"
@@ -2748,8 +2748,8 @@ msgid "Stremio Addons"
 msgstr "Stremio Addons"
 
 msgctxt "#90332"
-msgid "No addons available yet. Use Log In to Stremio or Add Custom Addon first."
-msgstr "No addons available yet. Use Log In to Stremio or Add Custom Addon first."
+msgid "Sign in to Stremio or add a source."
+msgstr ""
 
 msgctxt "#90333"
 msgid "Stremio Stream Addons"
@@ -2764,24 +2764,24 @@ msgid "Stremio Live TV Addons"
 msgstr "Stremio Live TV Addons"
 
 msgctxt "#90336"
-msgid "Refresh addons imported from your Stremio account. Custom addons remain unchanged."
-msgstr "Refresh addons imported from your Stremio account. Custom addons remain unchanged."
+msgid "Sync add-ons from your Stremio account."
+msgstr ""
 
 msgctxt "#90337"
-msgid "Choose which imported or custom Stremio stream addons to use. If none are available yet, log in or add a custom addon first."
-msgstr "Choose which imported or custom Stremio stream addons to use. If none are available yet, log in or add a custom addon first."
+msgid "Choose Stremio add-ons for finding sources."
+msgstr ""
 
 msgctxt "#90338"
-msgid "Choose which imported or custom Stremio catalog addons to use. If none are available yet, log in or add a custom addon first."
-msgstr "Choose which imported or custom Stremio catalog addons to use. If none are available yet, log in or add a custom addon first."
+msgid "Choose Stremio add-ons for browsing lists."
+msgstr ""
 
 msgctxt "#90339"
-msgid "Choose which imported or custom Stremio Live TV addons to use. If none are available yet, log in or add a custom addon first."
-msgstr "Choose which imported or custom Stremio Live TV addons to use. If none are available yet, log in or add a custom addon first."
+msgid "Choose Stremio add-ons for live TV."
+msgstr ""
 
 msgctxt "#90340"
-msgid "Remove custom Stremio addons you previously added manually."
-msgstr "Remove custom Stremio addons you previously added manually."
+msgid "Remove custom Stremio add-ons."
+msgstr ""
 
 msgctxt "#90341"
 msgid "Choose Torrent Client"
@@ -2956,12 +2956,12 @@ msgid "Please set a valid Trakt Client Secret Key"
 msgstr "Please set a valid Trakt Client Secret Key"
 
 msgctxt "#90384"
-msgid "Trakt Error Authorizing"
-msgstr "Trakt Error Authorizing"
+msgid "Trakt Sign-In Failed"
+msgstr ""
 
 msgctxt "#90385"
-msgid "Trakt Account Authorized"
-msgstr "Trakt Account Authorized"
+msgid "Signed in to Trakt"
+msgstr ""
 
 msgctxt "#90386"
 msgid "You are now logged out from Trakt.tv"
@@ -3032,8 +3032,8 @@ msgid "Refreshed Metadata"
 msgstr "Refreshed Metadata"
 
 msgctxt "#90403"
-msgid "No Stremio addons selected"
-msgstr "No Stremio addons selected"
+msgid "Choose a Stremio add-on."
+msgstr ""
 
 msgctxt "#90404"
 msgid "No suitable source found for auto play."
@@ -3052,8 +3052,8 @@ msgid "Failed to resolve playback source"
 msgstr "Failed to resolve playback source"
 
 msgctxt "#90408"
-msgid "Trakt not authorized. Please authenticate."
-msgstr "Trakt not authorized. Please authenticate."
+msgid "Sign in to Trakt first."
+msgstr ""
 
 msgctxt "#90409"
 msgid "Added to Trakt Watchlist"
@@ -3116,16 +3116,16 @@ msgid "Unsupported debrid type"
 msgstr "Unsupported debrid type"
 
 msgctxt "#90425"
-msgid "Easynews credentials required"
-msgstr "Easynews credentials required"
+msgid "Enter your Easynews username and password."
+msgstr ""
 
 msgctxt "#90426"
 msgid "No Corrupt or Missing Databases"
 msgstr "No Corrupt or Missing Databases"
 
 msgctxt "#90427"
-msgid "Otaku (script.otaku.mappings) not found"
-msgstr "Otaku (script.otaku.mappings) not found"
+msgid "Install the Otaku add-on."
+msgstr ""
 
 msgctxt "#90428"
 msgid "Database read error. File may be corrupted."
@@ -3572,8 +3572,8 @@ msgid "Start from Beginning"
 msgstr "Start from Beginning"
 
 msgctxt "#90540"
-msgid "Authorize Debrid Services"
-msgstr "Authorize Debrid Services"
+msgid "Sign In to Download Service"
+msgstr ""
 
 msgctxt "#90541"
 msgid "Navigate to: [B]%s[/B]"
@@ -3584,16 +3584,16 @@ msgid "Enter the following code: [COLOR orangered][B]%s[/B][/COLOR]"
 msgstr "Enter the following code: [COLOR orangered][B]%s[/B][/COLOR]"
 
 msgctxt "#90543"
-msgid "Premiumize Auth"
-msgstr "Premiumize Auth"
+msgid "Sign In to Premiumize"
+msgstr ""
 
 msgctxt "#90544"
 msgid "Success"
 msgstr "Success"
 
 msgctxt "#90545"
-msgid "Authentication completed."
-msgstr "Authentication completed."
+msgid "Signed In"
+msgstr ""
 
 msgctxt "#90546"
 msgid "Error:"
@@ -3604,12 +3604,12 @@ msgid "Error: %s"
 msgstr "Error: %s"
 
 msgctxt "#90548"
-msgid "Auth Error"
-msgstr "Auth Error"
+msgid "Sign-In Failed"
+msgstr ""
 
 msgctxt "#90549"
-msgid "Torbox authentication successful."
-msgstr "Torbox authentication successful."
+msgid "Signed in to TorBox"
+msgstr ""
 
 msgctxt "#90554"
 msgid "Please wait..."
@@ -3640,20 +3640,20 @@ msgid "Kodi 20 or above required. Please update Kodi to use this addon."
 msgstr "Kodi 20 or above required. Please update Kodi to use this addon."
 
 msgctxt "#90560"
-msgid "Failed to start web server. Port may be in use."
-msgstr "Failed to start web server. Port may be in use."
+msgid "Close other web services and try again."
+msgstr ""
 
 msgctxt "#90561"
-msgid "Authentification Removed."
-msgstr "Authentification Removed."
+msgid "Signed Out"
+msgstr ""
 
 msgctxt "#90562"
 msgid "WebDAV Error"
 msgstr "WebDAV Error"
 
 msgctxt "#90563"
-msgid "Trakt Authorization"
-msgstr "Trakt Authorization"
+msgid "Sign In to Trakt"
+msgstr ""
 
 msgctxt "#90564"
 msgid "Do you want to continue transfer in background?"
@@ -3744,8 +3744,8 @@ msgid "Select Version to Downgrade"
 msgstr "Select Version to Downgrade"
 
 msgctxt "#90586"
-msgid "Are you sure you want to downgrade/reinstall to version [B]%s[/B]?"
-msgstr "Are you sure you want to downgrade/reinstall to version [B]%s[/B]?"
+msgid "Reinstall version [B]%s[/B]?"
+msgstr ""
 
 msgctxt "#90587"
 msgid "[B]Downloading update...[/B]"
@@ -3760,8 +3760,8 @@ msgid "Error saving update file: %s"
 msgstr "Error saving update file: %s"
 
 msgctxt "#90590"
-msgid "Error extracting update. Please install manually."
-msgstr "Error extracting update. Please install manually."
+msgid "Update failed. Reinstall to try again."
+msgstr ""
 
 msgctxt "#90591"
 msgid "Do you want to view the changelog for the new version?"
@@ -3776,16 +3776,16 @@ msgid "[B]Update complete.[/B]"
 msgstr "[B]Update complete.[/B]"
 
 msgctxt "#90594"
-msgid "Real Debrid Auth"
-msgstr "Real Debrid Auth"
+msgid "Sign In to Real-Debrid"
+msgstr ""
 
 msgctxt "#90595"
-msgid "Torbox Auth"
-msgstr "Torbox Auth"
+msgid "Sign In to TorBox"
+msgstr ""
 
 msgctxt "#90596"
-msgid "Debrider Auth"
-msgstr "Debrider Auth"
+msgid "Sign In to Debrider"
+msgstr ""
 
 msgctxt "#90597"
 msgid "Download Error"
@@ -3816,8 +3816,8 @@ msgid "Kodi log file not found."
 msgstr "Kodi log file not found."
 
 msgctxt "#90604"
-msgid "%s Auth"
-msgstr "%s Auth"
+msgid "Sign In to %s"
+msgstr ""
 
 msgctxt "#90605"
 msgid "Ok"
@@ -3876,8 +3876,8 @@ msgid "Add-ons Import Failed"
 msgstr "Add-ons Import Failed"
 
 msgctxt "#90619"
-msgid "Please try again later and report the issue if the problem persists. For more details, check the log file."
-msgstr "Please try again later and report the issue if the problem persists. For more details, check the log file."
+msgid "Try again later."
+msgstr ""
 
 msgctxt "#90620"
 msgid "Addons Imported"
@@ -3900,8 +3900,8 @@ msgid "Log Out from Stremio"
 msgstr "Log Out from Stremio"
 
 msgctxt "#90625"
-msgid "Are you sure you want to log out? You can continue using Stremio without logging in, but your settings will be reset to the default configuration."
-msgstr "Are you sure you want to log out? You can continue using Stremio without logging in, but your settings will be reset to the default configuration."
+msgid "Sign out of Stremio? Imported add-ons will return to their defaults."
+msgstr ""
 
 msgctxt "#90626"
 msgid "Log Out"
@@ -3977,7 +3977,7 @@ msgstr "Trakt"
 
 msgctxt "#90651"
 msgid "Easynews Account Info"
-msgstr "Easynews Account Info"
+msgstr ""
 
 msgctxt "#90652"
 msgid "DeepL API Error"
@@ -4016,8 +4016,8 @@ msgid "Getting results from providers..."
 msgstr "Getting results from providers..."
 
 msgctxt "#90661"
-msgid "bobbi TV [COLOR FFFF6B00]%s[/COLOR]"
-msgstr "bobbi TV [COLOR FFFF6B00]%s[/COLOR]"
+msgid "Bobbi TV [COLOR FFFF6B00]%s[/COLOR]"
+msgstr ""
 
 msgctxt "#90662"
 msgid "Downloads Viewer"
@@ -4068,20 +4068,20 @@ msgid "No items to remove"
 msgstr "No items to remove"
 
 msgctxt "#90694"
-msgid "Added to %s cloud but still downloading. Please wait before playing."
-msgstr "Added to %s cloud but still downloading. Please wait before playing."
+msgid "Downloading offline on %s."
+msgstr ""
 
 msgctxt "#90695"
-msgid "Torrent Not Ready"
-msgstr "Torrent Not Ready"
+msgid "Offline Download Incomplete"
+msgstr ""
 
 msgctxt "#90696"
 msgid "This torrent is still downloading in %s and is not ready yet."
 msgstr "This torrent is still downloading in %s and is not ready yet."
 
 msgctxt "#90697"
-msgid "Would you like to play using torrent client (may be slower) or cancel and wait for debrid to finish?"
-msgstr "Would you like to play using torrent client (may be slower) or cancel and wait for debrid to finish?"
+msgid "Play via BitTorrent now or wait for the download?"
+msgstr ""
 
 msgctxt "#90698"
 msgid "Play with Torrent"
@@ -4117,7 +4117,7 @@ msgstr "Set Episodes View"
 
 msgctxt "#90718"
 msgid "Set Library View"
-msgstr "Set Library View"
+msgstr ""
 
 msgctxt "#90719"
 msgid "Set History View"
@@ -4232,8 +4232,8 @@ msgid "Upload subtitle from your browser"
 msgstr "Upload subtitle from your browser"
 
 msgctxt "#90749"
-msgid "Scan the QR code or open the URL (%s) in your browser to upload a subtitle file"
-msgstr "Scan the QR code or open the URL (%s) in your browser to upload a subtitle file"
+msgid "Scan the code or open %s to upload subtitles."
+msgstr ""
 
 msgctxt "#90750"
 msgid "Search Title Language"
@@ -4388,11 +4388,11 @@ msgid "Startup"
 msgstr ""
 
 msgctxt "#90784"
-msgid "Auto-start bobbi TV on Kodi boot"
+msgid "Open Bobbi TV at Startup"
 msgstr ""
 
 msgctxt "#90785"
-msgid "Automatically open bobbi TV when Kodi starts"
+msgid "Open Bobbi TV when Kodi starts."
 msgstr ""
 
 msgctxt "#90786"
@@ -4464,7 +4464,7 @@ msgid "Clear Completed"
 msgstr ""
 
 msgctxt "#90803"
-msgid "Download not yet completed"
+msgid "Download Incomplete"
 msgstr ""
 
 msgctxt "#90804"
@@ -4628,7 +4628,7 @@ msgid "Use integrated OpenSubtitles"
 msgstr ""
 
 msgctxt "#30957"
-msgid "Queries the integrated OpenSubtitles service with the current video ID and, when available, filename, size, and video hash. Disable this to prevent those requests."
+msgid "Find OpenSubtitles matches by IMDb ID, filename, size and file hash."
 msgstr ""
 
 msgctxt "#90958"
@@ -4676,8 +4676,8 @@ msgid "Enable"
 msgstr "Enable"
 
 msgctxt "#91004"
-msgid "Push your bobbi TV movie and TV episode watch progress to Nuvio when playback stops."
-msgstr "Push your bobbi TV movie and TV episode watch progress to Nuvio when playback stops."
+msgid "Push your Bobbi TV movie and TV episode watch progress to Nuvio when playback stops."
+msgstr ""
 
 msgctxt "#91005"
 msgid "Connect Nuvio with QR Code"
@@ -4692,8 +4692,8 @@ msgid "Sign Out of Nuvio"
 msgstr "Sign Out of Nuvio"
 
 msgctxt "#91008"
-msgid "Remove the saved Nuvio session and selected profile from bobbi TV."
-msgstr "Remove the saved Nuvio session and selected profile from bobbi TV."
+msgid "Sign out of Nuvio and clear the profile selection on this device."
+msgstr ""
 
 msgctxt "#91009"
 msgid "Nuvio connection cancelled."
@@ -4704,20 +4704,20 @@ msgid "Nuvio authorization expired. Start the QR connection again."
 msgstr "Nuvio authorization expired. Start the QR connection again."
 
 msgctxt "#91011"
-msgid "Nuvio authorization was already used or cancelled. Start the QR connection again."
-msgstr "Nuvio authorization was already used or cancelled. Start the QR connection again."
+msgid "Code expired. Scan again."
+msgstr ""
 
 msgctxt "#91012"
-msgid "Nuvio could not start QR authorization. Please try again."
-msgstr "Nuvio could not start QR authorization. Please try again."
+msgid "Could not get a sign-in code. Try again."
+msgstr ""
 
 msgctxt "#91013"
-msgid "Nuvio authorization check failed. Please try again."
-msgstr "Nuvio authorization check failed. Please try again."
+msgid "Sign-in timed out. Try again."
+msgstr ""
 
 msgctxt "#91014"
-msgid "Nuvio authorization exchange failed. Please try again."
-msgstr "Nuvio authorization exchange failed. Please try again."
+msgid "Sign-in failed. Scan again."
+msgstr ""
 
 msgctxt "#91015"
 msgid "Unable to load Nuvio profiles. Please try again."
@@ -4748,8 +4748,8 @@ msgid "No usable Nuvio addons are available."
 msgstr "No usable Nuvio addons are available."
 
 msgctxt "#91022"
-msgid "Nuvio addons could not be loaded. Your saved selection was not changed."
-msgstr "Nuvio addons could not be loaded. Your saved selection was not changed."
+msgid "Could not load add-ons. Try again."
+msgstr ""
 
 msgctxt "#91023"
 msgid "Nuvio: Watch Progress"
@@ -4797,11 +4797,11 @@ msgstr "My Nuvio Shows"
 
 msgctxt "#91034"
 msgid "No Nuvio library items available."
-msgstr "No Nuvio library items available."
+msgstr ""
 
 msgctxt "#91035"
 msgid "Nuvio: Library Sync"
-msgstr "Nuvio: Library Sync"
+msgstr ""
 
 msgctxt "#91036"
 msgid "Sync interval (minutes)"
@@ -4809,7 +4809,7 @@ msgstr "Sync interval (minutes)"
 
 msgctxt "#91037"
 msgid "How often Nuvio library changes are pulled, in minutes (minimum 1)."
-msgstr "How often Nuvio library changes are pulled, in minutes (minimum 1)."
+msgstr ""
 
 msgctxt "#91038"
 msgid "Nuvio"
@@ -4817,23 +4817,23 @@ msgstr "Nuvio"
 
 msgctxt "#91039"
 msgid "Add to Nuvio Library"
-msgstr "Add to Nuvio Library"
+msgstr ""
 
 msgctxt "#91040"
 msgid "Remove from Nuvio Library"
-msgstr "Remove from Nuvio Library"
+msgstr ""
 
 msgctxt "#91041"
 msgid "Added to Nuvio Library"
-msgstr "Added to Nuvio Library"
+msgstr ""
 
 msgctxt "#91042"
 msgid "Removed from Nuvio Library"
-msgstr "Removed from Nuvio Library"
+msgstr ""
 
 msgctxt "#91043"
 msgid "Could not update the Nuvio library."
-msgstr "Could not update the Nuvio library."
+msgstr ""
 
 msgctxt "#91044"
 msgid "Mark as Watched on Nuvio"
@@ -4860,8 +4860,8 @@ msgid "Remove from Nuvio History?"
 msgstr "Remove from Nuvio History?"
 
 msgctxt "#91050"
-msgid "This removes the item from your Nuvio watch history. Continue?"
-msgstr "This removes the item from your Nuvio watch history. Continue?"
+msgid "Remove this item from Nuvio history?"
+msgstr ""
 
 msgctxt "#91051"
 msgid "Collections"
@@ -4876,8 +4876,8 @@ msgid "Addon not installed"
 msgstr "Addon not installed"
 
 msgctxt "#91054"
-msgid "This catalog's addon is not installed in Nuvio."
-msgstr "This catalog's addon is not installed in Nuvio."
+msgid "Install this add-on in Nuvio first."
+msgstr ""
 
 msgctxt "#91055"
 msgid "This collection source is not supported yet."
@@ -4912,11 +4912,11 @@ msgid "System & Maintenance"
 msgstr ""
 
 msgctxt "#91106"
-msgid "Autoplay the next episode of the same release"
+msgid "Autoplay Next Episode"
 msgstr ""
 
 msgctxt "#91107"
-msgid "Check the next episode again at the end. Playback stops if the release cannot be verified. Existing files from the same pack can be checked without background preparation."
+msgid "Play the next episode automatically, preferring similar video quality."
 msgstr ""
 
 msgctxt "#91108"
@@ -5148,23 +5148,23 @@ msgid "Error reading file."
 msgstr ""
 
 msgctxt "#91166"
-msgid "No compatible modules found"
+msgid "No Search Add-ons Found"
 msgstr ""
 
 msgctxt "#91167"
-msgid "Choose External Scraper"
+msgid "Choose Search Add-on"
 msgstr ""
 
 msgctxt "#91168"
-msgid "The selected module is not compatible. Please choose a different one."
+msgid "Choose another search add-on."
 msgstr ""
 
 msgctxt "#91169"
-msgid "Success!\n%s set as External Scraper"
+msgid "Selected %s"
 msgstr ""
 
 msgctxt "#91170"
-msgid "No external scraper selected"
+msgid "Choose a search add-on."
 msgstr ""
 
 msgctxt "#91171"
@@ -5220,7 +5220,7 @@ msgid "Querying enabled providers…"
 msgstr ""
 
 msgctxt "#91184"
-msgid "%d candidates found"
+msgid "Found %d sources"
 msgstr ""
 
 msgctxt "#91185"
@@ -5232,11 +5232,11 @@ msgid "Playback Ended"
 msgstr ""
 
 msgctxt "#91187"
-msgid "No verified same-release next episode found. Browse episodes to choose manually."
+msgid "Next episode unavailable. Choose one from the episode list."
 msgstr ""
 
 msgctxt "#91188"
-msgid "Return to source selection to retry; releases are never switched automatically."
+msgid "Go back and choose another source."
 msgstr ""
 
 msgctxt "#91189"
@@ -5264,7 +5264,7 @@ msgid "Search Movies & TV"
 msgstr ""
 
 msgctxt "#91195"
-msgid "Search TV Series"
+msgid "Search Series"
 msgstr ""
 
 msgctxt "#91196"
@@ -5296,23 +5296,23 @@ msgid "Action applied"
 msgstr ""
 
 msgctxt "#91203"
-msgid "Action queued; waiting for player confirmation"
+msgid "Working…"
 msgstr ""
 
 msgctxt "#91204"
-msgid "Action result pending; reopen the panel shortly — will not resend"
+msgid "Reopen playback controls to check the result."
 msgstr ""
 
 msgctxt "#91205"
-msgid "Playback state changed; reopen the panel"
+msgid "Playback changed. Reopen the menu."
 msgstr ""
 
 msgctxt "#91206"
-msgid "Player did not complete the action"
+msgid "Action failed. Try again."
 msgstr ""
 
 msgctxt "#91207"
-msgid "Cannot safely control this playback right now; retry shortly"
+msgid "Use playback controls on the TV."
 msgstr ""
 
 msgctxt "#91208"
@@ -5320,7 +5320,7 @@ msgid "Action currently unavailable"
 msgstr ""
 
 msgctxt "#91209"
-msgid "Stop playback?"
+msgid "Stop Playback?"
 msgstr ""
 
 msgctxt "#91210"
@@ -5376,7 +5376,7 @@ msgid "Browse All Episodes"
 msgstr ""
 
 msgctxt "#91223"
-msgid "Progress for reference only · Plays from the beginning"
+msgid "Play from Start"
 msgstr ""
 
 msgctxt "#91224"
@@ -5416,7 +5416,7 @@ msgid "No Saved Views Yet"
 msgstr ""
 
 msgctxt "#91233"
-msgid "Open Library Filters first, then choose \"Save as Saved View\""
+msgid "Filter the library, then choose Save as Favorite View."
 msgstr ""
 
 msgctxt "#91234"
@@ -5468,7 +5468,7 @@ msgid "Delete Saved View?"
 msgstr ""
 
 msgctxt "#91248"
-msgid "Deletes only the filter preset; original files and watch history are kept."
+msgid "Remove this filter and keep your files and history."
 msgstr ""
 
 msgctxt "#91249"
@@ -5504,7 +5504,7 @@ msgid "No Main Works Available"
 msgstr ""
 
 msgctxt "#91257"
-msgid "Organize the main work as a movie, series, or custom title before linking extras."
+msgid "Choose a movie, series or custom title for the main video first."
 msgstr ""
 
 msgctxt "#91258"
@@ -5540,7 +5540,7 @@ msgid "Organize Main Work First"
 msgstr ""
 
 msgctxt "#91266"
-msgid "Unorganized files cannot be main works; assign a custom title or confirm as movie/series first."
+msgid "Choose a movie, series or custom title for the main video first."
 msgstr ""
 
 msgctxt "#91267"
@@ -5552,43 +5552,43 @@ msgid "Extra Title (max 160 chars)"
 msgstr ""
 
 msgctxt "#91269"
-msgid "Authorizes only this registered source and namespace, not other mounts or cloud accounts.\nSource: %s\nNamespace: %s\n"
+msgid "Source: %s\nScope: %s\n"
 msgstr ""
 
 msgctxt "#91270"
-msgid "Authorizes only the current native cloud account.\n"
+msgid "Current cloud drive account\n"
 msgstr ""
 
 msgctxt "#91271"
-msgid "Allow Phone Management for Current Library?"
+msgid "Manage Library on Your Phone?"
 msgstr ""
 
 msgctxt "#91272"
-msgid "Use a trusted network. Anyone scanning can browse and organize this library and cancel scans. Use a Kodi remote to control playback. Access ends after 15 minutes or when you close the QR window. Scans continue."
+msgid "Scan to organize this library and cancel scans. Access ends in 15 minutes or when you close the QR code."
 msgstr ""
 
 msgctxt "#91273"
-msgid "Phone Permissions (This Session Only)"
+msgid "Phone Access"
 msgstr ""
 
 msgctxt "#91274"
-msgid "Organize Library Only"
+msgid "Organize Library"
 msgstr ""
 
 msgctxt "#91275"
-msgid "Library + View Now Playing"
+msgid "Organize Library and View Playback"
 msgstr ""
 
 msgctxt "#91276"
-msgid "Library + View & Control Now Playing"
+msgid "Organize Library and Control Playback"
 msgstr ""
 
 msgctxt "#91277"
-msgid "Allow Phone Control of Current Playback?"
+msgid "Control Playback on Your Phone?"
 msgstr ""
 
 msgctxt "#91278"
-msgid "Anyone scanning can view or switch audio and subtitles, toggle subtitles, seek, pause, resume or stop. Only supported controls for confirmed playback on this account are available. Closing the QR window revokes access immediately."
+msgid "Scan to control playback, audio and subtitles. Close the QR code to disconnect."
 msgstr ""
 
 msgctxt "#91279"
@@ -5596,27 +5596,27 @@ msgid "Phone Management Temporarily Unavailable"
 msgstr ""
 
 msgctxt "#91280"
-msgid "Port may already be in use. Close any active phone management window and retry."
+msgid "Close the other phone management window and try again."
 msgstr ""
 
 msgctxt "#91281"
-msgid "Phone Library Management · Close to Revoke"
+msgid "Manage Library on Your Phone"
 msgstr ""
 
 msgctxt "#91282"
-msgid "Allow Phone Management of Stremio Add-ons?"
+msgid "Manage Stremio Add-ons on Your Phone?"
 msgstr ""
 
 msgctxt "#91283"
-msgid "Use only on a trusted LAN. Anyone scanning can view, add, toggle, or remove custom Stremio add-ons without echoing saved URL credentials. Expires in 15 min; closing this QR window revokes access immediately."
+msgid "Scan to add, enable, disable or remove add-ons. Access ends in 15 minutes or when you close the QR code."
 msgstr ""
 
 msgctxt "#91284"
-msgid "Allow phone file upload?"
+msgid "Upload from Phone"
 msgstr ""
 
 msgctxt "#91285"
-msgid "Upload a library or subscription file on a trusted home network. Review it on TV. Paste links with the Kodi remote keyboard. Closing this QR window ends access."
+msgid "Scan to upload a library or subscription file. Your TV imports it automatically."
 msgstr ""
 
 msgctxt "#91286"
@@ -5624,11 +5624,11 @@ msgid "Phone Upload Temporarily Unavailable"
 msgstr ""
 
 msgctxt "#91287"
-msgid "Phone Upload · Review on TV"
+msgid "Upload from Phone"
 msgstr ""
 
 msgctxt "#91288"
-msgid "Nothing Saved"
+msgid "Library Not Imported"
 msgstr ""
 
 msgctxt "#91289"
@@ -5636,19 +5636,19 @@ msgid "No sites are ready to import."
 msgstr ""
 
 msgctxt "#91290"
-msgid "Suggested Next Steps"
+msgid "More Options"
 msgstr ""
 
 msgctxt "#91291"
-msgid "Skip for Now (Keep Library Unchanged)"
+msgid "Not Now"
 msgstr ""
 
 msgctxt "#91292"
-msgid "Connect Native WebDAV / AList Instead"
+msgid "Connect WebDAV or AList"
 msgstr ""
 
 msgctxt "#91293"
-msgid "Connect Native Emby / Jellyfin Instead"
+msgid "Connect Emby or Jellyfin"
 msgstr ""
 
 msgctxt "#91294"
@@ -5656,7 +5656,7 @@ msgid "Add \"%s\""
 msgstr ""
 
 msgctxt "#91295"
-msgid "%s\nSaved on this device only."
+msgid "%s\nSaved on TV"
 msgstr ""
 
 msgctxt "#91296"
@@ -5668,7 +5668,7 @@ msgid "Import TVBox Sites from Phone?"
 msgstr ""
 
 msgctxt "#91298"
-msgid "%s\nAllow on-demand connections:\n%s"
+msgid "%s\nSites:\n%s"
 msgstr ""
 
 msgctxt "#91299"
@@ -5704,7 +5704,7 @@ msgid "Refresh"
 msgstr ""
 
 msgctxt "#91312"
-msgid "End Session"
+msgid "Disconnect"
 msgstr ""
 
 msgctxt "#91316"
@@ -5740,7 +5740,7 @@ msgid "Unmatched"
 msgstr ""
 
 msgctxt "#91324"
-msgid "Ambiguous"
+msgid "Needs Review"
 msgstr ""
 
 msgctxt "#91325"
@@ -5748,7 +5748,7 @@ msgid "Filename suggestion"
 msgstr ""
 
 msgctxt "#91326"
-msgid "Confirmed"
+msgid "Matched Manually"
 msgstr ""
 
 msgctxt "#91327"
@@ -5800,11 +5800,11 @@ msgid "Next"
 msgstr ""
 
 msgctxt "#91370"
-msgid "Player applied command."
+msgid "Done."
 msgstr ""
 
 msgctxt "#91371"
-msgid "Playback state changed; command not applied."
+msgid "Playback changed. Try again."
 msgstr ""
 
 msgctxt "#91372"
@@ -5812,35 +5812,35 @@ msgid "Player command failed."
 msgstr ""
 
 msgctxt "#91373"
-msgid "Command queued; awaiting confirmation."
+msgid "Working. Please wait."
 msgstr ""
 
 msgctxt "#91374"
-msgid "Command outcome unknown; receipt pending or expired. Re-check read-only; never resent."
+msgid "Refresh to see the result."
 msgstr ""
 
 msgctxt "#91375"
-msgid "Session ended."
+msgid "Disconnected."
 msgstr ""
 
 msgctxt "#91376"
-msgid "Request exceeds 8192 bytes; reduce items."
+msgid "Too many items. Select fewer."
 msgstr ""
 
 msgctxt "#91377"
-msgid "Request timed out; outcome unconfirmed."
+msgid "Request timed out. Refresh the page."
 msgstr ""
 
 msgctxt "#91378"
-msgid "Session expired or account changed; reopen on TV and scan again."
+msgid "Connection expired. Scan again."
 msgstr ""
 
 msgctxt "#91381"
-msgid "Action unconfirmed; refresh and retry (%s)."
+msgid "Refresh and try again (%s)."
 msgstr ""
 
 msgctxt "#91382"
-msgid "Connection interrupted; outcome unconfirmed. Reload state."
+msgid "Connection lost. Refresh the page."
 msgstr ""
 
 msgctxt "#91389"
@@ -5856,7 +5856,7 @@ msgid "View Files"
 msgstr ""
 
 msgctxt "#91463"
-msgid "Playback is unavailable on this phone. Use the TV instead."
+msgid "Use playback controls on the TV."
 msgstr ""
 
 msgctxt "#91464"
@@ -5904,7 +5904,7 @@ msgid "Manifest URL (https:// or stremio://)"
 msgstr ""
 
 msgctxt "#91475"
-msgid "Validate Manifest"
+msgid "Check Add-on Address"
 msgstr ""
 
 msgctxt "#91476"
@@ -5916,7 +5916,7 @@ msgid "Remove Add-on"
 msgstr ""
 
 msgctxt "#91478"
-msgid "Upload a Catalog or TVBox Configuration"
+msgid "Upload Library or TVBox Settings"
 msgstr ""
 
 msgctxt "#91479"
@@ -5928,7 +5928,7 @@ msgid "Withdraw Upload"
 msgstr ""
 
 msgctxt "#91481"
-msgid "Upload External Subtitle (Bound to Selected Source)"
+msgid "Upload Subtitles for This Video"
 msgstr ""
 
 msgctxt "#91482"
@@ -5944,7 +5944,7 @@ msgid "Reading current state from TV…"
 msgstr ""
 
 msgctxt "#91499"
-msgid "TV confirmed session ended; background jobs unchanged."
+msgid "Disconnected."
 msgstr ""
 
 msgctxt "#91550"
@@ -5960,7 +5960,7 @@ msgid "Keyword: %s"
 msgstr ""
 
 msgctxt "#91553"
-msgid "Current Registered Source"
+msgid "Current Source"
 msgstr ""
 
 msgctxt "#91554"
@@ -5976,7 +5976,7 @@ msgid "Keyword · %s"
 msgstr ""
 
 msgctxt "#91557"
-msgid "All Works / Files / Version Notes"
+msgid "Title, File or Version Notes"
 msgstr ""
 
 msgctxt "#91558"
@@ -5984,7 +5984,7 @@ msgid "Library Filter & Sort"
 msgstr ""
 
 msgctxt "#91559"
-msgid " · Current Registered Source"
+msgid " · Current Source"
 msgstr ""
 
 msgctxt "#91560"
@@ -5992,7 +5992,7 @@ msgid "Apply Filters"
 msgstr ""
 
 msgctxt "#91561"
-msgid "Clear Filters (Keep Current Source)"
+msgid "Clear Filters"
 msgstr ""
 
 msgctxt "#91562"
@@ -6000,15 +6000,15 @@ msgid "Save as Saved View"
 msgstr ""
 
 msgctxt "#91563"
-msgid "Search Works / Files / Version Notes (max 160 chars)"
+msgid "Search Titles, Files or Version Notes"
 msgstr ""
 
 msgctxt "#91564"
-msgid "Keyword Too Long or Contains Control Characters"
+msgid "Check Your Search Terms"
 msgstr ""
 
 msgctxt "#91565"
-msgid "Please use up to 160 characters. Current filters are kept."
+msgid "Enter up to 160 characters."
 msgstr ""
 
 msgctxt "#91566"
@@ -6028,15 +6028,15 @@ msgid "Record changed; reopen and try again."
 msgstr ""
 
 msgctxt "#91570"
-msgid "Source or record temporarily unavailable; retry, delete, or save filters again."
+msgid "Record unavailable. Retry or save the filter again."
 msgstr ""
 
 msgctxt "#91571"
-msgid "Library Scope Changed"
+msgid "Source Changed"
 msgstr ""
 
 msgctxt "#91572"
-msgid "Go back and reselect a source. Saved edits and original files are kept."
+msgid "Choose the source again."
 msgstr ""
 
 msgctxt "#91573"
@@ -6048,7 +6048,7 @@ msgid "Search Personal Library"
 msgstr ""
 
 msgctxt "#91579"
-msgid "Phone management component not ready; no grant created. TV library and original file browsing remain available."
+msgid "Phone management is unavailable. Try again later."
 msgstr ""
 
 msgctxt "#91580"
@@ -6072,7 +6072,7 @@ msgid " · CD2"
 msgstr ""
 
 msgctxt "#91585"
-msgid "Uses existing mount and keeps library details"
+msgid "Use Existing Mounts"
 msgstr ""
 
 msgctxt "#91586"
@@ -6084,7 +6084,7 @@ msgid " · Scan Jobs"
 msgstr ""
 
 msgctxt "#91588"
-msgid "View or cancel directly without reading mounted folder"
+msgid "View or Cancel Scans"
 msgstr ""
 
 msgctxt "#91589"
@@ -6092,15 +6092,15 @@ msgid "Add or Manage Personal Cloud Drive"
 msgstr ""
 
 msgctxt "#91590"
-msgid "Existing CD2, NAS, and local videos remain browsable from their folders"
+msgid "Open CD2, NAS and Local Folders"
 msgstr ""
 
 msgctxt "#91591"
-msgid "Browse Original Files & Mounts"
+msgid "Browse Files and Mounts"
 msgstr ""
 
 msgctxt "#91592"
-msgid "Aggregated Library"
+msgid "Existing Library"
 msgstr ""
 
 msgctxt "#91593"
@@ -6112,7 +6112,7 @@ msgid "Library status unavailable"
 msgstr ""
 
 msgctxt "#91595"
-msgid "Public catalog remains browsable; open Library to scan or organize original files."
+msgid "Open Library to scan or organize files."
 msgstr ""
 
 msgctxt "#91596"
@@ -6132,7 +6132,7 @@ msgid "Filter & Sort"
 msgstr ""
 
 msgctxt "#91600"
-msgid "Manage Current Library & Check Submissions"
+msgid "Manage Library and View Results"
 msgstr ""
 
 msgctxt "#91601"
@@ -6180,7 +6180,7 @@ msgid " · Plays from start; old path progress not inherited"
 msgstr ""
 
 msgctxt "#91612"
-msgid " · Plays from start; history progress for reference only"
+msgid " · Play from Start"
 msgstr ""
 
 msgctxt "#91613"
@@ -6188,7 +6188,7 @@ msgid "and %d sources total"
 msgstr ""
 
 msgctxt "#91614"
-msgid " · Display truncated; original record kept"
+msgid " · Showing part of this record"
 msgstr ""
 
 msgctxt "#91615"
@@ -6196,7 +6196,7 @@ msgid " · %s: %s"
 msgstr ""
 
 msgctxt "#91616"
-msgid " · Main work or release changed; please re-verify link"
+msgid " · Relink the title or version"
 msgstr ""
 
 msgctxt "#91617"
@@ -6256,7 +6256,7 @@ msgid "Return to Current Source Works"
 msgstr ""
 
 msgctxt "#91631"
-msgid "No files in this group right now; organized works may have moved to a new group"
+msgid "No files in this group."
 msgstr ""
 
 msgctxt "#91632"
@@ -6276,19 +6276,19 @@ msgid "Sign In or Reselect Cloud Drive"
 msgstr ""
 
 msgctxt "#91636"
-msgid "Library Temporarily Unavailable · Retry"
+msgid "Library Unavailable · Retry"
 msgstr ""
 
 msgctxt "#91637"
-msgid "Saved view is kept; rename or delete it in Saved Views, or re-filter in the current source to update it."
+msgid "Update this saved view or change the filters."
 msgstr ""
 
 msgctxt "#91638"
-msgid "Account changed; return to Library and reselect."
+msgid "Account changed. Choose a library again."
 msgstr ""
 
 msgctxt "#91639"
-msgid "Library temporarily unavailable; original files, watch history, and saved edits are kept."
+msgid "Library unavailable. Try again later."
 msgstr ""
 
 msgctxt "#91640"
@@ -6300,19 +6300,19 @@ msgid "Search Sources Hub"
 msgstr ""
 
 msgctxt "#91642"
-msgid "1. Default Sources (Toggle / Remove / Restore)"
+msgid "Default Sources"
 msgstr ""
 
 msgctxt "#91643"
-msgid "2. Jackett Sub-Indexers (Toggle / Disable Sites)"
+msgid "Jackett Sites"
 msgstr ""
 
 msgctxt "#91644"
-msgid "3. Custom Search Sources (Add / Edit / Delete)"
+msgid "Custom Search Sources"
 msgstr ""
 
 msgctxt "#91645"
-msgid "4. Source Libraries (TVBox / Servers / Cloud)"
+msgid "Subscriptions, Servers and Cloud Drives"
 msgstr ""
 
 msgctxt "#91646"
@@ -6448,8 +6448,8 @@ msgid "No enabled video plugins · Manage plugins"
 msgstr "No enabled video plugins · Manage plugins"
 
 msgctxt "#91891"
-msgid "Set a search path in the context menu of a video plugin first. You can also open the plugin and search there."
-msgstr "Set a search path in the context menu of a video plugin first. You can also open the plugin and search there."
+msgid "Press and hold a video add-on to set its search path."
+msgstr ""
 
 msgctxt "#91892"
 msgid "Plugins"
@@ -6477,7 +6477,7 @@ msgstr "Home row"
 
 msgctxt "#91902"
 msgid "Saved library view"
-msgstr "Saved library view"
+msgstr ""
 
 msgctxt "#91903"
 msgid "No sources of this kind are available in this profile."
@@ -6568,8 +6568,8 @@ msgid "Add submenu"
 msgstr "Add submenu"
 
 msgctxt "#91923"
-msgid "Could not save. Check the name, section limit and source, then try again."
-msgstr "Could not save. Check the name, section limit and source, then try again."
+msgid "Could not save. Check the name and source."
+msgstr ""
 
 msgctxt "#91924"
 msgid "No visible sections here. Manage them in Settings."
@@ -6597,7 +6597,7 @@ msgstr "Movies and TV online"
 
 msgctxt "#91931"
 msgid "Local Kodi library"
-msgstr "Local Kodi library"
+msgstr ""
 
 msgctxt "#91932"
 msgid "Media servers"
@@ -6616,8 +6616,8 @@ msgid "TV shows"
 msgstr "TV shows"
 
 msgctxt "#91936"
-msgid "Indexed personal libraries"
-msgstr "Indexed personal libraries"
+msgid "Personal Library"
+msgstr ""
 
 msgctxt "#91937"
 msgid "Configure a media server"
@@ -6680,8 +6680,8 @@ msgid "File manager"
 msgstr "File manager"
 
 msgctxt "#91952"
-msgid "Set up live TV and recording"
-msgstr "Set up live TV and recording"
+msgid "Set Up Live TV and Recording"
+msgstr ""
 
 msgctxt "#91953"
 msgid "No weather service configured"
@@ -6700,28 +6700,28 @@ msgid "Enable this video add-on to see its contents."
 msgstr "Enable this video add-on to see its contents."
 
 msgctxt "#91957"
-msgid "Review upload"
-msgstr "Review upload"
+msgid "Upload File"
+msgstr ""
 
 msgctxt "#91958"
-msgid "Waiting for a library or subscription file from your phone."
+msgid "Choose a library or subscription file on your phone."
 msgstr ""
 
 msgctxt "#91959"
-msgid "Saved on TV"
-msgstr "Saved on TV"
+msgid "Imported on TV"
+msgstr ""
 
 msgctxt "#91960"
-msgid "TV library unchanged"
-msgstr "TV library unchanged"
+msgid "Import failed. Check the file."
+msgstr ""
 
 msgctxt "#91961"
 msgid "Done"
-msgstr "Done"
+msgstr ""
 
 msgctxt "#91962"
-msgid "Phone upload · Review on TV"
-msgstr "Phone upload · Review on TV"
+msgid "Upload from Phone"
+msgstr ""
 
 msgctxt "#91980"
 msgid "Installed games"
@@ -6772,12 +6772,12 @@ msgid "Plugin settings are busy · Retry"
 msgstr ""
 
 msgctxt "#91992"
-msgid "Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files."
-msgstr "Original file not found in the first %d pages. Keep looking?\nChoose No to select the file yourself in My Files."
+msgid "Searched %d pages. Choose the file in My Files."
+msgstr ""
 
 msgctxt "#91993"
-msgid "Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files."
-msgstr "Original file not found yet. Keep looking?\nChoose No to select the file yourself in My Files."
+msgid "Choose the file in My Files."
+msgstr ""
 
 msgctxt "#91994"
 msgid "Press Back to cancel."
@@ -6808,7 +6808,7 @@ msgid "Search remaining libraries"
 msgstr ""
 
 msgctxt "#92006"
-msgid "Some libraries could not be searched"
+msgid "Some Libraries Unavailable"
 msgstr ""
 
 msgctxt "#92007"
@@ -6844,15 +6844,15 @@ msgid "Use The Subtitle DB as a fallback for Chinese subtitles"
 msgstr ""
 
 msgctxt "#92086"
-msgid "When integrated OpenSubtitles is enabled, use The Subtitle DB if the IMDb ID is missing or no usable subtitle was found. Only the public TMDb ID, season, episode and language are sent."
+msgid "If subtitles are missing, try The Subtitle DB."
 msgstr ""
 
 msgctxt "#92087"
-msgid "Try one alternative if a source fails"
+msgid "Try Other Sources"
 msgstr ""
 
 msgctxt "#92088"
-msgid "Before playback, try one alternative for the same film or episode if a local torrent link is gone, a torrent times out or a 115 share is revoked. Press Back to cancel. No new cloud tasks."
+msgid "If playback fails to start, try up to 3 other sources. Press Back to cancel."
 msgstr ""
 
 msgctxt "#92101"
@@ -6861,4 +6861,392 @@ msgstr ""
 
 msgctxt "#92102"
 msgid "Choose whether to continue or start over."
+msgstr ""
+
+msgctxt "#92201"
+msgid "Choose a download folder."
+msgstr ""
+
+msgctxt "#92202"
+msgid "Download in progress."
+msgstr ""
+
+msgctxt "#92203"
+msgid "Link unavailable. Choose a file again."
+msgstr ""
+
+msgctxt "#92204"
+msgid "No active downloads."
+msgstr ""
+
+msgctxt "#92205"
+msgid "File not found. Refresh the list."
+msgstr ""
+
+msgctxt "#92206"
+msgid "Download canceled."
+msgstr ""
+
+msgctxt "#92207"
+msgid "File deleted"
+msgstr ""
+
+msgctxt "#92208"
+msgid "Download link missing. Choose a file again."
+msgstr ""
+
+msgctxt "#92209"
+msgid "Invalid link. Choose a file again."
+msgstr ""
+
+msgctxt "#92210"
+msgid "Cannot resume. Start the download again."
+msgstr ""
+
+msgctxt "#92211"
+msgid "Download interrupted. Choose Resume."
+msgstr ""
+
+msgctxt "#92212"
+msgid "Download interrupted. Try again."
+msgstr ""
+
+msgctxt "#92213"
+msgid "No results found"
+msgstr ""
+
+msgctxt "#92214"
+msgid "Choose a source."
+msgstr ""
+
+msgctxt "#92215"
+msgid "Preferred quality unavailable. Choose another version."
+msgstr ""
+
+msgctxt "#92216"
+msgid "Select a Stremio add-on."
+msgstr ""
+
+msgctxt "#92217"
+msgid "Signed out of Nuvio"
+msgstr ""
+
+msgctxt "#92218"
+msgid "Simkl code expired. Sign in again."
+msgstr ""
+
+msgctxt "#92219"
+msgid "Signed out of Simkl"
+msgstr ""
+
+msgctxt "#92220"
+msgid "Enter your Simkl client ID first."
+msgstr ""
+
+msgctxt "#92221"
+msgid "Invalid Simkl code. Request a new one."
+msgstr ""
+
+msgctxt "#92222"
+msgid "Simkl sign-in failed. Try again."
+msgstr ""
+
+msgctxt "#92223"
+msgid "Request a new Simkl code."
+msgstr ""
+
+msgctxt "#92224"
+msgid "Signed in to Simkl"
+msgstr ""
+
+msgctxt "#92225"
+msgid "Check your Easynews account."
+msgstr ""
+
+msgctxt "#92226"
+msgid "Could not load Easynews. Try again."
+msgstr ""
+
+msgctxt "#92227"
+msgid "Choose another source."
+msgstr ""
+
+msgctxt "#92228"
+msgid "Premiumize connection failed"
+msgstr ""
+
+msgctxt "#92229"
+msgid "Check your TorBox account."
+msgstr ""
+
+msgctxt "#92230"
+msgid "Choose another subtitle file."
+msgstr ""
+
+msgctxt "#92231"
+msgid "No genres found"
+msgstr ""
+
+msgctxt "#92232"
+msgid "All popular collections shown"
+msgstr ""
+
+msgctxt "#92233"
+msgid "All collections shown"
+msgstr ""
+
+msgctxt "#92234"
+msgid "No matching results"
+msgstr ""
+
+msgctxt "#92235"
+msgid "Check your search terms."
+msgstr ""
+
+msgctxt "#92236"
+msgid "Choose a category again."
+msgstr ""
+
+msgctxt "#92237"
+msgid "Could not load the Trakt list. Try again."
+msgstr ""
+
+msgctxt "#92238"
+msgid "No video files found"
+msgstr ""
+
+msgctxt "#92239"
+msgid "File details missing. Try another source."
+msgstr ""
+
+msgctxt "#92240"
+msgid "Subtitles downloaded"
+msgstr ""
+
+msgctxt "#92241"
+msgid "Downloaded %s"
+msgstr ""
+
+msgctxt "#92242"
+msgid "Could not delete the file. Try again."
+msgstr ""
+
+msgctxt "#92243"
+msgid "Download failed. Try again."
+msgstr ""
+
+msgctxt "#92244"
+msgid "Could not connect to Zilean. Try again."
+msgstr ""
+
+msgctxt "#92245"
+msgid "Could not get a download link. Try again."
+msgstr ""
+
+msgctxt "#92246"
+msgid "This catalog requires %s."
+msgstr ""
+
+msgctxt "#92247"
+msgid "Subtitle download failed. Try again."
+msgstr ""
+
+msgctxt "#92248"
+msgid "Choose another download service."
+msgstr ""
+
+msgctxt "#92249"
+msgid "Choose a file"
+msgstr ""
+
+msgctxt "#92250"
+msgid "Chinese subtitles loaded"
+msgstr ""
+
+msgctxt "#92251"
+msgid "Library Edits"
+msgstr ""
+
+msgctxt "#92252"
+msgid "Sign in to the drive and scan your library first."
+msgstr ""
+
+msgctxt "#92253"
+msgid "Choose a Library Account"
+msgstr ""
+
+msgctxt "#92254"
+msgid "No Library Edits"
+msgstr ""
+
+msgctxt "#92255"
+msgid "Organize a title manually to export its details."
+msgstr ""
+
+msgctxt "#92256"
+msgid "Library Edits Exported"
+msgstr ""
+
+msgctxt "#92257"
+msgid "%s items, including markers and extras."
+msgstr ""
+
+msgctxt "#92258"
+msgid "Continue Exporting?"
+msgstr ""
+
+msgctxt "#92259"
+msgid "Each file holds up to 100 items. More edits are available."
+msgstr ""
+
+msgctxt "#92260"
+msgid "Up to date"
+msgstr ""
+
+msgctxt "#92261"
+msgid "Ready to import"
+msgstr ""
+
+msgctxt "#92262"
+msgid "Check file"
+msgstr ""
+
+msgctxt "#92263"
+msgid "Keep existing edits"
+msgstr ""
+
+msgctxt "#92264"
+msgid "File changed or missing"
+msgstr ""
+
+msgctxt "#92265"
+msgid "Import Preview"
+msgstr ""
+
+msgctxt "#92266"
+msgid "Select Library Edits to Import"
+msgstr ""
+
+msgctxt "#92267"
+msgid "Choose What to Back Up"
+msgstr ""
+
+msgctxt "#92268"
+msgid "Cinema Preferences"
+msgstr ""
+
+msgctxt "#92269"
+msgid "Library Edits"
+msgstr ""
+
+msgctxt "#92270"
+msgid "Export Failed"
+msgstr ""
+
+msgctxt "#92271"
+msgid "Refresh your library and try again."
+msgstr ""
+
+msgctxt "#92272"
+msgid "Only manual edits are imported. Accounts and progress stay the same."
+msgstr ""
+
+msgctxt "#92301"
+msgid "Could not open the source. Try again."
+msgstr ""
+
+msgctxt "#92302"
+msgid "Open playback controls to check the status."
+msgstr ""
+
+msgctxt "#92303"
+msgid "Library unavailable. Refresh or open your cloud drive."
+msgstr ""
+
+msgctxt "#92304"
+msgid "An active Premiumize subscription is required."
+msgstr ""
+
+msgctxt "#92305"
+msgid "Sign in to Premiumize."
+msgstr ""
+
+msgctxt "#92306"
+msgid "File unavailable. Try another source."
+msgstr ""
+
+msgctxt "#92307"
+msgid "Bobbi TV"
+msgstr ""
+
+msgctxt "#92308"
+msgid "Movie details missing. Choose another source."
+msgstr ""
+
+msgctxt "#92309"
+msgid "Previous search is ending. Try again shortly."
+msgstr ""
+
+msgctxt "#92310"
+msgid "Player not ready. Try again."
+msgstr ""
+
+msgctxt "#92311"
+msgid "Could not load sources. Try again."
+msgstr ""
+
+msgctxt "#92312"
+msgid "Filter applied but could not be saved."
+msgstr ""
+
+msgctxt "#92313"
+msgid "Library Files"
+msgstr ""
+
+msgctxt "#92314"
+msgid "Account or downloads changed. Refresh the list."
+msgstr ""
+
+msgctxt "#92315"
+msgid "Could not load movie details. Try again."
+msgstr ""
+
+msgctxt "#92316"
+msgid "Could not load the title. Try again."
+msgstr ""
+
+msgctxt "#92317"
+msgid "Reopen series details."
+msgstr ""
+
+msgctxt "#92318"
+msgid "Offline. Showing previous results."
+msgstr ""
+
+msgctxt "#92319"
+msgid "No related movies found. Search by title."
+msgstr ""
+
+msgctxt "#92320"
+msgid "No Related Movies · View Series"
+msgstr ""
+
+msgctxt "#92321"
+msgid "Stopped waiting."
+msgstr ""
+
+msgctxt "#92322"
+msgid "115 Offline Playback"
+msgstr ""
+
+msgctxt "#92323"
+msgid "View Logs"
+msgstr ""
+
+msgctxt "#92324"
+msgid "Current Log"
+msgstr ""
+
+msgctxt "#92325"
+msgid "Previous Log"
 msgstr ""

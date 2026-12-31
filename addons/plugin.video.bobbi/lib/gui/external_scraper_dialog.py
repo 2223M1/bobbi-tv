@@ -24,7 +24,7 @@ def choose_external_scraper():
     addons = _list_compatible_modules()
     if not addons:
         xbmcgui.Dialog().notification(
-            "bobbi TV",
+            translation(92307),
             get_setting("external_scraper_no_modules_msg") or _tr(91166, "No compatible modules found"),
         )
         return
@@ -52,7 +52,7 @@ def choose_external_scraper():
             get_setting("external_scraper_incompatible_msg")
             or _tr(91168, "The selected module is not compatible. Please choose a different one.")
         )
-        xbmcgui.Dialog().ok("bobbi TV", error_msg)
+        xbmcgui.Dialog().ok(translation(92307), error_msg)
         # Let user try again
         choose_external_scraper()
         return
@@ -66,7 +66,7 @@ def choose_external_scraper():
         get_setting("external_scraper_success_msg")
         or (_tr(91169, "Success!\n%s set as External Scraper") % module_name)
     )
-    xbmcgui.Dialog().ok("bobbi TV", success_msg)
+    xbmcgui.Dialog().ok(translation(92307), success_msg)
 
 
 def open_external_scraper_settings():
@@ -74,7 +74,7 @@ def open_external_scraper_settings():
     module_id = get_setting("external_scraper_module")
     kodilog(f"ExternalScraper: open settings requested, module={module_id}")
     if not module_id:
-        xbmcgui.Dialog().notification("bobbi TV", _tr(91170, "No external scraper selected"))
+        xbmcgui.Dialog().notification(translation(92307), _tr(91170, "Choose a search add-on."))
         return
     try:
         # When this action is launched from the settings window, the
@@ -87,7 +87,7 @@ def open_external_scraper_settings():
         xbmc.sleep(500)
     except Exception as exc:
         kodilog(f"ExternalScraper: Addon.OpenSettings failed: {exc}")
-        xbmcgui.Dialog().notification("bobbi TV", _tr(91171, "Unable to open settings: %s") % module_id)
+        xbmcgui.Dialog().notification(translation(92307), _tr(91171, "Unable to open settings: %s") % module_id)
 
 
 # ------------------------------------------------------------------

@@ -812,7 +812,7 @@ class OpenSubtitleStremioClient:
                 error = TimeoutError('subtitle download deadline')
             kodilog(f"Subtitle download error: {type(error).__name__}")
             if supplied_deadline is None:
-                self.notification(f"Subtitle download error: {type(error).__name__}")
+                self.notification(translation(92247))
             raise error
         finally:
             if response is not None:

@@ -82,8 +82,41 @@ def test_track_hints_omit_the_separator_when_there_is_no_stream():
 def test_home_and_library_navigation_use_the_same_visible_destinations():
     skin = labels(SKIN)
     assert [skin[n] for n in (31532, 31521, 31522, 31523, 31525)] == [
-        '搜索', '主页', '电视节目', '电影', '资料库']
+        '搜索', '主页', '剧集', '电影', '资料库']
     assert skin[31470] == skin[31526] == skin[31550] == '继续观看'
     assert skin[31563] == '添加来源'
     assert skin[31525] in skin[31565]
     assert all(skin[31680] in skin[n] and '清除' not in skin[n] for n in (31858, 31859))
+
+
+
+def test_phone_import_autoplay_and_back_hints_match_the_controls():
+    app, skin = labels(VIDEO), labels(SKIN)
+    assert all('核对' not in app[i] for i in range(91957, 91963))
+    assert '手机上传' in app[91962] and '导入' in app[91959]
+    assert '2.5 秒' in app[30838] and '3 次' in app[92088]
+    assert '8 集' in app[30773] and '0' in app[30773]
+    assert '停止播放前询问' == skin[31639]
+    assert '默认按返回停止播放' in skin[31648]
+    assert (skin[31029],skin[31046],skin[31961],skin[31309]) == ('背景图','定位中','时移','已用内存：')
+    settings = ET.parse(VIDEO / 'resources/settings.xml')
+    none = settings.find(".//setting[@id='deepl_target_language']/constraints/options/option")
+    assert none.text == 'None' and app[int(none.attrib['label'])] == '无'
+
+
+@pytest.mark.parametrize('component', [VIDEO, LIBRARY, SKIN, ADDONS/'plugin.video.bobbi.torrent'])
+def test_visible_media_catalogs_share_ids_english_text_and_placeholders(component):
+    base = (component if component == SKIN else component / 'resources') / 'language'
+    def read(locale):
+        source = (base / locale / 'strings.po').read_text(encoding='utf-8')
+        rows = re.findall(r'(?m)^msgctxt "#(\d+)"\nmsgid (".*")\nmsgstr (".*")$', source)
+        result = {int(i):(json.loads(x),json.loads(y)) for i,x,y in rows}
+        assert len(rows) == len(result) == len(re.findall(r'(?m)^msgctxt "#\d+"',source))
+        return result
+    en = read('English' if component == VIDEO else 'resource.language.en_gb')
+    zh = read('resource.language.zh_cn')
+    assert en and en.keys() == zh.keys()
+    marks = re.compile(r'%[-+0-9.]*[sdif%]|\{[^{}]*\}')
+    for key,(english,chinese) in zh.items():
+        assert en[key][0] == english and chinese.strip(), key
+        assert marks.findall(english) == marks.findall(chinese), key

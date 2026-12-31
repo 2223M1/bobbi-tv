@@ -200,7 +200,7 @@ def show_log_export_dialog(params):
     log_file = (params or {}).get("log_file")
     if not log_file:
         picked = dialog.select(
-            "查看运行日志",
+            translation(92323),
             ["当前运行日志 (kodi.log)", "上次运行日志 (kodi.old.log)"],
         )
         if picked not in (0, 1):

@@ -13,7 +13,7 @@ def test_owned_component_display_metadata_is_project_facing():
     for name in ('plugin.video.bobbi', 'skin.bobbi.cinema'):
         addon = ET.parse(ROOT / 'addons' / name / 'addon.xml').getroot()
         assert addon.get('id') == name
-        assert addon.get('provider-name') == 'bobbi TV'
+        assert addon.get('provider-name') == 'Bobbi TV'
         meta = addon.find("extension[@point='xbmc.addon.metadata']")
         for node in meta:
             if node.tag in {'summary', 'description', 'news'}:

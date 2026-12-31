@@ -6,6 +6,7 @@ from datetime import datetime
 import requests
 import xbmc
 
+from bobbi_platform.i18n import addon_po_string
 from lib.api.simkl_cache import (
     SIMKL_LIBRARY_CACHE_PREFIX,
     SIMKL_PLAYBACK_CACHE_KEY,
@@ -516,7 +517,7 @@ class SimklClient:
 
     def request_pin(self):
         if not self.client_id:
-            notification("Simkl client ID is required before authorization.", time=5000)
+            notification(addon_po_string('plugin.video.bobbi', 92220), time=5000)
             return None
         try:
             response = requests.get(
@@ -529,15 +530,15 @@ class SimklClient:
             result = response.json()
         except (requests.RequestException, ValueError) as error:
             kodilog(f"[SIMKL] PIN request failed ({type(error).__name__})")
-            notification("Unable to start Simkl authorization.", time=5000)
+            notification(addon_po_string('plugin.video.bobbi', 92222), time=5000)
             return None
         if not isinstance(result, dict):
-            notification("Simkl returned an invalid PIN response.", time=5000)
+            notification(addon_po_string('plugin.video.bobbi', 92221), time=5000)
             return None
         required = ("user_code", "expires_in", "interval")
         verification_url = result.get("verification_uri") or result.get("verification_url")
         if not verification_url or any(not result.get(key) for key in required):
-            notification("Simkl returned an invalid PIN response.", time=5000)
+            notification(addon_po_string('plugin.video.bobbi', 92221), time=5000)
             return None
         result["verification_url"] = verification_url
         return result
@@ -550,7 +551,7 @@ class SimklClient:
             expires_in = max(float(pin["expires_in"]), 1)
             interval = max(float(pin["interval"]), 1)
         except (TypeError, ValueError):
-            notification("Simkl returned invalid PIN timing data.", time=5000)
+            notification(addon_po_string('plugin.video.bobbi', 92223), time=5000)
             return False
 
         user_code = str(pin["user_code"])
@@ -606,14 +607,14 @@ class SimklClient:
                     clear_simkl_cache()
                     set_setting("simkl_access_token", self.access_token)
                     set_setting("simkl_authenticated", "true")
-                    notification("Simkl authorization completed.", time=3000)
+                    notification(addon_po_string('plugin.video.bobbi', 92224), time=3000)
                     return True
                 elapsed = expires_in - max(deadline - time.monotonic(), 0)
                 dialog.update_progress(min(int(100 * elapsed / expires_in), 99))
         finally:
             with contextlib.suppress(BaseException):
                 dialog.close_dialog()
-        notification("Simkl authorization expired. Try again.", time=5000)
+        notification(addon_po_string('plugin.video.bobbi', 92218), time=5000)
         return False
 
     def logout(self):
@@ -622,7 +623,7 @@ class SimklClient:
         set_setting("simkl_access_token", "")
         set_setting("simkl_authenticated", "false")
         set_setting("simkl_sync_activities", "")
-        notification("Simkl authorization removed.", time=3000)
+        notification(addon_po_string('plugin.video.bobbi', 92219), time=3000)
 
 
 def is_simkl_scrobbling_enabled():

@@ -186,7 +186,7 @@ class Torbox(DebridClient):
             return response
         else:
             detail = response.get("detail", "Unknown error")
-            notification(f"Failed to create download link: {detail}")
+            notification(translation(92245))
             return None
 
     def delete_torrent(self, torrent_id):

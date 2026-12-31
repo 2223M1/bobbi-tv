@@ -633,7 +633,7 @@ def search_item(params):
     elif api == "mdblist":
         mdblist_menu(mode)
     else:
-        notification("Unsupported API")
+        notification(translation(92227))
 
 
 def trakt_list_content(params):

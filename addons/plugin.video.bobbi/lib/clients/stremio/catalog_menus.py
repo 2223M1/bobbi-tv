@@ -570,7 +570,7 @@ def list_catalog(params, addon_resolver=None):
                 extras[name] = options[selected]
             else:
                 kodilog(f"Stremio catalog skipped: missing required extra '{name}'")
-                notification(f"This catalog requires {name}.")
+                notification(translation(92246) % name)
                 end_of_directory()
                 return
 

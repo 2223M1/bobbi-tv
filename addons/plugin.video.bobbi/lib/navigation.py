@@ -98,7 +98,7 @@ def _reselect_cached_torrent(data, params):
             and number(tv.get("episode"), 1)
         )
     if not valid:
-        notification("这条 BT 历史缺少完整作品资料，请重新进入作品选源；观看记录未修改。")
+        notification(translation(92308))
         return True
     # No old proof is rewritten or reserved for the child URL.
     _open_resume_picker(data, params)
@@ -148,9 +148,9 @@ def _play_selected(data):
 
     try:
         if not play_selection(data, resolve_stremio_playback_url, client=capture()):
-            notification("本次未确认打开所选片源，请返回后重试。")
+            notification(translation(92301))
     except (OSError, RuntimeError, TypeError, ValueError):
-        notification("本次播放未完成确认，不会自动重试。")
+        notification(translation(92302))
 
 
 def addon_update(params):

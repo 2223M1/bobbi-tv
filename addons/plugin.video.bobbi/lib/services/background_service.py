@@ -132,8 +132,8 @@ class AutoUpdateCheck:
                     from bobbi_platform.i18n import current_locale
                     en = current_locale() == 'en_gb'
                     xbmcgui.Dialog().notification(
-                        'Bobbi TV Auto-Update' if en else '波比 TV 收到更新推送',
-                        (f'Updating to {tag} in background...' if en else f'正在后台自动更新至 {tag}…'),
+                        'Bobbi TV Auto-Update' if en else '波比 TV 软件更新',
+                        (f'Updating to {tag}…' if en else f'正在更新至 {tag}…'),
                         sound=False,
                     )
 

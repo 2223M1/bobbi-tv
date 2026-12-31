@@ -394,7 +394,7 @@ def test_failure_guidance_follows_the_visible_list_and_never_selects_a_card(pick
         assert '重置' in props['playback_error'] and '上下键' not in props['playback_error']
         picker._change_filter('reset')
         control.dispatch()
-    assert '上下键' in props['playback_error'] and '确认键' in props['playback_error']
+    assert '上下选择' in props['playback_error'] and '按确定播放' in props['playback_error']
     assert picker.last_error in props['playback_error']
     assert control.getSelectedItem().getProperty('source_key') == session.key(failed)
     assert not picker.picks and not session.confirmed and not picker._auto_select_pending
@@ -418,7 +418,7 @@ def test_failed_card_replaced_during_resolution_still_requires_manual_confirmati
     session.publish(session.epoch, 'after', [release('other')])
     picker._refresh_progressive_sources(capture_focus=False, force=True)
     picker.display_list.dispatch()
-    assert '核对' in props['playback_error'] and '上下键' not in props['playback_error']
+    assert '按确定试播' in props['playback_error'] and '上下选择' not in props['playback_error']
     assert not picker.picks and not session.confirmed
     picker.onAction(OK)
     picker.onClick(1000)

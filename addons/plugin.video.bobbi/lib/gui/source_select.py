@@ -302,7 +302,7 @@ class SourceSelect(BaseWindow):
         from lib.portable import manual_modal, remembered_choice
 
         if self.source_session is None and not self._picker_transport[0]:
-            notification('播放器尚未就绪，请稍后重试。', time=5000)
+            notification(translation(92310), time=5000)
             return False
         self._picker_account = (self.item_information.get('_account')
                                 or getattr(getattr(self, 'prepared_session', None), 'account', None))
@@ -350,7 +350,7 @@ class SourceSelect(BaseWindow):
                 self._clicked_first = False
                 self._list_clicked = False
                 if not self._source_ready.is_set() and monotonic() >= opening_deadline:
-                    notification('未能打开片源列表，请返回后重试。', time=5000)
+                    notification(translation(92311), time=5000)
                     break
                 if self._source_ready.is_set() and not self._selection_locked and not getattr(self, '_source_modal', False):
                     self._refresh_progressive_sources()
@@ -579,7 +579,7 @@ class SourceSelect(BaseWindow):
             kodilog('BOBBI-PROVIDERS ' + json.dumps(provider_diagnostics(snapshot['providers']),
                                                   ensure_ascii=True, sort_keys=True), level=xbmc.LOGINFO)
         if self._auto_select_pending and not self._source_interacted and pending:
-            summary = '正在自动选源，操作列表可改为手选'
+            summary = '正在选择片源，上下键可手选'
         if snapshot.get('superseded_count'):
             summary += ' · {} 个重复或不匹配的结果已隐藏'.format(snapshot['superseded_count'])
         self._base_source_status = summary
@@ -660,7 +660,7 @@ class SourceSelect(BaseWindow):
             return
         if not pump.retry_failed():
             if self.sources:
-                field, message = 'source_status', '上次查询尚未结束，可先选择已有片源'
+                field, message = 'source_status', '仍在搜索，可先选片源'
             else:
                 field, message = 'source_empty_hint', '上次查询仍在收尾，请稍后补查'
             self.setProperty(field, message)
@@ -719,9 +719,9 @@ class SourceSelect(BaseWindow):
             try:
                 preferences.write(rules)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError):
-                notification('筛选仅对本次生效，未能保存到当前用户')
+                notification(translation(92312))
         elif getattr(self, '_preferences', True) is None:
-            notification('筛选仅对本次生效，未能保存到当前用户')
+            notification(translation(92312))
         # Only an explicit change of resolution should move an existing cursor.
         self.populate_qualities_header(align_active=align_active)
         # The filter menu is part of this picker interaction. Keep the visible
@@ -911,7 +911,7 @@ class SourceSelect(BaseWindow):
         from lib.clients.owned_sources import OwnedFile
         if isinstance(selected_source, OwnedFile):
             # This local selection has no shareable/downloadable URL.
-            if xbmcgui.Dialog().select('片库文件', ['播放所选文件']) == 0:
+            if xbmcgui.Dialog().select(translation(92313), ['播放所选文件']) == 0:
                 session = getattr(self, 'source_session', None)
                 chosen = session.capture(session.epoch, key) if session else None
                 if chosen is not None:
@@ -1047,8 +1047,8 @@ class SourceSelect(BaseWindow):
         if failed and message == failed[1]:
             if any(key != failed[0] and not getattr(row, 'shareFailure', '')
                    for key, row in zip(keys, self.list_sources)):
-                message += (' · 按上下键选择其他片源，再按确认键尝试' if len(keys) > 1
-                            else ' · 请核对新的片源，按确认键尝试')
+                message += (' · 上下选择，按确定播放' if len(keys) > 1
+                            else ' · 按确定试播')
             elif (self.filter_applied and self.filtered_sources is not None
                   and len(self.sources) > len(self.filtered_sources)):
                 message += ' · 可在“已筛选”中重置条件，查看其他片源'

@@ -225,7 +225,7 @@ class TmdbClient(BaseTmdbClient):
         if handler:
             handler()
         else:
-            notification("Invalid query")
+            notification(translation(92235))
 
     @staticmethod
     def handle_tmdb_show_query(params):
@@ -250,7 +250,7 @@ class TmdbClient(BaseTmdbClient):
         if handler:
             return handler()
         else:
-            notification("Invalid query")
+            notification(translation(92235))
 
     @staticmethod
     def handle_tmdb_anime_query(category, mode, submode, page):
@@ -509,7 +509,7 @@ class TmdbClient(BaseTmdbClient):
         params = params_map.get(mode)
 
         if not path or not params:
-            notification("Invalid mode")
+            notification(translation(92236))
             return
 
         data = tmdb_get(path=path, params=params)
@@ -517,7 +517,7 @@ class TmdbClient(BaseTmdbClient):
             return
 
         if getattr(data, "total_results", 0) == 0:
-            notification("No results found")
+            notification(translation(92213))
             return
 
         results = getattr(data, "results", [])
@@ -576,7 +576,7 @@ class TmdbClient(BaseTmdbClient):
         set_content_type(mode)
         data = tmdb_get("trending_tv", page)
         if not data or getattr(data, "total_results", 0) == 0:
-            notification("No results found")
+            notification(translation(92213))
             return
 
         results = getattr(data, "results", [])
@@ -615,7 +615,7 @@ class TmdbClient(BaseTmdbClient):
         set_content_type(mode)
         data = tmdb_get("trending_movie", page)
         if not data or getattr(data, "total_results", 0) == 0:
-            notification("No results found")
+            notification(translation(92213))
             return
 
         results = getattr(data, "results", [])

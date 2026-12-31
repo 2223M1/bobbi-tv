@@ -1,4 +1,5 @@
 """Thin Kodi directories; no scheduler, cloud writes or alternate player."""
+from bobbi_platform.i18n import addon_po_string
 import sys
 from urllib.parse import urlencode
 
@@ -11,9 +12,9 @@ def entries(action):
     if action == 'am6b_home':
         return [
             ('资料库', 'plugin://plugin.video.bobbi.library/',
-             '浏览已添加的网盘、NAS 和本机视频，选择原画质播放。'),
-            ('管理片库来源', 'plugin://plugin.video.bobbi.library/?action=manage',
-             '添加或修改连接。移除来源不会删除视频。'),
+             '浏览网盘、NAS 和本地视频。'),
+            ('管理资料库来源', 'plugin://plugin.video.bobbi.library/?action=manage',
+             '添加、编辑或移除来源。'),
             ('影院设置', url('bobbi_setup'),
              '管理账号、播放偏好和更新。'),
             ('发现片单', url('am6b_discovery'),
@@ -21,11 +22,11 @@ def entries(action):
         ]
     if action == 'am6b_discovery':
         return [
-            ('电影', url('am6b_streaming_catalog', section='movie', page=1), '非动漫电影片单 · 资源待选择'),
-            ('电视剧', url('am6b_streaming_catalog', section='tv', page=1), '非动漫剧集片单 · 资源待选择'),
-            ('本季度动漫', url('search_item', api='tmdb', mode='anime', submode='tv', category='Anime_Current_Quarter'), '动漫剧集片单 · 资源待选择'),
-            ('动漫电影', url('search_item', api='tmdb', mode='anime', submode='movies', category='Anime_Movies_New'), '动漫电影片单 · 资源待选择'),
-            ('搜索影视', url('am6b_streaming_search', section='multi'), '按影视名称搜索，不自动提交云任务'),
+            ('电影', url('am6b_streaming_catalog', section='movie', page=1), '浏览电影片单'),
+            ('剧集', url('am6b_streaming_catalog', section='tv', page=1), '浏览剧集片单'),
+            ('本季度动漫', url('search_item', api='tmdb', mode='anime', submode='tv', category='Anime_Current_Quarter'), '浏览动漫剧集'),
+            ('动漫电影', url('search_item', api='tmdb', mode='anime', submode='movies', category='Anime_Movies_New'), '浏览动漫电影'),
+            ('搜索影视', url('am6b_streaming_search', section='multi'), '按片名搜索'),
         ]
     raise ValueError('Unknown maintainable UI route')
 
@@ -52,11 +53,11 @@ def helper_pick(params):
         'id': tmdb_id, 'language': 'en-US', 'append_to_response': 'external_ids',
     })
     if not details:
-        xbmcgui.Dialog().notification('波比TV', '影片资料加载失败，请稍后重试')
+        xbmcgui.Dialog().notification(addon_po_string('plugin.video.bobbi', 92307), addon_po_string('plugin.video.bobbi', 92315))
         return
     name = getattr(details, 'title' if kind == 'movie' else 'name', '')
     if not isinstance(name, str) or not name.strip():
-        xbmcgui.Dialog().notification('波比TV', '片名暂时不可用，请稍后重试')
+        xbmcgui.Dialog().notification(addon_po_string('plugin.video.bobbi', 92307), addon_po_string('plugin.video.bobbi', 92316))
         return
     external = getattr(details, 'external_ids', None) or {}
     ids = {'tmdb_id': tmdb_id, 'imdb_id': external.get('imdb_id') or getattr(details, 'imdb_id', None),
@@ -85,6 +86,6 @@ def handle(params):
         item.setContentLookup(False)
         rows.append((target, item, True))
     xbmcplugin.setContent(handle_id, 'files')
-    xbmcplugin.setPluginCategory(handle_id, '波比TV' if action == 'am6b_home' else '发现片单 · 资源待选择')
+    xbmcplugin.setPluginCategory(handle_id, addon_po_string('plugin.video.bobbi', 92307) if action == 'am6b_home' else '发现片单 · 资源待选择')
     xbmcplugin.addDirectoryItems(handle_id, rows)
     xbmcplugin.endOfDirectory(handle_id, cacheToDisc=False)

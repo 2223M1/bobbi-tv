@@ -5,6 +5,7 @@ import ast
 from pathlib import Path
 import re
 import sys
+import time
 from types import ModuleType, SimpleNamespace
 
 import pytest
@@ -51,8 +52,11 @@ def _run_prepare_ticket(monkeypatch, *, language: str, pages_scanned, user_conti
         def create(self, title, message):
             observed.append(('progress', title, message))
 
+        def iscanceled(self):
+            return not user_continue
+
         def close(self):
-            pass
+            observed.append(('closed', '', ''))
 
     def yesno(title, message):
         observed.append(('yesno', title, message))
@@ -70,7 +74,7 @@ def _run_prepare_ticket(monkeypatch, *, language: str, pages_scanned, user_conti
     monkeypatch.setitem(sys.modules, 'xbmcgui', fake_xbmcgui)
     monkeypatch.delitem(sys.modules, 'xbmcaddon', raising=False)
 
-    ns = {'re': re, 'PanError': PanError, '_wait_result': fake_wait}
+    ns = {'time':time, 're': re, 'PanError': PanError, '_wait_result': fake_wait}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), 'exec'), ns)
     ok = ns['_prepare_ticket'](
         'pan_prepare_history_play',
@@ -84,35 +88,26 @@ def _run_prepare_ticket(monkeypatch, *, language: str, pages_scanned, user_conti
 
 
 @pytest.mark.parametrize('pages', [150, None])
-def test_ui03_continuation_prompts_localized_in_english_and_chinese(monkeypatch, pages):
+def test_ui03_continuation_keeps_one_progress_window_and_localized_back_hint(monkeypatch, pages):
     ok_en, obs_en, calls_en = _run_prepare_ticket(
         monkeypatch, language='English', pages_scanned=pages, user_continue=True
     )
     assert ok_en is True
     assert len(calls_en) == 2 and calls_en[1].get('continuation') == 'c' * 32
-    en_yesno = [msg for kind, _, msg in obs_en if kind == 'yesno'][0]
-    en_progress = [msg for kind, _, msg in obs_en if kind == 'progress']
-    assert not re.search(r'[\u4e00-\u9fff]', en_yesno), f'CJK leaked in English prompt: {en_yesno!r}'
-    assert en_progress == ['Press Back to cancel.'] * 2
-    assert 'Keep looking?' in en_yesno and 'Choose No' in en_yesno and 'My Files' in en_yesno
-    if pages is not None:
-        assert str(pages) in en_yesno
+    assert [row[0] for row in obs_en] == ['progress','closed']
+    assert obs_en[0][2] == 'Press Back to cancel.'
 
     ok_zh, obs_zh, calls_zh = _run_prepare_ticket(
         monkeypatch, language='Chinese (Simple)', pages_scanned=pages, user_continue=True
     )
     assert ok_zh is True
     assert len(calls_zh) == 2 and calls_zh[1].get('continuation') == 'c' * 32
-    zh_yesno = [msg for kind, _, msg in obs_zh if kind == 'yesno'][0]
-    zh_progress = [msg for kind, _, msg in obs_zh if kind == 'progress']
-    assert zh_progress == ['按返回取消'] * 2
-    assert '继续查找？' in zh_yesno and '选「否」可回到「我的文件」自行选择。' in zh_yesno
-    if pages is not None:
-        assert str(pages) in zh_yesno
+    assert [row[0] for row in obs_zh] == ['progress','closed']
+    assert obs_zh[0][2] == '按返回取消'
 
 
 @pytest.mark.parametrize('language', ['English', 'Chinese (Simple)'])
-def test_ui03_no_and_back_cancel_never_start_playback(monkeypatch, language):
+def test_ui03_back_on_either_page_never_starts_playback(monkeypatch, language):
     ok_no, _, calls_no = _run_prepare_ticket(
         monkeypatch, language=language, pages_scanned=80, user_continue=False
     )

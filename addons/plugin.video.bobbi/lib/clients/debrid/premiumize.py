@@ -51,9 +51,8 @@ class PremiumizeHelper:
         response = self.client.create_download_link(info_hash_to_magnet(info_hash)) or {}
         if response.get("status") == "error":
             error = str(response.get("message") or "").lower()
-            message = ("Premiumize: Account does not have an active premium subscription" if "not premium" in error
-                       else "Premiumize: Not logged in. Please authorize the addon." if "not logged in" in error
-                       else "Premiumize: File unavailable.")
-            notification(message, "Premiumize Error")
+            from bobbi_platform.i18n import addon_po_string
+            key = (92304 if 'not premium' in error else 92305 if 'not logged in' in error else 92306)
+            notification(addon_po_string('plugin.video.bobbi', key), addon_po_string('plugin.video.bobbi', 92228))
             return linked_files([])
         return linked_files(response.get("content"), "link", "stream_link")

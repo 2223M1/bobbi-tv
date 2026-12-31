@@ -431,4 +431,6 @@ class PlaybackSubtitleController:
             owner.player.setSubtitles(candidate['file'])
             owner.host.report('SUBTITLE_EXTERNAL_ATTACHED')
             import xbmcgui
-            xbmcgui.Dialog().notification('Bobbi TV', '已加载中文字幕', time=1800, sound=False)
+            from bobbi_platform.i18n import addon_po_string
+            xbmcgui.Dialog().notification(addon_po_string('plugin.video.bobbi', 92307),
+                                          addon_po_string('plugin.video.bobbi', 92250), time=1800, sound=False)

@@ -422,6 +422,8 @@ def handle(params):
         from lib.clients.tmdb.frontend_metadata import flush
         flush()
     except (ValueError, OSError, KeyError, TypeError):
-        xbmcgui.Dialog().notification('波比TV', '片库索引不可用，请刷新索引或使用原始网盘浏览')
+        from bobbi_platform.i18n import tr
+        xbmcgui.Dialog().notification(tr(None, '波比 TV', 'Bobbi TV'),
+                                      tr(92303, addon_id='plugin.video.bobbi'))
         if handle_id >= 0:
             xbmcplugin.endOfDirectory(handle_id, succeeded=False, cacheToDisc=False)

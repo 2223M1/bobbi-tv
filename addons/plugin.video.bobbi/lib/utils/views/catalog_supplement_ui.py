@@ -29,7 +29,7 @@ def select_page(dialog, expected, query, rpc, title, optional=False):
             labels.append(_tr(91255, '下一页'))
         if not labels:
             dialog.ok(_tr(91256, '尚无可选主作品'),
-                      _tr(91257, '请先把主作品整理为电影、剧集或人工自建名称，再关联补充文件。'))
+                      _tr(91257, '请先为主作品选择电影、剧集或自定名称。'))
             return None
         choice = dialog.select(title, labels)
         if not 0 <= choice < len(labels):
@@ -82,7 +82,7 @@ def edit(dialog, expected, item, rpc, context=None):
             from bobbi_core.catalog_supplements import custom_parent
             if not custom_parent(record) or record.get('supplement'):
                 dialog.ok(_tr(91265, '请先整理主作品'),
-                          _tr(91266, '未整理的原文件不能当作主作品；请先填写人工自建名称，或确认为电影、剧集。'))
+                          _tr(91266, '请先为主作品选择电影、剧集或自定名称。'))
                 return
             parent = dict(entity_id=record['file']['id'], review_revision=record['revision'],
                           observation_key=record['file']['observation_key'])

@@ -293,7 +293,7 @@ class DeepLTranslator:
 
         valid_sub_paths = self.filter_files_within_limits(sub_paths)
         if not valid_sub_paths:
-            self.notification("No subtitle files are within the allowed limits.")
+            self.notification(translation(92230))
             return []
 
         # Prompt user for cost before proceeding

@@ -937,7 +937,7 @@ def handle_am6b_streaming_search(params):
         if listing.cancelled():
             return True
         if prompted:
-            headings = {"tv": "搜索电视剧", "movie": "搜索电影", "multi": "搜索影视",
+            headings = {"tv": "搜索剧集", "movie": "搜索电影", "multi": "搜索影视",
                         "anime_tv": "搜索动漫", "anime_movie": "搜索动漫电影"}
             query = _keyboard_query(headings[section])
         if not query:

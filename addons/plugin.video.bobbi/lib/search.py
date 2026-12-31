@@ -669,7 +669,7 @@ def run_search_entry(params: dict, catalog_sources=None, *, playback_client=_CAP
         results = exc.results
 
     if not results and not preferred_results:
-        notification("No results found")
+        notification(translation(92213))
         if not skip_cancel:
             cancel_playback()
         return
@@ -739,7 +739,7 @@ def _perform_search(indexer_key, dialog, *args, **kwargs):
         else:
             stremio_addons = get_selected_stream_addons()[:MAX_STREMIO_ADDONS_PER_SEARCH]
         if not stremio_addons:
-            notification("No Stremio addons selected")
+            notification(translation(92216))
             return SearchResults([], SearchCompletion())
 
         ids_dict = args[0]
@@ -1429,7 +1429,7 @@ def _run_progressive_source_entry(params, query, ids, mode, media_type, tv_data,
         home.setProperty(key, token)
         if not pump.reserve_window(owns_window, monitor.waitForAbort):
             if owns_window() and pump.scope_current():
-                notification('上次搜索仍在结束，请稍后重试。')
+                notification(translation(92309))
             return False
         pump.window_current = owns_window
         pump.start()
@@ -1563,7 +1563,7 @@ def auto_play(
 
     filtered_results = clean_auto_play_undesired(_prepare_stremio_results(results))
     if not filtered_results:
-        notification("No suitable source found for auto play.")
+        notification(translation(92214))
         return False
 
     preferred_quality = str(get_setting("auto_play_quality"))
@@ -1572,7 +1572,7 @@ def auto_play(
     ]
 
     if not quality_matches:
-        notification("No sources found with the preferred quality.")
+        notification(translation(92215))
         return False
 
     selected_result = quality_matches[0]

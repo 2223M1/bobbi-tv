@@ -46,14 +46,14 @@
   function renderStaticChrome() {
     document.documentElement.lang = activeLocale;
     byId('refresh').textContent = t(91311, '刷新');
-    byId('revoke').textContent = t(91312, '结束授权');
-    byId('pageFooter').textContent=bi('关闭电视上的二维码会结束手机授权。','Closing the QR window on TV ends phone access.');
+    byId('revoke').textContent = t(91312, '断开连接');
+    byId('pageFooter').textContent=bi('关闭电视上的二维码即断开连接。','Close the QR code on TV to disconnect.');
     if(scope === 'subtitle_upload') {
       document.title=byId('pageTitle').textContent=bi('波比 TV · 上传字幕','Bobbi TV · Upload subtitles');
-      byId('pageIntro').textContent=bi('字幕仅用于电视上所选的片源。','The subtitle is for the selected source on TV only.');
+      byId('pageIntro').textContent=bi('为电视上的当前视频上传字幕。','Upload subtitles for the video on your TV.');
     } else if(scope === 'source_import') {
       document.title=byId('pageTitle').textContent=bi('波比 TV · 添加来源','Bobbi TV · Add source');
-      byId('pageIntro').textContent=bi('在电视上核对文件。粘贴地址请用 Kodi 遥控器键盘。','Review the file on TV. Paste links with the Kodi remote keyboard.');
+      byId('pageIntro').textContent=bi('选择文件上传，电视会自动导入。','Choose a file to upload. Your TV imports it automatically.');
     }
   }
   function applyLocale(session) {
@@ -71,7 +71,7 @@
       if (authClosed || generation !== authGeneration) return false;
       if (session.csrf !== csrf || session.scopes?.length !== 1 || session.scopes[0] !== scope) {
         closeAuthorization();
-        status(()=>t(91378,'授权已失效或账号已变化，请在电视重新开启并扫码。'), true);
+        status(()=>t(91378,'连接已过期，请重新扫码。'), true);
         return false;
       }
       applyLocale(session);
@@ -138,15 +138,15 @@
   }
   async function post(path, body, options={}) {
     const generation=authGeneration;
-    if (authClosed && !options.control) throw failure('STALE',t(91375,'授权已结束。'));
+    if (authClosed && !options.control) throw failure('STALE',t(91375,'已断开连接。'));
     const encoded=JSON.stringify(body);
-    if (utf8Size(encoded)>MAX_BODY) throw failure('REQUEST_TOO_LARGE',t(91376,'完整请求超过 8192 字节，请减少条目。'));
+    if (utf8Size(encoded)>MAX_BODY) throw failure('REQUEST_TOO_LARGE',t(91376,'内容过多，请减少条目。'));
     const controller=new AbortController();
     requests.add(controller);
     let timedOut=false, timer;
     const canceled=new Promise((resolve,reject)=>{
       controller.signal.addEventListener('abort',()=>reject(failure(timedOut?'TIMEOUT':'STALE',
-        timedOut?t(91377,'请求超时，尚未取得结果。'):t(91375,'授权已结束。'))),{once:true});
+        timedOut?t(91377,'请求超时，请刷新。'):t(91375,'已断开连接。'))),{once:true});
       timer=setTimeout(()=>{timedOut=true;controller.abort();},REQUEST_MS);
     });
     try {
@@ -155,24 +155,24 @@
           headers:{'Content-Type':'application/json','X-Bobbi-CSRF':options.token===undefined?csrf:options.token},body:encoded});
         return {response,value:await response.json()};
       })()]);
-      if (generation!==authGeneration) throw failure('STALE',t(91375,'授权已结束。'));
+      if (generation!==authGeneration) throw failure('STALE',t(91375,'已断开连接。'));
       const {response,value}=result;
       if (!response.ok) {
         if (response.status===401) {
-          closeAuthorization();status(()=>t(91378,'授权已失效或账号已变化，请在电视重新开启并扫码。'),true);
-          throw failure('STALE',bi('授权已失效或账号已变化。','Session expired or account changed.'));
+          closeAuthorization();status(()=>t(91378,'连接已过期，请重新扫码。'),true);
+          throw failure('STALE',bi('连接已过期，请重新扫码。','Connection expired. Scan again.'));
         }
         if (body.action?.startsWith('source_import_')) {
           if(value.error==='INVALID_IMPORT_ADDRESS')throw failure(value.error,bi('请检查服务地址。使用 HTTPS 或局域网 IP，AList 地址不带查询参数。','Check the service URLs. Use HTTPS or a LAN IP and omit query parameters from the AList URL.'));
-          if(value.error==='IMPORT_REVIEW_IN_PROGRESS')throw failure(value.error,bi('电视正在核对。请先完成核对或撤回上传。','Finish reviewing on TV or withdraw the upload first.'));
-          if(value.error==='IMPORT_ALREADY_REVIEWED')throw failure(value.error,bi('电视已完成核对，请查看保存结果。','Review is complete. Check the TV result.'));
+          if(value.error==='IMPORT_REVIEW_IN_PROGRESS')throw failure(value.error,bi('电视正在导入，请稍候。','Your TV is importing the file. Please wait.'));
+          if(value.error==='IMPORT_ALREADY_REVIEWED')throw failure(value.error,bi('请查看导入结果。','Check the import result.'));
           throw failure(value.error,bi('上传状态已改变，请刷新并重试。','The upload status changed. Refresh and try again.'));
         }
-        throw failure(value.error||String(response.status),t(91381,'操作未确认，请刷新状态后重试（%s）。',value.error||response.status));
+        throw failure(value.error||String(response.status),t(91381,'操作失败，请刷新重试（%s）。',value.error||response.status));
       }
       return value;
     } catch(error) {
-      if (generation!==authGeneration) throw failure('STALE',t(91375,'授权已结束。'));
+      if (generation!==authGeneration) throw failure('STALE',t(91375,'已断开连接。'));
       throw error;
     } finally {clearTimeout(timer);requests.delete(controller);}
   }
@@ -186,7 +186,7 @@
     if (busy || authClosed) return;
     const lease={generation:authGeneration};busy=lease;controls();
     try { await action(); }
-    catch(error) { if (lease.generation===authGeneration && error.code!=='STALE') status(error.message || t(91382,'连接中断，结果未确认。请重新读取状态。'),true); }
+    catch(error) { if (lease.generation===authGeneration && error.code!=='STALE') status(error.message || t(91382,'连接中断，请刷新。'),true); }
     finally { if(busy===lease)busy=null;controls(); }
   }
   function bindLabel(label, input, title) {
@@ -215,18 +215,18 @@
     if(!diag)return;
     const card=node('article',undefined,'card');
     if(diag.personal_catalog) {
-      card.append(bindText(node('h3'),()=>bi('个人片库','Personal catalog')));
+      card.append(bindText(node('h3'),()=>bi('个人资料库','Personal library')));
       card.append(bindText(node('p'),()=>diag.ok
-        ?bi('已读取 %d 个条目。在电视选择“核对上传”。保留配对窗口，可在此查看保存结果。','Read %d entries. Choose Review upload on TV. Keep pairing open to see the result here.',diag.titles)
-        :bi('无法导入此片库。请核对表头、直链和格式后重试。','Could not import this catalog. Check column headings, media links and file format.')));
+        ?bi('已读取 %d 项，正在导入电视。','Read %d items. Importing on TV.',diag.titles)
+        :bi('请检查文件格式和视频链接后重试。','Check the file format and video links, then try again.')));
       box.append(card);return;
     }
     const c=diag.counts||{}, p=diag.protocols||{};
     if(!diag.ok) {
       card.append(bindText(node('h3'),()=>bi('无法导入此配置','Cannot import this configuration')));
       card.append(bindText(node('p'),()=>{
-        if(diag.error_code==='T4_URL')return bi('请检查原配置网址。远程地址需使用 HTTPS，家中设备可用局域网 IP。','Check the original URL. Use HTTPS for remote sites or a local IP on your network.');
-        if(diag.error_code==='T4_DUPLICATE')return bi('配置中有重复的站点标识。请修正后重新发送。','The file has duplicate site IDs. Correct them and send it again.');
+        if(diag.error_code==='T4_URL')return bi('请检查配置地址后重试。','Check the configuration address and try again.');
+        if(diag.error_code==='T4_DUPLICATE')return bi('请移除重复的站点后重新上传。','Remove duplicate sites and upload again.');
         return bi('请选择包含站点列表的 TVBox JSON 文件。','Choose a TVBox JSON file containing a list of sites.');
       }));
       box.append(card);return;
@@ -239,17 +239,15 @@
       ['T4',p.t4],['AList',p.alist],[bi('采集站','CMS'),p.cms],['App',p.app],['XBPQ',p.xbpq],['T3',p.spider]
     ].filter(([,count])=>count).map(([name,count])=>name+' × '+count).join(' · ')));
     if(diag.missing_base_count)card.append(bindText(node('p'),()=>bi(
-      '%d 个站点使用相对地址。可在上方填入原配置的完整网址后重新发送，也可在电视补充。',
-      '%d sites use relative paths. Enter the original config URL above and resend, or enter it on TV.',diag.missing_base_count)));
+      '%d 个站点需要原配置地址，请在上方填写后重发。','%d sites need the original configuration URL. Enter it above and send again.',diag.missing_base_count)));
     if(diag.alist_needs_server)card.append(bindText(node('p'),()=>bi(
-      '%d 个目录需要 AList / OpenList 地址。可在电视上确认或填写。','%d folders need an AList / OpenList URL. Confirm or enter it on TV.',diag.alist_needs_server)));
+      '请为 %d 个目录填写 AList 或 OpenList 地址。','Enter an AList or OpenList URL for %d folders.',diag.alist_needs_server)));
     if(diag.pending_count)card.append(bindText(node('p'),()=>bi(
-      '%d 个站点尚需扩展。请连接已配置这些站点的 T3 服务，或跳过这些站点。订阅网址不能代替服务地址。',
-      '%d sites need an extension. Connect a matching T3 service or skip these sites. A subscription URL cannot serve as a T3 service.',diag.pending_count)));
+      '%d 个站点需要 T3 服务，可填写地址或跳过。','%d sites need a T3 service. Enter its address or skip them.',diag.pending_count)));
     if(diag.alist_needs_server||diag.pending_count)card.append(bindText(node('p',undefined,'muted'),()=>bi(
       '如需补充地址，可展开上方“高级选项”后重新发送。','To supply URLs from your phone, open Advanced above and send again.')));
     if(c.lives)card.append(bindText(node('p',undefined,'muted'),()=>bi('本次不导入 %d 个直播入口。','This import skips %d live entries.',c.lives)));
-    if(canReviewImport(diag))card.append(bindText(node('p'),()=>bi('在电视选择“核对上传”。保存前可在这里撤回。','Choose Review upload on TV. You can withdraw here before saving.')));
+    if(canReviewImport(diag))card.append(bindText(node('p'),()=>bi('电视将自动导入，可在这里查看进度。','Your TV will import the file automatically. Follow progress here.')));
     else card.append(bindText(node('p'),()=>bi('请检查站点地址或选择其他配置。','Check the site addresses or choose another configuration.')));
     box.append(card);
   }
@@ -257,7 +255,7 @@
     const page=viewGeneration, cur=await rpc('source_import_status',{});
     if(page!==viewGeneration)return;
     const uploadCard=node('section',undefined,'card');
-    uploadCard.append(bindText(node('h2'),()=>bi('上传片库或订阅文件','Upload a library or subscription file')));
+    uploadCard.append(bindText(node('h2'),()=>bi('上传资料库或订阅文件','Upload a library or subscription file')));
     const fileLabel=node('label'), fileInput=node('input');
     fileInput.type='file';fileInput.accept='.json,.xlsx,.txt,.png,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择文件 · 最大 2 MB','Choose a file · Up to 2 MB'));uploadCard.append(fileLabel);
@@ -270,21 +268,21 @@
       bindText(node('p',undefined,'muted'),()=>bi('订阅文件使用相对路径时，在这里补全原网址。Excel 首行填“片名、直链”，可加“编号、年份”。','For relative paths in a subscription file, supply its original URL here. Excel columns are title and url, optionally id and year.')));
     const original=field(services,()=>bi('文件的原订阅网址','Original subscription URL for a file'));
     const alistInput=field(services,()=>bi('AList / OpenList 替换地址','AList / OpenList replacement URL'));
-    const bridgeInput=field(services,()=>bi('T3 服务地址（支持 /api/sites，请勿填订阅网址）','T3 service URL (supports /api/sites, not a subscription URL)'));
+    const bridgeInput=field(services,()=>bi('T3 服务地址（/api/sites）','T3 service URL (/api/sites)'));
     uploadCard.append(services);
     const clearFields=()=>{original.value='';alistInput.value='';bridgeInput.value='';};
     clearImportAddresses=clearFields;
     const progressText=node('small'), resultBox=node('div'), actions=node('div',undefined,'row');
     let activeUploadId=cur.upload_id||null;
-    const finished={saved:()=>bi('已保存到电视。','Saved on TV.'),unchanged:()=>bi('电视已有相同片库，无需更改。','The TV already has this catalog.'),
-      declined:()=>bi('电视未保存这次更改。','These changes were not saved on TV.'),failed:()=>bi('电视未能保存，请在电视查看原因。','Could not save. Check the TV for details.'),
-      withdrawn:()=>bi('已撤回，电视未保存。','Withdrawn. Nothing was saved on TV.')};
+    const finished={saved:()=>bi('已保存到电视。','Saved on TV.'),unchanged:()=>bi('资料库已是最新。','Library up to date.'),
+      declined:()=>bi('电视未保存这次更改。','These changes were not saved on TV.'),failed:()=>bi('保存失败，请查看电视提示。','Could not save. Check the TV for details.'),
+      withdrawn:()=>bi('上传已撤回。','Upload withdrawn.')};
     function paintReview(receipt) {
       if(page!==viewGeneration||!activeUploadId||receipt.upload_id!==activeUploadId)return false;
       if(Object.prototype.hasOwnProperty.call(finished,receipt.state)) {
         withdraw.disabled=true;receiptActions(false);resultBox.replaceChildren();progressText.textContent='';status(finished[receipt.state]);return true;
       }
-      if(receipt.state==='reviewing')progressText.textContent=bi('电视正在核对，可在保存前撤回。','Being reviewed on TV. You can withdraw before saving.');
+      if(receipt.state==='reviewing')progressText.textContent=bi('电视正在导入…','Importing on TV…');
       return false;
     }
     async function readReview(){const receipt=await rpc('source_import_status',{});return paintReview(receipt);}
@@ -337,14 +335,14 @@
       clearFields();
       progressText.textContent=bi('文件已送达。','File delivered.');
       renderImportDiagnosis(resultBox,committed.diagnosis);
-      status(()=>canReviewImport(committed.diagnosis)?bi('已送达，等待电视核对。','Delivered. Review on TV.'):bi('电视片库未更改。','TV library unchanged.'));
+      status(()=>canReviewImport(committed.diagnosis)?bi('已送达，正在导入。','Delivered. Importing on TV.'):bi('导入失败，请检查文件。','Import failed. Check the file.'));
       if(canReviewImport(committed.diagnosis))pollReview(uploadId,Date.now()+180000);
     });
     send.classList.add('primary');
-    const checkResult=button(()=>bi('查看电视结果','Check TV result'),async()=>{
+    const checkResult=button(()=>bi('查看导入结果','Check import result'),async()=>{
       const receipt=await rpc('source_import_status',{});
       if(!paintReview(receipt)&&receipt.state!=='reviewing')progressText.textContent=canReviewImport(receipt.diagnosis)
-        ?bi('已送达，等待电视核对。','Delivered. Review on TV.'):bi('当前没有保存回执。','No save result yet.');
+        ?bi('已送达，正在导入。','Delivered. Importing on TV.'):bi('暂时没有导入结果。','No import result yet.');
     });
     function receiptActions(visible) {
       checkResult.classList.toggle('hidden',!visible);
@@ -365,13 +363,13 @@
     const page=viewGeneration, cur=await rpc('subtitle_upload_status',{});
     if(page!==viewGeneration)return;
     const card=node('section',undefined,'card');
-    card.append(bindText(node('h2'),()=>t(91481,'上传外挂字幕（仅绑定当前所选片源）')),
-      bindText(node('p',undefined,'muted'),()=>bi('支持 .srt / .ass / .ssa / .sub / .vtt / .txt（最大 2 MB），保留中文文件名与 UTF-8 / BOM。关闭电视二维码或切换片源立即撤销。','Supports .srt / .ass / .ssa / .sub / .vtt / .txt (max 2 MB), preserving UTF-8/BOM and filenames. Revoked when QR closes or source changes.')));
-    if(cur.title)card.append(bindText(node('p'),()=>bi('当前绑定片源：%s','Bound source: %s',cur.title)));
+    card.append(bindText(node('h2'),()=>t(91481,'上传当前视频的字幕')),
+      bindText(node('p',undefined,'muted'),()=>bi('支持 SRT、ASS、SSA、SUB、VTT 和 TXT，最大 2 MB。','Choose an SRT, ASS, SSA, SUB, VTT or TXT file up to 2 MB.')));
+    if(cur.title)card.append(bindText(node('p'),()=>bi('当前视频：%s','Current video: %s',cur.title)));
     const fileLabel=node('label',bi('选择本地字幕文件','Select local subtitle file')), fileInput=node('input');
     fileInput.type='file';fileInput.accept='.srt,.ass,.ssa,.sub,.vtt,.txt';
     fileLabel.append(fileInput);bindLabel(fileLabel,fileInput,()=>bi('选择本地字幕文件','Select local subtitle file'));card.append(fileLabel);
-    const pending=()=>bi('已有字幕等待电视接收，请在电视上确认。','A subtitle is pending. Check the TV.');
+    const pending=()=>bi('电视正在接收字幕。','Receiving subtitles on TV.');
     let handoff=cur.state==='committed',received=handoff?cur.file_name:null;
     const progressText=bindText(node('small'),()=>handoff
       ?(received?bi('字幕已接收：%s','Subtitle received: %s',received):pending())
@@ -382,7 +380,7 @@
     const open=()=>!authClosed&&page===viewGeneration;
     const cancelButton=bindText(node('button'),()=>t(91483,'取消上传'));
     const stopped=()=>bi('已取消字幕上传。','Subtitle upload cancelled.');
-    const refresh=()=>bi('已停止发送。电视状态未确认，请刷新后核对。','Sending stopped. Refresh to check the TV state.');
+    const refresh=()=>bi('已停止上传，请刷新查看结果。','Upload stopped. Refresh to check the result.');
     async function withdraw(uploadId) {
       const result=await rpc('subtitle_upload_cancel',{upload_id:uploadId});
       if(!open())return;
@@ -435,13 +433,13 @@
         }
         if(current.cancelRequested){await withdraw(uploadId);return;}
         current.committing=true;cancelButton.disabled=true;activeSubUploadId=null;
-        progressText.textContent=bi('已送出应用请求，等待电视确认。','Apply request sent; waiting for TV confirmation.');
+        progressText.textContent=bi('正在加载字幕…','Loading subtitles…');
         const committed=await rpc('subtitle_upload_commit',{upload_id:uploadId});
         if(!open())return;
         if(committed.state!=='committed'||committed.committed!==true||committed.target_id!==cur.target_id)throw new Error(refresh());
         handoff=true;received=committed.file_name||chosen.name;
         progressText.textContent=bi('字幕已接收：%s','Subtitle received: %s',received);
-        status(()=>bi('字幕上传完成，请在电视上确认播放和字幕。','Subtitle uploaded. Check playback and subtitles on the TV.'));
+        status(()=>bi('字幕已上传。','Subtitles uploaded.'));
       } catch(error) {
         if(!open())return;
         if(error.code==='SUBTITLE_PENDING'){
@@ -461,7 +459,7 @@
     actions.append(sendButton,cancelButton);
     card.append(progressText,actions);
     byId('rows').replaceChildren(card);
-    status(handoff?pending:()=>bi('手机配对字幕上传已就绪。','Paired subtitle upload ready.'));
+    status(handoff?pending:()=>bi('请选择字幕文件。','Choose a subtitle file.'));
   }
 
   async function load() {
@@ -476,11 +474,11 @@
   byId('revoke').addEventListener('click',async()=>{
     if(authClosed)return;
     const token=csrf;closeAuthorization();byId('revoke').disabled=true;
-    status(()=>bi('本页已停止操作；正在请求电视结束授权。已发提交不会因关闭页面而撤回。','Stopped local actions; requesting session end on TV. Sent edits are not undone.'));
+    status(()=>bi('正在断开连接…','Disconnecting…'));
     try {
       const value=await post('/manage/api/revoke',{}, {control:true,token});
-      status(()=>value.revoked===true?t(91499,'电视已确认授权结束，后台任务保持原状态。'):bi('本页已停止操作，电视端撤销尚未确认。请关闭电视二维码窗口。','Local session stopped; TV revocation unconfirmed. Close the TV QR window.'),value.revoked!==true);
-    } catch(error) {status(()=>bi('本页已停止操作，电视端撤销尚未确认。请关闭电视二维码窗口或等待授权到期。','Local session stopped; close the TV QR window or wait for expiry.'),true);}
+      status(()=>value.revoked===true?t(91499,'已断开连接。'):bi('请关闭电视上的二维码。','Close the QR code on your TV.'),value.revoked!==true);
+    } catch(error) {status(()=>bi('请关闭电视上的二维码。','Close the QR code on your TV.'),true);}
   });
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden && csrf)syncLocale();
@@ -495,7 +493,7 @@
     applyLocale(session);
     if(!csrf || !['source_import', 'subtitle_upload'].includes(scope)) {
       closeAuthorization();
-      status(()=>bi('请在电视上重新授权。粘贴地址或控制播放请使用 Kodi 遥控器。','Pair again on TV. Use a Kodi remote for pasting links and controlling playback.'),true);
+      status(()=>bi('请重新扫描电视上的二维码。','Scan the QR code on your TV again.'),true);
       return;
     }
     byId('workspace').classList.remove('hidden');await load();

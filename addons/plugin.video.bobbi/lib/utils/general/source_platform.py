@@ -60,11 +60,11 @@ def source_libraries(source):
         if isinstance(source, OwnedFile):
             return source.sourceLibraries
     if site == '漫迪 MDsub' and getattr(source, 'guid', '').startswith('mdsub:'):
-        return {ref('mdsub', 'public'): '漫迪公开片库'}
+        return {ref('mdsub', 'public'): '漫迪公开资料库'}
     if site in _SHARED and getattr(source, 'guid', '').startswith('sharelib:'):
         return getattr(source, 'sourceLibraries', {}) or {}
     if site in _DOCS and getattr(source, 'guid', '').startswith('qqdocs:'):
         return getattr(source, 'sourceLibraries', {}) or {ref('qqdocs', 'catalogue'): '腾讯文档目录'}
     if site in ('115 · CD2', '115 · CD2 · 漫迪'):
-        return {ref('personal', site): '我的 115 片库' if site == '115 · CD2' else '漫迪片库'}
+        return {ref('personal', site): '我的 115 资料库' if site == '115 · CD2' else '漫迪资料库'}
     return {}

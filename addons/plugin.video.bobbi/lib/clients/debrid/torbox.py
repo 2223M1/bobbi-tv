@@ -216,7 +216,7 @@ class TorboxHelper:
         """Fetches Torbox account details and displays them."""
         response = self.client.get_user()
         if not response.get("success"):
-            notification("Failed to fetch Torbox user info")
+            notification(translation(92229))
             return
 
         user = response.get("data", {})

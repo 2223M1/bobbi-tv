@@ -65,12 +65,12 @@ def _select_torrent_video_file(info_hash):
     files = info.get("file_stats") or []
     video_files = [f for f in files if is_video(f.get("path", ""))]
     if not video_files:
-        notification("No video files found")
+        notification(translation(92238))
         return None
     if len(video_files) == 1:
         return video_files[0]
 
-    selected = Dialog().select("Select file", [f.get("path", "") for f in video_files])
+    selected = Dialog().select(translation(92249), [f.get("path", "") for f in video_files])
     if selected < 0:
         return None
     return video_files[selected]
@@ -472,7 +472,7 @@ def download_torrent_subtitles(params):
     tv_data = meta.get("tv_data", {})
 
     if not imdb_id and not title:
-        notification("Insufficient metadata")
+        notification(translation(92239))
         return
 
     data = {"title": title, "mode": mode, "ids": ids, "tv_data": tv_data}
@@ -484,7 +484,7 @@ def download_torrent_subtitles(params):
     result = manager.fetch_subtitles(auto_select=False, folder_path=folder_path)
 
     if result:
-        notification("Subtitles downloaded successfully")
+        notification(translation(92240))
         selected_file = _select_torrent_video_file(info_hash)
         if selected_file:
             playback_url = _buffer_and_play_url(
@@ -521,7 +521,7 @@ def download_and_play_subtitles(params):
     tv_data = meta.get("tv_data", {})
 
     if not imdb_id and not title:
-        notification("Insufficient metadata")
+        notification(translation(92239))
         return
 
     data = {"title": title, "mode": mode, "ids": ids, "tv_data": tv_data}

@@ -246,7 +246,7 @@ def _persist_selection(selected, cache_keys):
 def open_source_manager_dialog():
     items, cache_keys = _build_source_items()
     if not items:
-        xbmcgui.Dialog().notification("bobbi TV", translation(90756))
+        xbmcgui.Dialog().notification(translation(92307), translation(90756))
         return
 
     current_selection = _resolve_selection(cache_keys)
@@ -284,7 +284,7 @@ def _manage_default_sources(dialog, *, profile_root=None) -> str:
         options.append(_t(91647, "恢复全部默认源", "Restore All Default Sources"))
 
         choice = dialog.select(
-            _t(91642, "默认源管理（启用 / 移除 / 恢复默认源）", "1. Default Sources (Toggle / Remove / Restore)"),
+            _t(91642, "默认来源", "Default Sources"),
             options,
         )
         if choice < 0 or choice >= len(options):
@@ -296,7 +296,7 @@ def _manage_default_sources(dialog, *, profile_root=None) -> str:
             restore_all_defaults(profile_root=profile_root)
             outcome = CHANGED
             if hasattr(dialog, "notification"):
-                dialog.notification("bobbi TV", _t(91656, "已恢复全部默认源", "Default sources restored"))
+                dialog.notification(translation(92307), _t(91656, "已恢复全部默认源", "Default sources restored"))
             continue
 
         source_id, _, _, setting_key = DEFAULT_SOURCE_SPECS[choice]
@@ -362,7 +362,7 @@ def _manage_jackett_subindexers(dialog, *, profile_root=None, discover_fn=None) 
             actions.append(("restore_all", None))
 
         choice = dialog.select(
-            _t(91643, "Jackett 子站点管理（按站点开关 / 移除失效源）", "2. Jackett Sub-Indexers (Toggle / Disable Sites)"),
+            _t(91643, "Jackett 站点", "Jackett Sites"),
             options,
         )
         if choice < 0 or choice >= len(actions):
@@ -455,7 +455,7 @@ def _test_custom_torznab_connection(dialog, entry: dict, *, profile_root=None) -
             _t(None, "自定义源连接失败", "Custom Source Connection Failed"),
             _t(
                 None,
-                "请求超时或返回非有效 Torznab RSS，请检查直达 API 地址与 API Key。",
+                "连接失败，请检查 Torznab 地址和密钥。",
                 "Request timed out or returned invalid Torznab RSS. Check the direct API URL and API Key.",
             ),
         )
@@ -487,7 +487,7 @@ def _edit_existing_custom_torznab(dialog, entry: dict, *, profile_root=None) -> 
         name = dialog.input(_t(None, "自定义源名称", "Custom Source Name"), entry["name"]).strip()
         if not name:
             return False
-        url = dialog.input(_t(None, "Torznab 接口地址（http/https）", "Torznab Endpoint URL (http/https)"), entry["url"]).strip()
+        url = dialog.input(_t(None, "Torznab 地址", "Torznab Endpoint URL (http/https)"), entry["url"]).strip()
         if not url:
             return False
         apikey = dialog.input(_t(None, "API Key（可留空）", "API Key (optional)"), entry.get("apikey", "")).strip()
@@ -547,7 +547,7 @@ def _manage_custom_sources(dialog, *, profile_root=None) -> str:
         )
 
         choice = dialog.select(
-            _t(91644, "自定义检索源（添加 / 编辑 / 删除 Torznab 或 Stremio 源）", "3. Custom Search Sources (Add / Edit / Delete)"),
+            _t(91644, "自定义搜索来源", "Custom Search Sources"),
             options,
         )
         if choice < 0 or choice >= len(actions):
@@ -561,7 +561,7 @@ def _manage_custom_sources(dialog, *, profile_root=None) -> str:
             name = dialog.input(_t(None, "自定义源名称（如 Mikan / 私有站）", "Custom Source Name (e.g. Mikan / Private Tracker)")).strip()
             if not name:
                 continue
-            url = dialog.input(_t(None, "Torznab 接口地址（http/https）", "Torznab Endpoint URL (http/https)")).strip()
+            url = dialog.input(_t(None, "Torznab 地址", "Torznab Endpoint URL (http/https)")).strip()
             if not url:
                 continue
             apikey = dialog.input(_t(None, "API Key（可留空）", "API Key (optional)")).strip()
@@ -591,11 +591,11 @@ def _manage_custom_sources(dialog, *, profile_root=None) -> str:
 
 def _manage_libraries_jump(dialog) -> str:
     choice = dialog.select(
-        _t(91645, "片源库与聚合源（TVBox / 媒体服 / 网盘）", "4. Source Libraries (TVBox / Servers / Cloud)"),
+        _t(91645, "订阅、媒体服务器和网盘", "Subscriptions, Servers and Cloud Drives"),
         [
             _t(None, "片源库网址管理", "Source Library URLs"),
-            _t(None, "TVBox（T3 / T4）与本地网络片库", "TVBox (T3 / T4) & Network Libraries"),
-            _t(None, "账号与片源中心（网盘 / 媒体服 / 服务）", "Accounts & Sources Center (Cloud / Servers / Services)"),
+            _t(None, "TVBox 与本地资料库", "TVBox (T3 / T4) & Network Libraries"),
+            _t(None, "账号与来源", "Accounts & Sources Center (Cloud / Servers / Services)"),
         ],
     )
     if choice == 0:
@@ -630,10 +630,10 @@ def open_unified_sources_hub(dialog=None, *, profile_root=None, discover_fn=None
         choice = dialog.select(
             _t(91641, "检索源管理中心", "Search Sources Hub"),
             [
-                _t(91642, "1. 默认源管理（启用 / 移除 / 恢复默认源）", "1. Default Sources (Toggle / Remove / Restore)"),
-                _t(91643, "2. Jackett 子站点管理（按站点开关 / 移除失效源）", "2. Jackett Sub-Indexers (Toggle / Disable Sites)"),
-                _t(91644, "3. 自定义检索源（添加 / 编辑 / 删除 Torznab 或 Stremio 源）", "3. Custom Search Sources (Add / Edit / Delete)"),
-                _t(91645, "4. 片源库与聚合源（TVBox / 媒体服 / 网盘）", "4. Source Libraries (TVBox / Servers / Cloud)"),
+                _t(91642, "默认来源", "Default Sources"),
+                _t(91643, "Jackett 站点", "Jackett Sites"),
+                _t(91644, "自定义搜索来源", "Custom Search Sources"),
+                _t(91645, "订阅、媒体服务器和网盘", "Subscriptions, Servers and Cloud Drives"),
                 _t(91646, "5. 快速多选已启用插件源", "5. Quick Multi-select Active Scrapers"),
             ],
         )

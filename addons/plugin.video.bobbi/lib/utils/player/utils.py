@@ -510,7 +510,7 @@ def get_jacktorr_url(magnet: str, url: str, data: Optional[Dict[str, Any]] = Non
             from bobbi_torrent.backend import playback_config
             playback_config()  # Local configuration only. No startup or connectivity probe.
         except (ImportError, OSError, ValueError, RuntimeError):
-            raise RuntimeError('尚未连接 BT 后台，请到“影院设置”的“BT 播放”中配置。') from None
+            raise RuntimeError('请在「影院设置 → BT 播放」中连接。') from None
 
     expected_file_param = ''
     if '_bt_next_selected' in (data or {}):

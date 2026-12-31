@@ -45,7 +45,7 @@ def candidates(transport, provider, target):
         route = record.get('route') or dict(provider=provider, scope=page['scope'])
         kind = route.get('provider') or route.get('reference_kind', 'mounted_path')
         label = ALL_NAMES.get(kind) or PATH_LABELS[kind]
-        labels = {ref('owned:' + kind, k): (visible_name(v) or '片库 ' + k[:8]) + ' · ' + label
+        labels = {ref('owned:' + kind, k): ' · '.join(filter(None, (visible_name(v), label)))
                   for k, v in record['libraries'].items()}
         proof = dict(target=dict(target), stamp=record['stamp'], libraries=sorted(record['libraries']))
         rows.append(OwnedFile(type='Direct', indexer=label, provider=label,

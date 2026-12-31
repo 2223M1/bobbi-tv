@@ -24,7 +24,8 @@ class Zilean(BaseClient):
             response = self.ping()
             return response.ok
         except Exception as e:
-            notification(f"Zilean failed to initialize: {e}")
+            from bobbi_platform.i18n import addon_po_string
+            notification(addon_po_string('plugin.video.bobbi', 92244))
             return False
 
     def search(

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from bobbi_platform.i18n import addon_po_string
 from datetime import timedelta
 from typing import Any, Dict, Optional, cast
 from threading import Event
@@ -71,7 +72,7 @@ class ResolverWindow(BaseWindow):
             return self.resolved
         except (OSError, ValueError, RuntimeError, TypeError):
             if not self.cancel_event.is_set() and self._binding.is_current():
-                notification('播放器尚未就绪，请稍后重试。', time=5000)
+                notification(addon_po_string('plugin.video.bobbi', 92310), time=5000)
             return False
         finally:
             if self._requested and not self.resolution_answered:

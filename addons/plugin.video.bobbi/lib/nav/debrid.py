@@ -183,7 +183,7 @@ def _personal_downloads(provider, params):
         page = int(params.get("page", 1))
         rows = CloudHistory(provider).rows(page)
     except (ValueError, OSError, RuntimeError, ProviderException):
-        notification("账号或下载记录已变化，请刷新列表。")
+        notification(translation(92314))
         end_of_directory(cache=False)
         return
     color = get_random_color(provider, formatted=False)
