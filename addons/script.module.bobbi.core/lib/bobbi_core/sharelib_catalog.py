@@ -979,7 +979,7 @@ def resolve(locator, guid, title, size, media, state=STATE, deadline=None, cance
     return url
 
 
-def next_file(current, identity, cancelled, deadline, state=STATE, client=None, *, endpoint=None):
+def next_file(current, identity, cancelled, deadline, state=STATE, client=None, *, endpoint=None, direction=None):
     from .episode_sequence import continuation_direction
     state = sharelib_api.state_path(state)
     tmdb, season, episode = identity
@@ -989,7 +989,7 @@ def next_file(current, identity, cancelled, deadline, state=STATE, client=None, 
                           media_key(tmdb, 'tv', season, episode), state, deadline, cancelled)
         if not anchor.get('parent'):
             return None, 'CURRENT_PARENT_UNKNOWN'
-        step = continuation_direction(current)
+        step = continuation_direction(direction)
         target, release = episode + step, anchor['spec']['release_episode'] + step
         if min(target, release) < 1:
             return None, 'ORDER_UNKNOWN'

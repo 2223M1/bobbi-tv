@@ -41,7 +41,9 @@ def scene(database):
     url = 'http://127.0.0.1:1234/stream/' + 'd' * 32 + '/video.mkv'
     data = dict(playback(context), selection_policy='exact', request_id='b' * 32, _account=scope(),
                 _pan_locator=locator(file), size=file['size'], url=url)
-    row = SimpleNamespace(request_id=data['request_id'], account=scope(), generation=1, state='submitted', data=data)
+    from bobbi_platform.standard_session import PlaybackRequest
+    row = PlaybackRequest(request_id=data['request_id'], account=scope(), generation=1, selected_at=0,
+                          state='submitted', data=data)
     index = MediaIndex(root / 'index.sqlite3', file_facts=files.media_facts)
     insert(index, [file])
     state = SimpleNamespace(storage=storage, root=root, db=db, files=files, file=file, context=context,
@@ -66,8 +68,15 @@ def scene(database):
 
 
 def capture(scene, **kwargs):
+    # Build a new live input from the previous report, without writer-only fields.
+    for field in ('_file_history_sequence', '_file_start_observation', '_file_track_choices'):
+        scene.data.pop(field, None)
+    scene.row.data = scene.data
     scene.row.facts_av = 1
-    return submission.capture_start(scene.owner, scene.row, rpc=scene.rpc, clock=lambda: 1700000000, **kwargs)
+    result = submission.capture_start(scene.owner, scene.row, rpc=scene.rpc, clock=lambda: 1700000000, **kwargs)
+    # These assertions consume the same snapshot as the actual history writer.
+    scene.data = scene.row.tracks.history(scene.row.data)
+    return result
 
 
 def card(scene):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.cloud_qualifier import CloudQualifier
 from bobbi_core.manual_magnet import ManualMagnet
@@ -642,13 +643,12 @@ def test_explicit_cloud_pack_change_rechecks_the_member_before_consuming_its_gra
     row = player.session.current
     if case == 'swapped':
         cold.files[0]['file_id'] = 'other'
-    manual = dict(row.data, _continuation_final=True)
-    if case != 'auto':
-        manual['_continuation_direction'] = 1 if case in ('next', 'missing_forward_order') else -1
+    direction = None if case == 'auto' else 1 if case in ('next', 'missing_forward_order') else -1
+    manual = EpisodeHandoff.start(row.data, final=True, direction=direction)
     target = player.next_with_subtitle(manual, lambda: False)
     assert row.state == 'playing' and not cold.sent and not service.queue.due()
     if case in ('missing_order', 'missing_forward_order', 'swapped'):
-        assert target is None and manual['_continuation_result'].outcome == 'error'
+        assert target is None and manual.reply.failure.outcome == 'error'
         return
     expected = 3 if case in ('next', 'auto') else 1
     assert target['tv_data'] == dict(season=1, episode=expected)
@@ -730,7 +730,7 @@ def test_only_natural_eof_can_open_an_unchanged_sibling_in_the_same_cloud_direct
         assert not preview
     else:
         assert preview and preview['tv_data']['episode'] == 2
-        assert preview['_next_recheck'] and 'url' not in preview
+        assert actor.current.next_episode.proof.recheck and 'url' not in preview
     if case == 'gone':
         cold.jobs.clear()
     if case == 'swapped':

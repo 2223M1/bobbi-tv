@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 from types import SimpleNamespace
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.capabilities import descriptor
 from bobbi_core.ledger import Ledger
@@ -130,26 +131,25 @@ def test_reopened_edition_visits_real_coordinates_under_fresh_file_proofs(
                        prepared_version_key=first['prepared_version_key'], _account=ACCOUNT)
         project_verified(current, MOUNT_ROOT, session.resolve_entry(current, view, first))
         for i, pair in enumerate(pairs):
-            if reverse:
-                current['_continuation_direction'] = -1
-            current.update(_continuation_final=True, subtitles_path=['/old.ass'], _manual_subtitles=True,
+            current.update(subtitles_path=['/old.ass'], _manual_subtitles=True,
                            episode_title_zh='Old title', progress=99, current_time=1399, total_time=1400,
                            _resume_offset_seconds=123, stream_subtitles=['old'])
-            result = product.module.next_data(current, lambda: False, session=session)
+            handoff = EpisodeHandoff.start(current, final=True, direction=-1 if reverse else None)
+            result = product.module.next_data(handoff, lambda: False, session=session)
             if reverse:
-                assert '_continuation_order' not in current
+                assert handoff.reply.order is None
             else:
-                assert current['_continuation_order'] == [list(p) for p in pairs[i + 1:i + 3]]
+                assert handoff.reply.order == [list(p) for p in pairs[i + 1:i + 3]]
             if pair == pairs[-1]:
                 assert result is None
-                assert current['_continuation_result'].outcome == 'confirmed_end'
+                assert handoff.reply.failure.outcome == 'confirmed_end'
                 if reverse:
-                    assert current['_continuation_result'].detail == 'first_episode'
+                    assert handoff.reply.failure.detail == 'first_episode'
                 break
             target, file = pairs[i + 1], files[i + 1]
             assert result['tv_data'] == dict(season=target[0], episode=target[1])
             assert result['video_context'] == entries[target]['video_context']
-            assert result['_torrent']['file'] == file and result['_next_cloud_verified']
+            assert result['_torrent']['file'] == file and handoff.reply.proof.verified
             assert result['source_title'] == PurePosixPath(file['path']).name
             assert result['request_id'] != current['request_id'] and result['_account'] == ACCOUNT
             item = directory[file['id']]
@@ -197,8 +197,9 @@ def test_bt_status_takes_the_same_real_special_before_any_cloud_publication(
                    tv_data=dict(season=1, episode=13), selection_policy='exact', _account=ACCOUNT,
                    resolved_backend='local_torrserver', file_evidence='AUTO_VERIFIED_FILE', info_hash=source,
                    file_id=selected['id'], torrent_path=selected['path'], _torrent=dict(info_hash=source, file=selected))
-    candidate = bt_continuity.choose_next(current, {'titles': []}, fresh=True, session=session)
-    assert candidate['tv_data'] == dict(season=0, episode=1) and candidate['_next_transport'] == 'bt'
+    handoff = EpisodeHandoff.start(current, final=True)
+    candidate = bt_continuity.choose_next(handoff, {'titles': []}, fresh=True, session=session)
+    assert candidate['tv_data'] == dict(season=0, episode=1) and handoff.reply.proof.transport == 'bt'
 
     def resolve(info_hash, *, choose_file, **options):
         assert info_hash == source and options['budget'] == 8
@@ -206,7 +207,7 @@ def test_bt_status_takes_the_same_real_special_before_any_cloud_publication(
                             for row in info['file_stats']])
         return dict(info_hash=info_hash, file_id=file.id, file_path=file.path, size=file.size,
                     url='http://127.0.0.1:8090/selected')
-    result = bt_continuity.resolve_standard(candidate, lambda: False, SimpleNamespace(select_source=resolve))
+    result = bt_continuity.resolve_standard(candidate, lambda: False, SimpleNamespace(select_source=resolve), proof=handoff.reply.proof)
     assert result['_torrent'] == dict(info_hash=source, file=files[13])
     assert result['video_context']['media_id'] == 'tmdb:tv:34121:s0:e1'
 
@@ -229,7 +230,7 @@ def test_explicit_other_release_rechecks_only_its_own_115_member(product, tmp_pa
                        selection_policy='exact', tv_data=dict(season=1, episode=12), _account=ACCOUNT,
                        prepared_resource_id=first['key'], prepared_source_info_hash=original,
                        prepared_version_key=first['prepared_version_key'], video_context=first['video_context'],
-                       _continuation_direction=1, _continuation_final=True, subtitles_path=['/old.ass'])
+                       subtitles_path=['/old.ass'])
         reads = []
         provider = SimpleNamespace(account_scope=lambda: account, identified_files=lambda _: directory.values())
         resolver = PreparedResolver(queue, account, provider)
@@ -250,12 +251,13 @@ def test_explicit_other_release_rechecks_only_its_own_115_member(product, tmp_pa
             if replaced:
                 target['file_id'] = 'replacement'
             return 0
-        result = bt_continuity.choose_next(current, view, fresh=True, session=session, pick_version=pick)
+        handoff = EpisodeHandoff.start(current, final=True, direction=1)
+        result = bt_continuity.choose_next(handoff, view, fresh=True, session=session, pick_version=pick)
         assert reads == [before] and ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 2
         if replaced:
             assert result is None
         else:
-            assert result['prepared_source_info_hash'] == alternative and result['_next_cloud_verified']
+            assert result['prepared_source_info_hash'] == alternative and handoff.reply.proof.verified
             assert result['url'] == MOUNT_ROOT + target['path'] and not result['subtitles_path']
             assert result['_torrent']['file'] == files[12]
 
@@ -301,14 +303,14 @@ def test_bt_back_requires_an_admitted_predecessor_in_the_same_file_table(product
         current = dict(request_id=request['request_id'], mode='anime', ids={'tmdb_id': 34121},
                        tv_data=dict(season=1, episode=13), selection_policy='exact', _account=ACCOUNT,
                        resolved_backend='local_torrserver', file_evidence='AUTO_VERIFIED_FILE', info_hash=source,
-                       file_id=selected['id'], torrent_path=selected['path'], _torrent=dict(info_hash=source, file=selected),
-                       _continuation_direction=-1)
-        candidate = bt_continuity.choose_next(current, {'titles': []}, fresh=True, session=session)
+                       file_id=selected['id'], torrent_path=selected['path'], _torrent=dict(info_hash=source, file=selected))
+        handoff = EpisodeHandoff.start(current, final=True, direction=-1)
+        candidate = bt_continuity.choose_next(handoff, {'titles': []}, fresh=True, session=session)
         if damage == 'none':
             assert candidate['tv_data'] == dict(season=1, episode=12)
-            assert candidate['_next_transport'] == 'bt'
-            assert candidate['_bt_next_selected']['torrent_file_id'] == files[11]['id']
+            assert handoff.reply.proof.transport == 'bt'
+            assert handoff.reply.proof.selected['torrent_file_id'] == files[11]['id']
         else:
             assert candidate is None
-        assert '_continuation_order' not in current
+        assert handoff.reply.order is None
         assert ledger.db.execute('SELECT COUNT(*) FROM tasks').fetchone()[0] == 1

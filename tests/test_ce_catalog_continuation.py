@@ -47,8 +47,8 @@ def test_bracketed_release_through_sharelib_next_file(tmp_path, difference, monk
                                 result['size'], cat.media_key(116727, 'tv', 1, 2), state=tmp_path)
         assert selected['fid'] == '2'
         back = dict(direct_source=dict(locator=result['url'], guid=result['guid'], title=result['title'],
-                                       size=result['size']), _continuation_direction=-1)
-        previous, reason = cat.next_file(back, (116727, 1, 2), lambda: False, time.monotonic()+5, state=tmp_path)
+                                       size=result['size']))
+        previous, reason = cat.next_file(back, (116727, 1, 2), lambda: False, time.monotonic()+5, state=tmp_path, direction=-1)
         assert reason == 'INDEXED_DIRECT_SAME_RELEASE'
         assert previous['guid'] == current['direct_source']['guid']
     else:

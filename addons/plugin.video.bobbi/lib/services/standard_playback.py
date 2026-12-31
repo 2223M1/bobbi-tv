@@ -265,9 +265,9 @@ def resolve_selected_cloud(data, cancelled, session):
         data.pop('direct_cloud_required', None)
 
 
-def resolve_selected(data, cancelled, *, session=None):
+def resolve_selected(data, cancelled, *, session=None, proof=None):
     """Reuse verified resolvers without depending on native player receipts."""
-    if data.get('_catalog_next'):
+    if proof and proof.transport == 'direct':
         from lib.utils.player.direct_continuity import resolve_direct
         data['url'] = resolve_direct(data, cancelled)
     resolve_selected_cloud(data, cancelled, session)
@@ -287,7 +287,7 @@ def resolve_selected(data, cancelled, *, session=None):
         if not verified:
             raise VerificationFailed('unavailable')
         entry = verified['entry']
-        project_verified(data, snapshot['mount_root'], entry)
+        project_verified(data, snapshot['mount_root'], entry, recheck=bool(proof and proof.recheck))
         data.pop('_probe_qualification', None)
         if not cancelled() and not data.get('_manual_subtitles'):
             _prepare_caption(session, data, verified['verification'], cancelled, entry.get('_caption'))
@@ -344,12 +344,12 @@ def _prepare_caption(session, data, verification, cancelled, caption):
         return
 
 
-def _is_valid_standard_emby_url(data):
+def _is_valid_standard_emby_url(data, proof=None):
     meta = data.get('_owned_source') if isinstance(data, dict) else None
     from bobbi_core.server_ref import PROVIDERS
     if not isinstance(meta, dict) or meta.get('provider') not in PROVIDERS:
         return True
-    if data.get('_next_recheck') is True:
+    if proof and proof.recheck:
         return False
     raw_url = str(data.get('url') or '')
     base_url = raw_url.partition('|')[0]
@@ -364,16 +364,18 @@ def _is_valid_standard_emby_url(data):
     return True
 
 
-def next_data(current, cancelled, *, session=None, host=None):
+def next_data(lookup, cancelled, *, session=None, host=None):
+    from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeProof
+    handoff = EpisodeHandoff.lookup(lookup)
+    current, intent, reply = handoff.media, handoff.intent, handoff.reply
     if current.get('_folder_series'):
         from bobbi_platform.directory_playback import resolve
-        return resolve(current, host, cancelled)
+        return resolve(handoff, host, cancelled)
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
-    same_pack = current.get('_continuation_same_pack') is True
-    is_final = bool(current.get('_continuation_final'))
+    same_pack, is_final = intent.same_pack, intent.final
     options = {}
-    if is_final and current.get('_continuation_direction'):
+    if is_final and intent.direction:
         from lib.services.standard_osd import choose_episode_version
         def choose(labels):
             if hasattr(cancelled, 'choose'):
@@ -385,13 +387,13 @@ def next_data(current, cancelled, *, session=None, host=None):
         from lib.utils.player.direct_continuity import episode_data
         from lib.utils.player.continuity import specials_visible
         resolver = getattr(getattr(host, 'preparation', None), 'next_magnet', None)
-        target = resolver(current, uuid4().hex, cancelled) if resolver else None
+        target = resolver(handoff, uuid4().hex, cancelled) if resolver else None
         if not target or cancelled() or (target['season'] == 0 and not specials_visible()):
             return None
         data = episode_data(current, target.pop('season'), target.pop('episode'))
         data.update(target, transient_url=True, source_title=current['source_title'],
-                    direct_playback_handoff=True, resolved_backend='cloud_magnet_115',
-                    _next_recheck=not is_final)
+                    direct_playback_handoff=True, resolved_backend='cloud_magnet_115')
+        reply.proof = EpisodeProof('magnet', recheck=not is_final)
         return data
     if isinstance(current.get('_owned_next'), dict):
         if same_pack:
@@ -408,21 +410,19 @@ def next_data(current, cancelled, *, session=None, host=None):
             current,
             current['_owned_next'],
             cancelled,
-            open_session=is_final,
+            open_session=is_final, intent=intent,
             host_call=host_call,
             request_id=req_id if is_final else None,
             **options,
         )
         if res.outcome != 'candidate' or not isinstance(res.candidate, dict) or cancelled():
-            current['_continuation_result'] = res
-            if res.outcome == 'confirmed_end' and not cancelled():
-                current['_continuation_order'] = []
+            reply.reject(NextResolution('cancelled') if cancelled() else res)
             if is_final and host is not None and getattr(host, 'source_streams', None) is not None:
                 host.source_streams.revoke(req_id)
             return None
-        next_item = res.candidate
+        next_item, reply.proof = res.candidate, res.proof
         if is_final:
-            expected_sel = current.get('_continuation_owned_identity')
+            expected_sel = intent.identity
             if expected_sel and op.next_selection_identity(next_item) != expected_sel:
                 if host is not None and getattr(host, 'source_streams', None) is not None:
                     host.source_streams.revoke(req_id)
@@ -438,11 +438,12 @@ def next_data(current, cancelled, *, session=None, host=None):
     if is_catalog_source(current):
         if same_pack:
             return None
-        data, reason = next_direct_data(current, cancelled)
+        data, reason = next_direct_data(current, cancelled, direction=intent.direction)
         if not data:
             from bobbi_core.prepared_continuity import failed_step
-            return failed_step(current, reason.lower())
-        previous = current.get('_continuation_direct_source')
+            return failed_step(handoff, reason.lower())
+        reply.proof = EpisodeProof('direct', recheck=not is_final)
+        previous = intent.direct
         if previous is not None and data['direct_source'] != previous:
             return None  # The original candidate disappeared; do not resolve its replacement.
     else:
@@ -458,36 +459,36 @@ def next_data(current, cancelled, *, session=None, host=None):
         if same_pack:
             # Index/status only. Do not age a transport, probe a video, prepare
             # captions or reserve a stream on the strength of a countdown.
-            candidate = choose_next(current, index, cancelled, session=session, same_pack_only=True)
-            return dict(candidate, _next_recheck=True) if candidate and not cancelled() else None
-        data = (choose_next(current, index, cancelled, fresh=is_final, fresh_budget=3.0,
+            candidate = choose_next(handoff, index, cancelled, session=session, same_pack_only=True)
+            return candidate if candidate and not cancelled() else None
+        data = (choose_next(handoff, index, cancelled, fresh=is_final, fresh_budget=3.0,
                             session=session, **options)
-                if applies(current) else next_cloud_data(current, index))
+                if applies(current) else next_cloud_data(current, index, direction=intent.direction))
     if not data or cancelled():
         return None
-    if (not is_final and data.get('_next_transport') == '115'
-            and data.get('_next_recheck') and data.get('video_context')):
+    proof = reply.proof
+    if not is_final and proof.transport == '115' and proof.recheck and data.get('video_context'):
         # The preview already has a bound file. Even with prefetch enabled,
         # leave the fresh address, playback lease and captions to EOF.
         return data
     # A completed cloud resolve already armed protection for this request.
-    request = data['request_id'] if data.get('_next_cloud_verified') else uuid4().hex
+    request = data['request_id'] if proof.verified else uuid4().hex
     data.update(request_id=request, selection_policy='exact',
                 _account=deepcopy(current['_account']), direct_playback_handoff=True)
-    if data.get('_catalog_next') and not is_final:
+    if proof.transport == 'direct' and not is_final:
         return data  # Metadata only. A long pause must not age a playable URL or register a stream.
-    if data.get('_next_transport') == 'bt':
+    if proof.transport == 'bt':
         from lib.utils.player.bt_continuity import resolve_standard
         # Keep a proved tuple provisional while the current episode plays.
         # Open the BT transport only after EOF's final cloud-first recheck.
-        return resolve_standard(data, cancelled) if is_final else data
-    if data.get('_next_cloud_verified'):
-        caption = data.pop('_verified_caption', None)
+        return resolve_standard(data, cancelled, proof=proof) if is_final else data
+    if proof.verified:
+        caption, reply.caption = reply.caption, None
         if caption and not cancelled():
             verification = caption.pop('verification', None) if caption.get('mounted') else None
             _prepare_caption(session, data, verification, cancelled, caption)
         return data if not cancelled() else None
-    return resolve_selected(data, cancelled, session=session)
+    return resolve_selected(data, cancelled, session=session, proof=proof)
 
 
 def _next_enabled(prefetch):
@@ -518,15 +519,15 @@ def _visible_next(data):
     return True
 
 
-def _verified_bt_next(data):
+def _verified_bt_next(data, proof=None):
     """A successor has no picker reservation. Bind it to resolve_standard's proof."""
-    if (data.get('_next_transport') != 'bt' or data.get('resolved_backend') != 'local_torrserver'
+    if (not proof or proof.transport != 'bt' or data.get('resolved_backend') != 'local_torrserver'
             or data.get('file_evidence') != 'AUTO_VERIFIED_FILE' or data.get('prepared_resource_id')):
         return False
     from bobbi_core.video_context import checked_video
     try:
         selected = checked_video(data['video_context'])['selected']
-        return (selected == data['_bt_next_selected'] and data['size'] == data['torrent_file_bytes']
+        return (selected == proof.selected and data['size'] == data['torrent_file_bytes']
                 and selected == dict(source_info_hash=data['info_hash'], torrent_file_id=data['file_id'],
                                      torrent_path=data['torrent_path'], torrent_file_bytes=data['torrent_file_bytes'])
                 and data['_torrent'] == dict(info_hash=data['info_hash'], file=dict(
@@ -825,7 +826,7 @@ class StandardPlayback:
                 if read and row.account.get('provider') == '115' and self.host.check_profile():
                     choices = read(row.data)
                     if choices:
-                        row.data['_file_track_choices'] = choices
+                        row.tracks.personal = choices
             result['subtitles_path'] = data.get('subtitles_path', [])
             if row.source.ticket and data.get('_torrent'):
                 self._attach_seek_gate(row, result)
@@ -999,10 +1000,13 @@ class StandardPlayback:
             for key in ('AM6B.SubtitleStateOwner', 'AM6B.SubtitleState', 'bobbi.standard.subtitle'):
                 window.clearProperty(key)
 
-    def next_with_subtitle(self, current, cancelled):
+    def next_with_subtitle(self, lookup, cancelled):
+        from bobbi_core.episode_handoff import EpisodeHandoff
+        handoff = EpisodeHandoff.lookup(lookup)
+        current = handoff.media
         prepared = self.prepared_session if self.prepared_request == current.get('request_id') else None
-        data = next_data(current, cancelled, session=prepared, host=self.host)
-        if (data and current.get('_continuation_direction') and data.get('prepared_resource_id')
+        data = next_data(handoff, cancelled, session=prepared, host=self.host)
+        if (data and handoff.intent.direction and data.get('prepared_resource_id')
                 and getattr(self.history, 'profile_root', None) and not cancelled()):
             from lib.cinema.episode_resume import restore_position
             restore_position(data, profile_root=self.history.profile_root, pending=self.history.pending_episode(data))
@@ -1117,7 +1121,7 @@ class StandardPlayback:
         if streams is not None and hasattr(streams, 'revoke') and data.get('request_id'):
             streams.revoke(data['request_id'])
 
-    def open_next(self, data, *, direction=None, require_current=None):
+    def open_next(self, data, *, direction=None, require_current=None, proof=None):
         """One submission path for EOF and the two transport buttons."""
         from bobbi_platform.kodi import apply_registration, resume_position, standard_handoff
         from bobbi_platform.playback import selected_identity
@@ -1158,16 +1162,16 @@ class StandardPlayback:
             return self.host.check_profile() and session.current_request(request)
 
         try:
-            if not _is_valid_standard_emby_url(data) or not require_current and self.player.isPlaying():
+            if not _is_valid_standard_emby_url(data, proof) or not require_current and self.player.isPlaying():
                 return status
             child = session.stage_episode(data, expected_av=self.av_generation + 1, direction=direction)
             if data.get('prepared_resource_id'):
                 self._bind_prepared(child)
                 if direction and child.preparation.binding and child.rolling_episode:
                     child.clock.resume_target = resume_position(child.data)[0]
-                if parent and data.get('_next_cloud_verified') and not child.preparation.binding:
+                if parent and proof and proof.verified and not child.preparation.binding:
                     raise ValueError('MISSING_EPISODE_GRANT')
-            if _verified_bt_next(data):
+            if _verified_bt_next(data, proof):
                 receipt = {}
                 self._attach_seek_gate(child, receipt)
                 child.source.verified_successor = True

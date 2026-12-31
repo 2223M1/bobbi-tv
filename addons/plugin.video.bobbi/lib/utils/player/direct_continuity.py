@@ -129,7 +129,7 @@ def is_catalog_source(current):
     return 'direct_source' in current or current.get('indexer') == '漫迪 MDsub'
 
 
-def next_direct_data(current, cancelled=lambda: False):
+def next_direct_data(current, cancelled=lambda: False, *, direction=None):
     from bobbi_core.episode_sequence import continuation_direction
     identity = _identity(current)
     if not identity or cancelled():
@@ -137,7 +137,7 @@ def next_direct_data(current, cancelled=lambda: False):
     # These catalogues expose regular episodes only. A coordinate is a lookup
     # key, not proof: require an independent exact row in the same release.
     _, season, episode = identity
-    target = episode + continuation_direction(current)
+    target = episode + continuation_direction(direction)
     if target < 1:
         return None, 'FIRST_EPISODE' if season == 1 else 'ORDER_UNKNOWN'
     if 'direct_source' in current:
@@ -157,14 +157,14 @@ def next_direct_data(current, cancelled=lambda: False):
         fields, reason = _qqdocs(current, identity, target, cancelled)
     elif provider == 'sharelib':
         from lib.clients.sharelib_provider import next_source
-        fields, reason = next_source(current, identity, cancelled, time.monotonic() + 16)
+        fields, reason = next_source(current, identity, cancelled, time.monotonic() + 16, direction=direction)
     else:
         return None, 'NO_DIRECT_CATALOG_ADAPTER'
     if not fields or cancelled():
         return None, reason if not cancelled() else 'CANCELLED'
     result = episode_data(current, season, target)
     result.update(url=fields['url'], source_title=fields['title'], size=fields['size'],
-                  type='Direct', indexer=fields['indexer'], _catalog_next=True, _next_recheck=True,
+                  type='Direct', indexer=fields['indexer'],
                   direct_source=dict(provider=provider, guid=fields['guid'], locator=fields['url'],
                                      title=fields['title'], size=fields['size']))
     return result, reason

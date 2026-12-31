@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 
 from lib.cinema import _shared
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeProof
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 from bobbi_core.prepared_continuity import different_file, episode_step, failed_step, position
 from bobbi_core.video_context import checked_video
@@ -54,7 +55,7 @@ def account_is_current(data, session=None):
     return session is not None and session.account_current(data.get('_account'))
 
 
-def _service_proof(data, cancelled, session):
+def _service_proof(data, intent, cancelled, session):
     selected = current_selection(data)
     if session is None or selected is None or cancelled():
         return None
@@ -62,12 +63,12 @@ def _service_proof(data, cancelled, session):
     # request. The original one-file manual receipt remains immutable.
     request = data['request_id']
     if data.get('prepared_resource_id'):
-        request = data.get('_continuation_request_id', request)
+        request = intent.advance_request or request
     if not isinstance(request, str) or not re.fullmatch('[0-9a-f]{32}', request):
         return None
     account = session.capture_account(data, allow_capture=False)
     query = {'request_id': request}
-    if data.get('_continuation_direction') == -1:
+    if intent.direction == -1:
         query['previous'] = True
     status = session.call('status', query, expected_account=account)
     if (cancelled() or status.get('request_id') != request
@@ -135,8 +136,7 @@ def _bt_data(data, proof, target, *, same_pack_only, reverse):
     result.update(url=magnet, magnet=magnet, info_hash=selected['source_info_hash'],
         source_title=row['source_title'], size=selected['torrent_file_bytes'], type='Torrent',
         indexer='BT', is_torrent=True, prepared_version_key=context['release_key'],
-        _bt_next_selected=deepcopy(selected), video_context=context,
-        _next_recheck=True, _next_transport='bt')
+        video_context=context)
     return result
 
 
@@ -149,21 +149,22 @@ def _version_labels(step):
             for number, entry in enumerate(step.choices, 1)]
 
 
-def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budget=1.0, *, session=None,
+def choose_next(lookup, index, cancelled=lambda: False, fresh=False, fresh_budget=1.0, *, session=None,
                 same_pack_only=False, pick_version=None):
     """One request-bound order for both transports, with a fresh final check."""
-    current.pop('_continuation_result', None)
-    current.pop('_continuation_order', None)
+    handoff = EpisodeHandoff.lookup(lookup)
+    current, intent = handoff.media, handoff.intent
+    cloud, caption = 'none', None
     point = position(current)
     if cancelled():
-        return failed_step(current, 'cancelled')
+        return failed_step(handoff, 'cancelled')
     if not applies(current) or current.get('file_evidence') in PLAY_ONCE_EVIDENCE or not point:
-        return failed_step(current, 'identity')
+        return failed_step(handoff, 'identity')
     data = deepcopy(current)
     proof = None
     reason = 'unavailable'
     try:
-        proof = _service_proof(data, cancelled, session)
+        proof = _service_proof(data, intent, cancelled, session)
         if proof:
             data['prepared_version_key'] = proof['anchor']['release_key']
     except OSError:
@@ -171,57 +172,57 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
     except (AttributeError, ValueError, KeyError, TypeError, RuntimeError):
         pass  # A qualified cloud anchor can stand on its own.
     if cancelled():
-        return failed_step(current, 'cancelled')
+        return failed_step(handoff, 'cancelled')
     from .continuity import next_cloud_data, specials_visible
     try:
         if not proof and data.get('resolved_backend') == 'local_torrserver' and not _match_local_video(data, index):
-            return failed_step(current, reason)
-        step = episode_step(data, index, proof=proof, same_pack_only=same_pack_only)
+            return failed_step(handoff, reason)
+        step = episode_step(data, index, proof=proof, same_pack_only=same_pack_only, direction=intent.direction)
         if not step:
-            return failed_step(current, reason)
+            return failed_step(handoff, reason)
         if step.order is not None:
             # The resident reads this result from its private worker copy only.
             # Playback IPC and source-picker submissions never supply an order.
-            current['_continuation_order'] = step.order
-        reverse = data.get('_continuation_direction') == -1
+            handoff.reply.order = step.order
+        reverse = intent.direction == -1
         if not step.target:
             if reverse and point[1:] == (1, 1):
-                return failed_step(current, 'first_episode')
-            return failed_step(current, 'confirmed_end' if step.order == [] else 'order_unknown')
+                return failed_step(handoff, 'first_episode')
+            return failed_step(handoff, 'confirmed_end' if step.order == [] else 'order_unknown')
         if step.target[0] == 0 and not specials_visible():
-            return failed_step(current, 'special_hidden')
+            return failed_step(handoff, 'special_hidden')
     except (AttributeError, KeyError, TypeError, ValueError):
-        return failed_step(current, 'identity')
+        return failed_step(handoff, 'identity')
     try:
         bt = _bt_data(data, proof, step.target, same_pack_only=same_pack_only, reverse=reverse)
     except (ValueError, KeyError, TypeError):
         bt = None
-    expected = data.get('_continuation_video_context')
+    expected = intent.video
     if step.ambiguous or (step.choices and not bt):
         if expected is not None:
-            return failed_step(current, 'identity')
-        if not (fresh and not same_pack_only and '_continuation_direction' in data
-                and data.get('_continuation_final') is True and callable(pick_version)):
-            return failed_step(current, 'ambiguous' if step.ambiguous else 'other_version', step.target)
+            return failed_step(handoff, 'identity')
+        if not (fresh and not same_pack_only and intent.direction is not None
+                and intent.final and callable(pick_version)):
+            return failed_step(handoff, 'ambiguous' if step.ambiguous else 'other_version', step.target)
         if cancelled() or not account_is_current(data, session):
-            return failed_step(current, 'cancelled')
+            return failed_step(handoff, 'cancelled')
         selected = pick_version(_version_labels(step))
         if (type(selected) is not int or not 0 <= selected < len(step.choices)
                 or cancelled() or not account_is_current(data, session)):
-            return failed_step(current, 'cancelled')
+            return failed_step(handoff, 'cancelled')
         if step.target[0] == 0 and not specials_visible():
-            return failed_step(current, 'special_hidden')
+            return failed_step(handoff, 'special_hidden')
         from dataclasses import replace
         step = replace(step, cloud=step.choices[selected], ambiguous=False, choices=())
         bt = None  # An explicit cloud file can never authorize the original BT sibling.
     try:
         candidate = next_cloud_data(data, index, step=step)
     except (AttributeError, KeyError, TypeError, ValueError):
-        return failed_step(current, 'identity')
+        return failed_step(handoff, 'identity')
     if candidate and bt:
         cloud_hash = candidate['prepared_source_info_hash']
         if cloud_hash == bt['info_hash'] and candidate.get('video_context') != bt['video_context']:
-            return failed_step(current, 'ambiguous', step.target)
+            return failed_step(handoff, 'ambiguous', step.target)
         if bt['info_hash'] == proof['anchor']['selected']['source_info_hash'] and cloud_hash != bt['info_hash']:
             candidate = None  # A mirror must not displace the selected pack.
         elif cloud_hash != bt['info_hash']:
@@ -232,7 +233,7 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
         if bt and bt['video_context'] != expected:
             bt = None
         if not (candidate or bt):
-            return failed_step(current, 'identity')
+            return failed_step(handoff, 'identity')
     if candidate and fresh and not cancelled():
         from bobbi_core.preparation_client import VerificationFailed
         entries = [row for title in index.get('titles', []) for row in title.get('sources', [])
@@ -246,15 +247,13 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             else:
                 from bobbi_core.prepared_transport import project_verified
                 project_verified(candidate, index['mount_root'], resolved)
-                candidate['_next_cloud_verified'] = True
-                if resolved.get('_caption'):
-                    candidate['_verified_caption'] = resolved['_caption']
+                cloud, caption = 'verified', resolved.get('_caption')
         except TimeoutError:
             # A short preliminary read may defer verification. A final read
             # already spent its budget and must not open a second job.
-            if current.get('_continuation_final'):
-                return failed_step(current, 'cancelled' if cancelled() else 'timeout')
-            candidate['_next_cloud_pending'] = True
+            if intent.final:
+                return failed_step(handoff, 'cancelled' if cancelled() else 'timeout')
+            cloud = 'pending'
         except VerificationFailed as error:
             reason = error.reason
             candidate = None
@@ -262,22 +261,28 @@ def choose_next(current, index, cancelled=lambda: False, fresh=False, fresh_budg
             from bobbi_core.prepared_transport import verification_reason
             reason = verification_reason(error)
             candidate = None
-    if candidate:
-        candidate.update(_next_recheck=True, _next_transport='115')
-    else:
+    if not candidate:
         candidate = bt
     if cancelled() or ((fresh or session is not None) and not account_is_current(data, session)):
-        return failed_step(current, 'cancelled')
+        return failed_step(handoff, 'cancelled')
     if not candidate:
-        return failed_step(current, reason, step.target)
+        return failed_step(handoff, reason, step.target)
     if fresh and step.target[0] == 0 and not specials_visible():
-        return failed_step(current, 'special_hidden')
+        return failed_step(handoff, 'special_hidden')
+    if candidate is bt:
+        handoff.reply.proof = EpisodeProof('bt', recheck=True,
+                                            selected=deepcopy(candidate['video_context']['selected']))
+    else:
+        handoff.reply.proof = EpisodeProof('115', recheck=True, cloud=cloud)
+        handoff.reply.caption = caption
     return candidate
 
 
-def resolve_standard(data, cancelled, client=None):
+def resolve_standard(data, cancelled, client=None, *, proof):
     """Resolve the proved file once, without UI, under the standard EOF budget."""
-    selected = data['_bt_next_selected']
+    selected = proof.selected
+    if proof.transport != 'bt' or not selected:
+        raise ValueError('BT_NEXT_SELECTION_CHANGED')
     context = checked_video(data['video_context'])
     point = position(data)
     if (not point or context['media_id'] != 'tmdb:tv:{}:s{}:e{}'.format(*point)

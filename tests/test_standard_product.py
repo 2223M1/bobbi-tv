@@ -338,7 +338,7 @@ def test_product_next_loader_uses_shared_exact_cloud_policy(product, monkeypatch
     index = dict(mount_root='/media', titles=[dict(kind='tv', tmdb_id=1087, sources=[row])])
     monkeypatch.setitem(sys.modules, 'lib.clients.bobbi_library', SimpleNamespace(
         load_prepared_index=lambda *, session: index, local_path=lambda root, path: root+path))
-    monkeypatch.setattr(product.module, 'resolve_selected', lambda data, cancelled, *, session: data)
+    monkeypatch.setattr(product.module, 'resolve_selected', lambda data, cancelled, *, session, proof: data)
     result = product.module.next_data(data, lambda: False)
     assert bool(result) == expected
     if expected:

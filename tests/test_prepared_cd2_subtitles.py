@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core import preparation_client
 from bobbi_core.cloud_qualifier import CloudQualifier
@@ -446,7 +447,7 @@ def test_final_continuation_keeps_the_verified_address_request_and_next_file(rep
     p.bodies[next_caption['path']] = text.encode('utf-16')
     p.session.capture_account = lambda *_a, **_kw: ready.account
     p.session.call = lambda *_a, **_kw: dict(state='absent')
-    current = dict(p.data, _continuation_final=True, video_context=p.entry['video_context'],
+    current = dict(p.data, video_context=p.entry['video_context'],
                    subtitles_path=['previous.ass'], _manual_subtitles=True)
     if mounted:
         from concurrent.futures import ThreadPoolExecutor
@@ -458,7 +459,7 @@ def test_final_continuation_keeps_the_verified_address_request_and_next_file(rep
                 readiness=SimpleNamespace(ready=True))
             p.session.call = lambda method, body, **kw: (Session.dispatch(runtime, method, body)
                 if method == 'subtitle_preflight' else dict(state='absent'))
-            data = next_data(current, lambda: False, session=p.session)
+            data = next_data(EpisodeHandoff.start(current, final=True), lambda: False, session=p.session)
         assert data['url'] == MOUNT_ROOT + video['path']
         assert '_verified_caption' not in data and 'verification_id' not in json.dumps(data)
         assert data['request_id'] == ready.calls[-1]['request_id'] != RID
@@ -467,7 +468,7 @@ def test_final_continuation_keeps_the_verified_address_request_and_next_file(rep
         assert path.name.endswith('.zh.ass') and path.read_bytes() == ASS.encode()
         assert [path for path, _ in p.http] == [next_caption['path']]
         return
-    data = next_data(current, lambda: False, session=p.session)
+    data = next_data(EpisodeHandoff.start(current, final=True), lambda: False, session=p.session)
     assert data['request_id'] == ready.calls[-1]['request_id'] != RID
     assert data['url'] == VIDEO and data['prepared_resource_id'] == rid
     assert data['_torrent'] == dict(info_hash=HASH, file=file)

@@ -26,9 +26,10 @@ def position(data):
         return None
 
 
-def failed_step(current, reason, target=None):
+def failed_step(handoff, reason, target=None):
     """Only a worker's private input carries an outcome back to its owner."""
     from .next_episode_summary import NextResolution
+    current = handoff.media
     selection = None
     if reason in ('first_episode', 'confirmed_end'):
         outcome = 'confirmed_end'
@@ -42,7 +43,7 @@ def failed_step(current, reason, target=None):
                          tv_data=dict(season=target[0], episode=target[1]))
     else:
         outcome = 'error'
-    current['_continuation_result'] = NextResolution(outcome, selection=selection, detail=reason)
+    handoff.reply.reject(NextResolution(outcome, selection=selection, detail=reason))
 
 
 def same_version(current, candidate):
@@ -171,18 +172,18 @@ def _legacy_step(current, index, rows, season, episode):
     return EpisodeStep(None, target, candidates[0]) if len(candidates) == 1 else None
 
 
-def episode_step(current, index, *, proof=None, same_pack_only=False):
+def episode_step(current, index, *, proof=None, same_pack_only=False, direction=None):
     """Resolve once for both transports. Never skip an unavailable first target."""
     point = position(current)
     if (not point or current.get('file_evidence') in PLAY_ONCE_EVIDENCE
             or current.get('_mounted_path') or current.get('_pan_file')):
         return None
     tmdb, season, episode = point
-    reverse = continuation_direction(current) < 0
+    reverse = continuation_direction(direction) < 0
     rows = [entry for title in index.get('titles', []) if title.get('kind') == 'tv'
             and str(title.get('tmdb_id')) == str(tmdb) for entry in title.get('sources', [])]
     if current.get('selection_policy') != 'exact':
-        return None if '_continuation_direction' in current else _legacy_step(current, index, rows, season, episode)
+        return None if direction is not None else _legacy_step(current, index, rows, season, episode)
     source = _normalized_btih(current.get('prepared_source_info_hash') or current.get('info_hash'))
     if not source or index.get('account_scope', current.get('_account')) != current.get('_account'):
         return None
@@ -197,7 +198,7 @@ def episode_step(current, index, *, proof=None, same_pack_only=False):
     order = orders[0] if orders else None
     target = None
     if not reverse:
-        if order is None and '_continuation_direction' in current:
+        if order is None and direction is not None:
             return EpisodeStep(None, None)
         targets = order if order is not None else following(season, episode)
         if not targets:

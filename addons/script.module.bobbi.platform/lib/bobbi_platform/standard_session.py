@@ -9,9 +9,10 @@ from dataclasses import dataclass, field
 import re
 from threading import Event, Thread
 import time
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import uuid4
 
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeProof, EpisodeTracks
 from bobbi_core.file_evidence import PLAY_ONCE_EVIDENCE
 from bobbi_core.next_episode_summary import NextPrompt, NextResolution, episode_ref, media, same_series
 from bobbi_core.playback_completion import FileProgressCheckpoint, PlaybackClock
@@ -37,9 +38,9 @@ def matches_path(data, url):
 class _NextLookup(Thread):
     """One isolated resolver input. Only the resident consumes its result."""
 
-    def __init__(self, owner, data, final, loader, cancelled, deadline=None):
+    def __init__(self, owner, handoff, loader, cancelled, deadline=None):
         super().__init__(name='bobbi-standard-next', daemon=True)
-        self.owner, self.data, self.final = owner, data, final
+        self.owner, self.handoff = owner, handoff
         self.loader, self.cancelled = loader, cancelled
         self.result, self.done, self.deadline = None, False, deadline
         self.detached = False
@@ -61,18 +62,18 @@ class _NextLookup(Thread):
     @property
     def resolution(self):
         if self.result:
-            return NextResolution('candidate', self.result)
-        failure = self.data.get('_continuation_result')
+            return NextResolution('candidate', self.result, proof=self.handoff.reply.proof)
+        failure = self.handoff.reply.failure
         if isinstance(failure, NextResolution) and failure.outcome != 'candidate':
             return failure
 
     def run(self):
         try:
-            self.result = self.loader(self.data, self.cancelled)
+            self.result = self.loader(self.handoff, self.cancelled)
         except OSError:
-            self.data['_continuation_result'] = NextResolution('offline')
+            self.handoff.reply.reject(NextResolution('offline'))
         except Exception:
-            self.data['_continuation_result'] = NextResolution('error')
+            self.handoff.reply.reject(NextResolution('error'))
 
 
 @dataclass(slots=True, eq=False, repr=False)
@@ -81,6 +82,7 @@ class _Continuation:
 
     candidate: dict | None = None
     return_version: tuple | None = None
+    proof: EpisodeProof = field(default_factory=EpisodeProof)
     order: list | None = None
     prompt: NextPrompt | None = None
     choice: str | None = None
@@ -148,46 +150,26 @@ class _Continuation:
     def needs_lookup(self, final):
         if self.resolution and self.candidate:
             return final  # Keep the file identity after an unsuccessful manual check, not a play permit.
-        return (not self.candidate or self.candidate.get('_next_transport') == 'bt'
-                or (final and self.candidate.get('_next_recheck')))
+        return not self.candidate or self.proof.needs_lookup(final)
 
     def lookup_input(self, row, final, direction=None):
-        # Only this lifecycle can mint final-scan state. Never inherit it
-        # from a ListItem or a previous handoff.
-        data = deepcopy({k: v for k, v in row.data.items() if not k.startswith('_continuation_')})
-        if row.preparation.advance_request:
-            data['_continuation_request_id'] = row.preparation.advance_request
-        if direction is not None:
-            data['_continuation_direction'] = direction
-        if final:
-            data['_continuation_final'] = True
-            candidate = self.candidate if self.candidate and direction != -1 else {}
-            if isinstance(candidate.get('video_context'), dict):
-                data['_continuation_video_context'] = deepcopy(candidate['video_context'])
-            if candidate.get('_catalog_next'):
-                data['_continuation_direct_source'] = deepcopy(candidate['direct_source'])
-            if candidate.get('_folder_series') or isinstance(candidate.get('_owned_source'), dict):
-                from .owned_playback import next_selection_identity
-                data['_continuation_owned_identity'] = next_selection_identity(candidate)
-            if self.return_version and direction == self.return_version[0]:
-                data['_continuation_owned_identity'] = self.return_version[1]
-                data['_continuation_owned_return'] = True
-            if direction is None:
-                self.final = 'pending'
-        elif not self.prefetch:
-            data['_continuation_same_pack'] = True
+        from .owned_playback import next_selection_identity
         if direction is None:
             self.attempts += 1
-        return data
+            if final:
+                self.final = 'pending'
+        return EpisodeHandoff.from_playback(row.data, final=final, direction=direction,
+            advance_request=row.preparation.advance_request, prefetch=self.prefetch,
+            candidate=self.candidate, proof=self.proof, returning=self.return_version,
+            identify=next_selection_identity)
 
     def accept(self, job, now):
         self.candidate = job.result
+        self.proof = job.handoff.reply.proof
         self.resolution = None if self.candidate else job.resolution
-        if self.resolution and self.resolution.outcome == 'confirmed_end':
-            self.order = []
-        elif '_continuation_order' in job.data:
-            self.order = job.data['_continuation_order']
-        if job.final:
+        if job.handoff.reply.order is not None:
+            self.order = job.handoff.reply.order
+        if job.handoff.intent.final:
             self.final = 'checked'
         self.retry_at = now + (5, 15, 30)[min(self.attempts - 1, 2)]
 
@@ -257,33 +239,6 @@ class _Preparation:
         return True
 
 
-class _TrackController(Protocol):
-    def finish(self) -> None: ...
-    def observe(self, owner, row) -> None: ...
-
-
-@dataclass(slots=True, eq=False, repr=False)
-class _Tracks:
-    context: dict = field(default_factory=dict)
-    candidate: dict | None = None
-    controller: _TrackController | None = None
-    opening: dict = field(default_factory=dict)
-    pending: dict = field(default_factory=dict)
-    precise: dict = field(default_factory=dict)
-    replacement: tuple[str, dict] | None = None
-    manual_audio: bool = False
-    manual_subtitle: bool = False
-
-    def manual_choice(self, kind):
-        self.pending.pop(kind, None)
-        if kind == 'audio':
-            self.manual_audio = True
-        elif kind == 'subtitle':
-            self.manual_subtitle = True
-            if self.controller:
-                self.controller.finish()
-
-
 @dataclass(slots=True, eq=False, repr=False)
 class _Recovery:
     picker: dict | None = None
@@ -334,7 +289,7 @@ class PlaybackRequest:
     switch_stopped: int | None = None
     source: _SourceSelection = field(default_factory=_SourceSelection)
     preparation: _Preparation = field(default_factory=_Preparation)
-    tracks: _Tracks = field(default_factory=_Tracks)
+    tracks: EpisodeTracks = field(default_factory=EpisodeTracks)
     recovery: _Recovery = field(default_factory=_Recovery)
     next_episode: _Continuation = field(default_factory=_Continuation)
     directory: LibraryFile | None = None
@@ -444,7 +399,7 @@ class StandardSession:
             return None
         episode, clock = row.next_episode, row.clock
         complete = episode.order == []
-        summary = project(row.data, episode.candidate, preparing=bool(
+        summary = project(row.data, episode.candidate, proof=episode.proof, preparing=bool(
             self.worker and self.worker.owner is episode and self.worker.deadline is None),
             resolution=NextResolution('confirmed_end') if complete else episode.resolution)
         result = envelope(summary, 'standard', dict(request_id=row.request_id,
@@ -944,9 +899,7 @@ class StandardSession:
         elif row.data.get('_mounted_path'):
             return
         else:
-            if row.data.get('_pan_file'):
-                row.data['_file_history_sequence'] = row.data.get('_file_history_sequence', 0) + 1
-            data = deepcopy(row.data)
+            data = row.tracks.history(row.data)
         if (data.get('resolved_backend') == 'cloud_magnet_115'
                 or data.get('prepared_resource_id') and str(data.get('url', '')).startswith(('http:', 'https:'))):
             # Reopen from the original resource. A signed CD2 address is ephemeral.
@@ -997,7 +950,7 @@ class StandardSession:
 
     def _lookup(self, row, final, direction=None):
         episode, stop, account = row.next_episode, row.cancel, row.account
-        data = episode.lookup_input(row, final, direction)
+        handoff = episode.lookup_input(row, final, direction)
         deadline = self.clock() + self.START_TIMEOUT if direction else None
 
         def interrupted():
@@ -1005,14 +958,14 @@ class StandardSession:
                 return True
             if direction:
                 change = self.change
-                return change is None or change.data is not data or self.clock() >= change.deadline
+                return change is None or change.handoff is not handoff or self.clock() >= change.deadline
             return self.change is not None or episode.choice == 'stop' or episode.expired(self.clock())
 
         def cancelled():
             return interrupted() or not self.accounts.is_current(account)
 
         cancelled.interrupted = interrupted  # Tight network loops need no registry read per chunk.
-        job = _NextLookup(episode, data, final, self.next_loader, cancelled, deadline)
+        job = _NextLookup(episode, handoff, self.next_loader, cancelled, deadline)
         if direction:
             cancelled.choose = lambda prompt, labels: job.choose(prompt, labels, self.clock)
         return job
@@ -1056,11 +1009,11 @@ class StandardSession:
                 or result.candidate.get('_account') != row.account or not self._verified_for_next(row)):
             self.cancel_change()
             result = NextResolution('error', detail='identity_changed')
-        if result.outcome not in ('candidate', 'cancelled') and job.data['_continuation_direction'] == 1:
+        if result.outcome not in ('candidate', 'cancelled') and job.handoff.intent.direction == 1:
             episode = row.next_episode
             episode.resolution = result
             episode.notice_at = None
-            if result.outcome == 'confirmed_end' or job.data.get('_continuation_order') == []:
+            if result.outcome == 'confirmed_end' or job.handoff.reply.order == []:
                 self._discard_candidate(episode)
                 episode.order = []
         self.change = None
@@ -1086,16 +1039,20 @@ class StandardSession:
             return
         result = self.take_change()
         if result:
-            direction = job.data['_continuation_direction']
+            direction = job.handoff.intent.direction
             if result.outcome == 'candidate':
-                self._deliver(row, result.candidate, direction)
+                self._deliver(row, result.candidate, direction, result.proof)
             else:
                 self._offer_episode(row, result, direction)
 
-    def _deliver(self, row, data, direction=None):
+    def _deliver(self, row, data, direction=None, proof=None):
         """Claim the end once. Recovery is safe only before a send."""
         row.state = 'continued'
-        status = self.open_next(data, direction=direction) if direction else self.open_next(data)
+        options = dict(direction=direction) if direction else {}
+        evidence = proof or row.next_episode.proof
+        if evidence.transport == 'bt' or evidence.verified:
+            options['proof'] = evidence
+        status = self.open_next(data, **options)
         if row is not self.current:
             return
         if status == 'before_submission_failed' and self.current_request(row.request_id):

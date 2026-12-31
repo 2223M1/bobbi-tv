@@ -663,15 +663,15 @@ def test_pending_next_resolve_cannot_retarget_the_selected_video(replay, changed
     from bobbi_core.video_context import video_identity
     entry = deepcopy(replay.entry)
     context = entry.pop('video_context')
-    data = dict(replay.data, video_context=deepcopy(context), _next_recheck=True)
+    data = dict(replay.data, video_context=deepcopy(context))
     if changed == 'file':
         entry['video_context'] = video_identity(context['media_id'], context['release_key'],
                                                 dict(context['selected'], torrent_file_id=99))
     elif changed == 'episode':
         entry['video_context'] = video_identity('tmdb:tv:1:s1:e2', context['release_key'], context['selected'])
     with pytest.raises(ValueError, match='SELECTED_CLOUD_FILE_CHANGED'):
-        project_verified(data, MOUNT_ROOT, entry)
+        project_verified(data, MOUNT_ROOT, entry, recheck=True)
     assert data['video_context'] == context and '_torrent' not in data
     entry['video_context'] = context
-    project_verified(data, MOUNT_ROOT, entry)
+    project_verified(data, MOUNT_ROOT, entry, recheck=True)
     assert data['_torrent']['file']['id'] == context['selected']['torrent_file_id']

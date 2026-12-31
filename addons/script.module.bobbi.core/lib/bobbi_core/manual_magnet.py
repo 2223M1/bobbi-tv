@@ -168,42 +168,43 @@ class ManualMagnet:
         return (data['request_id'], data['info_hash'], source_media(data), data['filename'], data['size'],
                 sha256(data['url'].encode()).digest())
 
-    def next_file(self, current, request, subtitles, cancelled):
-        from .episode_sequence import catalog_following, continuation_direction
+    def next_file(self, lookup, request, subtitles, cancelled):
+        from .episode_sequence import catalog_following
         from .magnet_file import successor
         from .prepared_continuity import failed_step
         from .source_intent import SourceIntentError
-        current.pop('_continuation_order', None)
-        current.pop('_continuation_result', None)
+        from .episode_handoff import EpisodeHandoff
+        handoff = EpisodeHandoff.lookup(lookup)
+        current = handoff.media
         with self._lock:
             anchor = self._pack
         if not anchor or anchor[0] != self._identity(current) or cancelled():
-            return failed_step(current, 'cancelled' if cancelled() else 'identity')
+            return failed_step(handoff, 'cancelled' if cancelled() else 'identity')
         identity, pack = anchor
-        final = current.get('_continuation_final') is True
-        manual = '_continuation_direction' in current
+        final = handoff.intent.final
+        manual = handoff.intent.direction is not None
         capture = {}
         try:
-            reverse = continuation_direction(current) < 0
+            reverse = handoff.intent.step < 0
             if not reverse:
                 media = identity[2]
                 order = catalog_following(pack['catalog'], media['season'], media['episode'])
                 if order is not None:
-                    current['_continuation_order'] = order
+                    handoff.reply.order = order
                 elif manual:
-                    return failed_step(current, 'order_unknown')
+                    return failed_step(handoff, 'order_unknown')
             result = successor(pack, identity[2], self.queue.destination, request, subtitles.provider_factory,
                                subtitles.qualifier, cancelled, final=final, capture=capture, reverse=reverse)
         except SourceIntentError as error:
-            return failed_step(current, 'cancelled' if cancelled() else error.reason)
+            return failed_step(handoff, 'cancelled' if cancelled() else error.reason)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
             from .prepared_transport import verification_reason
-            return failed_step(current, 'cancelled' if cancelled() else verification_reason(error))
+            return failed_step(handoff, 'cancelled' if cancelled() else verification_reason(error))
         if not result or cancelled():
-            return failed_step(current, 'cancelled' if cancelled() else 'unavailable')
+            return failed_step(handoff, 'cancelled' if cancelled() else 'unavailable')
         with self._lock:
             if self._pack is not anchor:
-                return failed_step(current, 'cancelled')
+                return failed_step(handoff, 'cancelled')
             if final:
                 media = dict(identity[2], season=result['season'], episode=result['episode'])
                 target = (request, result['info_hash'], media, result['filename'], result['size'],

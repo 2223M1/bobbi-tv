@@ -90,12 +90,12 @@ def resolve_source(source, item):
     return resolve(source.url, source.guid, source.title, source.size, key, account=item.get('_account'))
 
 
-def next_source(current, identity, cancelled, deadline):
+def next_source(current, identity, cancelled, deadline, *, direction=None):
     if not enabled():
         return None, 'PROVIDER_DISABLED'
     from bobbi_core.sharelib_catalog import next_file
     check = _query_cancelled(cancelled)
     if check():
         return None, 'PROVIDER_DISABLED'
-    return next_file(current, identity, check, deadline, state=check.source.root,
+    return next_file(current, identity, check, deadline, state=check.source.root, direction=direction,
                      client=check.source.client(check))

@@ -27,7 +27,7 @@ def capture_start(owner, row, *, rpc=None, clock=time, timer=monotonic):
     if expected_av is None:
         return False
     data = row.data
-    data.pop('_file_start_observation', None)
+    row.tracks.observation = None
     try:
         context = deepcopy(data['_file_history'])
         if (type(context) is not dict or set(context) != {'file_ref', 'generation', 'session_id'}
@@ -73,7 +73,7 @@ def capture_start(owner, row, *, rpc=None, clock=time, timer=monotonic):
                                  generation=context['generation'], session_id=context['session_id'], facts=facts), ref)
         if not current() or not owner.host.check_profile() or owner.session.current is not row:
             return False
-        data['_file_start_observation'] = value
+        row.tracks.observation = value
         if ref['provider'] == '115' and ref['fingerprint']:
             from lib.services.native_streams import PROPERTIES
             for kind, (listing, selected) in PROPERTIES.items():
@@ -115,19 +115,10 @@ def _episode_key(row):
                 row.data['video_context']['key'], row.preparation.binding.qualification)
 
 
-def _remember(row, episode, kind, key):
-    # A verified handoff can retain these keys without persisting any stream indices.
-    recent = row.tracks.precise
-    recent[episode] = recent.pop(episode, {})
-    recent[episode][kind] = key
-    if len(recent) > 8:
-        del recent[next(iter(recent))]
-
-
 def restore_choices(owner, row, read, rpc, current, pending):
     """Keep Kodi's own restoration when it matches. Never infer a pick from a default."""
     from lib.services.native_streams import selected_stream, startup_default, track_command
-    personal = row.data.get('_file_track_choices')
+    personal = row.tracks.personal
     choices = personal or row.tracks.precise.get(_episode_key(row), {})
     handled, waiting = set(), {}
     for kind, previous_visibility in pending.items():
@@ -174,7 +165,7 @@ def restore_choices(owner, row, read, rpc, current, pending):
                         or type(seen['current']) is not type(active) or seen['current'] != active
                         or seen['visible'] is not visible):
                     continue
-                confirmed = owner.host.file_history.track_choices(row.data)
+                confirmed = owner.host.file_history.track_choices(row.tracks.history_cursor(row.data))
             else:
                 if seen['proof'] != opening['proof']:
                     continue
@@ -252,7 +243,7 @@ def confirm_choices(owner, row):
                     or (episode and episode != _episode_key(row))):
                 continue
             if language:
-                _remember(row, episode, 'native_subtitle', key)
+                row.tracks.remember(episode, 'native_subtitle', key)
                 continue
             active = seen['current']
             observed = 'off' if seen['visible'] is False else (
@@ -261,9 +252,9 @@ def confirm_choices(owner, row):
                 if not second:
                     pending[kind] = video, key, owner.session.clock() + 1.05, True, episode, None
                 elif episode:
-                    _remember(row, episode, kind, key)
+                    row.tracks.remember(episode, kind, key)
                 else:
-                    row.data.setdefault('_file_track_choices', dict(epoch=row.account['epoch']))[kind] = key
+                    row.tracks.record(kind, key, row.account['epoch'])
         except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
             pass
         finally:

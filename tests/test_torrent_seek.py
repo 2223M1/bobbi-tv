@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_platform.kodi import apply_registration
 from test_standard_product import product
@@ -312,7 +313,7 @@ def _next_file(product):
     selected = dict(source_info_hash=btih, torrent_file_id=7,
                     torrent_path='Series/S01E02.mkv', torrent_file_bytes=100)
     data = dict(request_id='c' * 32, _account=product.account, selection_policy='exact',
-                _next_transport='bt', _bt_next_selected=selected, info_hash=btih, size=100,
+                info_hash=btih, size=100,
                 ids={'tmdb_id': 1}, tv_data={'season': 1, 'episode': 2}, mode='tv',
                 video_context=video_identity('tmdb:tv:1:s1:e2', 'f' * 64, selected),
                 magnet='magnet:?xt=urn:btih:' + btih)
@@ -322,13 +323,14 @@ def _next_file(product):
         return dict(info_hash=info_hash, file_id=file.id, file_path=file.path, size=file.size,
                     url=f'http://127.0.0.1:18762/stream/{file.path}?link={info_hash}&index=7&play')
 
-    return resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve))
+    proof = EpisodeProof('bt', selected=selected)
+    return resolve_standard(data, lambda: False, SimpleNamespace(select_source=resolve),proof=proof), proof
 
 
 def test_verified_next_bt_uses_gate_for_handoff_but_original_for_history(product):
-    data = _next_file(product)
+    data, proof = _next_file(product)
     actor = product.actor
-    actor.open_next(data)
+    actor.open_next(data, proof=proof)
     row = actor.session.current
     (url, item), = product.state.opened
     gate, = actor.seek_gates
@@ -349,9 +351,9 @@ def test_verified_next_bt_uses_gate_for_handoff_but_original_for_history(product
 
 @pytest.mark.parametrize('change', ['proof', 'context', 'file_id', 'length', 'size', 'url', 'cloud', 'unproved', 'policy'])
 def test_next_gate_never_infers_a_selection_from_localhost_alone(product, change):
-    data = _next_file(product)
+    data, proof = _next_file(product)
     if change == 'proof':
-        data['_bt_next_selected']['torrent_path'] = 'other.mkv'
+        proof.selected['torrent_path'] = 'other.mkv'
     elif change == 'context':
         data['video_context']['key'] = 'e' * 64
     elif change == 'file_id':
@@ -365,9 +367,9 @@ def test_next_gate_never_infers_a_selection_from_localhost_alone(product, change
     elif change == 'cloud':
         data['prepared_resource_id'] = 'cloud'
     elif change == 'unproved':
-        data.pop('_bt_next_selected')
+        proof = None
     else:
         data['selection_policy'] = 'auto'
-    product.actor.open_next(data)
+    product.actor.open_next(data, proof=proof)
     assert not product.actor.seek_gates
     assert product.actor.session.current.source.origin is None

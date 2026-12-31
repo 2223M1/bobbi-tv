@@ -24,8 +24,9 @@ def _coordinate(season, episode):
     return _integer(season, 0) and _integer(episode)
 
 
-def continuation_direction(current):
-    direction = current.get('_continuation_direction', 1)
+def continuation_direction(direction=None):
+    if direction is None:
+        return 1
     if type(direction) is not int or direction not in (-1, 1):
         raise ValueError('Invalid episode direction')
     return direction

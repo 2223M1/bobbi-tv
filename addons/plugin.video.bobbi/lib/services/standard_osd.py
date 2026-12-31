@@ -633,7 +633,8 @@ class StockOSD:
                 owner.discard_episode(result.candidate)
             return
         if result.outcome == 'candidate':
-            status = owner.open_next(result.candidate, direction=direction, require_current=require)
+            status = owner.open_next(result.candidate, direction=direction, require_current=require,
+                                     proof=result.proof)
             if status in ('submitted', 'submission_unknown'):
                 self.video = None
                 if self.window.getProperty(Keys.TAP_SCOPE) == token and self.gui.getCurrentWindowDialogId() == 12901:

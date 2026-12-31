@@ -51,7 +51,7 @@ def test_clock_delays_even_a_demuxer_already_reporting_the_last_chapter(chapters
     e.move(998)
     e.clock[0] += 1.5
     e.finish()
-    assert len(e.state.opened) == 2 and len(e.calls) == 2 and e.calls[-1]['_continuation_final']
+    assert len(e.state.opened) == 2 and len(e.calls) == 2 and e.calls[-1].intent.final
 
 
 @pytest.mark.parametrize('count,current,hidden', [

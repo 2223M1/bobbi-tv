@@ -69,11 +69,11 @@ def test_exact_same_share_next_episode_survives_full_host_budget(tmp_path, monke
         return dict(result, account=dict(scope, epoch=scope['epoch']+1)) if late == 'wrong_account' else result
     monkeypatch.setattr(runtime, 'call', call)
     current = dict(_account=scope, source_title=anchor['name'], selection_policy='exact',
-        mode='tv', ids={'tmdb_id': 1}, tv_data=dict(season=1, episode=2), _continuation_direction=target - 2,
+        mode='tv', ids={'tmdb_id': 1}, tv_data=dict(season=1, episode=2),
         direct_source=dict(provider='qqdocs', guid=fields['guid'], locator=fields['url'],
                            title=anchor['name'], size=anchor['size']))
     try:
-        value, reason = direct.next_direct_data(current, lambda: bool(calls) and late == 'cancel')
+        value, reason = direct.next_direct_data(current, lambda: bool(calls) and late == 'cancel', direction=target - 2)
         assert calls == [('share_search', 6.5)]
         cache = cache_class(cache_path)
         try:

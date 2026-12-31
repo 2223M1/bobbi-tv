@@ -35,11 +35,15 @@ def begin(actor, request='a' * 32, url='https://media.example/a.mkv'):
     return data
 
 
-def preview(session, candidate):
+def preview(session, candidate, *, proof=None):
     """Publish a candidate through the same bounded lookup as the resident."""
     loader = session.next_loader
     try:
-        session.next_loader = lambda *_: candidate
+        def publish(handoff, cancelled):
+            if proof:
+                handoff.reply.proof = proof
+            return candidate
+        session.next_loader = publish
         session.tick(True)
         session.worker.join(1)
         assert not session.worker.is_alive()
@@ -168,7 +172,7 @@ def test_busy_registry_defers_prefetch_until_source_is_rechecked(actor, tmp_path
         _, generation = store.source_snapshot(source.id)
         actor.account = library_source_scope(source.id, generation)
         owner.accounts = PlaybackAccounts(owner.accounts, lambda: None, registry_root=tmp_path)
-        owner.next_loader = lambda current, cancelled: calls.append(current['request_id'])
+        owner.next_loader = lambda current, cancelled: calls.append(current.media['request_id'])
         data = begin(actor)
         assert owner.observe(data['request_id'], data['url'], 99, 100)
         row = owner.current
@@ -321,7 +325,7 @@ def test_file_checkpoint_follows_progress_observer_and_preserves_sequence(actor,
     session, events = actor.owner, []
     session.history = lambda data: events.append(('save', data['terminal_reason'], data['_file_history_sequence']))
     session.observer = lambda signal: events.append((
-        signal['event'], signal['data'].get('_file_history_sequence')))
+        signal['event'], session.current.tracks.sequence or None))
     req, url = 'a' * 32, 'https://media.example/movie'
     session.select(req, actor.account)
     session.register(req, dict(request_id=req, url=url, _account=actor.account, selection_policy='exact',

@@ -125,9 +125,9 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     proofs = []
     read = bt_continuity._service_proof
 
-    def observe(current, cancelled, session):
-        proof = read(current, cancelled, session)
-        proofs.append((current, proof))
+    def observe(current, intent, cancelled, session):
+        proof = read(current, intent, cancelled, session)
+        proofs.append((current, intent, proof))
         return proof
 
     monkeypatch.setattr(bt_continuity, '_service_proof', observe)
@@ -136,9 +136,9 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     actor.tick()
     pump(lambda: not actor.session.worker.is_alive())
     actor.tick()
-    (checked, proof), = proofs
+    (checked, intent, proof), = proofs
     assert checked['request_id'] == selected
-    assert proof['request_id'] == checked['_continuation_request_id'] == advance
+    assert proof['request_id'] == intent.advance_request == advance
     assert proof['anchor']['media_id'] == f'tmdb:tv:34121:s1:e{episode}'
     following = 'tmdb:tv:34121:s1:e2' if pending else 'tmdb:tv:34121:s0:e1'
     assert proof['next']['video_context']['media_id'] == following
@@ -147,8 +147,8 @@ def test_original_manual_receipt_and_continuation_use_distinct_qualified_request
     assert not rig.cloud.adds and not rig.reports and len(product.state.opened) == 1
     # Automatic preparation is active. A preview still owns no playback lease.
     preview = actor.session.current.next_episode.candidate
-    assert preview['_next_recheck'] and preview['video_context'] == proof['next']['video_context']
-    assert not preview.get('direct_playback_handoff') and not preview.get('_next_cloud_verified')
+    assert row.next_episode.proof.recheck and preview['video_context'] == proof['next']['video_context']
+    assert not preview.get('direct_playback_handoff') and not row.next_episode.proof.verified
     assert actor.session.next_summary()['reason_code'] == 'FINAL_CHECK_REQUIRED'
     assert protected() == {selected}
     assert issued == ([] if mounted else [entry['prepared_file_id']])

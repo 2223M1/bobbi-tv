@@ -49,7 +49,7 @@ def test_prefetch_and_auto_continue_are_separate_choices(actor, prefetch, autopl
     data = begin(actor)
     calls = []
     def load(parent, cancelled):
-        calls.append(parent.get('_continuation_final', False))
+        calls.append(parent.intent.final)
         return {'url': 'https://fixture.invalid/next'}
     actor.owner.next_loader = load
     actor.owner.next_policy = lambda early: prefetch if early else autoplay

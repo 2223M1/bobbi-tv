@@ -145,10 +145,10 @@ def playback_path(root, entry):
     return root + entry['path']
 
 
-def project_verified(data, root, entry):
+def project_verified(data, root, entry, *, recheck=False):
     """Carry the exact selected file through picker, replay and continuation."""
     context = entry.get('video_context')
-    if data.get('_next_recheck') is True and data.get('video_context') is not None:
+    if recheck and data.get('video_context') is not None:
         from .video_context import checked_video
         if checked_video(data['video_context']) != context:
             raise ValueError('SELECTED_CLOUD_FILE_CHANGED')

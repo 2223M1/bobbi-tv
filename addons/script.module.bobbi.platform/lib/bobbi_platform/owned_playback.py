@@ -149,20 +149,19 @@ def episode_spec(root, detail, media):
         return None
 
 
-def resolve_owned_next_result(current, spec, cancelled, *, open_session=True,
+def resolve_owned_next_result(current, spec, cancelled, *, open_session=True, intent=None,
                               host_call=None, request_id=None, pick_version=None) -> NextResolution:
     if cancelled():
         return NextResolution('cancelled')
     if not isinstance(spec, dict) or spec.get('resolver') != 'emby_same_season':
         return NextResolution('error', detail='unknown_resolver')
-    direction = current.get('_continuation_direction')
-    if '_continuation_direction' in current and (type(direction) is not int or direction not in (-1, 1)):
-        return NextResolution('error', detail='invalid_direction')
+    from bobbi_core.episode_handoff import EpisodeIntent
+    intent = intent or EpisodeIntent(final=open_session)
     # The resident can receive a next-episode request in a different invoker
     # from the one that built the directory. No import-time registration.
     from .emby_session import resolve_next_episode_result
     return resolve_next_episode_result(current, spec, cancelled, open_session=open_session,
-        host_call=host_call, request_id=request_id, manual_step=direction, pick_version=pick_version)
+        host_call=host_call, request_id=request_id, manual_step=intent.direction, expected_identity=intent.identity, pick_version=pick_version)
 
 
 def library_source_scope(source_id: str, generation: str) -> dict:

@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import pytest
+from bobbi_core.episode_handoff import EpisodeHandoff, EpisodeIntent, EpisodeProof
 
 from bobbi_core.library_contract import LibraryError, Source
 from bobbi_platform.emby_dynamic import execute, execute_home_rail, projection
@@ -206,7 +207,7 @@ def test_previous_episode_opens_the_first_plex_part_and_rechecks_the_current_sel
     pms.episodes = [pms.item, second]
     scope = emby_source_scope(provider='plex', server_id='pms1', user_id='1',
                               source_id=pms.source.id, generation=pms.generation)
-    data = dict(_account=scope, _continuation_direction=-1, _owned_source=dict(
+    data = dict(_account=scope, _owned_source=dict(
         provider='plex', server_id='pms1', user_id='1', source_id=pms.source.id,
         source_generation=pms.generation, item_id='43', media_source_id='85'))
     spec = dict(resolver='emby_same_season', profile_root=str(tmp_path), series_id='2',
@@ -214,7 +215,7 @@ def test_previous_episode_opens_the_first_plex_part_and_rechecks_the_current_sel
     split = dict(id=86, size=100, key='/library/parts/86/735/file.mkv')
     with closing(SourceStreams(tmp_path, lambda: True)) as gateway:
         def previous():
-            return resolve_owned_next_result(data, spec, lambda: False,
+            return resolve_owned_next_result(data, spec, lambda: False, intent=EpisodeIntent(final=True,direction=-1),
                 host_call=lambda _, body, timeout: gateway.open(body), pick_version=lambda _: 0)
         result = previous()
         assert result.outcome == 'candidate' and result.candidate['_owned_source']['media_source_id'] == '84'

@@ -442,6 +442,7 @@ def resolve_next_episode_result(
     host_call=None,
     request_id: str | None = None,
     manual_step: int | None = None,
+    expected_identity: str | None = None,
     pick_version=None,
 ) -> NextResolution:
     """Resolve a server neighbour. Only an explicit final request may ask about cuts."""
@@ -504,7 +505,7 @@ def resolve_next_episode_result(
                 detail = _episode_detail(client, target, parent, order.series, order.server)
         origin = dict(provider=provider, server_id=saved['server_id'], user_id=saved['user_id'],
                       source_id=source_id, source_generation=generation, item_id=detail['Id'])
-        expected = current.get('_continuation_owned_identity')
+        expected = expected_identity
         if cancelled():
             return NextResolution('cancelled')
         if part:
@@ -585,9 +586,10 @@ def resolve_next_episode_result(
     if cancelled():
         return NextResolution('cancelled')
     title = str(detail.get('Name') or 'Episode %d' % next_spec['episode'])[:512]
-    return NextResolution('candidate', candidate=dict(
+    from bobbi_core.episode_handoff import EpisodeProof
+    return NextResolution('candidate', proof=EpisodeProof('server', recheck=not open_session), candidate=dict(
         selection, _account=scope, _owned_source=owned_source, _owned_next=next_spec, _osd=hints,
-        prepared_version_key=None, _next_cloud_verified=False, _next_recheck=not open_session,
+        prepared_version_key=None,
         url=opened.get('url', ''), mime=opened.get('mime', ''), title=title, source_title=title,
         file_evidence='AUTO_VERIFIED_FILE', _bobbi_start_over=not resume, _resume_offset_seconds=resume,
         video_info=dict({} if spec.get('movie_parts') else selection['tv_data'], title=title,

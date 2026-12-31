@@ -6,6 +6,7 @@ import json
 import re
 
 from .file_evidence import PLAY_ONCE_EVIDENCE
+from .episode_handoff import EpisodeProof
 
 STATES = {
     'unavailable',
@@ -95,6 +96,7 @@ class NextResolution:
     candidate: dict | None = None
     selection: dict | None = None
     detail: str = ''
+    proof: EpisodeProof = EpisodeProof()
 
     def __post_init__(self):
         if (self.outcome not in OUTCOMES
@@ -165,7 +167,7 @@ def episode_ref(data):
         return media(data)
 
 
-def project(current, candidate=None, *, preparing=False, resolution=None):
+def project(current, candidate=None, *, preparing=False, resolution=None, proof=EpisodeProof()):
     """Only existing verified adapter results enter candidate/selection.
 
     No filename, title, adjacent array entry or user mapping is identity proof.
@@ -208,7 +210,7 @@ def project(current, candidate=None, *, preparing=False, resolution=None):
             else:
                 result.update(state='error', reason_code='PREPARATION_FAILED')
             return result
-        candidate = resolution.candidate
+        candidate, proof = resolution.candidate, resolution.proof
     candidate_ref = media(candidate)
     if same_series(current_ref, candidate_ref):
         family = candidate.get('prepared_version_key')
@@ -217,9 +219,7 @@ def project(current, candidate=None, *, preparing=False, resolution=None):
             result['release_family_ref'] = family
         # Existing prepared/direct routes revalidate on final submit. BT remains
         # provisional, even if metadata already proved the family.
-        if (result['release_family_ref'] and candidate.get('_next_cloud_verified') is True
-                and not candidate.get('_next_cloud_pending') and not candidate.get('_next_recheck')
-                and candidate.get('_next_transport') != 'bt'):
+        if result['release_family_ref'] and proof.verified and not proof.needs_lookup(True):
             result.update(state='ready', reason_code='SAME_RELEASE_PREPARED')
     return result
 
