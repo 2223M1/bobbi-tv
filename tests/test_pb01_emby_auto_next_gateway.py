@@ -169,14 +169,14 @@ def test_auto_next_e04_stop_180s_resumes_original_cut_after_alternate_cut_added(
         plugin.module.execute(17, dict(action='emby_play', source=env.src_a.id, revision=env.rev_a, id='ep4'))
         assert plugin.resolved[-1][:2] == (17, True)
         assert float(plugin.resolved[-1][2].properties['StartOffset']) == 180.0
-        assert len(env.selections) == 2
+        assert len(env.selections) == 1
 
-        # Re-open ep4 selecting new alternate cut (index 1) -> no bookmark, StartOffset=0!
+        # New alternate has no exact bookmark yet, so the authenticated item supplies it.
         env.picks[:] = [1]
         env.selections.clear()
         plugin.module.execute(17, dict(action='emby_play', source=env.src_a.id, revision=env.rev_a, id='ep4'))
         assert plugin.resolved[-1][:2] == (17, True)
-        assert float(plugin.resolved[-1][2].properties['StartOffset']) == 0.0
+        assert float(plugin.resolved[-1][2].properties['StartOffset']) == 180.0
         assert len(env.selections) == 1
     finally:
         reporter.close()
@@ -247,10 +247,10 @@ def test_auto_next_multi_version_final_episode_cancel_and_unapproved_http_origin
     assert http_final.candidate['_owned_source']['identity_mode'] == 'strong_etag'
     assert len(env.dialogs) == dialogs_before
 
-    # 3. Multiple versions on E04 -> needs_selection (never guesses).
+    # 3. Automatic and preview resolution use the same deterministic version.
     ep4['MediaSources'] = orig_ms + [dict(orig_ms[0], Id='ms4-2', Name='Second Cut', Path='/tv/s02e04-2.mkv')]
     multi = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=True)
-    assert multi.outcome == 'needs_selection' and multi.detail == 'multi_version'
+    assert multi.outcome == 'candidate' and multi.candidate['_owned_source']['media_source_id'] == 'ms4'
 
     # 4. Restore single version -> E04 resolves, then E04 -> E05 returns confirmed_end!
     ep4['MediaSources'] = orig_ms
@@ -317,7 +317,7 @@ def test_emby_directory_and_episode_return_bind_the_same_alternate_item(plugin, 
     meta = current['_owned_source']
     assert meta['item_id'] == 'other' and meta['media_source_id'] == 'alt'
     assert int(meta['initial_ticks']) == 42 * TICKS_PER_SECOND
-    assert current['_resume_offset_seconds'] == 0  # Never apply UserData across cuts.
+    assert current['_resume_offset_seconds'] == 42  # From the authenticated alternate, not the parent.
     following = resolve_owned_next_result(dict(current, _continuation_direction=1),
         current['_owned_next'], lambda: False).candidate
     identity = next_selection_identity(current)

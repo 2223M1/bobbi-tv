@@ -932,13 +932,13 @@ def test_stock_host_handoff_reports_only_the_observed_file_and_clock(plugin, emb
     assert history[-1]['terminal_reason'] == 'STOP' and history[-1]['current_time'] == .5
 
 
-def test_multicut_resume_rail_never_borrows_parent_progress(plugin, emby_env):
+def test_multicut_resume_rail_uses_authenticated_item_progress(plugin, emby_env):
     route = dict(action='emby_play', source=emby_env.src_a.id, revision=emby_env.rev_a,
                  id='1001', resume_mode='resume')
     emby_env.picks[:] = [1]
     plugin.module.execute(17, route)
     assert plugin.resolved[-1][1] is True
-    assert float(plugin.resolved[-1][2].properties.get('StartOffset', 0)) == 0
+    assert float(plugin.resolved[-1][2].properties.get('StartOffset', 0)) == 900
     assert len(emby_env.selections) == 1  # Version selection only; no parent 15:00 prompt.
     assert any(path.endswith('/PlaybackInfo') for _,path,_,_ in emby_env.srv.calls)
     emby_env.picks[:] = [0]

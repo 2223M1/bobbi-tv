@@ -179,9 +179,11 @@ def test_gateway_serves_real_range_and_revokes_the_old_address(tmp_path, registe
         result = gateway.open(body)
         assert [h.get('Range') for _, path, _, h in pms.calls if '/library/parts/' in path] == ['bytes=0-0']
         pms.size += 1
+        assert gateway.open(dict(body, request_id='d' * 32))['size'] == pms.size
+        pms.size += 65536
         with pytest.raises(LibraryError, match='SOURCE_STREAM_CHANGED'):
             gateway.open(dict(body, request_id='c' * 32))
-        pms.size -= 1
+        pms.size -= 65537
         url = local_media_url(result)
         assert 'fixture-secret' not in str(result) and pms.base not in str(result)
         assert result['identity_mode'] == 'strong_etag' and url.endswith('video.mkv')

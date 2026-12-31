@@ -79,6 +79,15 @@ def edition_group(items):
     return selected_identity(repr(sorted(items.items())))
 
 
+def video_profile(media):
+    tracks = media.get('MediaStreams')
+    video = next((t for t in tracks if isinstance(t, dict) and t.get('Type') == 'Video'), {}) if isinstance(tracks, list) else {}
+    height = video.get('Height')
+    codec = video.get('Codec')
+    return (height if type(height) is int and 0 < height <= 32768 else 0,
+            codec.lower() if isinstance(codec, str) and re.fullmatch('[a-zA-Z0-9_.-]{1,32}', codec) else '')
+
+
 def episode_spec(root, detail, media):
     """Keep only the show, season and selected file's span from the authenticated detail."""
     season = detail.get('ParentIndexNumber')
@@ -92,6 +101,9 @@ def episode_spec(root, detail, media):
             spec['series_id'] = identifier(detail['SeriesId'])
         if 'series_id' in spec or end != spec['episode']:
             spec['episode_end'] = end
+        height, codec = video_profile(media)
+        if height or codec:
+            spec.update(height=height, codec=codec)
         if split_episode(detail, media.get('Id')):
             spec['split_source'] = identifier(media.get('Id'))
         if items := edition_items(detail):

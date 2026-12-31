@@ -46,7 +46,7 @@ from .emby_ws_client import (
 )
 from .libraries import ProfileRegistryGate
 from .owned_playback import (edition_group, edition_items, emby_source_scope, episode_end, episode_group, episode_spec,
-                             next_selection_identity, split_episode)
+                             next_selection_identity, split_episode, video_profile)
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
 from .server_online import connection, initial_progress, online_client, playback_projection, protocol
@@ -96,7 +96,8 @@ def _episode_key(row):
 
 
 def _consecutive(left, right):
-    return _episode_key(right) == (_episode_key(left)[0], episode_end(left) + 1)
+    season, number = _episode_key(right)
+    return season == _episode_key(left)[0] and number > episode_end(left)
 
 
 class _EpisodeOrder:
@@ -214,8 +215,6 @@ class _EpisodeOrder:
 
     def _boundary(self, direction):
         season, episode = self.key
-        if direction < 0 and episode != 1:
-            return NextResolution('needs_selection', detail='episode_gap')
         if not self.series or not season:
             return NextResolution('confirmed_end')
         # A series directory can be displayed in any order. Never bridge
@@ -236,14 +235,11 @@ class _EpisodeOrder:
         following = sorted((s for s in seasons if s and (s - season) * direction > 0), reverse=direction < 0)
         if not following:
             return NextResolution('confirmed_end')
-        if following[0] - season != direction:
-            return NextResolution('needs_selection', detail='episode_gap')
         parent = seasons[following[0]]
         self._page(parent, 1)
         position = 0 if direction > 0 else self.totals[parent] - 1
         target = self._at(parent, position)
-        if (not target or _episode_key(target)[0] != following[0]
-                or direction > 0 and target['IndexNumber'] != 1):
+        if not target or _episode_key(target)[0] != following[0]:
             return NextResolution('needs_selection', detail='episode_gap')
         return self._unique(parent, target, self._at(parent, position - 1), self._at(parent, position + 1))
 
@@ -345,13 +341,13 @@ def _episode_detail(client, target, parent, series, server_id):
     return detail
 
 
-def _resolve_version(detail, selection, origin, expected, manual, pick_version):
+def _resolve_version(detail, selection, origin, expected, manual, pick_version, spec):
     versions = detail.get('MediaSources')
     if not versions:
         return NextResolution('error', detail='no_media_sources')
     if split_episode(detail):
         return NextResolution('needs_selection', selection=selection, detail='multi_part')
-    if expected and (manual or len(versions) == 1):
+    if expected:
         items = edition_items(detail) if origin['provider'] == 'emby' else {}
         for version in versions:
             meta = dict(origin, item_id=items.get(version['Id'], origin['item_id']), media_source_id=version['Id'])
@@ -360,13 +356,18 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version):
         return NextResolution('needs_selection', selection=selection, detail='version_changed')
     if len(versions) == 1:
         return versions[0]
-    if pick_version is None:
-        return NextResolution('needs_selection', selection=selection, detail='multi_version')
     from .emby_dynamic import version_labels
     allowed = protocol(origin['provider']).protocols
     choices = [v for v in versions if v.get('Protocol', 'File') in allowed]
     if not choices:
         return NextResolution('needs_selection', selection=selection, detail='unsupported_protocol')
+    if pick_version is None:
+        height, codec = spec.get('height', 0), spec.get('codec', '')
+        def score(version):
+            h, c = video_profile(version)
+            return (bool(height and h == height), bool(codec and c == codec),
+                    -abs(h - height) if height else h)
+        return max(choices, key=score)
     pick = pick_version(version_labels(choices))
     if type(pick) is not int or not 0 <= pick < len(choices):
         return NextResolution('cancelled')
@@ -393,23 +394,6 @@ def checked_episode_version(client, detail, media, origin, *, refresh=False):
     if media not in (current.get('MediaSources') or ()) or items and edition_items(current) != items:
         raise PanError('PAN_FILE_CHANGED')
     return current
-
-
-def _server_bookmark(detail, media, opened, meta):
-    """The server bookmark belongs to the item. Only one verified File can use it."""
-    duration = detail.get('RunTimeTicks')
-    if (len(detail['MediaSources']) != 1 or detail.get('AlternateMediaSources')
-            or media.get('Protocol') != 'File' or media.get('ItemId', meta['item_id']) != meta['item_id']
-            or type(media.get('Size')) is not int or media['Size'] != opened['size']
-            or type(duration) is not int or not 0 < duration <= 864000 * TICKS_PER_SECOND
-            or media.get('RunTimeTicks') != duration or meta.get('initial_played') != '0'):
-        return 0
-    user = detail['UserData']
-    if (user.get('UserId', meta['user_id']) != meta['user_id']
-            or user.get('ItemId', meta['item_id']) != meta['item_id']):
-        return 0
-    ticks = int(meta['initial_ticks'])  # initial_progress validated the server's user record.
-    return ticks_to_seconds(ticks) if 0 < ticks < duration else 0
 
 
 def resolve_next_episode_result(
@@ -473,7 +457,7 @@ def resolve_next_episode_result(
         expected = current.get('_continuation_owned_identity')
         if cancelled():
             return NextResolution('cancelled')
-        media = _resolve_version(detail, selection, origin, expected, manual, pick_version if manual else None)
+        media = _resolve_version(detail, selection, origin, expected, manual, pick_version if manual else None, spec)
         if isinstance(media, NextResolution):
             return media
         if cancelled():
@@ -536,15 +520,13 @@ def resolve_next_episode_result(
     if open_session:
         owned_source.update(identity_mode=opened.get('identity_mode', ''),
                             content_fingerprint=opened.get('content_fingerprint', ''))
-        if manual and owned_source['identity_mode'] == 'weak_session':
-            # A preview's expected identity alone is not a return to a played file.
-            if expected and current.get('_continuation_owned_return') is True:
-                resume = _server_bookmark(detail, media, opened, owned_source)
-        elif manual:
+        from .server_progress import resume_seconds
+        resume = resume_seconds(detail, media, owned_source)
+        if manual and expected:
             try:
-                resume = emby_version_resume.load(root_path, owned_source, duration_ticks=ticks)
+                resume = emby_version_resume.load(root_path, owned_source, duration_ticks=ticks, fallback=resume)
             except LibraryError:
-                pass  # Never substitute item progress for a missing or changed strong fingerprint.
+                pass
     if cancelled():
         return NextResolution('cancelled')
     title = str(detail.get('Name') or 'Episode %d' % next_spec['episode'])[:512]

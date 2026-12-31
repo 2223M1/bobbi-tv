@@ -67,7 +67,7 @@ def test_two_cuts_a_b_a_restore_only_the_selected_actual_file(plugin, emby_env, 
     env = emby_env
     env.srv.media_etags.update(v4k='"cut-a"', v1080='"cut-b"')
     first, rid, data = _route(plugin, env, 0)
-    assert float(first.properties['StartOffset']) == 0  # Parent says 900s; it has no cut identity.
+    assert float(first.properties['StartOffset']) == 900  # Server bookmark until this cut has an observed local position.
     assert len(env.selections) == 1
     assert data['_owned_source']['identity_mode'] == 'strong_etag'
     assert len(data['_owned_source']['content_fingerprint']) == 64
@@ -76,7 +76,7 @@ def test_two_cuts_a_b_a_restore_only_the_selected_actual_file(plugin, emby_env, 
     _stop(local_reporter, rid, data, 300)
 
     second, rid, data_b = _route(plugin, env, 1)
-    assert float(second.properties['StartOffset']) == 0
+    assert float(second.properties['StartOffset']) == 300
     assert len(env.selections) == 1
     assert data_b['_owned_source']['content_fingerprint'] != data['_owned_source']['content_fingerprint']
     _stop(local_reporter, rid, data_b, 70)
@@ -85,8 +85,7 @@ def test_two_cuts_a_b_a_restore_only_the_selected_actual_file(plugin, emby_env, 
     again_a, _, _ = _route(plugin, env, 0, mode='resume')
     assert env.initial_choices[2] == 1  # Last stopped B is highlighted, but the user chose A.
     assert float(again_a.properties['StartOffset']) == 300
-    assert len(env.selections) == 2
-    assert any('5:00' in label or '05:00' in label for label in env.selections[-1][1])
+    assert len(env.selections) == 1
     again_b, _, _ = _route(plugin, env, 1)
     assert float(again_b.properties['StartOffset']) == 70
     explicit_start, _, _ = _route(plugin, env, 0, mode='start_over')
@@ -134,7 +133,7 @@ def test_equal_size_replacement_rejected_when_server_ignores_if_match(plugin, em
 
 
 @pytest.mark.parametrize('protocol,tag', [('File', None), ('Http', None), ('Http', 'W/"weak"')])
-def test_unverified_file_or_weak_http_never_borrows_parent_or_persists(plugin, emby_env, local_reporter, protocol, tag, monkeypatch):
+def test_weak_server_file_resumes_from_server_without_inventing_file_evidence(plugin, emby_env, local_reporter, protocol, tag, monkeypatch):
     env = emby_env
     _allow_fixture_http(env, monkeypatch)
     for user in ('ua', 'ub'):
@@ -145,11 +144,11 @@ def test_unverified_file_or_weak_http_never_borrows_parent_or_persists(plugin, e
     if tag:
         env.srv.media_etags['v4k'] = tag
     first, rid, data = _route(plugin, env)
-    assert float(first.properties['StartOffset']) == 0
+    assert float(first.properties['StartOffset']) == 900
     assert data['_owned_source']['identity_mode'] == 'weak_session'
     _stop(local_reporter, rid, data, 120)
     again, _, _ = _route(plugin, env)
-    assert float(again.properties['StartOffset']) == 0
+    assert float(again.properties['StartOffset']) == 120
     store = Registry(plugin.path)
     try:
         assert not store.db.execute("SELECT 1 FROM metadata WHERE key GLOB 'emby_version_resume:*'").fetchall()
@@ -255,7 +254,7 @@ def test_unlink_and_configuration_epoch_clear_records_and_reject_late_callback(p
         resume.load(env.tmp_path, data['_owned_source'])
     _event(local_reporter, rid, late_data, 'TERMINAL', 999)
     again, _, _ = _route(plugin, env)
-    assert float(again.properties['StartOffset']) == 0
+    assert float(again.properties['StartOffset']) == 1  # Server AV_START, never the late 999.
 
 
 def test_single_file_server_resume_is_preserved_without_local_evidence(plugin, emby_env):
@@ -265,14 +264,14 @@ def test_single_file_server_resume_is_preserved_without_local_evidence(plugin, e
     assert float(item.properties['StartOffset']) == 900
 
 
-def test_single_weak_http_does_not_apply_item_level_server_resume(plugin, emby_env, monkeypatch):
+def test_single_weak_http_applies_item_level_server_resume(plugin, emby_env, monkeypatch):
     env = emby_env
     _allow_fixture_http(env, monkeypatch)
     media = dict(env.srv.items[('ua', '1001')]['MediaSources'][0],
                  Protocol='Http', Path=env.srv.base + '/Videos/v4k/stream')
     env.srv.items[('ua', '1001')]['MediaSources'] = [media]
     item, _, _ = _route(plugin, env, mode='resume')
-    assert float(item.properties['StartOffset']) == 0
+    assert float(item.properties['StartOffset']) == 900
 
 
 def _allow_fixture_http(env, monkeypatch):
@@ -298,3 +297,16 @@ def test_actual_eof_clears_its_cut_even_if_final_clock_read_is_unavailable(plugi
     _event(local_reporter, rid, data, 'AV_START', 150, observed=observed_start)
     _event(local_reporter, rid, data, 'TERMINAL', 0, reason='NATURAL_EOF', observed=False)
     assert resume.load(env.tmp_path, data['_owned_source']) == 0
+
+
+def test_resume_prompt_is_opt_in_and_explicit_start_over_always_wins(plugin, emby_env, monkeypatch):
+    from bobbi_platform import server_progress
+    env = emby_env
+    env.srv.items['ua', '1001']['MediaSources'] = env.srv.items['ua', '1001']['MediaSources'][:1]
+    monkeypatch.setattr(server_progress, 'ask_before_resume', lambda:True)
+    first, _, _ = _route(plugin, env, cut=1)
+    assert float(first.properties['StartOffset']) == 0 and len(env.selections) == 1
+    resume, _, _ = _route(plugin, env, mode='resume')
+    assert float(resume.properties['StartOffset']) == 900 and not env.selections
+    start, _, _ = _route(plugin, env, mode='start_over')
+    assert float(start.properties['StartOffset']) == 0 and not env.selections

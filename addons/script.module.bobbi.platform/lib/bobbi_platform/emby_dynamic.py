@@ -193,14 +193,7 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
     """Read-only actions for this Emby item. Routes recheck profile, source and version on use."""
     ident, _, folder, info, _ = projected
     seconds, played, favorite, _ = _user_state(record)
-    versions = record.get('MediaSources')
-    single = False
-    if isinstance(versions, list) and len(versions) == 1 and isinstance(versions[0], dict):
-        try:
-            single = bool(identifier(versions[0].get('Id')))
-        except ValueError:
-            pass
-    can_resume = not folder and seconds > 0 and single
+    can_resume = not folder and seconds > 0
     fields = dict(source=source.id, revision=revision, profile=profile_tag)
     prefix = 'genre:' if record.get('Type') == 'Genre' else 'folder:'
     target = (link(action='emby_page', parent=prefix + ident, **fields) if folder else
@@ -215,7 +208,7 @@ def _card_playback(record, projected, source, revision, profile_tag, *, resume_o
         props['Bobbi.Emby.Favorite'] = 'true'
     label = ''
     if not folder and seconds > 0:
-        label = (_t('继续 ', 'Resume ') if can_resume else _t('服务器条目进度 · ', 'Server item progress · ')) + _fmt_clock(seconds)
+        label = _t('继续 ', 'Resume ') + _fmt_clock(seconds)
         if can_resume:
             duration = info.get('duration', 0)
             # Kodi turns ResumeTime into a native bookmark and asks where to
@@ -592,30 +585,6 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     current()
                     reservation.require_current()
 
-                resume_sec, _, _, _ = _user_state(detail)
-                start_over = True
-                chosen_resume = 0.0
-                if resume_sec > 0 and len(ids) == 1:
-                    if resume_mode == 'resume':
-                        chosen_resume = resume_sec
-                        start_over = False
-                    elif resume_mode == 'start_over':
-                        chosen_resume = 0.0
-                        start_over = True
-                    else:
-                        pick_resume = dialog.select(
-                            _t('选择播放起点', 'Choose Playback Start'),
-                            [
-                                _t(f'继续观看 ({_fmt_clock(resume_sec)})', f'Resume from {_fmt_clock(resume_sec)}'),
-                                _t('从头播放', 'Play from Start'),
-                            ],
-                        )
-                        if pick_resume not in (0, 1):
-                            return
-                        if pick_resume == 0:
-                            chosen_resume = resume_sec
-                            start_over = False
-
                 current()
                 reservation.require_current()
                 from .server_online import playback_projection
@@ -634,12 +603,6 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 )
                 if result is None:
                     return
-                # Every Range must pass the Host's response validator before
-                # media bytes reach Kodi. Real servers may ignore If-Match.
-                options = ''
-                if versions[index].get('Protocol') == 'Http' and result.get('identity_mode') == 'weak_session':
-                    start_over, chosen_resume = True, 0.0
-
                 source_meta = {
                     **origin,
                     'media_source_id': ids[index],
@@ -648,27 +611,27 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     'identity_mode': str(result.get('identity_mode') or ''),
                     'content_fingerprint': str(result.get('content_fingerprint') or ''),
                 }
-                if len(ids) > 1 and resume_mode != 'start_over':
-                    # Emby UserData belongs to the parent Item, not a cut.
-                    # Resolve the actual file before looking up local progress.
+                from .server_progress import ask_before_resume, resume_seconds
+                chosen_resume = 0.0 if resume_mode == 'start_over' else resume_seconds(
+                    detail, versions[index], source_meta)
+                if resume_mode != 'start_over' and len(ids) > 1:
                     from .emby_version_resume import load as version_resume
                     try:
-                        cut_resume = version_resume(root, source_meta,
+                        chosen_resume = version_resume(root, source_meta, fallback=chosen_resume,
                             duration_ticks=versions[index].get('RunTimeTicks', 0))
                     except LibraryError:
-                        cut_resume = 0.0
-                    current()
-                    reservation.require_current()
-                    if cut_resume > 0:
-                        pick_resume = dialog.select(
-                            _t('所选版本：', 'Selected version: ') + labels[index],
-                            [_t(f'继续观看 ({_fmt_clock(cut_resume)})', f'Resume from {_fmt_clock(cut_resume)}'),
-                             _t('从头播放', 'Play from Start')])
-                        if pick_resume not in (0, 1):
-                            return
-                        if pick_resume == 0:
-                            chosen_resume, start_over = cut_resume, False
-
+                        current()
+                if chosen_resume and resume_mode is None and ask_before_resume():
+                    pick_resume = dialog.select(_t('播放起点', 'Play From'), [
+                        _t(f'继续观看 ({_fmt_clock(chosen_resume)})', f'Resume from {_fmt_clock(chosen_resume)}'),
+                        _t('从头播放', 'Play from Start')])
+                    if pick_resume not in (0, 1):
+                        return
+                    if pick_resume == 1:
+                        chosen_resume = 0.0
+                start_over = not chosen_resume
+                current()
+                reservation.require_current()
                 proj = projection(detail)
                 title = proj[1] if proj else clean(detail.get('Name'), 512, label)
                 info = proj[3] if proj else {'title': title, 'mediatype': 'video'}
@@ -681,7 +644,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
 
                 reservation.submit(
                     handle,
-                    result['url'] + options,
+                    result['url'],
                     title=title,
                     source_meta=source_meta,
                     info=info,
@@ -889,8 +852,10 @@ def _home_card(record, data, source, revision, profile_tag, poster, *, resume, m
     ident, title, folder, info, tag = data
     target, status, props, can_resume, *_ = _card_playback(
         record, data, source, revision, profile_tag, resume_on_open=resume)
-    if resume and can_resume:
-        target += '&resume_cut=' + _resume_cut(ident, record['MediaSources'][0]['Id'])
+    versions = record.get('MediaSources')
+    if (resume and can_resume and isinstance(versions, list) and len(versions) == 1
+            and isinstance(versions[0], dict) and versions[0].get('Id')):
+        target += '&resume_cut=' + _resume_cut(ident, identifier(versions[0]['Id']))
     item = xbmcgui.ListItem(label=title, offscreen=True)
     detail = ' · '.join(part for part in (source.name if multi_source else '', status) if part)
     if detail:

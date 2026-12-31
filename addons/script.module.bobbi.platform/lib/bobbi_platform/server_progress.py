@@ -155,3 +155,29 @@ def inspect_progress(catalog, history, expected, object_id):
         mapping=item['mapping'], mapping_revision=item['revision'], mapping_provenance=item['provenance'],
         local=({key: local[key] for key in ('position', 'duration', 'completion_reason',
             'generation', 'session_id', 'sequence')} if local is not None else None), remote=remote)
+
+
+def resume_seconds(detail, media, meta):
+    """Use the authenticated server bookmark, even when the stream has no validator."""
+    if (not isinstance(detail, dict) or detail.get('Id') != meta.get('item_id')
+            or media.get('ItemId') not in (None, meta.get('item_id'))):
+        return 0.0
+    user = detail.get('UserData')
+    if (not isinstance(user, dict) or user.get('Played', False) is not False
+            or user.get('UserId', meta['user_id']) != meta['user_id']
+            or user.get('ItemId', meta['item_id']) != meta['item_id']):
+        return 0.0
+    ticks = user.get('PlaybackPositionTicks')
+    duration = media.get('RunTimeTicks') or detail.get('RunTimeTicks')
+    if (type(ticks) is not int or not 0 < ticks <= 864000 * TICKS_PER_SECOND
+            or duration and (type(duration) is not int or ticks >= duration)):
+        return 0.0
+    return ticks_to_seconds(ticks)
+
+
+def ask_before_resume():
+    try:
+        import xbmcaddon
+        return xbmcaddon.Addon('plugin.video.bobbi').getSettingBool('ask_before_resume') is True
+    except (ImportError, RuntimeError, AttributeError, TypeError, ValueError):
+        return False
