@@ -332,7 +332,7 @@ class CatalogService:
             page = self.index.query(expected, query=query, limit=2)
             rows = page['items']
             if (page['next_cursor'] is not None or page['truncated'] or len(rows) != 1
-                    or rows[0]['entity_id'] != object_id or rows[0]['review_state'] != 'confirmed'
+                    or rows[0]['entity_id'] != object_id or rows[0]['review_state'] not in ('confirmed', 'auto_matched')
                     or rows[0]['availability'] != 'observed_present' or rows[0].get('supplement')):
                 raise PanError('CATALOG_SINGLE_CHANGED')
 
@@ -986,7 +986,8 @@ class CatalogService:
             return self.prepare_play(expected, **args)
         if action == 'catalog_preview' and set(args) == {'commands'}:
             return self.pans.accounts.run_if_current(expected, lambda: self.index.preview(expected, args['commands']))
-        if action == 'catalog_apply' and set(args) == {'request_id', 'commands'}:
+        if (action == 'catalog_apply' and {'request_id', 'commands'} <= set(args)
+                <= {'request_id', 'commands', 'offset', 'total', 'projection_revision'}):
             return self.pans.accounts.run_if_current(expected, lambda: self.index.apply(expected, **args))
         raise ValueError('CATALOG_ACTION_INVALID')
 

@@ -257,10 +257,10 @@ def test_tv_offline_approval_and_undo_use_the_same_current_candidate_and_receipt
         assert action in ('catalog_apply', 'catalog_preview')
         return local_action(local, action[8:], **args)
     previews = []
-    dialog = SimpleNamespace(select=lambda _, choices: len(choices) - 1, yesno=lambda *args: True,
+    dialog = SimpleNamespace(select=lambda _, choices: len(choices) - 1, notification=lambda *a: previews.append(a),
                              textviewer=lambda title, message: previews.append(message))
     saved = catalog_ui.review_item(dialog, expected, current, context=(binding, invoke))
-    assert saved['complete'] and '自动匹配' in previews[0] and '人工确认' in previews[0]
+    assert saved['complete'] and previews == [('整理资料库','已保存 1 项')]
     file_id = current['file']['id']
     record = local_action(local, 'item', file_id=file_id)
     assert record['state'] == 'confirmed' and record['mapping'] == current['automatic']
@@ -289,3 +289,24 @@ def test_adding_a_manual_segment_does_not_approve_or_remove_the_work(local):
     assert updated['automatic'] == current['automatic']
     exported, = owner.index.manual_records(expected)['items']
     assert exported['state'] == 'unmatched' and exported['segments'] and exported['mapping'] is None
+
+
+def test_full_scan_groups_only_safe_episode_siblings_and_withdraws_stale_inference(local):
+    owner, source, media, _ = local
+    names = ['Story.2020.S01E01.{tmdb-tv-321}.mkv', 'Story.2020.S01E02.mkv',
+             'Story.2021.S01E03.mkv', 'Story.2020.S02E03.mkv', 'Other.2020.S01E04.mkv',
+             'Story.2020.S01E05E06.mkv']
+    for name in names:
+        (media / name).write_bytes(b'fixture')
+    assert scan(local)['state']=='completed'
+    rows = {row['display_title']:row for row in files(local)}
+    assert rows[names[0]]['metadata_key']==rows[names[1]]['metadata_key']=='tmdb:tv:321'
+    assert all(not rows[name]['metadata_key'] for name in names[2:])
+    file_id = rows[names[1]]['entity_id']
+    row = local_action(local,'item',file_id=file_id)
+    assert row['revision']==0 and row['reason']=='folder_series' and row['automatic']['episode']==2
+    assert not owner.index.manual_records(local_action(local,'scope'))['items']
+    (media / 'Story.2020.S01E07.{tmdb-tv-999}.mkv').write_bytes(b'conflict')
+    assert scan(local)['state']=='completed'
+    row = local_action(local,'item',file_id=file_id)
+    assert row['state']=='proposed' and not row['mapping'] and 'automatic' not in row

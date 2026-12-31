@@ -72,14 +72,16 @@ def test_real_native_observation_change_stales_only_its_account(tmp_path, change
         insert(index, files)
         if change == 'reappearance':
             insert(index, [])
-        own_page = index.query(scope(), limit=1)
+        review_query = dict(view='files') if change == 'reappearance' else {}
+        own_page = index.query(scope(), query=review_query, limit=1)
+        assert own_page['next_cursor']
         other_page = index.query(other, limit=1)
         changes = {'rename': {'name': 'Changed.mkv'}, 'size': {'size': 2048},
                    'parent': {'parent': 'other-directory'}}
         observed = [dict(files[0], **changes.get(change, {}))] + files[1:]
         insert(index, observed, source='c' * 32 if change == 'membership' else 'a' * 32)
         with pytest.raises(ValueError, match='CURSOR_STALE'):
-            index.query(scope(), cursor=own_page['next_cursor'], limit=1)
+            index.query(scope(), query=review_query, cursor=own_page['next_cursor'], limit=1)
         assert index.query(other, cursor=other_page['next_cursor'], limit=1)['items']
     finally:
         index.close()

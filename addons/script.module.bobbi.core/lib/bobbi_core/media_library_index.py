@@ -67,6 +67,7 @@ class MediaIndex:
         self.file_facts = file_facts  # Optional bound local read; never an ambient history lookup.
         self.same_login = same_login
         self.path, self.now, self.lock = Path(path), now, RLock()
+        self._review_parts = {}
         self.migration_backup_path = None
         if (any(p.is_symlink() for p in (self.path, *self.path.parents))
                 or any(Path(str(self.path) + suffix).is_symlink() for suffix in ('-journal', '-wal', '-shm'))):
@@ -633,8 +634,8 @@ class MediaIndex:
                 'JOIN review_receipt_scopes s ON s.request=r.request AND s.item=r.item '
                 'WHERE r.request=? AND s.provider=? AND s.account=? ORDER BY r.item',
                 (request_id, *self._receipt_scope(expected))).fetchall()
-            return dict(status='found' if rows else 'missing', items=[
-                dict(json.loads(row['result']), index=row['item']) for row in rows])
+            return dict(status='found' if rows else 'missing', **review.reply([
+                dict(json.loads(row['result']), index=row['item']) for row in rows]))
 
     def group(self, expected, file_id, source_id=None, offset=0, limit=PAGE_SIZE,
               projection_revision=None):
@@ -1042,7 +1043,7 @@ class MediaIndex:
             # the last exact match for an unchanged private file. Contradictory
             # aliases, a new NFO or a changed observation still replace it.
             incoming = evidence.get(file) or [c for c in candidates if c.get('origin') == 'public_cache']
-            candidates = [c for c in candidates if c.get('origin') not in ('nfo', 'public_cache')]
+            candidates = [c for c in candidates if c.get('origin') not in ('nfo', 'public_cache', 'folder_series')]
             candidates.extend(incoming)
         if file in descriptions:
             from .server_description import replace_candidate
@@ -1491,7 +1492,8 @@ class MediaIndex:
                 missing = self.db.execute('UPDATE memberships SET available=0 WHERE source=? AND generation!=? AND available=1 AND NOT EXISTS('
                     'SELECT 1 FROM temp.scan_point_observations p WHERE p.task=? AND p.file=memberships.file)',
                     (row['source'], scan_gen, task))
-                if missing.rowcount:
+                from .catalog_match import group_series
+                if group_series(self.db, row['source']) or missing.rowcount:
                     self._changed(row['scope'])
             self.db.execute('DELETE FROM temp.scan_point_observations WHERE task=?', (task,))
             self.db.execute('UPDATE scans SET state=?,reason=?,updated=? WHERE id=?', (state, reason, self.now(), task))
@@ -1614,7 +1616,15 @@ class MediaIndex:
 
     def item(self, expected, file_id):
         with self.lock:
-            return self._public(self._item(file_id, expected))
+            item = self._item(file_id, expected)
+            result = self._public(item)
+        if self.file_facts and 'reference_kind' not in item['file_ref']:
+            detail = dict(observation_key=result['file']['observation_key'])
+            self.query_reader._attach_facts({file_id: detail}, [item['file_ref']])
+            facts = detail.get('media_facts') or {}
+            if facts.get('state') == 'matched' and facts.get('duration_seconds'):
+                result['file']['duration_ms'] = round(facts['duration_seconds'] * 1000)
+        return result
 
     @staticmethod
     def _receipt_scope(expected):
@@ -1747,31 +1757,65 @@ class MediaIndex:
             after = json.loads(change['before_mapping']) if change['before_mapping'] else None
         return state, after
 
-    def apply(self, expected, request_id, commands):
+    def apply(self, expected, request_id, commands, *, offset=None, total=None, projection_revision=None):
+        """Assemble a TV selection in bounded wire pages before opening the sole write transaction."""
         identifier(request_id)
         if type(commands) is not list or not 1 <= len(commands) <= PAGE_SIZE:
             raise ValueError('CATALOG_BATCH_LIMIT')
+        if offset is None and total is None and projection_revision is None:
+            with self.lock:
+                return self._commit_reviews(expected, request_id, commands, atomic=False)
+        if (type(offset) is not int or type(total) is not int
+                or not 0 <= offset < offset + len(commands) <= total <= review.MAX_SELECTION):
+            raise ValueError('CATALOG_BATCH_LIMIT')
+        with self.lock:
+            if projection_revision is not None and (type(projection_revision) is not int
+                                                    or self.scope_revision(expected) != projection_revision):
+                raise ValueError('CATALOG_CURSOR_STALE')
+            stamp = catalog_query.opaque(expected, projection_revision)
+            now = self.now()
+            self._review_parts = {key: value for key, value in self._review_parts.items()
+                                  if 0 <= now - value[0] < 120}
+            if offset == 0:
+                if len(self._review_parts) >= 8:
+                    self._review_parts.pop(next(iter(self._review_parts)))
+                self._review_parts[request_id] = (now, stamp, total, [])
+            part = self._review_parts.get(request_id)
+            if not part or part[1:3] != (stamp, total) or len(part[3]) != offset:
+                raise ValueError('CATALOG_BATCH_CHANGED')
+            rows = part[3]
+            rows.extend(review.command(raw) for raw in commands)
+            if len(rows) < total:
+                return dict(staged=len(rows))
+            self._review_parts.pop(request_id)
+            if len({cmd['file_id'] for cmd in rows}) != total:
+                raise ValueError('CATALOG_BATCH_CHANGED')
+            return self._commit_reviews(expected, request_id, rows, atomic=True)
+
+    def _commit_reviews(self, expected, request_id, commands, *, atomic):
         receipt_scope = self._receipt_scope(expected)
-        envelope = hashlib.sha256(encode([*receipt_scope, commands]).encode()).hexdigest()
+        value = [*receipt_scope, commands]
+        if atomic:
+            value.append(True)
+        envelope = hashlib.sha256(encode(value).encode()).hexdigest()
         with self.transaction():
             prior = self.db.execute('SELECT digest FROM review_requests WHERE request=?', (request_id,)).fetchone()
-            legacy = prior is None and self.db.execute('SELECT 1 FROM review_receipts WHERE request=? LIMIT 1', (request_id,)).fetchone()
-            if legacy or prior is not None and prior[0] != envelope:
-                return dict(items=[dict(status='conflict', reason='REQUEST_ID_REUSED') for _ in commands])
+            receipts = self.db.execute('SELECT item,result FROM review_receipts WHERE request=? ORDER BY item',
+                                       (request_id,)).fetchall()
+            if receipts or prior and prior[0] != envelope:
+                if (prior and prior[0] == envelope and len(receipts) == len(commands)
+                        and all(row['item'] == i for i, row in enumerate(receipts))):
+                    return review.reply([json.loads(row['result']) for row in receipts])
+                return review.reply([dict(status='conflict', reason='REQUEST_ID_REUSED') for _ in commands])
             self.db.execute('INSERT OR IGNORE INTO review_requests VALUES(?,?)', (request_id, envelope))
             self.db.execute('DELETE FROM review_requests WHERE rowid IN '
                 '(SELECT rowid FROM review_requests ORDER BY rowid DESC LIMIT -1 OFFSET 1024)')
-        results = []
-        for index, raw in enumerate(commands):
-            digest = hashlib.sha256(encode([*receipt_scope, raw]).encode()).hexdigest()
-            with self.transaction():
-                receipt = self.db.execute('SELECT digest,result FROM review_receipts WHERE request=? AND item=?', (request_id, index)).fetchone()
-                if receipt:
-                    results.append(json.loads(receipt['result']) if receipt['digest'] == digest else dict(status='conflict', reason='REQUEST_ID_REUSED'))
-                    continue
-                # A review spans descriptive state, supplements, segments and
-                # query projection. A late domain rejection must roll all of
-                # them back while still retaining its failed-item receipt.
+        # Keep the reservation across storage failures. Only the same envelope
+        # without any committed receipts may retry the rolled-back transaction.
+        with self.transaction():
+            results = []
+            self.db.execute('SAVEPOINT review_selection')
+            for raw in commands:
                 self.db.execute('SAVEPOINT review_item')
                 try:
                     cmd = review.command(raw)
@@ -1806,11 +1850,19 @@ class MediaIndex:
                     self.db.execute('ROLLBACK TO review_item')
                     result = dict(status='failed', reason='INVALID_OR_MISSING_ITEM')
                 self.db.execute('RELEASE review_item')
-                self.db.execute('INSERT INTO review_receipts VALUES(?,?,?,?,?)', (request_id, index, digest, encode(result), self.now()))
-                self.db.execute('INSERT INTO review_receipt_scopes VALUES(?,?,?,?)',
-                    (request_id, index, *receipt_scope))
-                self.db.execute('DELETE FROM review_receipts WHERE rowid IN (SELECT rowid FROM review_receipts ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 1024)')
-                self.db.execute('DELETE FROM review_receipt_scopes WHERE NOT EXISTS('
-                    'SELECT 1 FROM review_receipts r WHERE r.request=review_receipt_scopes.request AND r.item=review_receipt_scopes.item)')
                 results.append(result)
-        return dict(items=results)
+                if atomic and result['status'] != 'applied':
+                    self.db.execute('ROLLBACK TO review_selection')
+                    results = [dict(status=result['status']) for _ in commands]
+                    break
+            self.db.execute('RELEASE review_selection')
+            for index, (raw, result) in enumerate(zip(commands, results)):
+                digest = hashlib.sha256(encode([*receipt_scope, raw]).encode()).hexdigest()
+                self.db.execute('INSERT INTO review_receipts VALUES(?,?,?,?,?)',
+                                (request_id, index, digest, encode(result), self.now()))
+                self.db.execute('INSERT INTO review_receipt_scopes VALUES(?,?,?,?)',
+                                (request_id, index, *receipt_scope))
+            self.db.execute('DELETE FROM review_receipts WHERE rowid IN (SELECT rowid FROM review_receipts ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 1024)')
+            self.db.execute('DELETE FROM review_receipt_scopes WHERE NOT EXISTS('
+                'SELECT 1 FROM review_receipts r WHERE r.request=review_receipt_scopes.request AND r.item=review_receipt_scopes.item)')
+        return review.reply(results)

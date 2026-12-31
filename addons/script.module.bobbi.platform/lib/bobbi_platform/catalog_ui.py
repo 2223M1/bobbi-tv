@@ -1,35 +1,35 @@
 """Optional TV detail dialogs. Default browsing and source selection stay put."""
 from bobbi_core.typed_ref import KINDS as PATH_KINDS, action_prefix, request_scope
+from bobbi_core.catalog_review import MAX_SELECTION
 import json
 import re
 import time
-from .i18n import action_labels
 from .runtime import call
 
-LABELS = {'none': '尚未扫描', 'cancel_requested': '已请求取消，等待后台确认',
+LABELS = {'none': '尚未扫描', 'cancel_requested': '正在取消',
           'queued': '排队中', 'running': '扫描中', 'completed': '扫描完成',
           'interrupted': '已中断', 'failed': '未完成', 'canceled': '已取消',
-          'unmatched': '待匹配', 'ambiguous': '身份不明确', 'proposed': '文件名建议',
-          'confirmed': '人工确认', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '结果待核对',
+          'unmatched': '待匹配', 'ambiguous': '待确认', 'proposed': '文件名建议',
+          'confirmed': '人工确认', 'auto_matched': '自动匹配', 'ignored': '已忽略', 'uncertain': '待确认',
           'unknown': '状态未知', 'suppressed': '已停止准备'}
 PREPARATION_LABELS = dict(LABELS, running='准备中', completed='准备完成')
 SEGMENT_LABELS = {'intro': '片头', 'recap': '回顾', 'outro': '片尾', 'credits_scene': '彩蛋'}
 SCAN_REASONS = {
-    'SCAN_IDLE_PAUSED': '已保留本轮进度，空闲时继续核对云下载目录。',
-    'SCAN_RESUMED_PARTIAL': '扫描期间目录可能有变化。本轮未见的文件仍保留在片库中。',
-    'PAN_BUDGET_EXHAUSTED': '已达到单次扫描上限。请重新扫描以继续核对目录。',
-    'SERVICE_STOPPED': '扫描服务已停止，已有记录保留。服务恢复后可重新扫描。',
-    'SERVICE_RESTART': '扫描服务曾重启，已有记录保留。可重新扫描以核对目录。',
-    'ACCOUNT_REVOKED': '账号已切换或授权已失效。请确认登录和访问权限后重新扫描。',
-    'CATALOG_AUTHORITY_CHANGED': '账号或目录已变化。请确认仍能访问原目录后重新扫描。',
-    'SCAN_ITEMS_SKIPPED': '已收录可核验的文件。部分条目无法读取或核验，保留原片库记录。',
-    'PROFILE_CHANGED': '用户配置已切换，旧任务已停止；原片库的已提交记录保留。',
-    'CATALOG_NETWORK_INCOMPLETE': '网络目录未提供完整直接子项列表，未推断删除。原文件浏览仍可用。',
-    'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，未推断删除。原文件浏览仍可用。',
-    'PAN_INCOMPLETE_PAGE': '网盘分页返回条数不完整，未推断删除；原已收录文件与整理记录保留。',
-    'PAN_PAGE_EXPIRED': '扫描期间目录分页或总数发生变化，未推断删除；可重新扫描。',
-    'SCAN_PAGE_CYCLE': '扫描期间目录出现重复分页或条目，未推断删除；可重新扫描。',
-    'SCAN_INCOMPLETE_PAGE': '目录分页未完整闭合，未推断删除；原已收录文件与整理记录保留。',
+    'SCAN_IDLE_PAUSED': '空闲时继续扫描',
+    'SCAN_RESUMED_PARTIAL': '已分批扫描',
+    'PAN_BUDGET_EXHAUSTED': '请再次扫描以继续',
+    'SERVICE_STOPPED': '扫描已停止，请重试',
+    'SERVICE_RESTART': '服务已重启，请重新扫描',
+    'ACCOUNT_REVOKED': '请登录后重新扫描',
+    'CATALOG_AUTHORITY_CHANGED': '请检查账号和目录权限',
+    'SCAN_ITEMS_SKIPPED': '部分文件无法读取，请重新扫描',
+    'PROFILE_CHANGED': '已切换用户，扫描已停止',
+    'CATALOG_NETWORK_INCOMPLETE': '目录加载不完整，请重试',
+    'CATALOG_NETWORK_METADATA_REQUIRED': '请检查网络文件的大小和日期',
+    'PAN_INCOMPLETE_PAGE': '目录加载不完整，请重试',
+    'PAN_PAGE_EXPIRED': '目录已更改，请重新扫描',
+    'SCAN_PAGE_CYCLE': '目录内容重复，请重新扫描',
+    'SCAN_INCOMPLETE_PAGE': '目录加载不完整，请重试',
 }
 
 
@@ -38,7 +38,7 @@ def _scan_hint(state, reason):
         if reason == 'SCAN_IDLE_PAUSED':
             return _t(None, '已暂停，空闲时自动续扫', 'Paused · Resumes when idle')
         if reason == 'SCAN_RESUMED_PARTIAL':
-            return _t(None, '已分批核对，保留旧记录', 'Checked in batches')
+            return _t(None, '已分批核对', 'Checked in batches')
     if state in ('interrupted', 'failed') and reason in ('ACCOUNT_REVOKED', 'CATALOG_AUTHORITY_CHANGED'):
         return _t(None, '请核对账号和目录权限后重扫', 'Check account access')
     return ''
@@ -60,7 +60,7 @@ def source_status(source, *, compact=False):
     total = observation.get('indexed_count', 0)
     rescan = (not offline and not hint and observation.get('recheck_required')
               and state not in ('none', 'queued', 'running', 'cancel_requested'))
-    action = _t(None, '来源离线，保留整理记录', 'Source offline, records kept') if offline else hint or _lbl(state)
+    action = _t(None, '来源离线', 'Source offline') if offline else hint or _lbl(state)
     if compact:
         # DialogSelect has one line below the name. Per-run counts live in Jobs.
         if rescan:
@@ -93,22 +93,22 @@ def add_directory(expected, parent, context=None):
     binding.require_current()
     dialog = xbmcgui.Dialog()
     from .pan_accounts import SERVER_PROVIDERS
-    name = dialog.input(_t(None, '片库名称', 'Library Name'), defaultt=_t(None, '我的服务器片库', 'My Server Library') if expected['provider'] in dict(SERVER_PROVIDERS) else _t(None, '我的网盘片库', 'My Cloud Library'))
-    if not name or not dialog.yesno(_t(None, '索引此目录？', 'Index This Folder?'),
-            _t(None, '仅扫描当前目录及其子目录，建立本地索引；不转存、不移动、不删除媒体文件。关闭页面不会取消扫描。', 'Scans only this folder and subfolders to build a local index; never transfers, moves, or deletes media. Closing does not cancel the scan.')):
+    name = dialog.input(_t(None, '资料库名称', 'Library Name'), defaultt=_t(None, '我的服务器片库', 'My Server Library') if expected['provider'] in dict(SERVER_PROVIDERS) else _t(None, '我的网盘片库', 'My Cloud Library'))
+    if not name:
         return False
+    binding.require_current()
     try:
         result = invoke('catalog_add', name=name, parent=parent)
         invoke('catalog_scan', source_id=result['source_id'])
-        dialog.ok(_t(None, '已提交后台扫描', 'Background Scan Submitted'), _t(None, '可在“片库索引与任务”查看进度和整理作品；原文件浏览仍可使用。', 'View progress and organize works in "Library Index & Tasks"; direct browsing remains available.'))
+        dialog.notification(name, _t(None, '正在扫描', 'Scanning library'))
         return True
     except (ValueError, OSError, RuntimeError):
-        dialog.ok(_t(None, '未确认扫描结果', 'Scan Outcome Unconfirmed'), _t(None, '来源可能已保存，请在片库索引中刷新任务状态。不要重复提交。', 'The source may already be saved; refresh task status in Library Index rather than submitting again.'))
+        dialog.notification(name, _t(None, '请刷新查看扫描进度', 'Refresh to check scan progress'))
         return False
 
 
 def _mapping(dialog, item):
-    kind = dialog.select(_t(None, '选择描述方式（仅修改本地元数据）', 'Select Mapping Kind (local metadata only)'), [_t(None, '自定义名称', 'Custom Title'), _t(None, '电影 TMDb 编号', 'Movie TMDb ID'), _t(None, '剧集 TMDb 编号', 'TV Series TMDb ID')])
+    kind = dialog.select(_t(None, '匹配方式', 'Match By'), [_t(None, '自定义名称', 'Custom Title'), _t(None, '电影 TMDb 编号', 'Movie TMDb ID'), _t(None, '剧集 TMDb 编号', 'TV Series TMDb ID')])
     if kind not in (0, 1, 2):
         return None
     current = item.get('mapping') or {}
@@ -118,7 +118,7 @@ def _mapping(dialog, item):
     value = dict(kind=('custom', 'movie', 'tv')[kind], title=title,
                  tmdb_id=None, season=None, episode=None, version=current.get('version'))
     if kind:
-        raw = dialog.input(_t(None, 'TMDb 数字编号（人工描述，不用于自动续播证明）', 'Numeric TMDb ID (manual description only)'))
+        raw = dialog.input(_t(None, 'TMDb 编号', 'TMDb ID'))
         if not raw.isdecimal():
             return None
         value['tmdb_id'] = int(raw)
@@ -136,9 +136,9 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     binding, invoke = context
     binding.require_current()
     automatic = item.get('automatic')
-    choices = [_t(None, '搜索并选择作品候选', 'Search & Choose Candidate'), _t(None, '查看原文件与建议', 'View Original File & Hint'),
-        _t(None, '解除绑定', 'Unbind'), _t(None, '忽略此项', 'Ignore Item'), _t(None, '撤回上次修改', 'Undo Last Edit'), _t(None, '高级：手填编号 / 自定义名称', 'Advanced: Manual ID / Custom Title'), _t(None, '同目录分集整理（逐项预览）', 'Organize Folder Episodes (Preview)'), _t(None, '编辑文件版本备注', 'Edit Version Note'),
-        _t(None, '编辑本文件片段（人工观察）', 'Edit File Segments (Manual)'), _t(None, '查看本文件片段与证据', 'View File Segments & Evidence')]
+    choices = [_t(None, '搜索作品', 'Find a Title'), _t(None, '文件详情', 'File Details'),
+        _t(None, '解除绑定', 'Unbind'), _t(None, '忽略此项', 'Ignore Item'), _t(None, '撤回上次修改', 'Undo Last Edit'), _t(None, '手动填写', 'Enter Details'), _t(None, '整理同目录分集', 'Organize Folder Episodes'), _t(None, '编辑文件版本备注', 'Edit Version Note'),
+        _t(None, '编辑片段标记', 'Edit Markers'), _t(None, '查看片段标记', 'View Markers')]
     if automatic:
         choices.append(_t(None, '确认自动匹配 · ', 'Confirm automatic match · ') + automatic['title'])
     choice = dialog.select(item['file']['name'], choices)
@@ -166,23 +166,22 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     elif choice == 1:
         evidence = item.get('candidates') or []
         reasons = {
+            'folder_series': _t(None, '同目录剧集', 'Series in this folder'),
             'nfo': _t(None, '本机 NFO 作品编号', 'Local NFO work ID'),
             'tag': _t(None, '文件名中的 TMDb 编号', 'TMDb ID in filename'),
             'server': _t(None, '媒体服务器提供的电影编号', 'Movie ID from media server'),
             'public_cache': _t(None, '本机缓存中的片名和年份唯一匹配', 'Unique cached title and year'),
-            'IDENTITY_CONFLICT': _t(None, '作品编号或季集有冲突，请人工核对。', 'Conflicting work or episode details. Review manually.'),
+            'IDENTITY_CONFLICT': _t(None, '请检查片名和集数', 'Check the title and episode number.'),
         }
         detail = item['file']['parent'] + '\n' + reasons.get(item['reason'], item['reason'])
         if automatic:
             detail += '\n' + _mapping_description(automatic)
         if evidence and evidence[0].get('season') is not None:
-            detail += _t(None, '\n文件名提示 S%02dE%02d（尚未证明作品身份）', '\nFilename hint S%02dE%02d (work identity unverified)') % (evidence[0]['season'], evidence[0]['episode'])
-        if item['file'].get('truncated'):
-            detail += _t(None, '\n名称或目录显示已截短，原始记录保留。', '\nDisplayed name or path was truncated; original record is kept.')
-        dialog.ok(_t(None, '原文件与建议', 'Original File & Hint'), detail)
+            detail += _t(None, '\n文件名提示 S%02dE%02d', '\nFilename hint S%02dE%02d') % (evidence[0]['season'], evidence[0]['episode'])
+        dialog.ok(_t(None, '文件详情', 'File Details'), detail)
         return
     elif choice == 9:
-        dialog.textviewer(_t(None, '本文件片段 · 不授予自动跳过', 'File Segments · No Auto-Skip'), _segments_description(item.get('segments')))
+        dialog.textviewer(_t(None, '片段标记', 'Markers'), _segments_description(item.get('segments')))
         return
     elif choice == 8:
         value = _edit_segments(dialog, item)
@@ -192,9 +191,9 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
     elif choice == 7:
         value = dict(item.get('mapping') or dict(kind='custom', title=item['file']['name'],
             tmdb_id=None, season=None, episode=None, version=None))
-        version = dialog.input(_t(None, '版本备注（最多 80 字，不作为续播证明）', 'Version Note (max 80 chars, display only)'), defaultt=value.get('version') or '').strip()
+        version = dialog.input(_t(None, '版本备注', 'Version Note'), defaultt=value.get('version') or '').strip()
         if len(version) > 80:
-            dialog.ok(_t(None, '备注过长', 'Note Too Long'), _t(None, '请缩短到 80 字以内。未修改记录。', 'Shorten to 80 characters or fewer. Record was not modified.'))
+            dialog.ok(_t(None, '备注过长', 'Note Too Long'), _t(None, '最多输入 80 个字符', 'Enter up to 80 characters.'))
             return
         value['version'], action = version or None, 'confirm'
     elif choice in (2, 3, 4, 5):
@@ -204,20 +203,18 @@ def review_item(dialog, expected, item, source_id=None, context=None, *, candida
         action = {5: 'confirm', 2: 'unbind', 3: 'ignore', 4: 'undo'}[choice]
     else:
         return
-    result = review_entries(dialog, expected, [dict(name=item['file']['name'], command=dict(
+    if candidate and candidate['media_kind'] == 'tv' and value.get('episode') is not None:
+        return review_group(dialog, expected, item, candidate, source_id=source_id, context=context,
+                            candidate_tools=candidate_tools, anchor_value=value)
+    return review_entries(dialog, expected, [dict(name=item['file']['name'], command=dict(
         file_id=item['file']['id'], expected_revision=item['revision'], action=action, mapping=value))],
         invoke=invoke, scope_check=binding.require_current, profile_root=binding.root())
-    if (result and result['complete'] and candidate and candidate['media_kind'] == 'tv' and
-            dialog.yesno(_t(None, '继续整理本剧？', 'Organize Rest of This Show?'), _t(None, '本集已保存。只读取同目录逐项建议，不会自动绑定其他文件。', 'Episode saved. Reads per-item proposals from the same folder without auto-binding other files.'))):
-        review_group(dialog, expected, item, candidate, source_id=source_id, context=context,
-                     candidate_tools=candidate_tools)
-    return result
 
 
 def _candidate_tools_available(dialog, candidate_tools):
     if not all(callable(getattr(candidate_tools, name, None)) for name in
                ('query_hint', 'search', 'candidate_mapping')):
-        dialog.ok(_t(None, '候选搜索暂不可用', 'Candidate Search Unavailable'), _t(None, '当前入口未提供作品候选服务；可使用高级手填编号或自定义名称。未修改任何记录。', 'Candidate search is unavailable from this entry; use manual ID or custom title instead. No records modified.'))
+        dialog.ok(_t(None, '搜索暂不可用', 'Search Unavailable'), _t(None, '请手动填写片名或编号', 'Enter a title or ID manually.'))
         return False
     return True
 
@@ -225,7 +222,7 @@ def _candidate_tools_available(dialog, candidate_tools):
 def choose_candidate(dialog, item, *, candidate_tools=None):
     if not _candidate_tools_available(dialog, candidate_tools):
         return
-    query = dialog.input(_t(None, '搜索作品（只发送关键词，不发送私有目录 / 账号）', 'Search Title (sends keywords only, never private paths/accounts)'), defaultt=candidate_tools.query_hint(item['file']['name']))
+    query = dialog.input(_t(None, '搜索作品', 'Find a Title'), defaultt=candidate_tools.query_hint(item['file']['name']))
     if not query:
         return None
     evidence = (item.get('candidates') or [{}])[0]
@@ -233,10 +230,10 @@ def choose_candidate(dialog, item, *, candidate_tools=None):
         import xbmc
         candidates = candidate_tools.search(query, year=evidence.get('year'), cancelled=xbmc.Monitor().abortRequested)['items']
     except (ValueError, OSError, RuntimeError):
-        dialog.ok(_t(None, '候选搜索未完成', 'Candidate Search Incomplete'), _t(None, '可重试或返回使用手动 TMDb 编号。未修改任何记录。', 'Retry or return to enter a manual TMDb ID. No records modified.'))
+        dialog.ok(_t(None, '搜索失败', 'Search Failed'), _t(None, '请重试或手动填写编号', 'Try again or enter an ID.'))
         return None
     if not candidates:
-        dialog.ok(_t(None, '没有找到候选', 'No Candidates Found'), _t(None, '请修改关键词或使用高级手动编号。', 'Adjust your keywords or use manual TMDb ID entry.'))
+        dialog.ok(_t(None, '未找到作品', 'No Matches'), _t(None, '请修改关键词或手动填写编号', 'Try another title or enter an ID.'))
         return None
     heading = _t(None, '选择 TMDb 作品', 'Select a TMDb title')
     labels = []
@@ -263,7 +260,7 @@ def choose_candidate(dialog, item, *, candidate_tools=None):
 def _candidate_episode(dialog, candidate):
     from bobbi_core.catalog_review import mapping
     season = dialog.input(_t(None, '明确季号（特别篇为 0；合集 / 多集文件请取消）', 'Season Number (0 for specials; cancel for multi-episode packs)'))
-    episode = dialog.input(_t(None, '明确单集编号（未知请取消）', 'Single Episode Number (cancel if unknown)'))
+    episode = dialog.input(_t(None, '集号', 'Episode'))
     if not season.isdecimal() or not episode.isdecimal():
         return None
     try:
@@ -273,14 +270,14 @@ def _candidate_episode(dialog, candidate):
         return None
 
 
-def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, context=None, *, candidate_tools=None):
+def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, context=None, *, candidate_tools=None, anchor_value=None):
     context = context or _review_context(expected)
     binding, invoke = context
     binding.require_current()
     if not _candidate_tools_available(dialog, candidate_tools):
         return
     if candidate['media_kind'] != 'tv':
-        dialog.ok(_t(None, '请先选择剧集候选', 'Select a TV Candidate First'), _t(None, '电影不生成季集映射。', 'Movies do not generate season/episode mappings.'))
+        dialog.ok(_t(None, '请选择剧集', 'Choose a Series'), _t(None, '电影不生成季集映射。', 'Movies do not generate season/episode mappings.'))
         return
     rows, offset, group, revision = [], start, None, None
     deadline = time.monotonic() + 60
@@ -289,7 +286,7 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
         group, revision, source_id = fresh['group_id'], fresh['projection_revision'], fresh['source_id']
     while True:
         if time.monotonic() >= deadline:
-            dialog.ok(_t(None, '目录建议未完整读取', 'Folder Proposals Timed Out'), _t(None, '请缩小索引来源并分轮整理，尚未修改记录。', 'Narrow the indexed source or organize in rounds; no records modified.'))
+            dialog.ok(_t(None, '目录加载超时', 'Folder Timed Out'), _t(None, '请重试或选择较小的目录', 'Retry or choose a smaller folder.'))
             return
         params = dict(file_id=anchor['file']['id'], offset=offset, limit=5)
         if source_id:
@@ -304,7 +301,7 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
             # Overlapping registrations are not evidence of a trusted group.
             # Let the user choose one; core still checks anchor membership.
             sources = invoke('catalog_sources')['items']
-            choice = dialog.select(_t(None, '目录被多个来源收录，请明确选择可信来源', 'Folder Indexed by Multiple Sources — Choose One'),
+            choice = dialog.select(_t(None, '选择来源', 'Choose Source'),
                                    [row['name'] + ' · ' + row['id'][:8] for row in sources])
             if not 0 <= choice < len(sources):
                 return
@@ -314,65 +311,50 @@ def review_group(dialog, expected, anchor, candidate, source_id=None, start=0, c
             except ValueError as changed:
                 if str(changed) != 'CATALOG_SOURCE_UNAVAILABLE':
                     raise
-                dialog.ok(_t(None, '所选来源不包含此文件', 'Selected Source Does Not Contain This File'), _t(None, '未扩大整理范围，请返回明确选择收录此文件的来源。', 'Scope unchanged; return and choose the source containing this file.'))
+                dialog.ok(_t(None, '所选来源不包含此文件', 'Selected Source Does Not Contain This File'), _t(None, '请重新选择来源', 'Choose a different source.'))
                 return
         if group is not None and (group != result['group_id'] or revision != result['projection_revision']):
             raise ValueError('CATALOG_CURSOR_STALE')
         group, revision, source_id = result['group_id'], result['projection_revision'], result['source_id']
         rows.extend(result['items'])
         following = result['next_offset']
-        if following is None or len(rows) >= 100:
+        if len(rows) > MAX_SELECTION or following is not None and len(rows) == MAX_SELECTION:
+            dialog.notification(candidate['title'], _t(None, '目录较大，请按季选择', 'Choose a season for this large folder.'))
+            return
+        if following is None:
             break
         if type(following) is not int or following <= offset:
             raise ValueError('CATALOG_CURSOR_STALE')
         offset = following
-    proposals, labels, preselect = [], [], []
-    for index, item in enumerate(rows):
+    entries = []
+    hint = candidate_tools.query_hint(anchor['file']['name']).casefold()
+    for item in rows:
+        original = item['file']['id'] == anchor['file']['id']
+        if original and item['revision'] != anchor['revision']:
+            raise ValueError('CATALOG_CURSOR_STALE')
         evidence = (item.get('candidates') or [{}])[0]
         try:
-            value = candidate_tools.candidate_mapping(candidate, item)
+            value = anchor_value if original and anchor_value else candidate_tools.candidate_mapping(candidate, item)
         except ValueError:
-            value = None
-        suspicious = (not value or item['state'] == 'ambiguous' or item.get('available') is False or
-            item['file'].get('truncated') or candidate_tools.query_hint(item['file']['name']).casefold() != candidate_tools.query_hint(anchor['file']['name']).casefold() or
-            evidence.get('year') and candidate.get('year') and evidence['year'] != candidate['year'] or
-            (item.get('mapping') or {}).get('tmdb_id') not in (None, candidate['tmdb_id']) or
-            (item.get('mapping') or {}).get('kind') not in (None, 'custom', 'tv'))
-        if not suspicious:
-            preselect.append(index)
-        proposals.append(value)
-        target = _t(None, '需手动明确季集', 'Manual S/E needed') if value is None else 'S%02dE%02d' % (value['season'], value['episode'])
-        labels.append(_t(None, '%s → %s %s · 修订 %s%s', '%s → %s %s · rev %s%s') % (item['file']['name'], candidate['title'], target,
-            item['revision'], _t(None, ' · 存在疑点，默认未选', ' · Needs review, unselected') if suspicious else ''))
-    selected = dialog.multiselect(_t(None, '逐项选择：同目录不证明同作品；排除合集 / 重制版 / 多集文件', 'Select Items: Verify same work; exclude packs & multi-episode files'), labels, preselect=preselect)
-    if not selected:
-        if following is not None and dialog.yesno(_t(None, '跳过本轮并查看下一轮？', 'Skip Round and View Next Batch?'), _t(None, '本轮未选择任何修改；后续仍逐项核对，每轮最多 100 项。', 'No changes selected in this batch; up to 100 items per round.')):
-            return review_group(dialog, expected, anchor, candidate, source_id, start=following, context=context,
-                                candidate_tools=candidate_tools)
+            continue
+        if not value or item.get('available') is False:
+            continue
+        if not original and (
+                item['state'] in ('ambiguous', 'confirmed', 'ignored') or item.get('mapping')
+                or item['file'].get('truncated') or item.get('supplement') or not hint
+                or item.get('provenance') == 'manual' or item.get('reason') == 'MANUAL_UNBIND'
+                or candidate_tools.query_hint(item['file']['name']).casefold() != hint
+                or evidence.get('year') and candidate.get('year') and evidence['year'] != candidate['year']
+                or (item.get('automatic') or {}).get('tmdb_id') not in (None, candidate['tmdb_id'])):
+            continue
+        value = dict(value, version=(item.get('mapping') or {}).get('version'))
+        entries.append(dict(name=item['file']['name'], command=dict(file_id=item['file']['id'],
+            expected_revision=item['revision'], action='confirm', mapping=value)))
+    if not any(entry['command']['file_id'] == anchor['file']['id'] for entry in entries):
+        dialog.notification(candidate['title'], _t(None, '请先指定本集的季号和集号', 'Set the season and episode first.'))
         return
-    edit_selected = dialog.yesno(_t(None, '需要逐项调整季集？', 'Adjust Season/Episode Individually?'), _t(None, '不调整则沿用上方已核对的建议。未知季集的勾选项仍需手动明确；合集 / 多集文件请排除。', 'Choose No to keep the reviewed proposals above. Unknown S/E items still prompt manually.'))
-    entries = []
-    for index in selected:
-        item, value = rows[index], proposals[index]
-        if value is None:
-            value = _candidate_episode(dialog, candidate)
-        elif edit_selected:
-            value = _candidate_episode(dialog, candidate)
-        if value is not None:
-            # A new work/episode proposal changes that description only. Keep
-            # each file's independent version note, as single-item and phone
-            # review already do; the explicit version editor can clear it.
-            value['version'] = (item.get('mapping') or {}).get('version')
-            entries.append(dict(name=item['file']['name'], command=dict(file_id=item['file']['id'],
-                expected_revision=item['revision'], action='confirm', mapping=value)))
-    if entries:
-        result = review_entries(dialog, expected, entries, invoke=invoke,
-            scope_check=binding.require_current, profile_root=binding.root())
-        if result and result['complete'] and following is not None and dialog.yesno(_t(None, '继续下一轮同目录整理？', 'Continue to Next Folder Batch?'),
-                _t(None, '本轮真实回执已显示；下一轮重新读取当前修订，不会自动提交。', 'Receipts shown; the next batch re-reads current revisions without auto-submitting.')):
-            return review_group(dialog, expected, anchor, candidate, source_id, start=following, context=context,
-                                candidate_tools=candidate_tools)
-        return result
+    return review_entries(dialog, expected, entries, invoke=invoke, projection_revision=revision,
+        scope_check=binding.require_current, profile_root=binding.root())
 
 
 def plain_label(value):
@@ -400,14 +382,12 @@ def _segment_seconds(value):
 
 
 def _segments_description(value):
-    if value is None:
-        return _t(None, '未设置片段；未知时不猜测时间范围。', 'No segments set; time ranges are never guessed.')
-    lines = [_t(None, '来源：人工观察；时长为人工填写 %s 秒，并非媒体探测结果。', 'Source: manual observation; duration %s s entered manually (not media-probed).') % _segment_seconds(value['duration_ms']),
-        _t(None, '记录时间（Unix 秒）：%s', 'Recorded at (Unix s): %s') % value['observed_at'], _t(None, '原文件观察证据：', 'File observation key: ') + value['observation_key'],
-        _t(None, '适用状态：', 'Status: ') + (_t(None, '与当前已保存观察匹配', 'Matches current file observation') if value['state'] == 'matched' else _t(None, '文件观察已变或不可用，需重新核对；旧证据保留', 'Observation changed or unavailable; re-verify (old evidence kept)'))]
-    lines.extend(_t(None, '%s (%s) · %s–%s 秒', '%s (%s) · %s–%s s') % (_seg_lbl(row['kind']), row['kind'],
-        _segment_seconds(row['start_ms']), _segment_seconds(row['end_ms'])) for row in value['items'])
-    lines.append(_t(None, '仅保存本文件标注，不自动跳过、不触发下一集；片尾与彩蛋不得重叠。', 'Saves file annotations only without auto-skipping or triggering next episode; outro and stinger must not overlap.'))
+    if not value:
+        return _t(None, '还没有片段标记', 'No markers yet.')
+    lines = [_t(None, '%s · %s–%s 秒', '%s · %s–%s s') % (_seg_lbl(row['kind']),
+             _segment_seconds(row['start_ms']), _segment_seconds(row['end_ms'])) for row in value['items']]
+    if value['state'] != 'matched':
+        lines.append(_t(None, '文件已更改，请重新标记', 'File changed. Set new markers.'))
     return '\n'.join(lines)
 
 
@@ -415,28 +395,33 @@ def _edit_segments(dialog, item):
     from bobbi_core.catalog_segments import KINDS, descriptor
     key = item['file'].get('observation_key')
     if type(key) is not str or not re.fullmatch('[0-9a-f]{64}', key):
-        dialog.ok(_t(None, '请刷新原文件', 'Refresh Original File'), _t(None, '缺少当前文件观察证据，未提交片段修改。', 'Missing current file observation key; segment edits were not submitted.'))
+        dialog.ok(_t(None, '请刷新原文件', 'Refresh Original File'), _t(None, '请刷新后重试', 'Refresh and try again.'))
         return
     saved = item.get('segments')
-    choice = dialog.select(_t(None, '编辑本文件片段（所有时间均需人工核对）', 'Edit File Segments (manual verification required)'),
-        [_seg_lbl(kind) + ' (' + kind + ')' for kind in KINDS] + [_t(None, '删除一类片段', 'Remove One Segment Type'), _t(None, '清空全部片段', 'Clear All Segments')])
+    choice = dialog.select(_t(None, '编辑片段标记', 'Edit Markers'),
+        [_seg_lbl(kind) for kind in KINDS] + [_t(None, '删除一类片段', 'Remove One Segment Type'), _t(None, '清空全部片段', 'Clear All Segments')])
     if choice not in range(6):
         return
     if choice == 5:
+        if not saved or not dialog.yesno(_t(None, '清空标记', 'Clear Markers'),
+                                         _t(None, '删除本文件的所有片段标记？', 'Delete all markers for this file?')):
+            return
         return dict(observation_key=key, duration_ms=None, items=[])
     matched = saved is not None and saved.get('state') == 'matched'
     items = [dict(row) for row in saved['items']] if matched else []
     if choice == 4:
         if not items:
-            dialog.ok(_t(None, '没有当前适用片段', 'No Active Segments'), _t(None, '旧观察失效时只可清空，或重新人工填写；不会将旧时间重新绑定。', 'Stale observations can only be cleared or re-entered manually.'))
+            dialog.ok(_t(None, '没有当前适用片段', 'No Active Segments'), _t(None, '请重新标记片段', 'Add markers again.'))
             return
         selected = dialog.select(_t(None, '删除哪一类片段？', 'Remove Which Segment?'), [_seg_lbl(row['kind']) for row in items])
         if not 0 <= selected < len(items):
             return
+        if not dialog.yesno(_t(None, '删除标记', 'Delete Marker'), _seg_lbl(items[selected]['kind'])):
+            return
         items.pop(selected)
         return dict(observation_key=key, duration_ms=saved['duration_ms'] if items else None, items=items)
-    if saved and not matched and not dialog.yesno(_t(None, '旧片段证据已失效', 'Previous Segment Evidence Stale'),
-            _t(None, '请重新观察当前文件。本次只保存新填写的这一类片段，其他旧时间不会沿用；可在保存后撤回。', 'Re-observe the current file. Only the newly entered segment will be saved; you can undo after saving.')):
+    if saved and not matched and not dialog.yesno(_t(None, '文件已更改', 'File Changed'),
+            _t(None, '替换原来的片段标记？', 'Replace the previous markers?')):
         return
     kind = KINDS[choice]
     prior = next((row for row in items if row['kind'] == kind), {})
@@ -451,9 +436,7 @@ def _edit_segments(dialog, item):
         return int(seconds) * 1000 + int(fraction.ljust(3, '0') or '0')
 
     try:
-        duration = read(_t(None, '人工观察的本文件总时长（秒，未知请取消）', 'Observed Total File Duration (seconds; cancel if unknown)'), saved['duration_ms'] if matched else None)
-        if duration is None:
-            return
+        duration = item['file'].get('duration_ms') or (saved.get('duration_ms') if matched else None)
         start = read(_seg_lbl(kind) + _t(None, '开始（秒，可填 0）', ' Start (seconds, 0 allowed)'), prior.get('start_ms'))
         if start is None:
             return
@@ -463,7 +446,7 @@ def _edit_segments(dialog, item):
         return descriptor(dict(observation_key=key, duration_ms=duration,
             items=[row for row in items if row['kind'] != kind] + [dict(kind=kind, start_ms=start, end_ms=end)]))
     except ValueError:
-        dialog.ok(_t(None, '片段范围无效或重叠', 'Invalid or Overlapping Segment Range'), _t(None, '请填写不超过总时长的有效秒数（最多三位小数）。片尾与彩蛋也不能重叠，未提交修改。', 'Enter valid seconds within total duration (up to 3 decimals). Outro and stinger must not overlap.'))
+        dialog.notification(_t(None, '片段标记', 'Markers'), _t(None, '请检查起止时间和重叠片段', 'Check times and overlapping markers.'))
 
 
 def _review_context(expected, *, binding=None, rpc=None):
@@ -486,52 +469,17 @@ def _review_context(expected, *, binding=None, rpc=None):
     return binding, invoke
 
 
-_REVIEW_ACTIONS = {
-    'confirm': ('保存描述', 'Save mapping'),
-    'confirm_match': ('确认自动匹配', 'Confirm automatic match'),
-    'unbind': ('解除绑定', 'Unbind'),
-    'ignore': ('忽略此项', 'Ignore'),
-    'undo': ('撤回上次修改', 'Undo'),
-    'supplement': ('关联补充内容', 'Link extra'),
-    'detach_supplement': ('移除补充内容关联', 'Unlink extra'),
-    'segments': ('保存人工片段', 'Save segments'),
-    'restore_description': ('导入人工描述与片段证据', 'Restore mapping and segments'),
-}
+def _saved_count(reply, total):
+    rows = reply.get('items', [])
+    if (reply.get('count') == total and type(reply.get('saved')) is int
+            and 0 <= reply['saved'] <= total):
+        return reply['saved']
+    if len(rows) == total and all(row.get('index', i) == i for i, row in enumerate(rows)):
+        return sum(row.get('status') == 'applied' for row in rows)
 
 
-def _relation_label(value):
-    if not value:
-        return _t(None, '无补充关系', 'No extra link')
-    parent = value.get('parent_file_id')
-    target = (_t(None, '指定文件版本 ', 'File version ') + parent[:12]
-              if parent else _t(None, '整个作品', 'Whole work'))
-    return plain_label(' · '.join([value['metadata_key'], value['kind'], value['title'], target]))
-
-
-def _preview_text(entry, row):
-    command = entry['command']
-    action = _REVIEW_ACTIONS.get(command['action'], ('待核对', 'Pending'))
-    before, after = row.get('before'), row.get('after')
-    labels = [_t(None, '%s · 记录修订 %s', '%s · Revision %s') % (
-        plain_label(entry['name']), command['expected_revision'])]
-    if before == after:
-        labels.append(_mapping_description(after))
-    else:
-        labels.append(_t(None, '修改前描述 %s\n修改后描述 %s', 'Before %s\nAfter %s') % (
-            _mapping_description(before), _mapping_description(after)))
-    labels.append(_t(None, '操作 %s · 整理状态 %s → %s', 'Action %s · State %s → %s') % (
-        _t(None, *action), _lbl(row.get('before_state', 'unknown')), _lbl(row.get('after_state', 'unknown'))))
-    if 'after_supplement' in row:
-        labels.append(_t(None, '原补充关系 %s\n修改后补充关系 %s', 'Extra before %s\nExtra after %s') % (
-            _relation_label(row.get('before_supplement')), _relation_label(row['after_supplement'])))
-    if 'after_segments' in row:
-        labels.append(_t(None, '原片段\n%s\n修改后片段\n%s', 'Segments before\n%s\nSegments after\n%s') % (
-            _segments_description(row.get('before_segments')), _segments_description(row['after_segments'])))
-    return '\n'.join(labels)
-
-
-def review_entries(dialog, expected, entries, invoke=None, scope_check=None, profile_root=None):
-    """Bounded TV batch coordinator; existing Host remains the sole writer."""
+def review_entries(dialog, expected, entries, invoke=None, scope_check=None, profile_root=None, *, projection_revision=None):
+    """Send one selection as wire pages. Only the final page opens a transaction."""
     from bobbi_core.catalog_review import plan
     if invoke is None:
         binding, invoke = _review_context(expected)
@@ -539,83 +487,56 @@ def review_entries(dialog, expected, entries, invoke=None, scope_check=None, pro
     elif profile_root is None:
         from .paths import profile_root as current_root
         profile_root = current_root()
-    scope_check = scope_check or (lambda: None)
-    scope_check()
+    check = scope_check or (lambda: None)
+    check()
     chunks = plan(entries)
-    previews, receipts, saved, deadline = [], [], 0, time.monotonic() + 120
-    pending_request_id = None
+    request_id, total = chunks[0]['request_id'], len(entries)
+    title = _t(None, '整理资料库', 'Organize Library')
+    deadline = time.monotonic() + 120
+    offset, saved = 0, None
     for chunk in chunks:
-        scope_check()
+        check()
         if time.monotonic() >= deadline:
-            dialog.ok(_t(None, '预览已到期限', 'Preview Expired'), _t(None, '请重新预览，尚未提交修改。', 'Preview again; no changes were submitted.'))
+            dialog.notification(title, _t(None, '保存超时，请重试', 'Timed out. Try again.'))
             return
         commands = [entry['command'] for entry in chunk['entries']]
-        rows = invoke('catalog_preview', commands=commands)['items']
-        if len(rows) != len(commands) or any(row['status'] != 'ready' for row in rows):
-            dialog.ok(_t(None, '预览包含冲突', 'Preview Contains Conflicts'), _t(None, '原记录已变化或不可用。未提交任何批次，请在当前条目重新核对。', 'The record changed or is unavailable. Nothing was saved; review this item again.'))
-            return {'complete': False, 'saved': 0, 'refresh_required': True}
-        previews.extend(_preview_text(entry, row) for entry, row in zip(chunk['entries'], rows))
-    scope_check()
-    scope_text = (_t(None, '本次只整理当前登记来源的本地记录。', 'Local records of this registered source only.')
-                  if expected.get('reference_kind') else _t(None, '本次只整理当前账号的本地记录。', 'Local records of the current account only.'))
-    dialog.textviewer(_t(None, '逐项预览（尚未保存）', 'Item Preview (Not Saved Yet)'), scope_text + '\n\n' + '\n\n'.join(previews))
-    scope_check()
-    notice = _t(None, '%s 项分 %s 批保存。每批开始前都会重新核对。后续发生冲突时，已保存的修改仍然保留。',
-                'Save %s items in %s batches. Each batch is checked again. Later conflicts do not undo saved changes.')
-    if not dialog.yesno(_t(None, '确认分批保存？', 'Save in batches?'), notice % (len(entries), len(chunks)),
-                        *action_labels('保存', 'Save')):
-        return
-    for number, chunk in enumerate(chunks):
-        scope_check()
-        if time.monotonic() >= deadline:
-            receipts.append(_t(None, '已到本轮等待期限，请重新读取剩余条目并预览。', 'Batch deadline reached; reload remaining items and preview again.'));break
-        if number and not dialog.yesno(
-                _t(None, '继续下一批？', 'Continue to the next batch?'),
-                _t(None, '已保存 %s/%s。取消后会保留这些修改。',
-                   'Saved %s/%s. Cancel to stop here and keep these changes.') % (saved, len(entries)),
-                *action_labels('继续保存', 'Continue')):
-            break
-        commands = [entry['command'] for entry in chunk['entries']]
-        scope_check()
-        preview = invoke('catalog_preview', commands=commands)['items']
-        if len(preview) != len(commands) or any(row['status'] != 'ready' for row in preview):
-            receipts.append(_t(None, '后续批次出现冲突，停止提交。', 'Conflict detected in subsequent batch; submission stopped.'));break
-        scope_check()
+        last = offset + len(commands) == total
         try:
-            rows = invoke('catalog_apply', request_id=chunk['request_id'], commands=commands)['items']
-            results = dict(enumerate(rows))
-        except (ValueError, OSError, RuntimeError):
-            # A read-only receipt lookup never repeats a write on timeout.
+            params = dict(request_id=request_id, commands=commands)
+            if total > 1 or projection_revision is not None:
+                params.update(offset=offset, total=total)
+                if projection_revision is not None:
+                    params['projection_revision'] = projection_revision
+            result = invoke('catalog_apply', **params)
+            offset += len(commands)
+            if not last:
+                if result.get('staged') != offset:
+                    raise ValueError('CATALOG_BATCH_CHANGED')
+                continue
+            saved = _saved_count(result, total)
+        except (ValueError, OSError, RuntimeError) as exc:
+            if not last or str(exc) in ('CATALOG_CURSOR_STALE', 'CATALOG_BATCH_CHANGED'):
+                check()
+                dialog.notification(title, _t(None, '保存失败，请重试', 'Could not save. Try again.'))
+                return dict(saved=0, total=total, complete=False, refresh_required=True)
+            # A lost acknowledgement can follow a commit. Never resubmit a write.
             try:
-                receipt = invoke('catalog_receipt', request_id=chunk['request_id'])
-                results = {row['index']: row for row in receipt.get('items', [])}
+                check()
+                saved = _saved_count(invoke('catalog_receipt', request_id=request_id), total)
             except (ValueError, OSError, RuntimeError):
-                results = {}
-        try:
-            scope_check()
-        except (ValueError, OSError, RuntimeError):
-            # The write may have committed before a profile switch hid its
-            # reply. Keep only the original ID under the admission profile;
-            # never display its result or redirect its receipt lookup to B.
-            if any(index not in results for index in range(len(chunk['entries']))):
-                _pending_receipts(expected, request_id=chunk['request_id'], count=len(chunk['entries']),
-                                  profile_root=profile_root)
-            raise
-        complete = True
-        for index, entry in enumerate(chunk['entries']):
-            state = results.get(index, {}).get('status')
-            saved += state == 'applied'
-            complete = complete and state == 'applied'
-            receipts.append(plain_label(entry['name']) + ' · ' + {'applied': _t(None, '已保存', 'Saved'), 'conflict': _t(None, '版本冲突', 'Revision conflict'), 'failed': _t(None, '未保存', 'Not saved')}.get(state, _t(None, '提交结果待核对；请读取当前修订人工核对', 'Outcome pending; reload current revision to verify')))
-        if not complete:
-            if any(index not in results for index in range(len(chunk['entries']))):
-                receipts.append(_t(None, '待核对的原提交编号：', 'Pending request ID: ') + chunk['request_id'])
-                pending_request_id = chunk['request_id']
-                _pending_receipts(expected, request_id=pending_request_id, count=len(chunk['entries']), profile_root=profile_root)
-            break
-    dialog.textviewer(_t(None, '真实回执 · 已保存 %s/%s', 'Receipts · Saved %s/%s') % (saved, len(entries)), '\n'.join(receipts) + _t(None, '\n未开始批次未提交，不自动回滚此前结果。', '\nUnstarted batches were not submitted; prior commits remain saved.'))
-    return dict(saved=saved, total=len(entries), complete=saved == len(entries),
-                pending_request_id=pending_request_id)
+                pass
+    pending = None
+    if saved is None:
+        saved = 0
+        pending = request_id
+        _pending_receipts(expected, request_id=request_id, count=total, profile_root=profile_root)
+    check()
+    message = (_t(None, '已保存 %d 项', 'Saved %d items') % total if saved == total else
+               _t(None, '正在保存，请稍后刷新', 'Saving. Refresh shortly.') if pending else
+               _t(None, '条目已更改，请刷新后重试', 'Items changed. Refresh and try again.'))
+    dialog.notification(title, message)
+    return dict(saved=saved, total=total, complete=saved == total, pending_request_id=pending,
+                refresh_required=not pending and saved != total)
 
 
 def _open_catalog(expected, **query):
@@ -642,7 +563,7 @@ def _pending_receipts(expected, request_id=None, count=None, remove=False, profi
             rows = []
         rows = [row for row in rows if type(row) is dict and
                 re.fullmatch('[0-9a-f]{32}', str(row.get('request_id', ''))) and
-                type(row.get('count')) is int and 1 <= row['count'] <= 5]
+                type(row.get('count')) is int and 1 <= row['count'] <= MAX_SELECTION]
         if request_id:
             rows = [row for row in rows if row['request_id'] != request_id]
             if not remove:
@@ -659,33 +580,27 @@ def query_receipt(dialog, expected, request_id=None, context=None):
     binding, invoke = context or _review_context(expected)
     binding.require_current()
     pending = _pending_receipts(expected, profile_root=binding.root())
+    title = _t(None, '保存进度', 'Save Progress')
     if request_id is None:
-        if pending:
-            choice = dialog.select(_t(None, '查询待核对的原提交', 'Select Pending Request Receipt'), [row['request_id'] for row in pending])
-            if not 0 <= choice < len(pending):
-                return
-            request_id = pending[choice]['request_id']
-        else:
-            request_id = dialog.input(_t(None, '原提交编号（仅查询，不重新提交）', 'Original Request ID (read-only lookup)')).strip()
+        if not pending:
+            dialog.notification(title, _t(None, '没有进行中的保存', 'No pending saves.'))
+            return
+        request_id = pending[-1]['request_id']
     if type(request_id) is not str or not re.fullmatch('[0-9a-f]{32}', request_id):
         return
     try:
-        binding.require_current()
         receipt = invoke('catalog_receipt', request_id=request_id)
     except (ValueError, OSError, RuntimeError):
-        dialog.ok(_t(None, '原提交仍待核对', 'Receipt Still Pending'), _t(None, '暂未读取到回执，未重新提交。可稍后在当前片库管理中继续查询。', 'Receipt could not be read yet; nothing was resubmitted. Check again later.'))
-        return
+        receipt = {}
+    binding.require_current()
     rows = receipt.get('items', [])
-    lines = [_t(None, '原提交编号：', 'Original Request ID: ') + request_id]
-    lines.extend(_t(None, '第 %s 项 · %s', 'Item %s · %s') % (row['index'] + 1,
-        {'applied': _t(None, '已保存', 'Saved'), 'conflict': _t(None, '修订冲突', 'Revision conflict'), 'failed': _t(None, '未保存', 'Not saved')}.get(row['status'], _t(None, '待核对', 'Pending'))) for row in rows)
-    if not rows:
-        lines.append(_t(None, '尚未查到回执，不能据此认定未写入；未重新提交。', 'No receipt found yet (does not prove absence of write); nothing resubmitted.'))
-    expected_count = next((row['count'] for row in pending if row['request_id'] == request_id), None)
-    if expected_count and {row['index'] for row in rows if row['status'] in ('applied', 'conflict', 'failed')} == set(range(expected_count)):
-        binding.require_current()
+    count = next((row['count'] for row in pending if row['request_id'] == request_id), len(rows))
+    saved = _saved_count(receipt, count)
+    if count and saved is not None:
         _pending_receipts(expected, request_id=request_id, remove=True, profile_root=binding.root())
-    dialog.textviewer(_t(None, '原提交回执', 'Original Request Receipt'), '\n'.join(lines))
+        dialog.notification(title, _t(None, '已保存 %d 项', 'Saved %d items') % saved)
+    else:
+        dialog.notification(title, _t(None, '请稍后刷新', 'Refresh shortly.'))
     return receipt
 
 
@@ -714,7 +629,7 @@ def _jobs(dialog, expected, context=None):
             offset = result['next_offset']
             continue
         row = rows[choice]
-        if row['state'] in ('running', 'queued') and dialog.yesno(_t(None, '请求取消扫描？', 'Request Scan Cancellation?'), _t(None, '仅停止本次扫描，已有索引和云端文件保留；后台确认停止后才会显示已取消。', 'Stops only this scan while keeping existing index and cloud files; shows Cancelled once confirmed by the worker.')):
+        if row['state'] in ('running', 'queued') and dialog.yesno(_t(None, '停止扫描？', 'Stop Scanning?'), _t(None, '下次可以重新扫描此目录。', 'You can scan this folder again later.')):
             invoke('catalog_cancel', task_id=row['task_id'])
         else:
             dialog.ok(_t(None, '任务状态', 'Task Status'), _scan_label(row) + '\n' +
@@ -740,7 +655,7 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
     import xbmc
     import xbmcgui
     progress, monitor = xbmcgui.DialogProgress(), xbmc.Monitor()
-    progress.create(_t(None, '任务实时状态 · 返回仅停止查看', 'Live Task Status · Back Stops Viewing Only'), _t(None, '只显示真实已扫描 / 已发现数量；总数未知，不估算完成百分比。', 'Displays actual scanned/discovered counts without guessing percentages.'))
+    progress.create(_t(None, '任务进度', 'Task Progress'), _t(None, '只显示真实已扫描 / 已发现数量；总数未知，不估算完成百分比。', 'Displays actual scanned/discovered counts without guessing percentages.'))
     deadline, delay = time.monotonic() + 120, 5
     try:
         while time.monotonic() < deadline and not progress.iscanceled() and not monitor.abortRequested():
@@ -762,7 +677,7 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
                                   'PROFILE_CHANGED', 'CATALOG_PROFILE_CHANGED', 'RUNTIME_INSTANCE_CHANGED'):
                     progress.update(0, _t(None, '账号或服务已变化，已停止读取。请返回重新选择账号。', 'Account or service changed; stopped reading. Return and reselect your account.'))
                     return
-                progress.update(0, _t(None, '暂未取得新状态，后台任务保持原状态。返回不会取消任务。', 'Could not fetch fresh status yet; background tasks continue. Pressing Back does not cancel tasks.'))
+                progress.update(0, _t(None, '正在更新进度', 'Updating progress'))
                 delay = min(30, delay * 2)
             else:
                 delay = 5
@@ -771,12 +686,12 @@ def _watch_jobs(expected, offset=0, kind='scan', context=None):
                     counts = row.get('counts') or {}
                     state = _prep_lbl(row['state']) if kind == 'preparation' else _scan_label(row)
                     if row.get('cancel_requested') and row['state'] in ('queued', 'running'):
-                        state += _t(None, ' · 已请求取消，等待后台确认', ' · Cancel requested, awaiting confirmation')
-                    lines.append(_t(None, '%s · 阶段 %s（不自动重试未知结果）', '%s · Stage %s (no automatic retry)') % (state, row.get('stage', 'unknown')) if kind == 'preparation' else
+                        state += _t(None, ' · 正在取消', ' · Cancelling')
+                    lines.append(state if kind == 'preparation' else
                                  _t(None, '%s · 已扫描 %s / 已发现 %s', '%s · Scanned %s / Discovered %s') % (state, counts.get('scanned', 0), counts.get('discovered', 0)))
                 # The native widget requires a numeric argument. Keep its bar
                 # at zero; no invented completion percentage enters the text.
-                progress.update(0, '\n'.join(lines or [_t(None, '当前页暂无任务。', 'No tasks on this page.')]) + _t(None, '\n返回只停止查看，不取消后台任务。', '\nPressing Back stops viewing only without cancelling tasks.'))
+                progress.update(0, '\n'.join(lines or [_t(None, '当前页暂无任务。', 'No tasks on this page.')]))
                 if not rows or all(row['state'] not in ('queued', 'running') for row in rows):
                     return
             until = min(deadline, time.monotonic() + delay)
@@ -802,7 +717,7 @@ def manage_scope(expected, dialog=None, context=None, *, organize=None):
         (_t(32115, '管理索引来源', 'Manage Indexed Sources'), lambda: manage_sources(expected, dialog, context=context)),
         (_t(32110, '后台任务', 'Background Tasks'), lambda: _jobs(dialog, expected, context=context)),
         (_t(32111, '实时查看任务', 'Live Task Status'), lambda: _watch_jobs(expected, context=context)),
-        (_t(32114, '查询待核对的原提交', 'Check Pending Receipts'), lambda: query_receipt(dialog, expected, context=context)),
+        (_t(None, '保存进度', 'Save Progress'), lambda: query_receipt(dialog, expected, context=context)),
     ))
     index = dialog.select(_t(32085, '当前片库管理', 'Current Library Management'), [label for label, _ in choices])
     binding.require_current()
@@ -837,21 +752,14 @@ def manage_sources(expected, dialog, context=None):
                              **(dict(mode='review') if choice == 1 else dict(view='works')))
     if choice == 2:
         invoke('catalog_scan', source_id=source['id'])
-        dialog.ok(_t(None, '已提交扫描', 'Scan Submitted'), _t(None, '关闭此页面不影响后台任务。', 'Closing this screen does not interrupt background tasks.'))
-    elif choice == 3 and dialog.yesno(_t(None, '移除此索引来源？', 'Remove Indexed Source?'), _t(None, '请先停止扫描。仅移除本机目录登记；网盘文件、观看历史和人工描述保留。', 'Stop active scans first. Removes only the local folder registration; cloud files, history, and manual descriptions are kept.')):
+        dialog.notification(name, _t(None, '正在扫描', 'Scanning library'))
+    elif choice == 3 and dialog.yesno(_t(None, '移除来源？', 'Remove Indexed Source?'), _t(None, '从资料库移除该目录？原文件会保留。', 'Remove this folder from the library? Original files will be kept.')):
         invoke('catalog_remove', source_id=source['id'])
     elif choice == 4 and type(matching) is bool:
-        message = (_t(None, '停止为此目录查询片名。已发出的查询无法撤回，已保存的匹配和人工整理会保留。',
-                      'Stop title searches for this folder. Sent requests cannot be recalled. Saved matches and manual edits are kept.')
-                   if matching else
-                   _t(None, '空闲时，仅将此目录及子目录的片名关键词发给 TMDb 匹配作品。不会发送目录路径、账号或媒体文件，也不会创建 115 云任务。',
-                      'When idle, send title keywords from this folder and its subfolders to TMDb. No paths, accounts, media files or 115 cloud tasks.'))
-        label = _t(None, '关闭', 'Turn off') if matching else _t(None, '开启', 'Turn on')
-        if dialog.yesno(name, message, yeslabel=label, nolabel=_t(None, '返回', 'Back')):
-            invoke('catalog_title_match', source_id=source['id'], enabled=not matching,
-                   revision=source['title_revision'])
-            dialog.notification(_t(None, '联网匹配片名', 'Online title matching'),
-                                _t(None, '已关闭', 'Off') if matching else _t(None, '已开启', 'On'))
+        invoke('catalog_title_match', source_id=source['id'], enabled=not matching,
+               revision=source['title_revision'])
+        dialog.notification(_t(None, '联网匹配片名', 'Online title matching'),
+                            _t(None, '已关闭', 'Off') if matching else _t(None, '已开启', 'On'))
 
 
 def manage(scope_check=None):
@@ -866,15 +774,9 @@ def manage(scope_check=None):
         accounts = [r for r in _status() if 'list_files' in r['capabilities'] and r['account']['authenticated']]
         scope_check()
         if not accounts:
-            from .library_ui import cd2_mounts, open_library
-            mounted = bool(cd2_mounts.discover())
-            if dialog.yesno(_t(None, '目录索引支持范围', 'Folder Indexing Support Scope'),
-                    _t(None, '个人网盘作品索引需要原生登录，115 私盘索引为实验功能。现有 CD2 本机挂载先在“管理片库来源”中登记，随后在“资料库”选择 CD2 来源并扫描。\n普通本机目录可直接索引；SMB / NFS / WebDAV 目录索引为实验功能，需要完整列表与大小/修改时间。原文件浏览保留；已有挂载无需再次扫码。',
-                       'Personal cloud indexing requires native sign-in (115 personal drive experimental). Register existing local CD2 mounts in Library first, then scan them.\nLocal folders index directly; SMB / NFS / WebDAV indexing is experimental. Direct file browsing remains available.'),
-                    yeslabel=(_t(None, '片库与 CD2 索引', 'Library & CD2 Index') if mounted else _t(None, '浏览片库', 'Browse Library')), nolabel=_t(None, '返回', 'Back')):
-                scope_check()
-                return open_library(dialog)
-            return
+            from .library_ui import open_library
+            scope_check()
+            return open_library(dialog)
         selected = dialog.select(_t(None, '选择当前账号的片库', 'Select Account Library'), [provider_display_name(r['provider']) for r in accounts]) if len(accounts) > 1 else 0
         if not 0 <= selected < len(accounts):
             return
@@ -882,7 +784,7 @@ def manage(scope_check=None):
         expected = accounts[selected]['account']
         return _open_catalog(expected, mode='review')
     except (ValueError, OSError, RuntimeError, ImportError):
-        dialog.ok(_t(None, '片库管理暂不可用', 'Library Management Unavailable'), _t(None, '请检查服务和当前账号后重试。索引、文件和已保存的修改均保留。', 'Check service and active account, then retry. Index, files, and saved edits are kept.'))
+        dialog.ok(_t(None, '资料库暂不可用', 'Library Unavailable'), _t(None, '请检查账号后重试', 'Check your account and try again.'))
 
 
 LABELS_EN = {
@@ -907,21 +809,21 @@ LABELS_EN = {
 PREPARATION_LABELS_EN = dict(LABELS_EN, running='Preparing', completed='Prepared')
 SEGMENT_LABELS_EN = {'intro': 'Intro', 'recap': 'Recap', 'outro': 'Outro', 'credits_scene': 'Stinger'}
 SCAN_REASONS_EN = {
-    'SCAN_IDLE_PAUSED': 'Progress saved. Cloud Downloads will be checked again when idle.',
-    'SCAN_RESUMED_PARTIAL': 'The folder may have changed during the scan. Files not seen this time remain in the library.',
-    'PAN_BUDGET_EXHAUSTED': 'This scan reached its limit. Rescan to continue checking the folder.',
-    'SERVICE_STOPPED': 'The scan service stopped. Previous records were kept. Rescan when the service is available.',
-    'SERVICE_RESTART': 'The scan service restarted. Previous records were kept. Rescan to check the folder.',
-    'ACCOUNT_REVOKED': 'The account changed or access expired. Check your sign-in and permissions before rescanning.',
-    'CATALOG_AUTHORITY_CHANGED': 'The account or folder changed. Check access to the original folder before rescanning.',
-    'SCAN_ITEMS_SKIPPED': 'Verified files were indexed. Earlier records were kept for files that could not be checked.',
-    'PROFILE_CHANGED': 'Profile switched and previous task stopped; committed records in the original library are kept.',
-    'CATALOG_NETWORK_INCOMPLETE': 'Network folder did not return a complete child listing; no deletions inferred.',
-    'CATALOG_NETWORK_METADATA_REQUIRED': 'Network folder lacked file size or exact mtime; no deletions inferred.',
-    'PAN_INCOMPLETE_PAGE': 'Cloud page returned incomplete item count; no deletions inferred and indexed records are kept.',
-    'PAN_PAGE_EXPIRED': 'Folder pagination or total changed mid-scan; no deletions inferred. You can rescan.',
-    'SCAN_PAGE_CYCLE': 'Duplicate page or entry cycle detected during scan; no deletions inferred. You can rescan.',
-    'SCAN_INCOMPLETE_PAGE': 'Folder pagination did not close cleanly; no deletions inferred and indexed records are kept.',
+    'SCAN_IDLE_PAUSED': 'Scanning resumes when idle.',
+    'SCAN_RESUMED_PARTIAL': 'Scanned in batches.',
+    'PAN_BUDGET_EXHAUSTED': 'Scan again to continue.',
+    'SERVICE_STOPPED': 'Scan stopped. Try again.',
+    'SERVICE_RESTART': 'Service restarted. Scan again.',
+    'ACCOUNT_REVOKED': 'Sign in and scan again.',
+    'CATALOG_AUTHORITY_CHANGED': 'Check account and folder access.',
+    'SCAN_ITEMS_SKIPPED': 'Some files could not be read. Scan again.',
+    'PROFILE_CHANGED': 'Profile changed. Scan stopped.',
+    'CATALOG_NETWORK_INCOMPLETE': 'Folder listing incomplete. Try again.',
+    'CATALOG_NETWORK_METADATA_REQUIRED': 'Check file sizes and dates.',
+    'PAN_INCOMPLETE_PAGE': 'Folder listing incomplete. Try again.',
+    'PAN_PAGE_EXPIRED': 'Folder changed. Scan again.',
+    'SCAN_PAGE_CYCLE': 'Repeated entries. Scan again.',
+    'SCAN_INCOMPLETE_PAGE': 'Folder listing incomplete. Try again.',
 }
 
 

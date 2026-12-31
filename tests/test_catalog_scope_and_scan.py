@@ -182,8 +182,9 @@ def test_explicit_reselection_restores_only_freshly_observed_membership(cd2):
     (media / 'Movie.mkv').unlink()
     (media / 'Season 0' / 'Show.S00E01.mkv').unlink()
     assert scan(cd2)['state'] == 'completed'
-    assert all(row['availability'] == 'observed_absent' for row in query(cd2)['items'])
-    first = query(cd2, limit=1)
+    assert not query(cd2)['items']
+    first = query(cd2, query=dict(availability='observed_absent'), limit=1)
+    assert first['next_cursor'] and first['items'][0]['availability'] == 'observed_absent'
     (media / 'Movie.mkv').write_bytes(b'reappeared video')
     ticket = service.dispatch('catalog_mount_prepare', dict(source_id=source.id, object_id=selected,
         request_id=uuid4().hex, intent='play_from_start'))['ticket']
@@ -196,7 +197,7 @@ def test_explicit_reselection_restores_only_freshly_observed_membership(cd2):
         (source.id, selected)).fetchone()
     assert tuple(row) == (original_generation, 1)  # Point recheck did not complete another scan.
     with pytest.raises(ValueError, match='CURSOR_STALE'):
-        query(cd2, cursor=first['next_cursor'], limit=1)
+        query(cd2, query=dict(availability='observed_absent'), cursor=first['next_cursor'], limit=1)
 
 
 def test_failed_reselection_never_restores_absent_membership(cd2, monkeypatch):

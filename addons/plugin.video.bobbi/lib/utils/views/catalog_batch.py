@@ -154,31 +154,29 @@ def scan(dialog, expected, context, name=''):
     if expected.get('reference_kind') not in PATH_KINDS:
         raise ValueError('CATALOG_SCOPE_INVALID')
     binding, invoke = context
-    message = tr(91578, '只建立本机作品索引，不移动或修改原文件。',
-                 'Index on this device only. Media files are not moved or changed.', addon_id='plugin.video.bobbi')
-    if name and '://' not in name:
-        message = catalog_ui.plain_label(name) + '\n' + message
     binding.require_current()
-    if dialog.yesno(tr(91577, '扫描当前已登记来源？', 'Scan this registered source?',
-                       addon_id='plugin.video.bobbi'), message, *action_labels('扫描', 'Scan')):
-        binding.require_current()
-        invoke('catalog_scan')
-        catalog_ui._jobs(dialog, expected, context=context)
-        return True
-    return False
+    invoke('catalog_scan')
+    binding.require_current()
+    label = catalog_ui.plain_label(name) if name and '://' not in name else _t('资料库', 'Library')
+    dialog.notification(label, _t('正在扫描', 'Scanning library'))
+    return True
 
 
 def _automatic(dialog, expected, context):
     binding, invoke = context
-    rows, _ = _page(invoke, 'auto_matched', 0)
+    rows, offset = [], 0
+    while offset is not None:
+        page, offset = _page(invoke, 'auto_matched', offset)
+        rows.extend(page)
+        if len(rows) > catalog_review.MAX_SELECTION:
+            dialog.notification(_t('资料库', 'Library'), _t('请分组选择文件', 'Select a smaller group.'))
+            return
     binding.require_current()
     matched = [row for row in rows if _matched(row)]
     if not matched:
         dialog.ok(_t('没有可确认的自动匹配', 'No matches to confirm'),
                   _t('可以先扫描来源，或勾选文件单独核对。', 'Scan the source or select individual files to review.'))
         return
-    # The same revision, observation, two previews and per-batch confirmations
-    # are required as for a manually checked set. Never accept a hidden page.
     return _preview(dialog, expected, matched, context, 'confirm_match')
 
 
@@ -201,7 +199,7 @@ def run(dialog, expected, context, *, name=''):
             options.append(('review', _t('处理已选的 %d 项', 'Review %d selected files') % count))
         if not count and state is None and len(stack) == 1:
             if rows:
-                options.append(('automatic', _t('预览自动匹配 · 最多 %d 项', 'Preview automatic matches · Up to %d') % _COUNT))
+                options.append(('automatic', _t('保存自动匹配', 'Save Automatic Matches')))
             if expected.get('reference_kind') in PATH_KINDS:
                 options.append(('scan', _t('扫描此来源', 'Scan this source')))
         if rows:
@@ -215,7 +213,7 @@ def run(dialog, expected, context, *, name=''):
             options.append(('clear', _t('清空选择', 'Clear selection')))
         options.extend((('sources', _t('来源与扫描', 'Sources and scans')),
                         ('jobs', _t('查看后台任务', 'Background tasks')),
-                        ('receipts', _t('核对原提交回执', 'Check previous receipts'))))
+                        ('receipts', _t('保存进度', 'Save Progress'))))
         title = _t('批量整理 · 本页 %d 项', 'Organize · %d files on this page') % len(rows)
         op = _choose(dialog, title, options, check, focus)
         focus = None

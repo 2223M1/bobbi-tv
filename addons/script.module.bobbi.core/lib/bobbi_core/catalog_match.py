@@ -163,7 +163,8 @@ def automatic(ref, candidates, description):
     server = description or {}
     movie_id = server.get('ids', {}).get('tmdb') if server.get('item_type') == 'movie' else None
     series_id = server.get('ids', {}).get('series_tmdb') if server.get('item_type') == 'episode' else None
-    if not (tags or movie_id or series_id or evidence):
+    sibling = next((c['description'] for c in candidates if c.get('origin') == 'folder_series'), None)
+    if not (tags or movie_id or series_id or evidence or sibling):
         return None
     parsed = parse_filename(name)
     pairs = parsed.episode_pairs()
@@ -199,6 +200,8 @@ def automatic(ref, candidates, description):
     cached = evidence.get('public_cache')
     if cached and cached.get('tmdb_id'):
         claims.append(('public_cache', cached['kind'], cached['tmdb_id']))
+    if not claims and not cached and sibling and kind == 'tv':
+        claims.append(('folder_series', 'tv', sibling['tmdb_id']))
     if not claims:
         return conflict if cached else None
     origin, media, identifier = claims[0]
@@ -206,10 +209,61 @@ def automatic(ref, candidates, description):
             or server.get('item_type') == 'episode' and kind != 'tv'
             or any((other, value) != (media, identifier) for _, other, value in claims)):
         return conflict
-    title = nfo.get('title') or server.get('series_title' if kind == 'tv' else 'title') or _display_title(name)
+    title = nfo.get('title') or server.get('series_title' if kind == 'tv' else 'title') or (sibling or {}).get('title') or _display_title(name)
     try:
         value = mapping(dict(title=title, kind=kind, tmdb_id=identifier,
                              season=season, episode=episode, version=None))
     except ValueError:
         return conflict
     return dict(state='auto_matched', reason=origin, mapping=value)
+
+
+def group_series(db, source):
+    """Share one unambiguous series ID within one fully enumerated folder.
+
+    Only exact filename title, year and season keys qualify. Derived rows can
+    never become anchors, and a later scan can withdraw their hint.
+    """
+    from .catalog_query import project
+    import json
+    rows = db.execute(
+        "SELECT p.id,p.filename,p.group_key,p.metadata_key,p.title,r.candidates,p.review_state "
+        "FROM memberships m JOIN catalog_rows p ON p.id=m.file JOIN reviews r ON r.file=p.id "
+        "WHERE m.source=? AND m.available=1 AND r.provenance!='manual' "
+        "AND (p.review_state='proposed' OR p.metadata_key LIKE 'tmdb:tv:%') "
+        "AND NOT EXISTS(SELECT 1 FROM file_supplements x WHERE x.file=p.id)", (source,))
+    anchors, pending = {}, []
+    for file, name, folder, key, title, raw, state in rows:
+        if key and 'folder_series' not in raw and not _TAG.search(name) and 'public_cache' not in raw and 'nfo' not in raw:
+            continue
+        base = _TAG.sub(' ', name)
+        parsed = parse_filename(base)
+        pairs = parsed.episode_pairs()
+        if len(pairs) != 1:
+            continue
+        season, episode = next(iter(pairs))
+        if parsed.contradicts_episode(episode):
+            continue
+        try:
+            show, year = release_title(base, 'tv')
+        except ValueError:
+            continue
+        identity = (folder, show, year, season)
+        if key and 'folder_series' not in raw:
+            anchors.setdefault(identity, {})[int(key.split(':')[-1])] = title
+        elif state == 'proposed' or 'folder_series' in raw:
+            pending.append((file, identity, raw))
+    changed = False
+    for file, identity, raw in pending:
+        candidates = json.loads(raw)
+        clean = [c for c in candidates if c['origin'] != 'folder_series']
+        found = anchors.get(identity, {})
+        if len(found) == 1 and all(c['origin']=='filename' for c in clean):
+            number, title = next(iter(found.items()))
+            clean.append(dict(origin='folder_series', description=dict(tmdb_id=number, title=title)))
+        if clean != candidates:
+            db.execute('UPDATE reviews SET candidates=? WHERE file=?',
+                       (json.dumps(clean, ensure_ascii=False, separators=(',', ':')), file))
+            project(db, file)
+            changed = True
+    return changed

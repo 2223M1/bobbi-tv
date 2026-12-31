@@ -388,7 +388,7 @@ def test_rendered_source_name_has_no_authority_and_scan_rechecks_the_local_label
     owner, source, _, _ = cd2
     calls = []
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
-        yesno=lambda title, body, *buttons: calls.append(body) or False))
+        notification=lambda title, body: calls.append(title)))
     label = 'Office [CR] Films'
     with closing(Registry(owner.root / 'libraries.sqlite3')) as store:
         store.save(replace(source, name=label))
@@ -398,7 +398,7 @@ def test_rendered_source_name_has_no_authority_and_scan_rechecks_the_local_label
     mounted_ui.catalog.manage(dict(mode='scan', source=source.id), mounted_ui.dispatch)
     assert len(calls) == 1 and 'Office ［CR］ Films' in calls[0]
     assert str(source.location) not in calls[0]
-    assert all(not cmd.endswith('_scan') for cmd, _ in mounted_ui.calls)
+    assert sum(cmd.endswith('_scan') for cmd, _ in mounted_ui.calls) == 1
 
 
 def test_personal_page_groups_public_lookups_and_never_sends_private_names(catalog, monkeypatch):

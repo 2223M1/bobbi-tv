@@ -37,7 +37,7 @@ def ui(tmp_path, monkeypatch):
                             selections=[], after=None, chosen=None, properties={})
     state.root.mkdir()
     state.dialog = SimpleNamespace(select=lambda *args: 1, yesno=lambda *args: True,
-        textviewer=lambda *args: state.views.append(args), ok=lambda *args: state.messages.append(args))
+        textviewer=lambda *args: state.views.append(args), notification=lambda *args: state.messages.append(args), ok=lambda *args: state.messages.append(args))
     def multiselect(title, labels, preselect):
         state.selections.append((labels, preselect))
         return list(range(len(labels))) if state.chosen is None else state.chosen
@@ -82,7 +82,8 @@ def test_settings_manual_import_uses_real_preview_apply_receipt_and_target_revis
     applies = [body for action, body in ui.calls if action == 'catalog_apply']
     assert [len(body['commands']) for body in applies] == [5, 2]
     assert all(cmd['expected_revision'] == 0 for body in applies for cmd in body['commands'])
-    assert all(len(ui.service.index.receipt(ui.expected, body['request_id'])['items']) == len(body['commands']) for body in applies)
+    assert len({body['request_id'] for body in applies}) == 1
+    assert len(ui.service.index.receipt(ui.expected, applies[0]['request_id'])['items']) == 7
     assert ui.service.index.item(ui.expected, ui.files[0]['id'])['mapping']['season'] == 0
     ui.calls.clear()
     assert ui.subject._restore_catalog_descriptions(ui.payload, ui.dialog) is None
@@ -162,30 +163,30 @@ def test_manual_export_entry_is_credential_free_and_never_overwrites_existing_ar
 
 def test_profile_switch_after_committed_apply_preserves_original_unknown_request_only_in_a(ui):
     def switch(action, body):
-        if action == 'catalog_apply':
+        if action == 'catalog_apply' and body['offset'] == 5:
             ui.active = ui.root.parent / 'B'
     ui.after = switch
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):
         ui.subject._restore_catalog_descriptions(ui.payload, ui.dialog)
     applies = [body for action, body in ui.calls if action == 'catalog_apply']
-    assert len(applies) == 1
+    assert len(applies) == 2
     request = applies[0]['request_id']
-    assert len(ui.service.index.receipt(ui.expected, request)['items']) == 5
+    assert len(ui.service.index.receipt(ui.expected, request)['items']) == 7
     assert catalog_ui._pending_receipts(ui.expected) == []
     assert not any(title.startswith('真实回执') for title, _ in ui.views)
     ui.active = ui.root
-    assert catalog_ui._pending_receipts(ui.expected) == [dict(request_id=request, count=5)]
-    assert ui.service.index.item(ui.expected, ui.files[-1]['id'])['revision'] == 0
+    assert catalog_ui._pending_receipts(ui.expected) == [dict(request_id=request, count=7)]
+    assert ui.service.index.item(ui.expected, ui.files[-1]['id'])['revision'] == 1
 
 
-def test_profile_switch_after_preview_blocks_all_writes(ui):
+def test_profile_switch_after_staging_blocks_all_writes(ui):
     def switch(action, body):
-        if action == 'catalog_preview':
+        if action == 'catalog_apply' and body.get('offset') == 0:
             ui.active = ui.root.parent / 'B'
     ui.after = switch
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):
         ui.subject._restore_catalog_descriptions(ui.payload, ui.dialog)
-    assert not any(action == 'catalog_apply' for action, _ in ui.calls)
+    assert all(ui.service.index.item(ui.expected, f['id'])['revision'] == 0 for f in ui.files)
 
 
 def test_export_uses_one_snapshot_and_rejects_changed_revision(ui):

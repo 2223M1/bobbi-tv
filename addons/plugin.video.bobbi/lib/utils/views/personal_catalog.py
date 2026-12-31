@@ -347,10 +347,6 @@ def manage(params=None, rpc=None):
                 result = catalog_ui.review_item(xbmcgui.Dialog(), expected, record,
                     source_id=params.get('source_id'), context=context, candidate_tools=catalog_candidates)
             if result:
-                if result.get('pending_request_id') and xbmcgui.Dialog().yesno(
-                        _tr(91575, '查询原提交回执？'),
-                        _tr(91576, '结果尚待核对。只查询原提交编号，不重新写入；也可稍后从片库管理继续查询。')):
-                    catalog_ui.query_receipt(xbmcgui.Dialog(), expected, result['pending_request_id'], context=context)
                 if origin_is_current(params, expected, origin, rpc):
                     xbmc.executebuiltin('Container.Refresh')
             return result
@@ -411,15 +407,52 @@ def card_target(card, account, query=None, projection_revision=None, *, wall_sta
     if kind not in views:
         raise ValueError('CATALOG_REPLY_INVALID')
     filters = {key: value for key, value in (query or {}).items() if key in FILTER_FIELDS}
-    if (not wall_stamp and account.get('reference_kind') not in TYPED_KINDS
-            and (kind == 'work' and card.get('media_kind') == 'movie' or kind == 'episode')
+    if ((kind == 'work' and card.get('media_kind') == 'movie' or kind == 'episode')
             and card.get('variant_count') == 1 and card.get('available_count') == 1
-            and card.get('review_state') == 'confirmed' and card.get('availability') == 'observed_present'
+            and card.get('review_state') in ('confirmed', 'auto_matched') and card.get('availability') == 'observed_present'
             and type(projection_revision) is int):
         return route(action='personal_catalog_open', parent_entity_id=identifier,
                      projection_revision=projection_revision, **base, **filters), False
     return route(action='personal_catalog', view=views[kind], parent_entity_id=identifier,
                  **base, **filters), True
+
+
+def single_target(params, rpc, query, revision):
+    """Resolve an exact one-file click in its original wall or source snapshot."""
+    if params.get('wall') == '1':
+        stamp = params.get('stamp')
+        versions = route(action='personal_catalog', wall='1', stamp=stamp, **query)
+        page = rpc('catalog_wall', dict(stamp=stamp, query=query, limit=2))
+        if page.get('stamp') != stamp or page.get('projection_revision') != revision:
+            return versions, None
+        rows = page['items']
+        if page.get('next_cursor') or page.get('truncated') or len(rows) != 1:
+            return versions, None
+        expected = rows[0]['owner']
+        object_id = rows[0]['entity_id']
+    elif params.get('source'):
+        expected = mounted_for(params, rpc)
+        versions = route(action='personal_catalog', **query, **scope_params(expected))
+        object_id = None
+    else:
+        from bobbi_platform.pan_accounts import scope
+        accounts = [scope(row['account'], authenticated=True) for row in rpc('pan_status', {})['providers']
+                    if 'provider' in row['account'] and row['account'].get('authenticated')]
+        expected = account_for(params, accounts)
+        versions = route(action='personal_catalog', **query, **scope_params(expected))
+        object_id = None
+    page = query_page(rpc, expected, query=query, limit=2)
+    rows = page['items']
+    if (type(page.get('projection_revision')) is not int
+            or (not object_id and page['projection_revision'] != revision)
+            or page.get('next_cursor') is not None or page.get('truncated') or len(rows) != 1
+            or object_id and rows[0]['entity_id'] != object_id
+            or rows[0].get('review_state') not in ('confirmed', 'auto_matched')
+            or rows[0].get('availability') != 'observed_present' or rows[0].get('supplement')):
+        return versions, None
+    target = dict(scope_params(expected), object_id=rows[0]['entity_id'])
+    guard = dict(query=query, projection_revision=page['projection_revision'])
+    return versions, (target, guard)
 
 
 def variants_target(card, account, query=None, *, wall_stamp=None):

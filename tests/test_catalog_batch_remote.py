@@ -52,6 +52,9 @@ class Remote:
     def ok(self, title, text):
         self.messages.append(title)
 
+    def notification(self, title, message):
+        self.messages.append((title, message))
+
     def textviewer(self, title, text):
         self.receipts.append((title, text))
         self.check('preview')
@@ -76,11 +79,8 @@ def test_direct_remote_never_opens_phone_and_uses_the_real_typed_index(batch, lo
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda url: str(tmp_path / url.rsplit('/',1)[-1])))
     result = personal_catalog.manage(dict(mode='batch'), rpc=send)
     assert result and result['saved'] == 1, (control.messages, calls)
-    assert calls.count('catalog_local_preview') == 2 and calls.count('catalog_local_apply') == 1
-    preview = control.receipts[0][1]
-    assert not control.steps and preview.count('Film') == 1
-    assert '自动匹配 → 人工确认' in preview and 'TMDb 12' in preview and '记录修订 0' in preview
-    assert '修改前描述' not in preview and '修改后描述' not in preview
+    assert 'catalog_local_preview' not in calls and calls.count('catalog_local_apply') == 1
+    assert not control.receipts and not control.steps and control.messages[-1][1] == '已保存 1 项'
     assert control.labels[0].label == 'Film' and 'Movie.mkv' in control.labels[0].label2
     records = owner.dispatch('catalog_local_items', dict(source_id=source.id, state='confirmed'))['items']
     assert len(records) == 1 and records[0]['mapping']['tmdb_id'] == 12
@@ -90,11 +90,9 @@ def test_direct_remote_never_opens_phone_and_uses_the_real_typed_index(batch, lo
 def test_review_does_not_interpret_filenames_or_titles_as_kodi_markup():
     entry = dict(name='[CR]file.mkv',command=dict(action='confirm_match', expected_revision=3))
     mapping = dict(kind='movie', title='[COLOR red]Title\nchanged[/COLOR]', tmdb_id=4)
-    preview = catalog_ui._preview_text(entry,dict(before=mapping,after=mapping,
-                                                    before_state='auto_matched',after_state='confirmed'))
-    assert len(preview.splitlines()) == 3
-    assert preview.startswith('［CR］file.mkv') and '［COLOR red］Title changed［/COLOR］' in preview
-    assert '[' not in preview and ']' not in preview and preview.count('TMDb 4') == 1
+    name, description = catalog_ui.plain_label(entry['name']), catalog_ui._mapping_description(mapping)
+    assert name == '［CR］file.mkv' and '［COLOR red］Title changed［/COLOR］' in description
+    assert '[' not in description and ']' not in description and description.count('TMDb 4') == 1
 
 
 def native_context(ui, calls):
@@ -118,9 +116,9 @@ def test_cross_page_selection_preserves_original_ids_and_five_command_limit(batc
     calls = []
     d = Remote('勾选', '下一页', '勾选', '处理', '忽略', picks=[list(range(20)), [0, 1, 2, 3, 4]])
     result = batch.run(d, ui.expected, native_context(ui, calls))
-    assert result['complete'] and result['saved'] == 25 and len(d.receipts) == 2
+    assert result['complete'] and result['saved'] == 25 and not d.receipts and len(d.messages) == 1
     writes = [x for action, x in calls if action == 'catalog_apply']
-    assert len(writes) == len({x['request_id'] for x in writes}) == 5
+    assert len(writes) == 5 and len({x['request_id'] for x in writes}) == 1
     assert all(len(x['commands']) == 5 for x in writes)
     assert {c['file_id'] for x in writes for c in x['commands']} == {
         f['id'] for f in [ui.main, ui.extra, *files]}
@@ -128,12 +126,12 @@ def test_cross_page_selection_preserves_original_ids_and_five_command_limit(batc
     assert ui.indexes['B'].item(ui.expected, ui.extra['id'])['revision'] == 0
 
 
-@pytest.mark.parametrize('step', ['select', 'pick', 'preview', 'confirm'])
+@pytest.mark.parametrize('step', ['select', 'pick', 'action'])
 def test_profile_switch_at_any_dialog_prevents_all_writes(batch, ui, step):
     calls = []
     d = Remote('勾选', '处理', '忽略', picks=[[0,1]])
     def revoke(event):
-        if event == step:
+        if event == step or (step == 'action' and event == 'select' and d.steps == ['忽略']):
             ui.active = 'B'
     d.check = revoke
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):
@@ -145,7 +143,7 @@ def test_profile_switch_at_any_dialog_prevents_all_writes(batch, ui, step):
 @pytest.mark.parametrize('consent', [False, True])
 def test_cancel_or_ambiguous_commit_never_resubmits(batch, ui, consent):
     calls = []
-    d = Remote('勾选', '处理', '忽略', None, picks=[[0,1]], consent=consent)
+    d = Remote('勾选', '处理', '忽略' if consent else None, None, picks=[[0,1]])
     binding, send = native_context(ui, calls)
     def invoke(action, **body):
         result = send(action, **body)
@@ -199,50 +197,49 @@ def test_blank_folder_to_scan_and_preview_without_reopening_or_picking_each_file
     nfo = media/'Movie.nfo'
     nfo.write_text('<movie><title>Film</title><tmdbid>12</tmdbid></movie>', 'utf8')
     expected, context, events = registered_context(local)
-    d = Remote('扫描此来源', None, '预览自动匹配')
-    result = batch.run(d, expected, context, name=source.name)
-    assert result['saved'] == 1 and not d.steps and len(d.receipts)==2
-    assert 'Movie.mkv' in d.receipts[0][1] and 'TMDb 12' in d.receipts[0][1]
+    d = Remote('扫描此来源', None)
+    assert batch.run(d, expected, context, name=source.name) is None
+    if owner.worker:
+        owner.worker.join(5)
+    rows = owner.index.query(expected)['items']
+    assert [row['metadata_key'] for row in rows if row['review_state']=='auto_matched']==['tmdb:movie:12']
+    assert not d.receipts and d.messages[-1][1] == '正在扫描'
     assert sum(a=='catalog_local_scan' for a,_ in events)==1
-    assert sum(a=='catalog_local_preview' for a,_ in events)==2
-    assert sum(a=='catalog_local_apply' for a,_ in events)==1
+    assert all(a not in ('catalog_local_apply','catalog_local_preview') for a,_ in events)
     assert (media/'Movie.mkv').read_bytes()==b'original video'
 
 
 @pytest.mark.parametrize('consent',[True,False])
-def test_automatic_preview_is_limited_to_the_visible_twenty_and_excludes_unmatched_files(batch,local,consent):
+def test_one_action_covers_all_pages_and_excludes_unmatched_files(batch,local,consent):
     _,source,media,_ = local
     for n in range(25):
         (media/f'Lab{n}.mkv').write_bytes(b'sample')
         (media/f'Lab{n}.nfo').write_text(f'<movie><title>Lab {n}</title><tmdbid>{n+1}</tmdbid></movie>','utf8')
     assert scan(local)['state']=='completed'
     expected, context, events = registered_context(local)
-    d = Remote('预览自动匹配',None,consent=consent)
+    d = Remote('保存自动匹配' if consent else None)
     result = batch.run(d,expected,context,name=source.name)
-    preview = d.receipts[0][1]
-    assert preview.count('自动匹配 → 人工确认')==20 and 'Movie.mkv' not in preview
+    assert not d.receipts
     submitted = [r for a,r in events if a=='catalog_local_apply']
     if not consent:
         assert result is None and not submitted
         return
-    assert result['saved']==20 and len(submitted)==4
+    assert result['saved']==25 and len(submitted)==5
     assert all(len(chunk['commands'])==5 for chunk in submitted)
-    assert len(set(c['file_id'] for r in submitted for c in r['commands']))==20
-    d = Remote('预览自动匹配')
-    assert batch.run(d,expected,context,name=source.name)['saved']==5
-    assert d.receipts[0][1].count('自动匹配 → 人工确认')==5
+    assert len({c['file_id'] for r in submitted for c in r['commands']})==25
+    assert len({r['request_id'] for r in submitted})==1
 
 
-@pytest.mark.parametrize('step',['scan','preview','confirm'])
+@pytest.mark.parametrize('step',['scan','automatic'])
 def test_automatic_and_scan_shortcuts_do_not_commit_late_dialog_results(batch,local,step):
     _,source,media,_=local
     (media/'Movie.nfo').write_text('<movie><tmdbid>1</tmdbid></movie>','utf8')
     if step!='scan':
         assert scan(local)['state']=='completed'
     expected, context, events=registered_context(local)
-    d=Remote('扫描此来源' if step=='scan' else '预览自动匹配')
+    d=Remote('扫描此来源' if step=='scan' else '保存自动匹配')
     def revoke(at):
-        if at==('confirm' if step=='scan' else step):
+        if at=='select':
             context[0].valid=False
     d.check=revoke
     with pytest.raises(ValueError,match='PROFILE_CHANGED'):
@@ -275,10 +272,10 @@ def test_back_keeps_the_originating_action_and_confirm_moves_to_review(batch, ui
     assert all(name != 'catalog_apply' for name, _ in calls)
 
 
-def test_declining_a_new_scan_stays_on_scan_without_fetching_the_same_page_again(batch, local):
+def test_scan_starts_once_without_asking_and_refreshes_the_first_page(batch, local):
     expected, context, events = registered_context(local)
     d = Remote('扫描此来源', None, consent=False)
+    d.yesno = lambda *a: pytest.fail('scan must not ask for confirmation')
     assert batch.run(d, expected, context) is None
-    assert d.focus[-1] == '扫描此来源'
-    assert sum(name == 'catalog_local_items' for name, _ in events) == 1
-    assert not any(name == 'catalog_local_scan' for name, _ in events)
+    assert sum(name == 'catalog_local_items' for name, _ in events) == 2
+    assert sum(name == 'catalog_local_scan' for name, _ in events) == 1

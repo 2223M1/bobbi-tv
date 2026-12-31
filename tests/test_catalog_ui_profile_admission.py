@@ -175,9 +175,10 @@ def test_cancel_scan_does_not_follow_profile_changed_in_yesno(ui):
 def test_add_source_does_not_follow_profile_changed_before_confirmation(ui):
     ui.inputs = ['新片库']
     ui.after_dialog = lambda kind, title: setattr(ui, 'active', 'B') if kind == 'input' else None
-    assert catalog_ui.add_directory(ui.expected, 'folder') is False
+    with pytest.raises(ValueError, match='PROFILE_CHANGED'):
+        catalog_ui.add_directory(ui.expected, 'folder')
     unchanged(ui)
-    assert not ui.calls and ui.messages
+    assert not ui.calls
 
 
 def test_stale_named_view_can_still_be_deleted_without_runtime(ui, monkeypatch):
@@ -190,8 +191,8 @@ def test_stale_named_view_can_still_be_deleted_without_runtime(ui, monkeypatch):
 
 
 @pytest.mark.parametrize('kind', ['mounted_path', 'local_path'])
-def test_typed_scan_confirmation_keeps_entry_profile(ui, kind):
-    ui.after_dialog = lambda *a: setattr(ui, 'active', 'B')
+def test_typed_scan_scope_resolution_keeps_entry_profile(ui, kind):
+    ui.after_call = lambda *a: setattr(ui, 'active', 'B')
     ui.catalog.manage(dict(source='a'*32, reference_kind=kind, mode='scan'))
     assert [(profile, action) for profile, action, _ in ui.calls] == [
         ('A', 'catalog_local_scope' if kind == 'local_path' else 'catalog_mount_scope')]
@@ -199,10 +200,10 @@ def test_typed_scan_confirmation_keeps_entry_profile(ui, kind):
 
 
 @pytest.mark.parametrize('mode', ['', 'supplement'])
-def test_profile_change_at_final_confirmation_keeps_both_cloned_records(ui, mode):
+def test_profile_change_at_final_selection_keeps_both_cloned_records(ui, mode):
     ui.choices, ui.inputs = ([0, ui.work_choice, 0, 0], ['', '制作花絮']) if mode else ([3], [])
-    ui.after_dialog = lambda kind, title: setattr(ui, 'active', 'B') if kind == 'yesno' else None
+    ui.after_dialog = lambda kind, title: setattr(ui, 'active', 'B') if kind == ('input' if mode else 'select') else None
     ui.catalog.manage(dict(ui.params, mode=mode))
     unchanged(ui)
-    assert ui.bindings == ['A'] and any(action == 'catalog_preview' for _, action, _ in ui.calls)
+    assert ui.bindings == ['A'] and not any(action == 'catalog_apply' for _, action, _ in ui.calls)
     assert not ui.builtins

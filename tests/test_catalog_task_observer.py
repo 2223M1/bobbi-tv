@@ -47,7 +47,7 @@ def test_native_observer_shows_requested_then_confirmed_cancel_without_inventing
     observer.responses=[job(cancel=True),job('canceled')]
     catalog_ui._watch_jobs({'provider':'quark'},offset=5)
     assert [(round(t),action) for t,action,_ in observer.calls]==[(0,'catalog_jobs'),(5,'catalog_jobs')]
-    assert '等待后台确认' in observer.messages[1][1] and '已取消' in observer.messages[2][1]
+    assert '正在取消' in observer.messages[1][1] and '已取消' in observer.messages[2][1]
     assert '已扫描 7 / 已发现 2' in observer.messages[1][1]
     assert all('%' not in str(message) for message in observer.messages)
     assert observer.closed and not any(action=='catalog_cancel' for _,action,_ in observer.calls)
@@ -139,7 +139,8 @@ def test_preparation_observer_uses_current_115_scope_and_keeps_uncertain_as_unce
     calls=[(action,body) for _,action,body in observer.calls]
     assert calls==[('account_status',{}),('account_status',{}),
                   ('jobs',dict(expected=observer.expected,kind='preparation',offset=0,limit=5))]
-    assert '结果待核对' in observer.messages[-1][1] and '不自动重试未知结果' in observer.messages[-1][1]
+    assert '待确认' in observer.messages[-1][1]
+    assert 'uncertain' not in observer.messages[-1][1] and '已完成' not in observer.messages[-1][1]
     assert observer.closed
 
 

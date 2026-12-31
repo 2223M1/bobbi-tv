@@ -24,14 +24,14 @@ def descriptor(value):
     if not value['items']:
         if duration is not None:
             raise ValueError('CATALOG_SEGMENTS_INVALID')
-    elif type(duration) is not int or not 0 < duration <= MAX_MS:
+    elif duration is not None and (type(duration) is not int or not 0 < duration <= MAX_MS):
         raise ValueError('CATALOG_SEGMENTS_INVALID')
     items = []
     for row in value['items']:
         if (type(row) is not dict or set(row) != {'kind', 'start_ms', 'end_ms'} or
                 type(row['kind']) is not str or row['kind'] not in KINDS or
                 any(type(row[key]) is not int for key in ('start_ms', 'end_ms')) or
-                not 0 <= row['start_ms'] < row['end_ms'] <= duration):
+                not 0 <= row['start_ms'] < row['end_ms'] <= (duration or MAX_MS)):
             raise ValueError('CATALOG_SEGMENTS_INVALID')
         items.append(dict(row))
     items.sort(key=lambda row: row['start_ms'])
@@ -69,7 +69,7 @@ def summary(item, value, expected):
             current = current and expected['generation'] == ref.get('mount_generation', ref.get('source_generation'))
         if ref['reference_kind'] == 'local_path' and 'root_signature' in expected:
             current = current and expected.get('root_signature') == ref['root_signature']
-    return dict(deepcopy(value), duration_source='manual', auto_allowed=False,
+    return dict(deepcopy(value), duration_source='manual' if value['duration_ms'] else 'unknown', auto_allowed=False,
                 state='matched' if current and item['available'] else 'verification_required')
 
 

@@ -96,9 +96,6 @@ def save(dialog, params, expected, origin, rpc, store=None):
     else:
         row = snapshot[1]['items'][choice - 1]
         identifier = row['id']
-        if not dialog.yesno(_tr(91239, '更新常用视图？'),
-                            _tr(91240, '用当前来源和筛选替换“%s”。原文件与观看记录不变。') % row['title']):
-            return
     if not origin_is_current(params, expected, origin, rpc):
         raise ValueError('CATALOG_VIEW_SCOPE_CHANGED')
     store.change(snapshot, 'create' if choice == 0 else 'update', identifier=identifier, title=title,

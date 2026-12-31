@@ -130,7 +130,7 @@ def test_replacement_invalidates_old_evidence_and_undo_never_rebinds_it(index, c
 
 @pytest.mark.parametrize('mutation', [
     lambda value: value.update(duration_ms=True),
-    lambda value: value.update(duration_ms=None),
+    lambda value: value.update(duration_ms=0),
     lambda value: value.update(duration_ms=600000.0),
     lambda value: value.update(duration_ms=864000001),
     lambda value: value.update(source='detected'),

@@ -275,7 +275,11 @@ def test_render_uncertain_or_browse_nodes_stay_directories(ui_catalog, change):
     elif change == 'season': value['entity_kind'] = 'season'
     elif change == 'mounted': account = dict(reference_kind='local_path', source_id='b'*32, namespace='c'*64)
     url, folder = ui.catalog.card_target(value, account, {}, 1)
-    assert folder and dict(parse_qsl(urlsplit(url).query))['action'] == 'personal_catalog'
+    action = dict(parse_qsl(urlsplit(url).query))['action']
+    if change == 'mounted':
+        assert not folder and action == 'personal_catalog_open'
+    else:
+        assert folder and action == 'personal_catalog'
 
 
 @pytest.mark.parametrize('change', ['none', 'new_version', 'stale', 'unavailable', 'unconfirmed'])
@@ -308,3 +312,31 @@ def test_click_rechecks_bounded_scope_before_any_play(entry, monkeypatch, change
     else:
         assert not entered and len(builtins) == 1 and 'view=files' in builtins[0]
     assert not scene.played and not scene.errors
+
+
+@pytest.mark.parametrize('wall', [True, False])
+@pytest.mark.parametrize('changed', ['no', 'second', 'missing', 'stamp', 'offline'])
+def test_single_auto_match_resolves_the_exact_file_on_click(ui_catalog, wall, changed):
+    value = card('work')
+    account = ui_catalog.account
+    value.update(media_kind='movie', variant_count=1, available_count=1, review_state='auto_matched')
+    stamp = 'f'*64 if wall else None
+    route, folder = ui_catalog.catalog.card_target(value, None if wall else account, {}, 7, wall_stamp=stamp)
+    assert not folder
+    params = dict(parse_qsl(urlsplit(route).query))
+    assert params['action']=='personal_catalog_open'
+    query = dict(view='files', parent_entity_id=params['parent_entity_id'])
+    def rpc(action, body):
+        if action == 'pan_status':
+            return dict(providers=[dict(account=account)])
+        assert action in ('catalog_wall', 'catalog_query') and body['limit'] == 2
+        row = dict(entity_id='a'*64, owner=account, review_state='auto_matched',
+                   availability='unverified' if changed == 'offline' else 'observed_present')
+        rows = [] if changed=='missing' else [row, row] if changed=='second' else [row]
+        return dict(items=rows, stamp=stamp, projection_revision=8 if changed == 'stamp' else 7)
+    versions, target = ui_catalog.catalog.single_target(params,rpc,query,7)
+    assert 'view=files' in versions
+    if changed == 'no':
+        assert target[0]['object_id']=='a'*64 and target[1]['projection_revision']==7
+    else:
+        assert target is None
