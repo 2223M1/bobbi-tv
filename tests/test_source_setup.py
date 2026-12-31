@@ -36,7 +36,7 @@ def test_classify_paste(raw,kind,expected):
 
 
 @pytest.mark.parametrize('raw',[
-    'https://user:pw@tv.invalid/emby','smb://me@nas/share','file:///storage/pass.txt','plugin://add.on/x',
+    'https://user:pw@tv.invalid/emby','smb://me@/share','file:///storage/pass.txt','plugin://add.on/x',
     'https://127.0.0.1/x','https://tv.invalid/a\nb','smb://nas/a/../b','B1-xyz','not a URL'])
 def test_reject_ambiguous_or_unsafe_address(raw):
     with pytest.raises(LibraryError):

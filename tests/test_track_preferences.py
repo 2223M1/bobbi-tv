@@ -69,7 +69,7 @@ def test_setup_does_not_rewrite_original_audio_based_on_kodi_locale(plugin, loca
     # The plugin default lives in settings.xml. A saved preference wins over any Kodi locale.
     assert not p.plugin_writes and p.values['auto_audio'] == 'false'
     assert p.values['subtitle_automation'] == 'true' and p.values['auto_audio_language'] == 'None'
-    assert not p.writes and 'RestartApp' in p.builtins
+    assert p.writes == ['resource.uisounds.bobbi-modern'] and 'RestartApp' in p.builtins
 
 
 @pytest.mark.parametrize('existing', ['false', 'unrelated', 'audio', 'language', 'subtitle', 'sub_language',

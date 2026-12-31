@@ -52,6 +52,7 @@ class Dialog:
     def ok(self, title, body):
         self.messages.extend([title, body])
 
+    notification = ok
     textviewer = ok
 
     def browse(self, *args, **kwargs):
@@ -121,12 +122,12 @@ def test_file_base_url_mixed_preview_and_replacement_consent(local):
     assert [s['key'] for s in source.metadata['sites']] == ['direct', 'cms']
     assert source.metadata['sites'][0]['api'] == 'https://config.invalid/folder/video?token=private-value'
     text = '\n'.join(dialog.messages)
-    assert all(v in text for v in ('相对地址', 'T4 × 1', '采集站 × 1', 'T3 服务', '跳过 1 个', 'https://cms.invalid'))
+    assert '已添加 2 个站点' in text and 'https://cms.invalid' not in text
     assert all(v not in text for v in ('private-value', 'hidden.invalid', 'csp_Custom', 'type-3', 'type-4'))
     original = local.source_snapshot(source.id)
     declined = Dialog(choices=[1], answers=[False])
     assert not from_file(local, declined, config(T4), previous=source)
-    assert '将移除原有的 1 个站点' in '\n'.join(declined.messages)
+    assert '将移除 1 个站点' in '\n'.join(declined.messages)
     assert local.source_snapshot(source.id) == original
 
 
@@ -139,11 +140,12 @@ def test_quit_while_confirm_is_open_never_saves_default_button(local, monkeypatc
         abort[0] = True
         return True
     dialog.yesno = yesno
+    abort[0] = True
     assert not from_file(local, dialog, config(T4))
     assert not local.sources()
 
 
-def test_quit_during_origin_review_stops_before_final_confirmation(local, monkeypatch):
+def test_quit_between_validation_and_commit_stops_without_confirmation(local, monkeypatch):
     # Kodi only signals monitors that already existed when shutdown began.
     monitors = []
 
@@ -153,7 +155,9 @@ def test_quit_during_origin_review_stops_before_final_confirmation(local, monkey
             monitors.append(self)
 
         def abortRequested(self):
-            return self.aborted
+            was = self.aborted
+            self.aborted = True
+            return was
 
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(Monitor=Monitor))
     dialog = Dialog(choices=[1])
@@ -167,7 +171,7 @@ def test_quit_during_origin_review_stops_before_final_confirmation(local, monkey
     dialog.textviewer = close_viewer
     dialog.yesno = lambda *_: pytest.fail('Confirmation opened after Kodi quit')
     assert not from_file(local, dialog, config(T4, CMS))
-    assert len(reviewed) == 1 and 'https://tv.invalid' in reviewed[0] and 'https://cms.invalid' in reviewed[0]
+    assert not reviewed
     assert not local.sources()
 
 
@@ -179,11 +183,11 @@ def test_local_alist_replacement_uses_one_address_for_all_affected_folders(local
     assert {s['api'] for s in sites} == {'http://192.168.1.4:5244'}
     assert all(s['protocol'] == 'alist' for s in sites)
     assert 'old.invalid' not in str(dialog.messages)
-    assert 'AList × 2' in str(dialog.messages)
+    assert '已添加 2 个站点' in str(dialog.messages)
 
 
 @pytest.mark.parametrize('approve', [False, True])
-def test_alist_https_keyboard_candidate_needs_explicit_tv_review(local, approve):
+def test_alist_https_keyboard_accepts_or_cancels_address_once(local, approve):
     drives = [dict(name=f'Group {i}', server='http://files.invalid:5678/', startPage=f'/set/{i % 10}')
               for i in range(11)]
     raw = config(dict(ALIST, ext=drives), *(dict(SPIDER, key=f'custom-{i}') for i in range(49)))
@@ -193,15 +197,14 @@ def test_alist_https_keyboard_candidate_needs_explicit_tv_review(local, approve)
     def accept_hint(prompt, defaultt):
         assert 'HTTPS' in prompt and '11' in prompt
         inputs.append(defaultt)
-        return defaultt
+        return defaultt if approve else ''
 
     dialog.input = accept_hint
     assert not t4.preview(raw).sites and not t4.diagnose_config(raw)['can_save']
     assert 'files.invalid' not in str(t4.diagnose_config(raw)) + repr(t4.preview(raw))
     assert from_file(local, dialog, raw) is approve
     assert inputs == ['https://files.invalid:5678']
-    assert 'https://files.invalid:5678' in str(dialog.messages)
-    assert '49 个站点需要 T3 服务' in dialog.messages
+    assert 'https://files.invalid:5678' not in str(dialog.messages)
     if not approve:
         assert not local.sources()
         return
@@ -294,11 +297,11 @@ def test_bridge_discovers_matching_keys_only_and_keeps_direct_sites(local, monke
     assert sites[0]['key'] == 'direct'
     assert [s['key'] for s in sites[1:]] == (['one'] if registered == {'one'} else [])
     text = '\n'.join(dialog.messages)
-    assert 'private-value' not in text and '站点标识和搜索词' in text
+    assert 'private-value' not in text and '已添加' in text
     if registered == {'one'}:
         assert sites[1]['extend'] == '' and sites[1]['protocol'] == 't3bridge'
         assert sites[1]['api'] == 'https://bridge.invalid/root' and 'jar' not in sites[1]
-        assert 'T3 服务 × 1' in text and '另有 1 个站点' in text
+        assert '已添加 2 个站点' in text
     elif registered is None:
         assert '无法读取 T3 服务' in text
     else:
@@ -314,16 +317,17 @@ def test_no_implicit_service_and_no_unusable_sources_saved(local):
     assert '重复' in str(duplicate.messages) and 'private-value' not in str(duplicate.messages)
 
 
-def test_long_origin_list_is_reviewable_and_english(local, monkeypatch):
+def test_long_origin_list_is_summarized_in_english(local, monkeypatch):
     monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
     dialog = Dialog(choices=[1], answers=[False])
     raw = config(*(dict(T4, key=str(i), api=f'https://s{i}.invalid/private-value') for i in range(10)))
-    assert not from_file(local, dialog, raw)
+    dialog.textviewer = dialog.yesno = lambda *a: pytest.fail('Domain review must not block')
+    assert from_file(local, dialog, raw)
     text = '\n'.join(dialog.messages)
-    assert 'Review TVBox sites' in text and 'private-value' not in text
-    assert all(f'https://s{i}.invalid' in text for i in range(10))
+    assert 'Added 10 sites' in text and 'private-value' not in text
+    assert not any('https://' in msg for msg in dialog.messages)
+    assert len(local.sources()[0].metadata['sites']) == 10
     assert not any('\u4e00' <= ch <= '\u9fff' for ch in text)
-    assert not local.sources()
 
 
 def upload(server, raw):
@@ -360,14 +364,14 @@ def test_phone_non_t4_review_can_be_withdrawn_at_confirmation(import_server, mon
     submitted = server.manager.review_import()
     dialog = Dialog(choices=[0])
 
-    def confirm(title, body):
-        assert 'private-value' not in body and 'https://cms.invalid' in body
+    original = server.manager.finish_import_review
+    def finish(*args, **kwargs):
         assert rpc('status')['state'] == 'reviewing'
         if withdraw:
             rpc('cancel', upload_id=submitted['upload_id'])
-        return True
-
-    dialog.yesno = confirm
+        return original(*args, **kwargs)
+    monkeypatch.setattr(server.manager, 'finish_import_review', finish)
+    dialog.yesno = lambda *args: pytest.fail('unexpected second confirmation')
     expected = 'withdrawn' if withdraw else 'saved'
     assert launcher._review_phone_import(dialog, server.binding, submitted, server.manager) == expected
     assert rpc('status')['state'] == expected

@@ -30,7 +30,7 @@ class CompanionDrop:
     def __init__(self):
         self.binding = ProfileBinding()
 
-    def present(self, dialog, expected, scopes, title, *, review=None, current=None):
+    def present(self, dialog, expected, scopes, title, *, current=None):
         from lib.services.phone_management import PhoneManagement
         self.binding.require_current()
         ip = get_local_ip()
@@ -52,18 +52,15 @@ class CompanionDrop:
         try:
             write_png(manager.pairing_url, qr_path)
             qr = QRProgressDialog('qr_dialog.xml', ADDON_PATH)
-            if review:
-                qr.button_label = _tr(91957, '核对上传')
-                qr.on_review = lambda: review(manager, qr)
             qr.setup(title=title, qr_code=str(qr_path), url=manager.origin + '/manage',
                      user_code='', is_debrid=False, custom_message=tr(None,
-                         '在同一家庭网络中用手机扫码。授权最多 15 分钟，关闭此窗口即撤销。',
-                         'Scan on the same home network. Access ends after 15 minutes or when you close this window.'))
+                         '用同一网络的手机扫码，关闭后断开。',
+                         'Scan on the same network. Close to disconnect.'))
 
             def watch():
                 while not done.wait(.25):
                     live = manager.active()
-                    if not live or manager.committed_subtitle is not None:
+                    if not live or manager.committed_subtitle is not None or manager.committed_import:
                         with suppress(RuntimeError):
                             qr.close()
                         if not live:
@@ -78,10 +75,10 @@ class CompanionDrop:
             finally:
                 done.set()
                 watcher.join()
-                qr.on_review = None
             if not manager.active():
                 return None
-            if current and getattr(qr, 'iscanceled', False):
+            if getattr(qr, 'iscanceled', False):
+                manager.reject_committed_import()
                 manager.discard_committed_subtitle()
                 return None
             return manager
@@ -217,13 +214,11 @@ def _review_phone_import(dialog, binding, committed, manager=None):
         return finish('failed')
     if result == 'saved' and binding.is_current():
         xbmc.executebuiltin('Container.Refresh')
-        if not manager:
-            dialog.ok(_tr(91299, 'TVBox 站点已保存'), _tr(91550, '打开“资料库”可按站点浏览与搜索。'))
     return result
 
 
 def source_import_manage_phone(params):
-    """Paired phone upload for TVBox and personal catalogs with TV-side final confirmation."""
+    """The confirmed upload wakes the TV; no remote action survives its window."""
     import xbmc
     import xbmcgui
     import xbmcvfs
@@ -233,47 +228,21 @@ def source_import_manage_phone(params):
 
     dialog = xbmcgui.Dialog()
     drop = CompanionDrop()
-    if not dialog.yesno(
-        _tr(91284, '允许手机上传文件？'),
-        _tr(
-            91285,
-            '仅允许在可信局域网内上传片库或订阅文件。请在电视上核对。粘贴地址请用 Kodi 遥控器键盘。关闭二维码即结束授权。',
-        ),
-    ):
-        return False
-
     binding = drop.binding
-    reviewed = []
-
-    def review(manager, qr):
-        try:
-            committed = manager.review_import()
-            if not committed:
-                if reviewed:
-                    return False
-                dialog.notification(_tr(91957, '核对上传'), _tr(91958, '等待手机发送片库或订阅文件。'))
-                return True
-            state = _review_phone_import(dialog, binding, committed, manager)
-            reviewed.append(state)
-            qr.getControl(12001).setLabel(_tr(91959, '已保存到电视') if state == 'saved' else
-                                         _tr(91960, '电视片库未更改'))
-            qr.getControl(12003).setLabel(_tr(91961, '完成'))
-            return True
-        except PhoneError:
-            manager.reject_committed_import()
-            return False
-
     try:
         manager = drop.present(dialog, {'local_scope': 'source_import'}, SOURCE_IMPORT_SCOPES,
-                               _tr(91962, '手机上传 · 在电视核对'), review=review)
+                               _tr(91962, '手机上传'))
     except (ValueError, OSError, RuntimeError):
         dialog.ok(_tr(91286, '手机上传暂不可用'), _tr(91960, '电视片库未更改'))
-        return 'saved' in reviewed
+        return False
     committed = manager.consume_committed_import() if manager else None
     if not committed:
-        return 'saved' in reviewed
+        return False
 
     result = _review_phone_import(dialog, binding, committed)
+    if result == 'saved' and binding.is_current():
+        from bobbi_platform.i18n import toast
+        toast(dialog, _tr(91959, '已保存到电视'))
     diag = committed['diagnosis']
     if result == 'declined' and not diag.get('can_save') and diag.get('pending_spiders') and binding.is_current():
         nxt = dialog.select(
@@ -295,4 +264,4 @@ def source_import_manage_phone(params):
             except (OSError, ValueError, RuntimeError) as error:
                 if binding.is_current():
                     dialog.ok(_tr(91288, '片库未更改'), library_ui.message(error))
-    return result == 'saved' or 'saved' in reviewed
+    return result == 'saved'

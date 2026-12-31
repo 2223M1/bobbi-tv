@@ -51,7 +51,7 @@ def _share(value):
 
 
 def address(value):
-    """Return (intent, input). Preserve the original HTTP scheme until explicitly approved."""
+    """Return (intent, input). Account fields are accepted only for a user-entered network share."""
     try:
         value = _text(value, 8192).strip()
         if value.lower().startswith('magnet:'):
@@ -71,14 +71,20 @@ def address(value):
                 local = host.lower().endswith(('.local', '.lan', '.home.arpa'))
             value = ('http://' if local else 'https://') + value
         u = urlsplit(value)
-        if not u.hostname or '@' in u.netloc or u.port == 0 or '\\' in value or '|' in value:
+        if not u.hostname or u.port == 0 or '\\' in value or '|' in value:
             raise ValueError()
-        if u.scheme in ('smb', 'nfs', 'dav', 'davs'):
-            root, _, _ = split_location(value)
-            return ('webdav' if u.scheme in ('dav', 'davs') else u.scheme), root
         if u.scheme in ('webdav', 'webdavs'):
-            root, _, _ = split_location(u._replace(scheme=u.scheme[3:]).geturl())
-            return 'webdav', root
+            value = u._replace(scheme=u.scheme[3:]).geturl()
+            u = urlsplit(value)
+        if u.scheme in ('smb', 'nfs', 'dav', 'davs'):
+            root, user, password = split_location(value)
+            return ('webdav' if u.scheme in ('dav', 'davs') else u.scheme), value if user or password else root
+        if '@' in u.netloc:
+            if u.scheme in ('https', 'http') and re.search(r'/(?:webdav|dav)(/|$)', u.path, re.I):
+                share = u._replace(scheme='davs' if u.scheme == 'https' else 'dav').geturl()
+                split_location(share)
+                return 'webdav', share
+            raise ValueError()
         if u.scheme == 'stremio':
             path = u.path.rstrip('/')
             if not path.endswith('/manifest.json'):

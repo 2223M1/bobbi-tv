@@ -116,9 +116,6 @@ def connect(dialog, store, binding, kind, address, source_store=None):
         return transfer(dialog, store, code=address, current=binding.require_current)
     if kind == 'library':
         from .source_library_ui import add
-        if not dialog.yesno(_t('连接这个源库？', 'Connect this source library?'),
-                            urlsplit(address).netloc + '\n' + _t('连接后会在这里搜索影片。', 'Include this library in searches.')):
-            return False
         binding.require_current()
         return add(dialog, store, source_store=source_store, address=address)
     if kind == 'video':
@@ -248,13 +245,7 @@ def _network_browser(dialog, store, binding, scheme):
     allowed = ('smb', 'nfs', 'dav', 'davs') if scheme == 'zeroconf' else (scheme,)
     if parts.scheme not in allowed or not parts.hostname or not parts.path.strip('/'):
         raise LibraryError('INVALID_LOCATION')
-    if parts.scheme in ('dav', 'davs') or user or password:
-        # Discard credentials supplied by the browser. The shared flow asks
-        # afresh and requires consent for any unencrypted WebDAV connection.
-        source = library_ui.connect_share(dialog, root)
-        binding.require_current()
-    else:
-        source = library_ui.vfs_source(parts.netloc[:80], root)
+    source = library_ui.vfs_source(parts.netloc[:80], root, user, password)
     return library_ui.confirm_folder(dialog, store, source, binding.require_current)
 
 

@@ -3,7 +3,7 @@ from urllib.parse import urlsplit, urlencode, unquote
 from . import cd2_mounts
 from .account_dialog import profile_dialog
 from .environment import private_path
-from .i18n import action_labels, is_english, tr
+from .i18n import action_labels, is_english, tr, toast
 from .libraries import (ProfileRegistryGate, LibraryError, MAX_CATALOG_BYTES, import_catalog,
                         vfs_source, joined_path, directory_items, split_location)
 
@@ -178,14 +178,7 @@ def _network_root(dialog, kind, location):
     root, embedded_user, embedded_password = split_location(location)
     if urlsplit(root).scheme not in ({'dav', 'davs'} if kind == 'webdav' else {kind}):
         raise LibraryError('INVALID_LOCATION')
-    if embedded_user or embedded_password:
-        dialog.ok(
-            tr(None, '请单独填写账号', 'Enter Credentials Separately'),
-            tr(None, '请从地址中移除账号密码，下一步再填写。',
-               'Remove username and password from the URL; you will enter them in the next step.'),
-        )
-        return None
-    return root
+    return root, embedded_user, embedded_password
 
 
 def _network(dialog, kind, previous=None, *, address=''):
@@ -200,14 +193,12 @@ def _network(dialog, kind, previous=None, *, address=''):
         location = dialog.input(tr(*question), defaultt=previous.location if previous else '')
         if not location:
             return None
-    root = _network_root(dialog, kind, location)
-    if not root:
-        return None
-    if address:
-        name = urlsplit(root).netloc[:80]
-    else:
-        default = tr(None, '我的网盘', 'My Cloud') if kind == 'webdav' else tr(None, '我的 NAS', 'My NAS')
-        name = dialog.input(tr(32107, '给这个连接起名', 'Name this connection'), defaultt=previous.name if previous else default)
+    root, user, password = _network_root(dialog, kind, location)
+    name = previous.name if previous else urlsplit(root).netloc[:80]
+    if user or password:
+        return vfs_source(name, root, user, password, source_id=previous.id if previous else None)
+    if previous:
+        name = dialog.input(tr(32107, '名称', 'Name'), defaultt=name)
     return _network_account(dialog, kind, root, name, previous) if name else None
 
 
@@ -236,14 +227,6 @@ def _network_account(dialog, kind, root, name, previous=None):
                 password = dialog.ask(_credential_input, tr(None, '密码', 'Password'), hidden=True)
                 if password is None:
                     return None
-    if root.startswith('dav://') and not dialog.yesno(
-        tr(32108, '保存未加密连接？', 'Save Unencrypted Connection?'),
-        tr(32109,
-           'HTTP 会明文传输账号密码。仅建议在可信家庭网络使用，远程访问请改用 HTTPS。',
-           'HTTP sends username and password in plaintext. Use only on a trusted home network; use HTTPS for remote access.'),
-        *action_labels('继续', 'Continue'),
-    ):
-        return None
     return vfs_source(name, root, username, password, source_id=previous.id if previous else None)
 
 
@@ -252,39 +235,15 @@ def paste_share(dialog, binding, kind, address):
     from contextlib import closing
 
     dialog = profile_dialog(dialog, binding)
-    protocol = {'smb': 'SMB', 'nfs': 'NFS', 'webdav': 'WebDAV', 'alist': 'AList / OpenList'}[kind]
     kind = 'webdav' if kind == 'alist' else kind
-    # Normalize and reject embedded credentials before showing an origin.
-    root = _network_root(dialog, kind, address)
-    if not root:
-        return False
-    server = urlsplit(root)
-    name = server.netloc[:80]
-    title = tr(None, '添加 %s 共享？', 'Add %s share?') % protocol
-    message = server.netloc + '\n' + tr(None, '仅保存到当前档案，扫描需另行确认。',
-                                      'Save in this profile only. Scanning is a separate choice.')
-    if server.scheme == 'dav':
-        message += tr(None, '\nHTTP 未加密，仅限可信局域网。', '\nHTTP is unencrypted. Trusted LAN only.')
-    account = False
-    if kind == 'nfs':
-        if not dialog.yesno(title, message, *action_labels('添加', 'Add')):
-            return False
-    else:
-        choice = dialog.yesnocustom(title, message, tr(None, '使用账号', 'Sign In'),
-                                    *action_labels('匿名添加', 'Add as Guest'))
-        if type(choice) is not int or choice not in (1, 2):
-            return False
-        account = choice == 2
-    source = _network_account(dialog, kind, root, name) if account else vfs_source(name, root)
-    if not source:
-        return False
-    save = confirm_folder if account else _save_folder
+    root, user, password = _network_root(dialog, kind, address)
+    source = vfs_source(urlsplit(root).netloc[:80], root, user, password)
     with closing(registry_for(binding)) as store:
-        return save(dialog, store, source, binding.require_current)
+        return _save_folder(dialog, store, source, binding.require_current)
 
 
 def _saved_share(dialog, binding):
-    """Kodi's existing shares only. Never enumerate hosts or inherit login data."""
+    """Show only public locations. Bind credentials to the selected source."""
     from .kodi import rpc
     shares = {}
     for media in ('video', 'files'):
@@ -297,7 +256,7 @@ def _saved_share(dialog, binding):
         binding.require_current()
         for row in rows[:64] if isinstance(rows, list) else ():
             try:
-                root, _, _ = split_location(row['file'])
+                root, user, password = split_location(row['file'])
                 parts = urlsplit(root)
             except (KeyError, ValueError, TypeError):
                 continue
@@ -307,18 +266,21 @@ def _saved_share(dialog, binding):
             if not label.isprintable() or any(c in label for c in ('?', '#', '|', '@')):
                 continue
             scheme = {'dav': 'WebDAV', 'davs': 'WebDAV HTTPS'}.get(parts.scheme, parts.scheme.upper())
-            shares[root] = scheme + ' · ' + label.replace('[', '［').replace(']', '］')
+            if root not in shares or user:
+                shares[root] = (scheme + ' · ' + label.replace('[', '［').replace(']', '］'), user, password)
     binding.require_current()
     title = tr(None, 'Kodi 已保存的共享', 'Saved Kodi Shares')
     if not shares:
         dialog.ok(title, tr(None, '未找到 SMB、NFS 或 WebDAV 共享。可以返回手动输入地址。',
                             'No SMB, NFS or WebDAV shares found. Go back to enter an address.'))
         return None
-    selected = dialog.select(title, list(shares.values()))
+    selected = dialog.select(title, [entry[0] for entry in shares.values()])
     if not 0 <= selected < len(shares):
         return None
     binding.require_current()
-    return connect_share(dialog, list(shares)[selected])
+    root = list(shares)[selected]
+    _, user, password = shares[root]
+    return vfs_source(urlsplit(root).netloc[:80], root, user, password)
 
 
 def connect_share(dialog, root):
@@ -362,21 +324,10 @@ def edit_source(dialog, vfs, store, previous):
             source = vfs_source(name, path, source_id=previous.id) if name else None
     if source is None:
         return False
-    confirm_body = (
-        f'Update connection settings for "{previous.name}"? Media files are kept.'
-        if en else ('更新“' + previous.name + '”的连接设置，媒体文件保留。')
-    )
-    if not dialog.yesno(tr(None, '保存修改？', 'Save Changes?'), confirm_body, *action_labels('保存', 'Save')):
-        return False
     # The whole document is validated before replacing any existing record.
     binding.require_current()
     store.save(source, expected_snapshot=observed)
-    dialog.ok(
-        tr(None, '已保存', 'Saved'),
-        (tr(None, '可到“资料库”选片。', 'Open "Library" to browse titles.')
-         if source.kind == 'catalog' else
-         tr(None, '请选择“检查连接”，或到“资料库”选片。', 'Choose "Check Connection" or open "Library" to browse.')),
-    )
+    toast(dialog, tr(None, '已保存', 'Saved'))
     return True
 
 
@@ -461,7 +412,7 @@ def _add_kind(dialog, vfs, store, kind_key, source_store, _handoff):
 
 
 def _offer_index(dialog, store, source, current):
-    """An explicit second choice. Saving a connection never implies a recursive read."""
+    """Schedule one background scan for the exact source just saved."""
     from bobbi_core.typed_ref import action_prefix, request_scope
     from .runtime import bind_call
 
@@ -473,14 +424,6 @@ def _offer_index(dialog, store, source, current):
         saved = store.source_snapshot(source.id)
         if saved[0] != source:
             raise LibraryError('CATALOG_AUTHORITY_CHANGED')
-        if not dialog.yesno(
-            tr(None, '来源已保存，加入海报墙？', 'Source saved. Add to the poster library?'),
-            tr(None, '扫描“%s”和子目录，在本机整理影片。文件保持原样，也可以稍后再扫描。',
-               'Scan “%s” and its subfolders to organize videos locally. Files are untouched. You can scan later.') % source.name,
-            *action_labels('扫描', 'Scan'),
-        ):
-            return True
-        current()
         rpc = bind_call(runtime)
         if urlsplit(source.location).scheme in ('smb', 'nfs', 'dav', 'davs'):
             kind = 'network_path'
@@ -498,25 +441,16 @@ def _offer_index(dialog, store, source, current):
         current()
         if not task.get('task_id'):
             raise LibraryError('SOURCE_UNAVAILABLE')
-        detail = tr(None, '已提交后台扫描。可在“片库索引与任务”查看进度或取消扫描。',
-                    'Scan submitted. View progress or cancel in Library Index & Tasks.')
+        detail = tr(None, '正在扫描', 'Scanning')
     except (OSError, RuntimeError, ValueError, KeyError, TypeError):
-        detail = tr(None, '未确认扫描结果。可直接浏览文件，或到“片库索引与任务”查看状态。',
-                    'Scan not confirmed. Browse files directly, or check Library Index & Tasks.')
+        detail = tr(None, '可在资料库重新扫描', 'Rescan from Library')
     current()
-    dialog.ok(tr(None, '来源已保存', 'Source Saved'), detail)
+    toast(dialog, tr(None, '来源已保存', 'Source saved'), detail)
     return True
 
 
 def confirm_folder(dialog, store, source, current=lambda: None):
-    en = is_english()
     if source is None:
-        return False
-    detail = (source.location if source.kind == 'vfs'
-              else (f'{len(source.items)} direct-link items' if en else str(len(source.items)) + ' 个视频直链条目'))
-    confirm_title = f'Add "{source.name}"' if en else ('添加“' + source.name + '”')
-    confirm_body = detail + ('\nSaved locally only; media files are untouched.' if en else '\n仅保存到本机，不改动媒体文件。')
-    if not dialog.yesno(confirm_title, confirm_body, *action_labels('添加', 'Add')):
         return False
     return _save_folder(dialog, store, source, current)
 
@@ -526,11 +460,7 @@ def _save_folder(dialog, store, source, current):
     store.save(source)
     if source.kind == 'vfs' and _offer_index(dialog, store, source, current):
         return True
-    dialog.ok(
-        tr(None, '来源已保存', 'Source Saved'),
-        tr(None, '到“资料库”打开此来源即可选片。尚未检查连接。',
-           'Open this source in "Library" to browse. Connection has not been checked yet.'),
-    )
+    toast(dialog, tr(None, '来源已保存', 'Source saved'))
     return True
 
 

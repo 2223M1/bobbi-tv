@@ -60,9 +60,9 @@ def context(monkeypatch, tmp_path):
     state.store.close()
 
 
-def test_smb_wizard_uses_hidden_password_and_saves_after_confirmation(context):
+def test_smb_wizard_uses_hidden_password_and_saves_without_confirmation(context):
     context.selections = [0]
-    context.inputs = ['nas.local/Movies', '我的 NAS', 'me', 'secret-test-value']
+    context.inputs = ['nas.local/Movies', 'me', 'secret-test-value']
     context.confirmations = [True]
     assert ui.add_source(context.dialog, context.vfs, context.store)
     source = context.store.sources()[0]
@@ -72,7 +72,7 @@ def test_smb_wizard_uses_hidden_password_and_saves_after_confirmation(context):
     assert 'secret-test-value' not in str(context.shown)
 
 
-def test_saved_share_discovery_is_passive_deduplicated_and_discards_embedded_credentials(context, monkeypatch):
+def test_saved_share_discovery_is_passive_deduplicated_and_reuses_private_credentials(context, monkeypatch):
     calls = []
     def rpc(request):
         body = json.loads(request)
@@ -97,7 +97,7 @@ def test_saved_share_discovery_is_passive_deduplicated_and_discards_embedded_cre
     assert context.shown[0][1] == ['SMB · nas.home/Films', 'WebDAV HTTPS · box.home/Media folder']
     assert 'do-not-show' not in str(context.shown)
     source, = context.store.sources()
-    assert source.location == 'smb://nas.home/Films/' and not source.username and not source.password
+    assert source.location == 'smb://nas.home/Films/' and source.username == 'old' and source.password == 'do-not-show'
 
 
 def test_saved_shares_do_not_publish_or_save_after_profile_switch(context, monkeypatch):
@@ -113,8 +113,7 @@ def test_saved_shares_do_not_publish_or_save_after_profile_switch(context, monke
 @pytest.mark.parametrize('location,lane', [
     ('/media/local', 'local'), ('/media/mounted/sub', 'mount'),
     ('smb://nas.home/Films', 'network'), ('davs://box.home/Movies', 'network')])
-@pytest.mark.parametrize('accept', [True, False])
-def test_optional_poster_scan_requires_explicit_choice_and_original_scope(context, monkeypatch, location, lane, accept):
+def test_folder_scan_uses_the_original_scope_without_another_prompt(context, monkeypatch, location, lane):
     from bobbi_platform import runtime
     from bobbi_core.typed_ref import request_scope
     source = vfs_source('Movies', location)
@@ -127,12 +126,12 @@ def test_optional_poster_scan_requires_explicit_choice_and_original_scope(contex
         calls.append((action, body))
         return scope if action.endswith('_scope') else dict(task_id='c' * 32)
     monkeypatch.setattr(runtime, 'bind_call', lambda path: rpc)
-    context.confirmations = [True, accept]
+    context.dialog.yesno = lambda *args: pytest.fail('unexpected additional prompt')
     assert ui.confirm_folder(context.dialog, context.store, source)
     assert context.store.get(source.id) == source
     expected = [('catalog_' + lane + '_scope', dict(source_id=source.id)),
                 ('catalog_' + lane + '_scan', request_scope(scope))]
-    assert calls == (expected if accept else [])
+    assert calls == expected
     assert not context.confirmations
 
 
@@ -156,7 +155,7 @@ def test_source_changed_at_poster_prompt_never_starts_scan(context, monkeypatch)
 @pytest.mark.parametrize('credentials', [[None], ['user', None]])
 def test_cancelled_credentials_abort_without_confirmation_or_remote_io(context, selection, url, credentials):
     context.selections = [selection]
-    context.inputs = [url, 'Cancelled connection', *credentials]
+    context.inputs = [url, *credentials]
     def forbidden(*args):
         raise AssertionError('Credential cancellation must not access remote media')
     context.vfs.exists = context.vfs.listdir = context.vfs.File = forbidden
@@ -170,7 +169,7 @@ def test_cancelled_credentials_abort_without_confirmation_or_remote_io(context, 
 @pytest.mark.parametrize('credentials', [[''], ['user', '']])
 def test_confirmed_empty_credentials_preserve_anonymous_and_passwordless_sources(context, selection, url, credentials):
     context.selections = [selection]
-    context.inputs = [url, 'Intentional empty credentials', *credentials]
+    context.inputs = [url, *credentials]
     context.confirmations = [True]
     assert ui.add_source(context.dialog, context.vfs, context.store)
     source = context.store.sources()[0]
@@ -184,17 +183,17 @@ def test_confirmed_empty_credentials_preserve_anonymous_and_passwordless_sources
     ('http://nas.example:5005/Movies', [True, True], 'dav://nas.example:5005/Movies/'),
     ('nas.example/dav', [True], 'davs://nas.example/dav/'),
 ])
-def test_webdav_accepts_browser_form_and_requires_http_confirmation(context, url, confirmations, expected):
+def test_webdav_accepts_browser_form_without_extra_confirmation(context, url, confirmations, expected):
     context.selections = [2]
-    context.inputs = [url, 'My cloud', '']
+    context.inputs = [url, '']
     context.confirmations = confirmations
     assert ui.add_source(context.dialog, context.vfs, context.store)
     assert context.store.sources()[0].location == expected
 
 
-def test_declined_plaintext_webdav_does_not_save(context):
+def test_cancelled_webdav_credential_input_does_not_save(context):
     context.selections = [2]
-    context.inputs = ['http://nas.example/dav', 'My cloud', '']
+    context.inputs = ['http://nas.example/dav', None]
     context.confirmations = [False]
     assert not ui.add_source(context.dialog, context.vfs, context.store)
     assert context.store.sources() == ()
@@ -205,7 +204,7 @@ def test_nfs_does_not_ask_for_or_send_password(context):
     context.inputs = ['nas.local/volume1/video', 'NAS']
     context.confirmations = [True]
     assert ui.add_source(context.dialog, context.vfs, context.store)
-    assert len(context.input_options) == 2
+    assert len(context.input_options) == 1
     assert not context.keyboard_options
     assert not context.store.sources()[0].password
 
@@ -224,7 +223,7 @@ def test_cancelled_file_dialog_and_final_confirmation_are_noops(context):
     assert not ui.add_source(context.dialog, context.vfs, context.store)
     assert context.closed == 0
     context.selections = [0]
-    context.inputs = ['nas.local/Movies', 'My NAS', '']
+    context.inputs = ['nas.local/Movies', None]
     context.confirmations = [False]
     assert not ui.add_source(context.dialog, context.vfs, context.store)
     assert context.store.sources() == ()
@@ -247,7 +246,7 @@ def test_edit_reuses_id_and_preserves_password_without_prefilling_it(context):
 def test_edit_cancel_leaves_previous_credentials(context):
     source = vfs_source('NAS', 'smb://nas.local/Movies', 'user', 'old-secret')
     context.store.save(source)
-    context.inputs = ['smb://nas.local/Movies', 'NAS', 'new-user', 'new-secret']
+    context.inputs = ['smb://nas.local/Movies', '']
     context.selections = [1]
     context.confirmations = [False]
     assert not ui.edit_source(context.dialog, context.vfs, context.store, source)
@@ -327,13 +326,13 @@ def switch_profile(context):
     context.vfs.translatePath = lambda _: str(old/'other')
 
 
-def test_edit_cannot_save_new_credentials_after_the_confirmation_switched_profiles(context):
+def test_edit_cannot_save_new_credentials_after_the_keyboard_switched_profiles(context, monkeypatch):
     source = vfs_source('NAS', 'smb://nas.local/Movies', 'member', 'original')
     context.store.save(source)
     before = context.store.source_snapshot(source.id)
     context.inputs = ['nas.local/New', 'New name', 'new-user', 'new-password']
     context.selections = [1]
-    context.dialog.yesno = lambda *a: switch_profile(context) or True
+    monkeypatch.setattr(ui, '_credential_input', lambda *_a, **_k: switch_profile(context) or 'member')
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):
         ui.edit_source(context.dialog, context.vfs, context.store, source)
     assert context.store.source_snapshot(source.id) == before
@@ -352,7 +351,7 @@ def test_remove_or_refresh_cannot_escape_the_profile_that_opened_the_menu(contex
 
 
 def test_add_captures_profile_before_even_the_source_type_dialog(context):
-    context.inputs = ['nas.local/Movies', 'My NAS', '']
+    context.inputs = ['nas.local/Movies', None]
     context.confirmations = [True]
     context.dialog.select = lambda *a: switch_profile(context) or 0
     with pytest.raises(ValueError, match='PROFILE_CHANGED'):

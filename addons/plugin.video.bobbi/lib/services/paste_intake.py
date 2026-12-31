@@ -12,30 +12,6 @@ def _t(zh, en):
     return tr(None, zh, en)
 
 
-def _confirm(dialog, kind, address):
-    names = {'emby': 'Emby', 'jellyfin': 'Jellyfin', 'plex': 'Plex', 'stremio': 'Stremio'}
-    name = names.get(kind)
-    if not name:
-        name = _t(*{
-            'server': ('媒体服务器', 'Media server'), 'code': ('片库分享码', 'Library code'),
-            'library': ('在线源库', 'Online source library'), 'video': ('直链影片', 'Video link'),
-            'url': ('订阅或片库', 'Subscription or library'),
-            'share115': ('115 分享', '115 share'), 'magnet': ('磁力链接', 'Magnet link'),
-        }[kind])
-    if kind == 'magnet':
-        detail = _t('使用已配对的本机 BT 助手选片播放。', 'Choose a file using the paired local BT helper.')
-    elif kind == 'share115':
-        detail = _t('使用当前 115 账号浏览分享并选择文件，不转存。', 'Browse and play with your current 115 account. No cloud copy.')
-    elif kind == 'code':
-        detail = _t('选择 WebDAV 目录后读取共享片库。', 'Choose a WebDAV folder to read the shared library.')
-    else:
-        # Never display paths, query parameters, codes or the pasted payload.
-        parts = urlsplit(address)
-        detail = parts.scheme + '://' + parts.netloc
-    return dialog.yesno(_t('继续添加或打开？', 'Add or open this source?'), name + '\n' + detail,
-                        *action_labels('继续', 'Continue'))
-
-
 def _share_choice(dialog, address, rpc, binding, account):
     from bobbi_core.sharelib_catalog import share_url
     from bobbi_platform.source_library_ui import operation
@@ -200,13 +176,8 @@ def _prompt(binding=None):
             address, upgrade = t4.subscription_url(address)
             if upgrade:
                 kind, address = source_intake.address(address)
-                if not dialog.yesno(_t('改用 HTTPS 连接？', 'Use HTTPS instead?'), urlsplit(address).netloc,
-                                    *action_labels('改用 HTTPS', 'Use HTTPS')):
-                    return False
                 binding.require_current()
         share = kind in ('smb', 'nfs', 'webdav', 'alist')
-        if not share and not _confirm(dialog, kind, address):
-            return False
         binding.require_current()
         if kind in ('magnet', 'share115'):
             return _play(dialog, kind, address, binding)

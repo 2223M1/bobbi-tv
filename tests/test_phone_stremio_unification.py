@@ -119,8 +119,8 @@ def keyboard(tmp_path, monkeypatch):
     return state
 
 
-@pytest.mark.parametrize('value', ['', 'not a link', 'https://x.invalid/private.json', MAGNET, SHARE, MANIFEST,
-                                  'https://media.invalid/plex', 'smb://nas.lan/share', 'B1-'+'a'*32])
+@pytest.mark.parametrize('value', ['', 'not a link', 'plugin://untrusted/x', 'https://127.0.0.1/private.json',
+                                  'smb://nas.lan/../bad', 'B1-bad', 'file:///tmp/foo', 'magnet:?xt=bad'])
 def test_cancel_or_unknown_text_does_no_network_or_writes(keyboard, value, monkeypatch):
     from bobbi_platform import runtime
     monkeypatch.setattr(runtime, 'bind_call', lambda *_:pytest.fail('No Host before consent'))
@@ -131,11 +131,16 @@ def test_cancel_or_unknown_text_does_no_network_or_writes(keyboard, value, monke
     assert not keyboard.logs and 'private' not in repr(keyboard.dialog.messages)
 
 
-def test_http_upgrade_never_connects_until_approved(keyboard):
-    keyboard.dialog.answers = [False]
+def test_http_upgrade_connects_once_without_an_extra_prompt(keyboard, monkeypatch):
+    calls = []
+    def read(url, *args):
+        calls.append(url)
+        raise LibraryError('T4_AUTH')
+    monkeypatch.setattr(t4_ui, 'read', read)
+    keyboard.dialog.yesno = lambda *a: pytest.fail('No protocol prompt')
     assert not keyboard.run('http://例子.invalid/sub')
-    assert 'HTTPS' in str(keyboard.dialog.messages[-1])
-    assert not list(keyboard.root.rglob('*.sqlite3'))
+    assert calls == ['https://xn--fsqu00a.invalid/sub']
+    assert not keyboard.sources()
 
 
 def test_router_accepts_no_source_parameters_and_never_passes_secrets_to_commands(keyboard):
@@ -168,62 +173,47 @@ def test_keyboard_forwards_exact_server_to_existing_signin(keyboard, monkeypatch
 ])
 def test_native_network_source_is_saved_to_original_registry(keyboard, value, root):
     assert keyboard.run(value)
-    assert len([m for m in keyboard.dialog.messages if isinstance(m, tuple) and '取消' in m]) == 1
+    assert not [m for m in keyboard.dialog.messages if isinstance(m, tuple) and '取消' in m]
     saved, = keyboard.sources()
     assert saved.kind == 'vfs' and saved.location == root
     assert keyboard.calls == ['Container.Refresh']
 
 
-@pytest.mark.parametrize('choice', [-1, 0, True, None, 3, '1'])
-def test_cancel_pasted_share_before_store_or_credentials(keyboard, monkeypatch, choice):
-    monkeypatch.setattr(library_ui, '_credential_input', lambda *a, **kw: pytest.fail('Unexpected keyboard'))
-    keyboard.dialog.answers = [choice]
-    assert not keyboard.run('smb://nas.lan/SecretFolder')
-    assert not list(keyboard.root.rglob('*.sqlite3')) and not keyboard.calls
-    assert keyboard.dialog.messages[-1][2:] == ('使用账号', '取消', '匿名添加')
+@pytest.mark.parametrize('scheme', ['smb','dav','davs','webdav','webdavs','https'])
+@pytest.mark.parametrize('lang', ['zh_cn','en_gb'])
+def test_private_share_login_never_reaches_screen_or_commands(keyboard, monkeypatch, scheme, lang):
+    monkeypatch.setattr(i18n, 'current_locale', lambda: lang)
+    keyboard.dialog.yesnocustom = keyboard.dialog.yesno = lambda *_: pytest.fail('No credential prompt')
+    url = scheme+'://member:private%2Dpassword@nas.lan/dav/SecretFolder'
+    assert keyboard.run(url)
+    share, = keyboard.sources()
+    assert share.username == 'member' and share.password == 'private-password'
+    assert '@' not in share.location
+    assert 'private' not in repr((keyboard.dialog.messages,keyboard.logs,keyboard.calls))
     assert 'SecretFolder' not in repr(keyboard.dialog.messages)
-
-
-def test_paste_follows_live_language_and_keeps_the_host_only(keyboard, monkeypatch):
-    keyboard.dialog.answers = [0, 0]
-    monkeypatch.setattr(i18n, 'current_locale', lambda: 'en_gb')
-    assert not keyboard.run('smb://nas.lan/SecretFolder')
-    assert keyboard.dialog.messages[-1][2:] == ('Sign In', 'Cancel', 'Add as Guest')
-    monkeypatch.setattr(i18n, 'current_locale', lambda: 'zh_cn')
-    assert not keyboard.run('smb://nas.lan/SecretFolder')
-    assert keyboard.dialog.messages[-1][2:] == ('使用账号', '取消', '匿名添加')
-    assert 'SecretFolder' not in repr(keyboard.dialog.messages) and not keyboard.calls
 
 
 def test_anonymous_share_skips_credentials_and_does_not_grant_a_scan(keyboard, monkeypatch):
     monkeypatch.setattr(library_ui, '_credential_input', lambda *a, **kw: pytest.fail('Unexpected keyboard'))
-    keyboard.dialog.answers = [1]
     assert keyboard.run('https://nas.lan/dav/Films')
     source, = keyboard.sources()
     assert not source.username and not source.password
     assert keyboard.calls == ['Container.Refresh'] and not keyboard.dialog.answers
 
 
-@pytest.mark.parametrize('mode', ['ok', 'switched', 'cancel_login', 'cancel_save'])
-def test_paste_with_account_waits_for_credentials_and_fresh_consent(keyboard, monkeypatch, mode):
-    def credentials(prompt, hidden=False):
-        if hidden and mode == 'switched':
+def test_paste_only_uses_hidden_network_account_in_the_selected_profile(keyboard, monkeypatch):
+    from bobbi_platform import paths
+    original = paths.ProfileBinding.require_current
+    def moved(binding):
+        original(binding)
+        if keyboard.dialog.messages:
             keyboard.root = keyboard.root.parent / 'B'
-        if hidden and mode == 'cancel_login':
-            return None
-        return 'private-password' if hidden else 'member'
-    monkeypatch.setattr(library_ui, '_credential_input', credentials)
-    keyboard.dialog.answers = [2, mode != 'cancel_save']
-    assert bool(keyboard.run('smb://nas.lan/Movies')) is (mode == 'ok')
-    assert 'private-password' not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
-    if mode == 'ok':
-        source, = keyboard.sources()
-        assert source.username == 'member' and source.password == 'private-password'
-        assert keyboard.calls == ['Container.Refresh']
-    else:
-        assert not keyboard.calls and not keyboard.sources()
-        keyboard.root = keyboard.root.parent / 'A'
-        assert not keyboard.sources()
+            original(binding)
+    monkeypatch.setattr(paths.ProfileBinding,'require_current',moved)
+    assert not keyboard.run('smb://member:private-password@nas.lan/Movies')
+    assert not keyboard.calls and not keyboard.sources()
+    keyboard.root = keyboard.root.parent/'A'
+    assert not keyboard.sources()
 
 
 def test_library_code_uses_webdav_without_publishing_the_code(keyboard, monkeypatch):
@@ -251,21 +241,20 @@ def test_subscription_reads_once_after_consent_and_saves_after_review(keyboard, 
     reads=[]
     def read(address, *args):
         reads.append(address)
-        assert len(keyboard.dialog.messages) >= 2
+        assert not any(isinstance(m,tuple) for m in keyboard.dialog.messages)
         return json.dumps(dict(sites=[dict(type=1, key='one', name='Films', api='https://films.invalid/vod')])).encode()
     monkeypatch.setattr(t4_ui, 'read', read)
-    keyboard.dialog.answers = [True, False]
-    assert not keyboard.run(url) and not keyboard.sources()
+    keyboard.dialog.yesno = lambda *a: pytest.fail('No extra approval')
     assert keyboard.run(url)
-    assert reads == [url, url] and keyboard.sources()[0].kind == 't4'
+    assert reads == [url] and keyboard.sources()[0].kind == 't4'
     assert 'private' not in repr((keyboard.dialog.messages, keyboard.logs, keyboard.calls))
 
 
 def test_profile_switch_while_keyboard_or_confirmation_is_open_cancels(keyboard, monkeypatch):
-    def changed(title, body):
+    def changed(*args):
         keyboard.root = keyboard.root.parent / 'B'
-        return True
-    monkeypatch.setattr(keyboard.dialog, 'yesno', changed)
+        return 'nfs://nas.lan/Movies'
+    monkeypatch.setattr(keyboard.dialog, 'input', changed)
     assert not keyboard.run('nfs://nas.lan/Movies')
     assert not keyboard.calls and not keyboard.sources()
     keyboard.root = keyboard.root.parent / 'A'
@@ -499,8 +488,7 @@ def test_115_sign_in_is_explicit_and_only_the_new_authenticated_account_can_read
         assert self.account_scope == host.accounts.snapshot()
         return dict(count=1, list=[dict(fid='511', n='Selected.mkv', s=12345)])
     monkeypatch.setattr(Client, 'get', read)
-    keyboard.dialog.answers = [True, False]
-    assert not keyboard.run(SHARE)
+    keyboard.dialog.yesno = lambda *a: pytest.fail('No extra sign-in approval')
     assert not logins and not keyboard.played
     keyboard.dialog.choices = [0]
     assert keyboard.run(SHARE)

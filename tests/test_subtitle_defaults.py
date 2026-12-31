@@ -203,6 +203,6 @@ def test_confirmed_first_cinema_binds_empty_service_without_a_subtitle_dialog(se
     p.state['items'].append(dict(id=SERVICE, had_old=False))
     p.journal.write_text(json.dumps(p.state))
     p.enter()
-    assert p.writes == [(TV, SERVICE)]
+    assert p.writes == [(TV, SERVICE), 'resource.uisounds.bobbi-modern']
     assert json.loads(p.file.read_bytes())['confirmed'] == {TV: ''}
     assert not any('字幕' in message[0] for message in p.asks)

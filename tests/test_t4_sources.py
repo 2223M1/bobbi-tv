@@ -282,7 +282,7 @@ def test_existing_add_source_entry_previews_origins_and_keeps_old_subscription(t
         assert library_ui.add_source(dialog, None, source_db)
         assert len(source_db.sources()) == 1
         saved = source_db.source_snapshot(source_db.sources()[0].id)
-        assert 't4.example.invalid' in confirmations[0] and 'fixture-token' not in confirmations[0]
+        assert not confirmations and 'fixture-token' not in repr(outcomes)
         assert library_ui.add_source(dialog, None, source_db)
         assert source_db.source_snapshot(saved[0].id) == saved and len(source_db.sources()) == 1
         data[0] = sample('03')

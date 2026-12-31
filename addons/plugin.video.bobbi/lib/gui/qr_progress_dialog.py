@@ -96,9 +96,6 @@ class QRProgressDialog(xbmcgui.WindowXMLDialog):
 
     def onClick(self, controlId):
         if controlId == 12003:  # Close button
-            review = getattr(self, 'on_review', None)
-            if review and review():
-                return
             self.iscanceled = True
             self.close_dialog()
 

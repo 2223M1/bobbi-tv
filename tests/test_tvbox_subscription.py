@@ -78,7 +78,7 @@ TLS = 'https://xn--fsqu00a.invalid/%E7%89%87%E5%8D%95?token=private-value%2F'
 FINAL = 'https://xn--fsqu00a.invalid/list/vod.json'
 
 
-def test_confirmation_precedes_each_request_and_preserves_identity(local, monkeypatch):
+def test_same_origin_redirect_needs_no_approval_and_preserves_identity(local, monkeypatch):
     assert t4.subscription_url(START) == (TLS, True)
     assert t4.subscription_url('http://192.168.0.2/a') == ('http://192.168.0.2/a', False)
     requested = []
@@ -91,15 +91,13 @@ def test_confirmation_precedes_each_request_and_preserves_identity(local, monkey
         return config(dict(CMS, api='./provide/vod'))
 
     monkeypatch.setattr(t4_ui, 'read', read)
-    for answers, expected in (([False], []), ([True, False], [TLS]), ([True, True, False], [TLS, FINAL])):
-        requested.clear()
-        dialog = Dialog(choices=[0], inputs=[START], answers=answers)
-        assert not t4_ui.add(dialog, None, local)
-        assert not local.sources() and requested == expected
-        assert 'private-value' not in str(dialog.messages)
     for _ in range(2):
-        dialog = Dialog(choices=[0], inputs=[START], answers=[True, True, True])
+        requested.clear()
+        dialog = Dialog(choices=[0], inputs=[START])
+        dialog.yesno = lambda *a: pytest.fail('Unwanted origin prompt')
         assert t4_ui.add(dialog, None, local)
+        assert requested == [TLS, FINAL]
+        assert 'private-value' not in str(dialog.messages)
     src, = local.sources()
     assert src.location == TLS
     assert src.metadata['sites'][0]['api'] == 'https://xn--fsqu00a.invalid/list/provide/vod'

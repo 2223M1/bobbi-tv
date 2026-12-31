@@ -358,7 +358,9 @@ def _manage_servers_domain(dialog):
                 return CHANGED if changed else CANCELLED
             previous = keys[choice]
             if choice == 0:
-                changed = bool(add_server(dialog, store, current=binding.require_current)) or changed
+                if add_server(dialog, store, current=binding.require_current):
+                    navigated = True
+                    return NAVIGATED
             elif choice == 1:
                 if _open_media_servers_view(dialog) == NAVIGATED:
                     navigated = True

@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from bobbi_core import t4
 from bobbi_core.library_contract import LibraryError, MAX_CATALOG_BYTES, _text
 from bobbi_core.playback_request import SelectionChanged
-from .i18n import is_english, tr
+from .i18n import is_english, tr, toast
 from .source_media_http import localized_message
 from .t4_http import SubscriptionRedirect, _opaque, read, selection, selection_with_play_token, selection_with_token
 from .t4_tokens import T4TokenStore
@@ -247,15 +247,7 @@ def classify_t4_url_input(raw_location: str) -> str:
 def _subscription_address(dialog, value):
     if not re.match(r'^https?://', value.strip(), re.I):
         return classify_t4_url_input(value)
-    url, upgrade = t4.subscription_url(value.strip())
-    if upgrade:
-        u = urlsplit(url)
-        title = tr(None, '改用 HTTPS 读取订阅？', 'Try this subscription over HTTPS?')
-        body = u.scheme + '://' + u.netloc + '\n' + tr(
-            None, '只读取配置，核对后再保存。', 'Read the configuration now. Review before saving.')
-        if not dialog.yesno(title, body):
-            return None
-    return url
+    return t4.subscription_url(value.strip())[0]
 
 
 def _address_key(url):
@@ -274,9 +266,6 @@ def _read_subscription(dialog, url):
         except SubscriptionRedirect as redirect:
             if _address_key(redirect.target) in visited or len(visited) >= 3:
                 raise LibraryError('T4_REDIRECT') from None
-            if not dialog.yesno(tr(None, '继续读取同一网站的订阅？', 'Follow this subscription redirect?'),
-                                'https://' + urlsplit(url).netloc):
-                return None, url
             url = redirect.target
 
 
@@ -432,11 +421,7 @@ def prepare_import(dialog, raw_bytes, location, diag, *, addresses=None, subscri
                       tr(None, '没有可用的直连站点。Bobbi 不执行订阅中的 Android 插件或脚本。请连接支持这些站点的 T3 服务，或换用含直连站点的配置。',
                          'No direct sites are available. Bobbi does not run Android plugins or scripts from subscriptions. Connect a matching T3 service or choose a configuration with direct sites.'))
             return None
-        if action != 'skip' and ((addresses or {}).get('bridge_url') or dialog.yesno(
-            tr(None, '连接 T3 服务？', 'Connect to a T3 service?'),
-            tr(None, '电视会读取服务的站点列表。\n浏览和搜索时会发送站点标识和搜索词。\n订阅文件留在电视上。',
-               'Read the list of sites from this service.\nIt receives site IDs and search terms.\nThe subscription file stays on the TV.'),
-        )):
+        if action != 'skip':
             add_address('bridge_url', tr(None, 'T3 服务地址（支持 /api/sites，请勿填订阅网址）',
                                          'T3 service URL (supports /api/sites)'),
                         saved='' if action == 'connect' else action)
@@ -458,52 +443,20 @@ def import_snapshot(store, location, parsed=None):
 
 
 def confirm_import(dialog, parsed, diag, previous=None):
-    """Only validated origins and counts belong in the TV authorization dialog."""
+    """Only a replacement that drops configured sites needs a decision."""
     try:
         from xbmc import Monitor
         aborted = Monitor().abortRequested
     except (ImportError, AttributeError):
         aborted = lambda: False
-    protocols = [site.get('protocol', 't4') for site in parsed.sites]
-    labels = (
-        ('T4', ('t4',)), ('AList', ('alist',)),
-        (tr(None, '采集站', 'CMS'), ('cms0', 'cms1')), ('App', ('app',)), ('XBPQ', ('xbpq',)),
-        (tr(None, 'T3 服务', 'T3 service'), ('t3bridge', 'spider')),
-        (tr(None, '本机扩展', 'Installed extension'), ('localspider',)),
-    )
-    summary = ' · '.join('%s × %d' % (label, count) for label, keys in labels
-                         if (count := sum(protocols.count(key) for key in keys)))
-    lines = [summary]
-    pending = len(diag.get('pending_spiders') or ())
-    if pending:
-        lines.append(tr(None, '另有 %d 个站点需要 T3 服务，暂不导入。', '%d other sites need a T3 service and will be skipped.') % pending)
-    skipped = parsed.invalid + parsed.unsupported + parsed.unsupported_headers - pending
-    if skipped > 0:
-        lines.append(tr(None, '跳过 %d 个不兼容的站点。', 'Skipping %d incompatible sites.') % skipped)
-    removed = set()
+    if not parsed.sites or aborted():
+        return False
     if previous:
         removed = {s['key'] for s in previous.metadata['sites']} - {s['key'] for s in parsed.sites}
-        if removed:
-            lines.append(tr(None, '更新后将移除原有的 %d 个站点。', 'Updating will remove %d existing sites.') % len(removed))
-    if 't3bridge' in protocols or 'spider' in protocols:
-        lines.append(tr(None, 'T3 服务会收到站点标识和搜索词。', 'T3 receives site IDs and search terms.'))
-    origins = {u.scheme + '://' + u.netloc for u in (urlsplit(s['api']) for s in parsed.sites)
-               if u.scheme in ('http', 'https')}
-    if 'localspider' in protocols:
-        lines.append(tr(None, '由已安装的本机扩展处理浏览和搜索。', 'The installed extension handles browsing and search.'))
-    title = (tr(None, '更新为 %d 个 TVBox 站点？', 'Update TVBox sites · %d') if previous
-             else tr(None, '导入 %d 个 TVBox 站点？', 'Import TVBox sites · %d')) % len(parsed.sites)
-    origin_lines = sorted(origins)
-    if len(origins) == 1:
-        origin_lines = [tr(None, '允许连接 %s？', 'Allow access to %s?') % origin_lines[0]]
-    details = [summary, *origin_lines, *lines[1:]]
-    body = '\n'.join(details)
-    if (len(origins) > 1 or len(details) > 3 or max(map(len, details)) > 52) and hasattr(dialog, 'textviewer'):
-        dialog.textviewer(tr(None, '核对 TVBox 站点与地址', 'Review TVBox sites and addresses'), body)
-        prompt = tr(None, '允许连接刚才列出的地址？', 'Allow access to the addresses shown?')
-        body = '\n'.join([summary, prompt] + ([tr(None, '将移除原有的 %d 个站点。', 'Sites to remove: %d') % len(removed)] if removed else []))
-    # During shutdown Kodi can close a modal with its default button selected.
-    return not aborted() and dialog.yesno(title, body) and not aborted()
+        if removed and not dialog.yesno(tr(None, '更新订阅？', 'Update subscription?'),
+                tr(None, '将移除 %d 个站点', '%d sites will be removed') % len(removed)):
+            return False
+    return not aborted()
 
 
 def add(dialog, vfs, store, previous=None, *, _handoff=None):
@@ -595,11 +548,8 @@ def save_config(dialog, store, binding, raw_bytes, location, subscription, expec
         return False
     binding.require_current()
     store.save(parsed.source(location, previous), expected_snapshot=expected)
-    dialog.ok(
-        'TVBox Sites Saved' if en else 'TVBox 站点已保存',
-        'Open "Library" to browse and search by site.' if en else '打开“资料库”可按站点浏览与搜索。',
-    )
-    if lives_cnt > 0:
+    toast(dialog, 'TVBox', tr(None, '已添加 %d 个站点', 'Added %d sites') % len(parsed.sites))
+    if lives_cnt:
         export_root = binding.root() / 'exports' if hasattr(binding, 'root') else store.path.parent / 'exports'
         offer_lives_export(dialog, raw_bytes, diag, export_root, operation_fn=operation)
     return True
@@ -957,9 +907,6 @@ def execute_directory(handle, params, store, item, *, binding=None):
             detail = client.detail_record(meta['vod_id'])
             queued = list(queue_episodes(detail, meta, site['name']))
             playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
-            if playlist.size() and not dialog.yesno(_clean_label(queued[0][1][0], 80, site['name']),
-                    'Replace the current video queue?' if en else '用所选线路替换当前视频队列？'):
-                return
             require_current()
             playlist.clear()
             try:
