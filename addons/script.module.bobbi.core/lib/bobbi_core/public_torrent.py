@@ -1,6 +1,7 @@
 """Public BT origins and magnet fields shared by the picker and next-episode discovery. No IO."""
 import re
-from urllib.parse import parse_qsl, urlsplit
+from ipaddress import ip_address
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 
 # These are download routes, never a substring match on a provider's label.
@@ -15,14 +16,53 @@ _DOWNLOADS = {
 
 
 def download_origin(url):
-    if not isinstance(url, str) or not 0 < len(url) <= 512 or re.search(r'[\x00-\x20\x7f?#]', url):
-        return ''
+    """An uncredentialed public .torrent is a candidate, never upload authority."""
+    from .source_endpoint import endpoint
+    from .library_contract import LibraryError
     try:
-        parts = urlsplit(url)
-    except ValueError:
+        if not isinstance(url, str) or not url.startswith(('https://', 'http://')):
+            return ''
+        # Validate syntax without changing the selected locator. The connection
+        # guard checks every resolved address, including after a redirect.
+        parts = urlsplit(endpoint('https://' + url.partition('://')[2]))
+        host = parts.hostname
+        try:
+            ip = ip_address(host)
+        except ValueError:
+            pass
+        else:
+            if not ip.is_global or ip.is_reserved or ip.is_multicast:
+                return ''
+        if (not host or '.' not in host or host.endswith(('.example', '.invalid', '.test', '.onion', '.internal'))
+                or re.search(r'(?:^|[.-])(?:private|passkey|trackerkey|auth|token)(?:[.-]|$)', host, re.I)
+                or len(url) > 4096 or parts.fragment):
+            return ''
+        path = unquote(parts.path)
+        if (re.search(r'[\x00-\x20\x7f?#\\%]', path)
+                or re.search(r'/(?:passkey|auth|token|private|user|account|login|[a-f0-9]{24,})/', path, re.I)
+                or not path.lower().endswith('.torrent')):
+            return ''
+        fields = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=8)
+        if any(k.lower() not in ('id', 't', 'file', 'name', 'hash', 'download')
+               or not re.fullmatch(r'[a-zA-Z0-9._-]{1,128}', v) for k, v in fields):
+            return ''
+        origin, pattern = _DOWNLOADS.get(parts.netloc.lower(), ('', ''))
+        if origin and re.fullmatch(pattern, path):
+            return origin
+        return 'web-' + host
+    except (ValueError, TypeError, LibraryError):
         return ''
-    origin, path = _DOWNLOADS.get(parts.netloc.lower(), ('', ''))
-    return origin if parts.scheme == 'https' and re.fullmatch(path, parts.path) else ''
+
+
+def file_index(*fields):
+    """Stremio fileIdx and magnet so are zero-based, unlike TorrServer file IDs."""
+    values = [row[key] for row in fields if isinstance(row, dict)
+              for key in ('fileIdx', 'file_idx') if row.get(key) is not None]
+    if not values:
+        return None
+    if any(type(n) is not int or n != values[0] or not 0 <= n < 4096 for n in values):
+        raise ValueError('OFFLINE_FILE_INDEX_INVALID')
+    return values[0]
 
 
 def valid_target(target):
@@ -63,31 +103,38 @@ def selected_origin(receipt, link):
     if not isinstance(receipt, str) or not isinstance(link, str):
         return ''
     station = receipt.partition(':')[0]
-    if station not in PUBLIC_INDEXERS and station not in ('moe', 'ani'):
+    if not re.fullmatch('[a-zA-Z0-9_-]{1,96}', station) or station.lower() in ('private', 'pt'):
         return ''
     return station if source_origin(station, link) == receipt else ''
 
 
 def restricted(key, value):
     key = str(key).lower().lstrip('@')
-    return (key in ('private', 'isprivate', 'is_private') and str(value).lower() not in ('false', '0')
+    return (key in ('type', 'mode', 'kind') and str(value).lower() in ('private', 'semi-private', 'semiprivate')
+            or key in ('private', 'isprivate', 'is_private') and str(value).lower() not in ('false', '0')
             or key in ('public', 'ispublic', 'is_public') and str(value).lower() not in ('true', '1')
             or key in ('access', 'visibility', 'privacy') and str(value).lower() != 'public'
-            or key in ('passkey', 'token', 'auth', 'password'))
+            or key in ('passkey', 'token', 'auth', 'password', 'apikey', 'api_key', 'cookie', 'authorization'))
 
 
 def jackett_origin(station, endpoint, link, attrs, item):
     """Bind a private Jackett relay to its own public indexer before caching."""
     indexer = item.get('jackettindexer')
-    if (not isinstance(indexer, dict) or station != indexer.get('@id') or station not in PUBLIC_INDEXERS
+    if (not isinstance(indexer, dict) or station != indexer.get('@id')
+            or not isinstance(station, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,96}', station)
+            or (station not in PUBLIC_INDEXERS and not any(
+                str(k).lower().lstrip('@') in ('type', 'visibility', 'access', 'privacy') and str(v).lower() == 'public'
+                for fields in (item, indexer) for k, v in fields.items()))
             or not isinstance(link, str) or not 0 < len(link) <= 16384
             or re.search(r'[\x00-\x20\x7f#]', link)
             or any(restricted(k, v) for fields in (item, indexer) for k, v in fields.items())
             or sum(str(attr.get('@name')).lower() == 'infohash' for attr in attrs) > 1
             or any(restricted(attr.get('@name'), attr.get('@value')) for attr in attrs)):
         return ''
-    if link.startswith('magnet:?') or download_origin(link) == station:
+    if link.startswith('magnet:?'):
         return source_origin(station, link)
+    if origin := download_origin(link):
+        return source_origin(station, link) if origin == station or origin.startswith('web-') else ''
     try:
         source, target = urlsplit(endpoint), urlsplit(link)
         pairs = parse_qsl(target.query, strict_parsing=True, keep_blank_values=True, max_num_fields=6)
@@ -116,11 +163,18 @@ def public_tracker(value):
     if not match:
         return False
     host = match[1].lower()
+    if re.search(r'(?:^|[.-])(?:pt|private|passkey|auth|token)(?:[.-]|$)', host):
+        return False
+    try:
+        if urlsplit(value).port == 0:
+            return False
+    except ValueError:
+        return False
     if host.startswith('[') or re.fullmatch(r'[0-9.]+', host):
-        from ipaddress import ip_address
         try:
             address = ip_address(host.strip('[]'))
-            return address.is_global and not address.is_multicast
+            address = getattr(address, 'ipv4_mapped', None) or address
+            return address.is_global and not address.is_multicast and not address.is_reserved
         except ValueError:
             return False
     return bool(re.fullmatch(
@@ -131,14 +185,28 @@ def public_magnet_parameters(magnet, *, from_feed=False):
     """Unknown extensions may carry a private tracker or a second locator."""
     from .torrent_trackers import public_trackers
     parts = urlsplit(magnet)
-    if parts.fragment:
+    if (not magnet.startswith('magnet:?') or len(magnet) > 16384 or parts.fragment
+            or re.search(r'[\x00-\x20\x7f#]', magnet)):
         return None
     fields = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True, max_num_fields=128)
-    if all(key.lower() in ('xt', 'dn') or key.lower() == 'tr'
-           and (public_tracker(value) if from_feed else public_trackers((value,)))
-           for key, value in fields):
-        return fields
-    return None
+    if not any(k == 'xt' and v.lower().startswith('urn:btih:') for k, v in fields):
+        return None
+    for key, value in fields:
+        key = key.lower()
+        if re.search(r'[\x00-\x1f\x7f]', value):
+            return None
+        if key == 'xt' and re.fullmatch(r'urn:(?:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})|btmh:1220[a-f0-9]{64})',value, re.I):
+            continue
+        if key in ('dn', 'kt') and len(value) <= 1024:
+            continue
+        if key == 'xl' and re.fullmatch('[1-9][0-9]{0,18}', value) and int(value) < 2**63:
+            continue
+        if key == 'so' and re.fullmatch('[0-9]{1,4}', value) and int(value) < 4096:
+            continue
+        if key == 'tr' and (public_tracker(value) if from_feed else public_trackers((value,))):
+            continue
+        return None
+    return fields
 
 
 def public_magnet_fields(magnet, *, from_feed=False):

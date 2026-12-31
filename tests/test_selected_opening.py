@@ -64,7 +64,7 @@ def test_visible_progress_is_the_selected_file_not_the_swarm_speed():
     from bobbi_torrent.owner import _buffer_status
     value = dict(percent=23, received=MIB//2, span=dict(bytes=MIB//2, elapsed_ms=2000, idle_ms=0))
     pct, text = _buffer_status(value)
-    assert pct == 23 and '0.5 MiB' in text and '256.0 KiB/s' in text
+    assert pct == 23 and '0.5 MB' in text and '256.0 KB/s' in text
     value['span']['idle_ms'] = 5200
     pct, text = _buffer_status(value)
     assert pct == 23 and '5' in text and '/s' not in text
@@ -321,25 +321,19 @@ def test_one_prompt_uses_selected_file_stall_even_if_swarm_reports_speed(mode):
     assert opening.closed
 
 
-@pytest.mark.parametrize('answer', [1, 0, 2, -1])
-def test_slow_dialog_continues_only_on_explicit_yes_and_cancels_once(monkeypatch, answer):
-    shown, cancelled = [], []
-    dialog = SimpleNamespace(yesnocustom=lambda *a, **kw: shown.append((a, kw)) or answer)
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: dialog))
-    owner = Owner(RID, SimpleNamespace(cancel=lambda: cancelled.append(True)), SimpleNamespace(), SimpleNamespace())
-    owner.active = lambda: None
-    owner.diagnostic = lambda _: None
-    detail = dict(wait_reason='stalled', download_bps=999999999,
-                  ranges={'tail': {'idle_ms': 20400, 'bytes': 0}})
-    if answer == 1:
-        assert owner.wait_for_buffer(detail) is True
-    else:
-        with pytest.raises(BackendError) as failure:
-            owner.wait_for_buffer(detail)
-        assert failure.value.category == 'cancelled'
-    assert len(cancelled) == int(answer == 2)
-    assert '20' in shown[0][0][1] and '999' not in shown[0][0][1]
-    assert shown[0][1]['autoclose'] == 30000
+@pytest.mark.parametrize('reason,keep', [('underfed',True),('stalled',True),('deadline',False)])
+def test_slow_progress_stays_cancellable_without_modal_decisions(monkeypatch,reason,keep):
+    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(Dialog=lambda:pytest.fail('no modal')))
+    owner = Owner(RID, SimpleNamespace(owned_state=lambda _:{}),
+                  SimpleNamespace(getProperty=lambda key:RID if key=='bobbi.portable_selection' else ''),
+                  SimpleNamespace(abortRequested=lambda:False))
+    owner.diagnostic = lambda _:None
+    cancelled = [False]
+    progress = owner._dialog = SimpleNamespace(iscanceled=lambda:cancelled[0])
+    assert owner.wait_for_buffer(dict(wait_reason=reason)) is keep and owner._dialog is progress
+    cancelled[0] = True
+    with pytest.raises(BackendError,match='TORRENT_CANCELLED'):
+        owner.wait_for_buffer(dict(wait_reason=reason))
 
 
 @pytest.mark.parametrize('length', [2*MIB, 2*MIB+1, 3*MIB, 247*MIB, GIB-1, GIB, GIB+1, 12*GIB])
@@ -477,19 +471,13 @@ def test_blocked_io_joins_and_optional_timeout_cannot_override_identity(monkeypa
             service.join()
 
 
-def test_native_dialog_offers_one_short_window(monkeypatch):
-    from bobbi_core.torrent_startup import CONTINUE_SECONDS, budgets
+def test_real_buffer_progress_shows_measured_bytes_peers_and_rate():
+    from bobbi_torrent.owner import _buffer_status
+    from bobbi_core.torrent_startup import CONTINUE_SECONDS
     assert CONTINUE_SECONDS == 20
-    assert budgets()['total'] == 30 + 30 + 2*30 + 90 + 20 + 30 + 60 + 45
-    shown = []
-    dialog = SimpleNamespace(yesnocustom=lambda *a, **kw: shown.append((a, kw)) or 1)
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: dialog))
-    owner = Owner(RID, SimpleNamespace(), SimpleNamespace(), SimpleNamespace())
-    owner.active = lambda: None
-    owner.diagnostic = lambda _: None
-    assert owner.wait_for_buffer(dict(reserve_seconds=5, selected_opening_bytes=14*MIB))
-    assert '5' in shown[0][0][1] and '14.0' in shown[0][0][1]
-    assert shown[0][1]['autoclose'] == 30000
+    pct, label = _buffer_status(dict(percent=44, received=14*MIB, span={}),
+                                dict(peers=7,download_bps=2*MIB))
+    assert pct == 44 and '14.0 MB' in label and '7' in label and '2.00 MB/s' in label
 
 
 def test_early_prompt_cannot_extend_the_deadline_again():

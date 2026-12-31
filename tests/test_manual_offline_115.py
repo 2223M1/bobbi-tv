@@ -193,9 +193,11 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
     gui.Dialog = lambda: SimpleNamespace(ok=lambda *args: notices.append(args),
                                         notification=lambda *args, **kwargs: notices.append(args))
     row = dict(FILE, path='video.mkv') if mode == 'unverified' else FILE
-    # This backend has no stream or preload capability. Only metadata is required.
-    backend = SimpleNamespace(config=dict(metadata_seconds=5), ready=lambda *_: None, add=lambda *_: None,
-                              status=lambda *_: status(row), close=lambda: None)
+    # A sole opaque file can still play locally when cloud matching fails.
+    backend = SimpleNamespace(config=dict(metadata_seconds=5, buffering_seconds=20),
+        ready=lambda *_: None, add=lambda *_: None, status=lambda *_: status(row), close=lambda: None,
+        preload=lambda *_:None, opening_readable=lambda *_:True,
+        stream_url=lambda *_:'http://127.0.0.1:18090/stream/selected')
     def configuration(**kwargs):
         assert mode not in ('already_ready', 'changed', 'cached_cd2'), 'A verified cache hit must not touch TorrServer'
         return {}
@@ -219,7 +221,14 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
         if len(modal) == 1:
             picker.module.queue_selected(window, card, offline_115=True)
     result = picker.module.manual_modal(window, select)
-    if mode in ('unverified', 'changed', 'cancel', 'subtitle_error', 'register_error'):
+    if mode == 'unverified':
+        assert result and len(picker.opened) == 1
+        path,data = picker.opened[0][-1]
+        assert data['_torrent']['file'] == row and data['file_evidence'] == 'SOLE_ELIGIBLE_FILE'
+        assert all(intent['selected']['torrent_path'] == row['path'] for method,intent in calls
+                   if method == 'prepare_selected')
+        return
+    if mode in ('changed', 'cancel', 'subtitle_error', 'register_error'):
         assert not result and not picker.opened and len(modal) == 2 and notices
         assert actions[-1] == 'cancel'
         if mode in ('changed', 'subtitle_error', 'register_error'):
@@ -227,7 +236,7 @@ def test_picker_through_stock_adapter_and_final_prepared_recheck(picker, ready, 
                         'subtitle_error': 'stage=subtitle reason=transport',
                         'register_error': 'stage=register reason=invalid'}
             assert '[BOBBI-115-HANDOFF] ' + expected[mode] in logs
-            assert ('未能核验' in window.last_error) == (mode == 'changed')
+            assert ('文件不可用' in window.last_error) == (mode == 'changed')
             assert 'do-not-log' not in repr((logs, notices))
     else:
         assert result and len(picker.opened) == 1 and actions.count('register') == 1
@@ -418,7 +427,7 @@ def test_only_unavailable_cloud_can_fall_back_on_same_live_file(monkeypatch, fai
 def test_progress_uses_measurements_instead_of_elapsed_seconds():
     from bobbi_torrent.owner import _offline_status
     pct, text = _offline_status(dict(progress_percent=12.5, download_bps=2097152))
-    assert pct == 12 and '12.5%' in text and '2.00 MiB/s' in text
+    assert pct == 12 and '12.5%' in text and '2.00 MB/s' in text
     pct, text = _offline_status({})
     assert pct == 0 and '%' not in text and '/s' not in text
     pct, lookup = _offline_status(dict(state='lookup'))
@@ -436,7 +445,7 @@ def test_unsaved_torrent_kept_alive_on_slow_cloud(offline):
     assert sum(method == 'prepare_selected' for method, _ in calls) == 1
 
 
-def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
+def test_ambiguous_pack_sends_only_the_confirmed_file_for_cloud_verification(monkeypatch):
     from test_bobbi_torrent_adapter import FakeOwner, Resolver, config
     from bobbi_torrent import offline_115
     rows = [dict(FILE, id=i, path=f'Series.S01E01.{height}p.mkv')
@@ -453,14 +462,19 @@ def test_ambiguous_pack_keeps_inline_picker_and_never_uploads(monkeypatch):
         picked.append(files[1])
         return files[1]
     owner.choose_file = choose
-    monkeypatch.setattr(offline_115, 'wait_for_ready', lambda *a: pytest.fail('ambiguous cloud write'))
+    submitted = []
+    def unavailable(owner, info_hash, file, *_):
+        submitted.append((info_hash,dict(file)))
+        raise BackendError('TORRENT_OFFLINE_UNAVAILABLE','offline_unavailable')
+    monkeypatch.setattr(offline_115, 'wait_for_ready', unavailable)
     backend = SimpleNamespace(config=config(), ready=lambda *_: None, add=lambda *_: None,
         status=lambda *a: dict(status(), file_stats=rows + [other]), preload=lambda *_: None,
         opening_readable=lambda *_: True, stream_url=lambda *_: 'http://127.0.0.1:18090/stream/selected')
     result = Resolver(backend, owner, SimpleNamespace(), clock=clock).resolve(request())
     assert picked == [rows[1]] and result['file'] == rows[1]
     assert result['file_evidence'] == 'USER_CONFIRMED_FILE'
-    assert observations[-1]['offline_115'] == 'manual_file'
+    assert submitted == [(HASH,rows[1])]
+    assert observations[-1]['offline_115'] == 'offline_unavailable'
 
 
 def test_verified_cd2_replay_preserves_selected_subtitle_context(picker, ready):
@@ -482,3 +496,38 @@ def test_verified_cd2_replay_preserves_selected_subtitle_context(picker, ready):
     assert not _prepared_input(url, dict(result, prepared_version_key='f'*64))
     with pytest.raises(ValueError, match='SELECTED_CLOUD_FILE_CHANGED'):
         resolve_selected(dict(data, prepared_source_info_hash='f'*40), lambda: False, session=session)
+
+
+@pytest.mark.parametrize('index,change',[(0,False),(1,False),(2,False),(1,True)])
+def test_explicit_stremio_index_is_bound_before_cloud_write_and_local_fallback(monkeypatch,index,change):
+    from test_bobbi_torrent_adapter import FakeOwner, Resolver, config
+    from bobbi_torrent import offline_115
+    rows = [dict(FILE,id=1,path='Series.S01E01.720p.mkv'),dict(FILE,id=2,path='Series.S01E01.1080p.mkv'),
+            dict(FILE,id=3,path='Series.S01E02.1080p.mkv')]
+    clock = Clock()
+    owner = FakeOwner(clock)
+    owner.offline_data = {'fileIdx':index}
+    owner.file_index = index
+    owner.choose_file = lambda *_:pytest.fail('explicit file must not change')
+    submitted, reads = [], []
+    def unavailable(owner,info_hash,file,*_):
+        submitted.append(file)
+        raise BackendError('TORRENT_OFFLINE_UNAVAILABLE','offline_unavailable')
+    def status_read(*_):
+        reads.append(True)
+        fresh = deepcopy(rows)
+        if change and len(reads)>1:
+            fresh[1]['length']+=1
+        return dict(status(),file_stats=fresh)
+    monkeypatch.setattr(offline_115,'wait_for_ready',unavailable)
+    backend = SimpleNamespace(config=config(),ready=lambda *_:None,add=lambda *_:None,
+        status=status_read,preload=lambda *_:None,opening_readable=lambda *_:True,
+        stream_url=lambda *_:'http://127.0.0.1:18090/stream/selected')
+    resolver = Resolver(backend,owner,SimpleNamespace(),clock=clock)
+    if index == 2 or change:
+        with pytest.raises(BackendError,match='SELECTED_FILE_CHANGED'):
+            resolver.resolve(request())
+        assert not submitted
+    else:
+        result = resolver.resolve(request())
+        assert result['file'] == rows[index] and submitted == [rows[index]]

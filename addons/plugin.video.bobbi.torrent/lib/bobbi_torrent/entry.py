@@ -31,7 +31,7 @@ def failure_log(error, request_id=''):
             detail['stage'] = stage
         for key, allowed in (('operation', ('echo', 'add', 'upload', 'status', 'preload', 'other')),
                              ('method', ('GET', 'POST')),
-                             ('wait_choice', ('continue', 'sources', 'cancel')),
+                             ('wait_choice', ('continue', 'sources', 'cancel', 'timeout')),
                              ('wait_reason', ('stalled', 'deadline', 'underfed')),
                              ('offline_115', ('not_requested', 'unverified_download', 'manual_file',
                                               'offline_timeout', 'offline_unavailable')),
@@ -220,7 +220,7 @@ def resolve_for_stock(data, call, cancelled, prepared_session=None, *, choose_fi
         raise BackendError('TORRENT_REQUEST_INVALID', 'invalid_request', dict(stage='binding')) from None
     if request['request_id'] != data['request_id']:
         raise BackendError('TORRENT_SUPERSEDED', 'superseded')
-    if offline_115 and (choose_file or 'expected_file' in request or 'url' in request and 'magnet' in request
+    if offline_115 and ('expected_file' in request or 'url' in request and 'magnet' in request
                         or prepared_session is None or prepared_session.account != data.get('_account')
                         or data.get('selection_policy') != 'exact' or data.get('is_torrent') is not True):
         raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
@@ -261,6 +261,13 @@ def _resolve_selected(request, data, owner, selection, session, offline_115):
         owner.offline_data = {key: data[key] for key in ('request_id', 'selection_policy', 'is_torrent',
             'title', 'source_title', 'mode', 'ids', 'tv_data', 'anime', '_account', 'filename',
             'fileIdx', 'file_idx', 'expected_file') if key in data}
+        from bobbi_core.public_torrent import file_index
+        try:
+            index = file_index(owner.offline_data, {'fileIdx':getattr(choice,'file_index',None)})
+        except ValueError:
+            raise BackendError('TORRENT_OFFLINE_FILE_CHANGED', 'selected_file_missing') from None
+        if index is not None:
+            owner.offline_data['fileIdx'] = owner.file_index = index
         if request['action'] == 'play_url':
             from dataclasses import replace
             from .resolver import download_url
@@ -284,7 +291,7 @@ def _resolve_selected(request, data, owner, selection, session, offline_115):
             if not public:
                 raise BackendError('TORRENT_OFFLINE_UNAVAILABLE', 'offline_unavailable')
             owner.offline_data['info_hash'] = selection.source[3:]
-        if owner.offline_data is not None:
+        if owner.offline_data is not None and not owner.force_picker and index is None:
             hit = cached_media(owner) or magnet_media(owner, choice)
             if hit is not None:
                 if download is not None:

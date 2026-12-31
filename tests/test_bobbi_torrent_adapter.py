@@ -789,9 +789,9 @@ def test_actual_failure_log_only_attributes_confirmed_error_categories(category,
 
 
 @pytest.mark.parametrize('mode,category,expected,forbidden', [
-    ('tv', 'target_unresolved', '集数', '缓冲'),
+    ('tv', 'target_unresolved', '找不到这集，请换源', '缓冲'),
     ('movie', 'target_unresolved', '正片', '集数'),
-    ('movie', 'startup_timeout', '确认起播', '缓冲')])
+    ('movie', 'startup_timeout', '播放超时，请重试或换源', '缓冲')])
 def test_picker_reports_only_the_observed_failure(monkeypatch, mode, category, expected, forbidden):
     from bobbi_platform import i18n
     from bobbi_platform.playback import UnsupportedPlayback

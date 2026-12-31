@@ -61,29 +61,29 @@ def resolve_bt_selection(data, call, cancelled, prepared_session, *, choose_file
         xbmc.log(failure_log(error, data['request_id']), xbmc.LOGWARNING)
         episode = data.get('mode') in ('tv', 'anime', 'episode')
         reason = {
-            'offline_login': (None, '未能确认原 115 账号的登录状态，请返回选源。',
-                              'Could not verify the original 115 account. Return to sources.'),
-            'offline_timeout': (None, '等待 115 离线播放超时，已提交的任务会保留。请返回选源。',
-                                'Timed out waiting for 115. Submitted tasks are kept. Return to sources.'),
-            'offline_unavailable': (None, '115 暂时无法准备所选文件，已提交的任务会保留。请返回选源。',
-                                    '115 could not prepare this file. Submitted tasks are kept. Return to sources.'),
-            'metadata_timeout': (32010, '未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。',
-                                 'Could not read the BT file list in time. Check seeds or choose another source.'),
-            'torrent_download_timeout': (None, '下载种子文件超时，请选择其他片源。',
-                                         'The torrent download timed out. Choose another source.'),
-            'target_unresolved': ((32011, '此片源没有可确认的对应文件，请核对集数或选择其他片源。',
-                                   'No matching file was confirmed. Check the episode or choose another source.')
-                                  if episode else (None, '无法确认所选正片，请换一个片源。',
-                                                   'Could not verify the selected feature. Choose another source.')),
-            'startup_timeout': (None, '播放器未及时确认起播，请重试或换源。',
-                                'Playback did not report a start in time. Retry or choose another source.'),
-            'buffer_timeout': (32012, '所选文件缓冲超时，请检查做种情况或选择其他片源。',
-                               'Buffering timed out. Check seeds or choose another source.'),
-        }.get(error.category, (32013, 'BT 后台未能打开所选文件，请检查后台连接或选择其他片源。',
-                                'Could not open this file. Check the BT backend or choose another source.'))
+            'offline_login': (None, '请重新登录 115。',
+                              'Sign in to 115 again.'),
+            'offline_timeout': (None, '115 等待超时，请换源。',
+                                '115 timed out. Try another source.'),
+            'offline_unavailable': (None, '115 无法播放，请换源。',
+                                    'Cannot play on 115. Try another source.'),
+            'metadata_timeout': (32010, '读取文件超时，请换源。',
+                                 'File list timed out. Try another source.'),
+            'torrent_download_timeout': (None, '下载种子超时，请换源。',
+                                         'Torrent timed out. Try another source.'),
+            'target_unresolved': ((32011, '找不到这集，请换源。',
+                                   'Episode unavailable. Try another source.')
+                                  if episode else (None, '找不到正片，请换源。',
+                                                   'Feature unavailable. Try another source.')),
+            'startup_timeout': (None, '播放超时，请重试或换源。',
+                                'Playback timed out. Retry or change source.'),
+            'buffer_timeout': (32012, '缓冲超时，请换源。',
+                               'Buffering timed out. Try another source.'),
+        }.get(error.category, (32013, '文件打不开，请换源。',
+                                'Cannot open file. Try another source.'))
         gone = error.category == 'torrent_download_failed' and error.code == 'TORRENT_LINK_GONE'
         if gone:
-            reason = (None, '种子链接已失效，请选择其他片源。', 'This torrent link is gone. Choose another source.')
+            reason = (None, '链接失效，请换源。', 'Link expired. Try another source.')
         message = tr(*reason, addon_id='plugin.video.bobbi.torrent')
         if (not offline_115 and not choose_file
                 and (gone or error.category in ('metadata_timeout', 'buffer_timeout', 'torrent_download_timeout'))

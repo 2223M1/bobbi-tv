@@ -238,7 +238,9 @@ def download_torrent(response, active, monotonic, deadline, *, torrent_policy=No
 
 def resolve_http(locator, get, active, monotonic, deadline, *, torrent_policy=None):
     """Resolve a bounded redirect chain without replacing the chosen locator."""
+    from bobbi_core.public_torrent import download_origin
     current = locator
+    public_only = bool(download_origin(locator))
     for _ in range(6):
         active()
         remaining = deadline - monotonic()
@@ -277,6 +279,13 @@ def resolve_http(locator, get, active, monotonic, deadline, *, torrent_policy=No
                         raise
                 if torrent_policy:
                     torrent_policy.redirect(current)
+                elif public_only:
+                    from bobbi_core.source_endpoint import endpoint
+                    # A public download must not switch to a local service or
+                    # inject userinfo. RequestIO verifies the real socket address.
+                    if not current.startswith(('http://', 'https://')):
+                        raise ValueError('Invalid torrent redirect')
+                    endpoint('https://' + current.partition('://')[2])
                 continue
             try:
                 response.raise_for_status()

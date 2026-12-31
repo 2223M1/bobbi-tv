@@ -14,28 +14,12 @@ msgctxt "#32000"
 msgid "unknown"
 msgstr ""
 
-msgctxt "#32001"
-msgid "Slow BT Buffering"
-msgstr ""
-
-msgctxt "#32002"
-msgid "Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting."
-msgstr ""
-
-msgctxt "#32003"
-msgid "Back to Sources"
-msgstr ""
-
-msgctxt "#32004"
-msgid "Keep Waiting"
-msgstr ""
-
 msgctxt "#32005"
-msgid "Select Main Feature File (No Auto-Continue)"
+msgid "Choose a Video File"
 msgstr ""
 
 msgctxt "#32006"
-msgid "Connecting to BT backend"
+msgid "Connecting to BitTorrent"
 msgstr ""
 
 msgctxt "#32007"
@@ -51,37 +35,17 @@ msgid "Preparing source"
 msgstr ""
 
 msgctxt "#32010"
-msgid "Could not read the BT file list in time. Check seeds or choose another source."
+msgid "File list timed out. Try another source."
 msgstr ""
 
 msgctxt "#32011"
-msgid "No matching file was confirmed. Check the episode or choose another source."
+msgid "Episode unavailable. Try another source."
 msgstr ""
 
 msgctxt "#32012"
-msgid "Buffering timed out. Check seeds or choose another source."
+msgid "Buffering timed out. Try another source."
 msgstr ""
 
 msgctxt "#32013"
-msgid "Could not open this file. Check the BT backend or choose another source."
-msgstr ""
-
-msgctxt "#32014"
-msgid "No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality."
-msgstr ""
-
-msgctxt "#32015"
-msgid "Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality."
-msgstr ""
-
-msgctxt "#32016"
-msgid "Cancel Playback"
-msgstr ""
-
-msgctxt "#32017"
-msgid "This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source."
-msgstr ""
-
-msgctxt "#32018"
-msgid "If the file still downloads too slowly, the additional wait is capped at %d seconds."
+msgid "Cannot open file. Try another source."
 msgstr ""

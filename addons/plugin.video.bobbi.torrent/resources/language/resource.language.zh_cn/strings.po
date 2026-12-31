@@ -14,29 +14,13 @@ msgctxt "#32000"
 msgid "unknown"
 msgstr "未知"
 
-msgctxt "#32001"
-msgid "Slow BT Buffering"
-msgstr "BT 下载较慢"
-
-msgctxt "#32002"
-msgid "Selected video is still buffering. Wait another round?\nTotal swarm speed %s (not exact file rate).\nSource and quality are never changed while waiting."
-msgstr "所选视频仍在缓冲，是否再等一轮？\n种子总下载速度 %s，不代表当前视频的速度。\n等待期间不换片源、不降画质。"
-
-msgctxt "#32003"
-msgid "Back to Sources"
-msgstr "返回选源"
-
-msgctxt "#32004"
-msgid "Keep Waiting"
-msgstr "继续等待"
-
 msgctxt "#32005"
-msgid "Select Main Feature File (No Auto-Continue)"
-msgstr "请选择正片文件（本次不自动续播）"
+msgid "Choose a Video File"
+msgstr "选择视频文件"
 
 msgctxt "#32006"
-msgid "Connecting to BT backend"
-msgstr "正在连接 BT 后台"
+msgid "Connecting to BitTorrent"
+msgstr "正在连接 BT"
 
 msgctxt "#32007"
 msgid "Reading file list"
@@ -51,37 +35,17 @@ msgid "Preparing source"
 msgstr "正在准备片源"
 
 msgctxt "#32010"
-msgid "Could not read the BT file list in time. Check seeds or choose another source."
-msgstr "未能及时读取 BT 文件列表，请检查做种情况或选择其他片源。"
+msgid "File list timed out. Try another source."
+msgstr "读取文件超时，请换源。"
 
 msgctxt "#32011"
-msgid "No matching file was confirmed. Check the episode or choose another source."
-msgstr "此片源没有可确认的对应文件，请核对集数或选择其他片源。"
+msgid "Episode unavailable. Try another source."
+msgstr "找不到这集，请换源。"
 
 msgctxt "#32012"
-msgid "Buffering timed out. Check seeds or choose another source."
-msgstr "所选文件缓冲超时，请检查做种情况或选择其他片源。"
+msgid "Buffering timed out. Try another source."
+msgstr "缓冲超时，请换源。"
 
 msgctxt "#32013"
-msgid "Could not open this file. Check the BT backend or choose another source."
-msgstr "BT 后台未能打开所选文件，请检查后台连接或选择其他片源。"
-
-msgctxt "#32014"
-msgid "No new data for the selected video for %d seconds. Keep waiting to stay on this source and quality."
-msgstr "所选视频已有 %d 秒没有收到新数据。继续等待会保留当前片源和画质。"
-
-msgctxt "#32015"
-msgid "Still buffering the selected video. Read %.1f MiB. Keep waiting to stay on this source and quality."
-msgstr "所选视频仍在缓冲，已读取 %.1f MiB。继续等待会保留当前片源和画质。"
-
-msgctxt "#32016"
-msgid "Cancel Playback"
-msgstr "取消播放"
-
-msgctxt "#32017"
-msgid "This source is slower than playback. Buffered %.1f MiB. Wait up to %d more seconds or choose another source."
-msgstr "当前片源的下载跟不上播放。已缓冲 %.1f MiB，继续等待最多再缓冲 %d 秒。也可返回换源。"
-
-msgctxt "#32018"
-msgid "If the file still downloads too slowly, the additional wait is capped at %d seconds."
-msgstr "若实测仍跟不上播放，额外缓冲总计最多 %d 秒。"
+msgid "Cannot open file. Try another source."
+msgstr "文件打不开，请换源。"
