@@ -318,14 +318,6 @@ msgctxt "#32078"
 msgid "Media Server · Experimental"
 msgstr ""
 
-msgctxt "#32079"
-msgid "Server Display Name"
-msgstr ""
-
-msgctxt "#32080"
-msgid "Verify and Save Server?"
-msgstr ""
-
 msgctxt "#32081"
 msgid "Library"
 msgstr ""

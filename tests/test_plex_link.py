@@ -121,7 +121,7 @@ def begin(app, *, guest=True, **kwargs):
 def pair(app, *, index=0, **kwargs):
     begin(app, **kwargs)
     assert app.command('probe', index=index, name='') == dict(verified=True)
-    assert app.command('save') == dict(saved=True)
+    assert app.command('save') == dict(saved=True, source_id=app.store.server_binding('plex')[0].id)
     assert app.host.plex_link is None
     return app.accounts.snapshot('plex')
 
@@ -136,7 +136,7 @@ def test_tv_code_home_user_server_binding_and_legacy_schema(app):
     assert [s['address'] for s in servers] == [PMS, LOCAL]
     assert app.command('probe', index=0, name='') == dict(verified=True)
     assert not app.store.sources()
-    assert app.command('save') == dict(saved=True)
+    assert app.command('save') == dict(saved=True, source_id=app.store.server_binding('plex')[0].id)
     saved, binding = app.store.server_binding('plex')
     assert saved.name == 'Lounge · Guest' and saved.location == PMS
     assert saved.metadata == dict(schema=2, server_id='server1', user_id='9', provider='plex')
@@ -274,9 +274,25 @@ def test_kodi_quick_setup_closes_attempt_on_back_and_only_saves_after_verified(a
         messages.append(kwargs['message_text'])
         return action(180, lambda: False)
     monkeypatch.setattr(plex_link_ui, 'operation', run)
-    picks = iter([1, 0])
-    dialog = SimpleNamespace(select=lambda *_: next(picks), yesno=lambda *_: not cancel, ok=lambda *args: messages.extend(args),
+    picks = iter([-1] if cancel else [1, 0])
+    visits = []
+    monkeypatch.setattr(server_ui, 'browse', lambda _, source:visits.append(source.id))
+    dialog = SimpleNamespace(select=lambda *_: next(picks), notification=lambda *args: messages.extend(args),
+                             ok=lambda *args: pytest.fail('unexpected blocking dialog'),
                              input=lambda _, option: '1234' if option == 3 else '')
     assert server_ui.add(dialog, app.store, address=LOCAL, selected='plex', quick=True) is not cancel
     assert app.host.plex_link is None and len(app.store.sources()) == int(not cancel)
+    assert visits == ([] if cancel else [app.store.sources()[0].id])
     assert 'plex.tv/link' in messages[1] and 'A2CD' in messages[1] and 'fixture-' not in str(messages)
+
+
+def test_tv_code_converts_only_matching_legacy_source_in_place(app):
+    from bobbi_core.library_contract import Source
+    old = Source(uuid4().hex, 'Lounge', 'media_server', PMS,
+                 metadata=dict(schema=1, provider='plex', server_id='server1', user_id='9'))
+    app.store.save(old, activate_server=app.store.server_binding('plex')[1], plex_tag='a' * 64)
+    scope = pair(app)
+    linked = app.store.get(old.id)
+    assert scope['source_id'] == old.id and linked.name == old.name
+    assert linked.metadata['schema'] == 2 and linked.password == 'fixture-pms'
+    assert len(app.store.sources(kind='media_server')) == 1

@@ -195,10 +195,15 @@ def test_tv_password_login_through_runtime_online_views_and_failed_reauth(tmp_pa
             return runtime.call(action, body, path=host.runtime.path, expected_token=host.runtime.server.token, **kwargs)
         monkeypatch.setattr(server_ui, 'call', call)
         monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(ALPHANUM_HIDE_INPUT=1))
-        choices, inputs = iter((2, 0)), iter(('Test', base, 'member', 'fixture-password'))
+        choices, inputs = iter((2, 0)), iter((base, 'member'))
+        from bobbi_platform import library_ui
+        monkeypatch.setattr(library_ui, '_credential_input', lambda *a, **k:'fixture-password')
+        visits = []
+        monkeypatch.setattr(server_ui, 'browse', lambda _, source:visits.append(source.id))
         dialog = SimpleNamespace(select=lambda *a, **kw: next(choices), input=lambda *a, **kw: next(inputs),
-                                 yesno=lambda *a, **kw: True, ok=lambda *a, **kw: None)
+                                 notification=lambda *a, **kw: None)
         assert server_ui.add(dialog, store)
+        assert visits == [store.sources()[0].id]
         saved, revision = store.source_snapshot(store.sources()[0].id)
         assert saved.password == 'fixture-token' and saved.metadata['user_id'] == 'user1'
         assert 'fixture-password' not in repr(list(store.db.iterdump()))

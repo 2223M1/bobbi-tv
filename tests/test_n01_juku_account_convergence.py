@@ -144,6 +144,8 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
                 return self.choice
 
             def ok(self, title, body):
+                pytest.fail(title)
+            def notification(self, title, body):
                 dialogs.append((title, body))
 
             def yesno(self, title, body, cancel, action):
@@ -157,14 +159,14 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
         assert any('设为当前浏览账号' in opt for opt in dlg_switch_a.menus[0][1])
         active_now, _ = store.emby_binding()
         assert active_now is not None and active_now.id == src_a.id
-        assert dialogs[-1][0] == '已切换当前浏览账号'
+        assert dialogs[-1][0] == '已切换账号'
 
         # Clicking again when A is already active is idempotent and sends zero mutation IPC
         dialogs.clear()
         dlg_idempotent = SwitchDialog(3)
         assert server_ui.manage(dlg_idempotent, store, src_a) == server_ui.CANCELLED
         assert any('当前浏览账号 · 已启用' in opt for opt in dlg_idempotent.menus[0][1])
-        assert dialogs[-1][0] == '当前浏览账号'
+        assert dialogs[-1][0] == '当前账号'
 
         # 2. Start an in-flight Emby playback session on A!
         _, rev_a_playing = store.source_snapshot(src_a.id)
@@ -261,7 +263,7 @@ def test_n01b_emby_multi_account_ui_switch_inflight_playback_isolation_and_remov
         dialogs.clear()
         assert server_ui.manage(SwitchDialog(3), store, store.get(src_a.id)) == server_ui.CHANGED
         assert store.emby_binding()[0].id == src_a.id
-        assert dialogs[-1][0] == '已切换当前浏览账号'
+        assert dialogs[-1][0] == '已切换账号'
         monkeypatch.setattr(server_ui, 'call', orig_call)
 
         # 5. Cancel must leave both the active binding and stored accounts intact.
