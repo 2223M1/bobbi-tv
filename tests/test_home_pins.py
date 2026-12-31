@@ -88,14 +88,12 @@ def test_legacy_visibility_and_server_only_slot_survive_save(local, server):
         assert editor(saved, [len(order), len(order) + 2])  # Change density only.
 
 
-def test_pin_and_density_wait_for_explicit_save_then_allow_replacement_and_removal():
+def test_pin_and_density_persist_immediately_then_allow_replacement_and_removal():
     settings = {}
     first = prefs.HOME_RAIL_KEYS.index('pinned_1')
     count = len(prefs.HOME_RAIL_KEYS)
     pin = home_pins.Pin('wall', '', '影视海报库 · 最近添加')
-    assert not editor(settings, [first, count, -1], pin)
-    assert not settings
-    assert editor(settings, [first, count, count + 2], pin)
+    assert editor(settings, [first, count, -1], pin)
     assert settings == {'BobbiPinned1': True, 'BobbiPinned1Kind': 'wall', 'BobbiPinned1Title': pin.title,
                         'BobbiCompactHome': True}
     next_pin = home_pins.Pin('library', 'a' * 32, '客厅')
@@ -125,7 +123,7 @@ def test_editing_preserves_cursor_after_moving_a_bound_row_directly_to_top():
         if len(seen) == 1:
             return next(i for i, label in enumerate(rows) if '收藏' in label)
         assert rows[0].startswith('1. 收藏')
-        return rows.index('完成并保存')
+        return rows.index('完成')
     assert prefs.manage_home_rails(SimpleNamespace(select=select), lambda key: bool(settings.get(key)),
                                    lambda key: settings.get(key, ''), settings.__setitem__, settings.__setitem__,
                                    lambda key: settings.pop(key, None), choose_pin=lambda: None)
@@ -141,8 +139,9 @@ def test_pure_density_edit_writes_a_single_setting_and_stale_pin_cannot_replace_
         yield prefs.HOME_RAIL_KEYS.index('pinned_1')
         settings.update(BobbiPinned1=True, BobbiPinned1Title='保留新选择', BobbiPinned1Kind='wall')
         yield count + 2
-    assert not editor(settings, choices(), home_pins.Pin('drives', '', '我的网盘'), writes=writes)
-    assert writes == [('BobbiCompactHome', True)] and settings['BobbiPinned1Kind'] == 'wall'
+    assert editor(settings, choices(), home_pins.Pin('drives', '', '我的网盘'), writes=writes)
+    assert ('BobbiPinned1Kind', 'drives') in writes
+    assert settings['BobbiPinned1Kind'] == 'wall' and settings['BobbiPinned1Title'] == '保留新选择'
 
 
 @pytest.mark.parametrize('slot', (True, '1', 0, 2, 5, -1, 'plugin://evil/'))

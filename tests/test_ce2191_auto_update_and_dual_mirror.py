@@ -136,47 +136,22 @@ def test_settings_xml_and_setup_expose_check_updates_and_disable_auto_update(set
     assert clicks.index('RunScript(script.bobbi.setup,check_updates)') == 0
     assert clicks.index('RunScript(script.bobbi.setup,auto_update_policy)') == 1
 
-    # 2. run_check_updates dispatches online check when idle, refuses during playback
+    # The installer owns playback protection, settings only dispatch.
     setup_ui.playing = True
-    assert setup_ui.module.run_check_updates(setup_ui.dialog) is False
-    assert setup_ui.builtins == []
-    setup_ui.playing = False
-    setup_ui.dialogs.clear()
-    assert setup_ui.module.run_check_updates(setup_ui.dialog) is True
+    assert setup_ui.module.run_check_updates(setup_ui.dialog)
     assert setup_ui.builtins == ['RunScript(script.bobbi.start,online)']
 
-    # 3. show_updates option 6 toggles auto_update_policy (default preselect=0 -> disable=1 -> preselect=1)
     setup_ui.builtins.clear()
     work = tmp_path / 'profile_a'
     monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda _: str(work))
     _write_journal(work, sequence=2026102190)
 
-    seen_preselects = []
-    choices = iter([6, 1])  # Open auto-update policy (6) -> Disable automatic updates (1)
-
-    def select_disable(title, rows, **kw):
-        if 'preselect' in kw:
-            seen_preselects.append(kw['preselect'])
-        return next(choices)
-
-    setup_ui.dialog.select = select_disable
+    setup_ui.choice = 6
     assert setup_ui.module.show_updates(setup_ui.dialog) is True
-    assert seen_preselects == [0]  # Default is enabled (0)
-    assert notice.auto_enabled(work) is False
-
-    # Re-open -> preselect is now 1 (Disabled); choose 0 (Enable)
-    seen_preselects.clear()
-    choices2 = iter([6, 0])
-
-    def select_enable(title, rows, **kw):
-        if 'preselect' in kw:
-            seen_preselects.append(kw['preselect'])
-        return next(choices2)
-
-    setup_ui.dialog.select = select_enable
+    assert notice.auto_enabled(work) is False and len(setup_ui.selections) == 1
     monkeypatch.setattr(notice, 'coreelec', lambda: True)
     assert setup_ui.module.show_updates(setup_ui.dialog) is True
-    assert seen_preselects == [1]
+    assert len(setup_ui.selections) == 2
     assert notice.auto_enabled(work) is True
     # Must wake background AutoUpdateCheck worker rather than bypassing 20s idle via immediate RunScript(...,auto)
     assert 'RunScript(script.bobbi.start,auto)' not in setup_ui.builtins

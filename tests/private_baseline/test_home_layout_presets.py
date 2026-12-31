@@ -35,7 +35,7 @@ def test_new_profile_can_apply_then_reopen_from_effective_settings():
     access = access_for(settings)
     first = Dialog(1)
     assert choose_layout(first, access, lambda: True)
-    assert first.prompts == [(['标准', '片库优先', '动漫优先'], 0)]
+    assert first.prompts == [(['标准', '资料库优先', '动漫优先'], 0)]
     rows, hidden = read_home_rail_prefs(*access[:2])
     spaces, visible = read_home_space_prefs(*access[:2])
     assert rows[:2] == ['continue_watching','personal_library'] and not hidden
@@ -48,19 +48,22 @@ def test_new_profile_can_apply_then_reopen_from_effective_settings():
     assert settings == {'BobbiReduceMotion': True, 'BobbiSection': 'custom', 'foreign': 'kept'}
 
 
-def test_existing_manual_layout_survives_decline_or_a_stale_confirmation():
+def test_manual_layout_back_preserves_edits_and_selection_survives_background_changes():
     prefs = {'BobbiHideRail_popular_tv': True}
-    dialog = Dialog(3, lambda: False)
+    dialog = Dialog(-1)
     access = access_for(prefs)
     assert not choose_layout(dialog, access, lambda: True)
-    assert dialog.prompts[0][0][0] == '保留当前自定义布局'
+    assert dialog.prompts[0][0][0] == '自定义'
     assert prefs == {'BobbiHideRail_popular_tv': True}
-    def concurrent_edit():
+
+    def select(title, labels, **kw):
         prefs['BobbiHideSpace_mine'] = True
-        return True
-    dialog = Dialog(3, concurrent_edit)
-    assert not choose_layout(dialog, access, lambda: True)
-    assert dialog.messages and prefs == {'BobbiHideRail_popular_tv': True, 'BobbiHideSpace_mine': True}
+        return labels.index('动漫优先')
+
+    dialog.select = select
+    assert choose_layout(dialog, access, lambda: True)
+    assert read_home_rail_prefs(*access[:2])[0][0] == 'current_anime'
+    assert not dialog.messages
 
 
 def test_partial_write_error_restores_old_profile_settings():

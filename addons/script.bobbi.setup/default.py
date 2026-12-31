@@ -4,7 +4,7 @@ import xbmcgui
 import xbmcvfs
 from bobbi_platform.capabilities import probe
 from bobbi_platform.environment import load_config, private_path, save_config
-from bobbi_platform.i18n import action_labels, tr as _plat_tr
+from bobbi_platform.i18n import action_labels, toast, tr as _plat_tr
 from bobbi_platform.kodi import rpc, standard_handoff
 from bobbi_platform.playback import selected_identity
 from bobbi_platform.pairing import load as load_pairing, save as save_pairing
@@ -34,11 +34,11 @@ def helper_state(path):
 
 def show_existing_backend(dialog, state):
     from bobbi_platform.bt_setup import adapter_message
-    dialog.ok(_tr(32002, '现有 BT 后台', 'Existing BT Backend'), adapter_message(state))
+    toast(dialog, _tr(32002, 'BT 播放', 'BT playback'), adapter_message(state))
 
 
-def helper_status(path):
-    existing = existing_backend_status()
+def helper_status(path, *, local_only=False):
+    existing = None if local_only else existing_backend_status()
     if existing is not None:
         return existing
     try:
@@ -54,11 +54,31 @@ def helper_status(path):
 
 
 def pair_helper(dialog, path):
-    existing = existing_backend_state()
-    if existing is not None:
-        existing = existing_backend_status() or existing
-        show_existing_backend(dialog, existing)
-        return existing
+    from bobbi_platform.bt_setup import AdapterRepair
+    from bobbi_platform.paths import ProfileBinding
+    binding = ProfileBinding()
+    before = existing_backend_state()
+    previous = existing_backend_status() if before is not None else None
+    if previous == 'adapter_ready':
+        show_existing_backend(dialog, previous)
+        return previous
+    repair = AdapterRepair(binding) if before is not None else None
+
+    def changed():
+        state = existing_backend_state()
+        if not binding.is_current() or (repair and not repair.current()):
+            return True
+        if state != before:
+            show_existing_backend(dialog, state)
+            return True
+        return False
+
+    def save(pairing):
+        save_pairing(path, pairing)
+        if repair:
+            repair.finish()
+        toast(dialog, _tr(32010, '助手已连接', 'Helper connected'))
+
     actions = [
         (0, _tr(32003, 'Android 助手配对', 'Pair Android Helper')),
         (1, _tr(32004, '使用说明', 'Usage Guide')),
@@ -69,54 +89,40 @@ def pair_helper(dialog, path):
     from bobbi_platform.ce_update_notice import coreelec
     if not coreelec():
         actions = [entry for entry in actions if entry[0] != 2]
-    selected = dialog.select(_tr(32008, '设置 BT 播放', 'Configure BT Playback'), [label for _, label in actions])
+    title = _tr(None, '修复 BT 播放', 'Repair BT playback') if repair else _tr(32008, '设置 BT 播放', 'Configure BT Playback')
+    selected = dialog.select(title, [label for _, label in actions])
     if selected < 0 or selected >= len(actions):
         return
     choice = actions[selected][0]
-    if choice in (0, 2, 3):
-        # Another entry may have configured the cinema adapter while this
-        # selector was open. Do not create a second pairing or engine then.
-        existing = existing_backend_state()
-        if existing is not None:
-            show_existing_backend(dialog, existing)
-            return
+    if not binding.is_current() or (choice in (0, 2, 3) and changed()):
+        return
     if choice == 0:
         from bobbi_platform.pair_code import exchange
-        code = dialog.input(_tr(32009, '助手配对码（六位数字）', 'Helper Pairing Code (6 digits)'), type=xbmcgui.INPUT_NUMERIC)
+        from bobbi_platform.private_input import prompt
+        code = prompt(dialog, _tr(32009, '助手配对码（六位数字）', 'Helper Pairing Code (6 digits)'))
         if not code:
             return
-        existing = existing_backend_state()
-        if existing is not None:
-            show_existing_backend(dialog, existing)
+        if changed():
             return
         try:
             pairing = exchange(code)
             TorrServerClient(engine_document(pairing)).ready(cancelled=xbmc.Monitor().abortRequested)
-            existing = existing_backend_state()
-            if existing is not None:
-                show_existing_backend(dialog, existing)
+            if changed():
                 return
-            save_pairing(path, pairing)
-            dialog.ok(
-                _tr(32010, '助手已连接', 'Helper Connected'),
-                _tr(32011, '以后打开助手并启动后台，就可以使用 BT 片源。',
-                    'Open Helper and start the backend whenever you want to play BT sources.'),
-            )
+            save(pairing)
         except (ValueError, OSError, TorrServerError):
             dialog.ok(
                 _tr(32012, '配对未完成', 'Pairing Incomplete'),
-                _tr(32013, '请打开助手，获取新的配对码后重试。原有配对保留。',
-                    'Open Helper to get a new pairing code and try again. Previous pairing is kept.'),
+                _tr(32013, '请获取新的配对码后重试。', 'Get a new pairing code and try again.'),
             )
     elif choice == 1:
         dialog.ok(
             _tr(32014, 'BT 播放说明', 'BT Playback Guide'),
-            _tr(32015,
-                '看 BT 片源需要连接下载后台。CoreELEC 可在这里安装，Android 需另配兼容的本机助手。\n只看 115 或本地 / NAS 片库，可以跳过。',
-                'BT sources require a torrent backend. CoreELEC can install it here; Android uses the companion local Helper.\nSkip this if you only use 115 or local / NAS libraries.'),
+            _tr(32015, 'CoreELEC 可以安装 BT 后台。Android 请配对本机助手。', 'Install BT on CoreELEC or pair the local Helper on Android.'),
         )
     elif choice == 2:
         from bobbi_platform.native_engine import install
+        from bobbi_platform.power_menu import transfer_activity
         if xbmc.Player().isPlaying():
             dialog.ok(
                 _tr(32016, '请先停止播放', 'Stop Playback First'),
@@ -125,37 +131,54 @@ def pair_helper(dialog, path):
             return
         if not dialog.yesno(
             _tr(32018, '安装 BT 后台？', 'Install BT Backend?'),
-            _tr(32019, '需下载约 63 MB，仅在本机运行。不改 CD2 或系统服务。',
-                'Downloads about 63 MB and runs locally only. Does not modify CD2 or system services.'),
+            _tr(32019, '下载并安装约 63 MB 的 BT 后台？', 'Download and install the 63 MB BT service?'),
             *action_labels('安装', 'Install'),
         ):
             return
         progress = xbmcgui.DialogProgress()
         progress.create(
             _tr(32020, '安装 BT 后台', 'Installing BT Backend'),
-            _tr(32021, '正在下载，可随时取消。', 'Downloading; you can cancel at any time.'),
+            _tr(32021, '正在下载', 'Downloading'),
         )
         try:
             monitor = xbmc.Monitor()
             # The confirmation/progress dialog may outlive the initial check.
             # Recheck at the final effect, not only when entering this menu.
-            existing = existing_backend_state()
-            if existing is not None:
-                progress.close()
-                show_existing_backend(dialog, existing)
+            if changed() or xbmc.Player().isPlaying():
                 return
-            install(cancelled=lambda: monitor.abortRequested() or progress.iscanceled(), progress=progress.update)
+
+            def cancelled():
+                return (monitor.abortRequested() or progress.iscanceled() or not binding.is_current()
+                        or xbmc.Player().isPlaying())
+
+            with transfer_activity():
+                if cancelled():
+                    return
+                install(cancelled=cancelled, progress=progress.update)
+            if cancelled() or changed():
+                return
+            from time import monotonic
             progress.close()
-            dialog.ok(
-                _tr(32022, 'BT 后台已安装', 'BT Backend Installed'),
-                _tr(32023, '稍后选择“重新检查连接”。若仍未启动，请重启 Kodi。',
-                    'Select "Recheck Connection" shortly. Restart Kodi if it still has not started.'),
-            )
+            deadline = monotonic() + 6
+            for _ in range(10):
+                if monitor.abortRequested() or not binding.is_current():
+                    return
+                if helper_status(path, local_only=bool(repair)) in ('ready', 'adapter_ready'):
+                    if repair:
+                        repair.finish()
+                    if binding.is_current():
+                        toast(dialog, _tr(32022, 'BT 后台已连接', 'BT connected'))
+                    return 'ready'
+                if monotonic() >= deadline:
+                    break
+                if monitor.waitForAbort(.5):
+                    return
+            if binding.is_current():
+                toast(dialog, _tr(32023, 'BT 已安装，请检查连接', 'BT installed. Check connection.'))
         except (ValueError, OSError):
             dialog.ok(
                 _tr(32024, '安装未完成', 'Installation Incomplete'),
-                _tr(32025, '此后台需要 ARM 版 CoreELEC，并能连接 GitHub。请检查网络后重试，网盘与 NAS 仍可使用。',
-                    'Requires ARM CoreELEC and GitHub access. Check your network and retry; cloud and NAS libraries remain available.'),
+                _tr(32025, '请检查网络及 CoreELEC 版本后重试。', 'Check the network and CoreELEC version.'),
             )
         finally:
             progress.close()
@@ -163,9 +186,7 @@ def pair_helper(dialog, path):
         selected = dialog.browse(1, _tr(32026, '选择助手导出的配对文件', 'Select Pairing File Exported by Helper'), 'files', mask='.json')
         if not selected:
             return
-        existing = existing_backend_state()
-        if existing is not None:
-            show_existing_backend(dialog, existing)
+        if changed():
             return
         stream = xbmcvfs.File(selected)
         try:
@@ -175,42 +196,33 @@ def pair_helper(dialog, path):
         try:
             pairing = from_export(bytes(raw))
             TorrServerClient(engine_document(pairing)).ready(cancelled=xbmc.Monitor().abortRequested)
-            existing = existing_backend_state()
-            if existing is not None:
-                show_existing_backend(dialog, existing)
+            if changed():
                 return
-            save_pairing(path, pairing)
+            save(pairing)
         except Cancelled:
             return
         except TorrServerError as error:
             dialog.ok(
                 _tr(32027, '尚未连接', 'Not Connected Yet'),
-                _tr(32028, '%s\n原有配对没有更改。', '%s\nPrevious pairing was not changed.') % engine_message(error.code),
+                _tr(32028, '%s', '%s') % engine_message(error.code),
             )
             return
         except ValueError:
             dialog.ok(
                 _tr(32029, '配对文件不可用', 'Invalid Pairing File'),
-                _tr(32030, '请使用这台盒子上的 bobbi 助手导出的文件。原有配对没有更改。',
-                    'Use the file exported by bobbi Helper on this device. Previous pairing was not changed.'),
+                _tr(32030, '请选择本机助手导出的配对文件。', 'Choose the pairing file from the local Helper.'),
             )
             return
-        dialog.ok(
-            _tr(32010, '助手已连接', 'Helper Connected'),
-            _tr(32031, '可以返回选片。配对文件含登录信息，请勿分享给别人。',
-                'You can return to select media. The pairing file contains credentials; do not share it.'),
-        )
     elif choice == 4:
         state = helper_status(path)
         if state.startswith('adapter_'):
             show_existing_backend(dialog, state)
             return state
-        dialog.ok(
+        toast(dialog,
             _tr(32032, '连接检查', 'Connection Check'),
-            _tr(32033, '助手已连接，可以选择视频试播。', 'Helper is connected and ready for test playback.')
+            _tr(32033, '助手已连接', 'Helper connected')
             if state == 'ready' else
-            _tr(32034, '未连接。请先打开助手并启动后台；重装过助手则需重新配对。',
-                'Not connected. Open Helper and start the backend first; re-pair if Helper was reinstalled.'),
+            _tr(32034, '请打开助手并启动后台。', 'Open Helper and start the service.'),
         )
         return state
 
@@ -617,107 +629,63 @@ def show_more_media(dialog):
 
 
 def run_check_updates(dialog):
-    """Trigger immediate online update check; refuse cleanly during active playback."""
-    if xbmc.Player().isPlaying():
-        dialog.ok(
-            _tr(32016, '请先停止播放', 'Stop Playback First'),
-            _tr(32053, '停止影片后再更新程序。', 'Stop video playback before updating.'),
-        )
-        return False
     xbmc.executebuiltin('RunScript(script.bobbi.start,online)')
     return True
 
 
-def show_auto_update_policy(dialog):
-    """Configure profile-scoped automatic idle updates (enabled by default)."""
-    from bobbi_platform.ce_update_notice import NoticeProfile, auto_enabled, coreelec, sync_update_properties
-    binding = NoticeProfile()
+def _toggle_update(dialog, binding, *, automatic):
+    from bobbi_platform.ce_update_notice import auto_enabled, coreelec, enabled, sync_update_properties
     work = binding.root('script.bobbi.start')
-    current_on = auto_enabled(work)
-    index = dialog.select(_tr(32070, '自动更新设置', 'Automatic Updates'), [
-        _tr(32071, '空闲时自动下载并更新（默认）', 'Auto-download & install when idle (Default)'),
-        _tr(32072, '禁止自动更新（仅手动检查更新）', 'Disable automatic updates (Manual check only)'),
-    ], preselect=0 if current_on else 1)
-    if index in (0, 1) and binding.is_current():
-        new_on = (index == 0)
-        auto_enabled(work, new_on)
+    setting = auto_enabled if automatic else enabled
+    value = not setting(work)
+    if not binding.is_current():
+        return False
+    setting(work, value)
+    if not binding.is_current() or setting(work) != value:
+        return False
+    if automatic:
         sync_update_properties(work, installation=binding.installation)
-        if new_on and not current_on and coreelec():
+        if value and coreelec() and binding.is_current():
             xbmc.executebuiltin('NotifyAll(bobbi.setup,AutoUpdatePolicyChanged)')
-        return True
-    return False
+    if binding.is_current():
+        title = _tr(32070, '自动更新', 'Automatic updates') if automatic else _tr(32060, '新版本提醒', 'Update notifications')
+        toast(dialog, title, _tr(None, '已开启', 'On') if value else _tr(None, '已关闭', 'Off'))
+    return True
+
+
+def show_auto_update_policy(dialog):
+    from bobbi_platform.ce_update_notice import NoticeProfile
+    return _toggle_update(dialog, NoticeProfile(), automatic=True)
 
 
 def show_updates(dialog):
-    """Route user-requested maintenance; never update during playback."""
-    if xbmc.Player().isPlaying():
-        dialog.ok(
-            _tr(32016, '请先停止播放', 'Stop Playback First'),
-            _tr(32053, '停止影片后再更新程序。', 'Stop video playback before updating.'),
-        )
-        return False
-    from bobbi_platform.ce_update_notice import NoticeProfile, auto_enabled
-    try:
-        auto_on = auto_enabled(NoticeProfile().root('script.bobbi.start'))
-    except Exception:
-        auto_on = True
+    from bobbi_platform.ce_update_notice import NoticeProfile, auto_enabled, enabled
+    binding = NoticeProfile()
+    work = binding.root('script.bobbi.start')
+    auto_on = auto_enabled(work)
+    notices_on = enabled(work)
     choice = dialog.select(_tr(32054, '更新与恢复', 'Updates & Recovery'), [
-        _tr(32055, '管理 Kodi 依赖', 'Manage Kodi Dependencies'),
-        _tr(32056, '管理已安装插件', 'Manage Installed Add-ons'),
-        _tr(32057, '本地安装与版本恢复', 'Local Install & Version Recovery'),
-        _tr(32058, '检查波比 TV 更新', 'Check for bobbi TV Updates'),
-        _tr(32059, '存储空间与清理', 'Storage Space & Cleanup'),
-        _tr(32060, '新版本提醒', 'Update Notifications'),
-        (_tr(32068, '自动更新设置 · 已开启（默认）', 'Automatic Updates · Enabled (Default)')
+        _tr(32055, 'Kodi 依赖项', 'Kodi dependencies'),
+        _tr(32056, '已安装插件', 'Installed add-ons'),
+        _tr(32057, '本地安装与版本恢复', 'Install or restore'),
+        _tr(32058, '检查更新', 'Check for updates'),
+        _tr(32059, '存储空间与清理', 'Storage and cleanup'),
+        _tr(32060, '新版本提醒', 'Update notifications') + ' · ' + (_tr(None, '开', 'On') if notices_on else _tr(None, '关', 'Off')),
+        (_tr(32068, '自动更新 · 开启', 'Automatic updates · On')
          if auto_on else
-         _tr(32069, '自动更新设置 · 已禁止', 'Automatic Updates · Disabled')),
+         _tr(32069, '自动更新 · 关闭', 'Automatic updates · Off')),
     ])
+    if not binding.is_current():
+        return False
     if choice in (0, 1):
-        dialog.ok(
-            _tr(32061, 'Kodi 插件管理', 'Kodi Add-on Management'),
-            _tr(32062, '下一页可管理插件和依赖。波比影院请使用整包更新，勿用其他插件覆盖其组件。',
-                'Manage add-ons and dependencies on the next screen. Update bobbi Cinema using full release bundles rather than overriding individual components.'),
-        )
-        # Playback can start while the selector or explanation is open.
-        if xbmc.Player().isPlaying():
-            dialog.ok(
-                _tr(32038, '当前正在播放', 'Playback in Progress'),
-                _tr(32063, '已取消打开更新页，请看完后再操作。',
-                    'Cancelled opening updates while playback is active. Try again after watching.'),
-            )
-            return False
         target = 'addons://dependencies/' if choice == 0 else 'addons://user/all/'
         xbmc.executebuiltin('ActivateWindow(addonbrowser,%s,return)' % target)
         return True
-    if choice == 2:
-        if xbmc.Player().isPlaying():
-            return False
-        xbmc.executebuiltin('RunScript(script.bobbi.start)')
-        return True  # The installer asks before applying any signed package.
-    if choice == 3:
-        if xbmc.Player().isPlaying():
-            return False
-        xbmc.executebuiltin('RunScript(script.bobbi.start,online)')
+    if choice in (2, 3, 4):
+        xbmc.executebuiltin('RunScript(script.bobbi.start%s)' % {2: '', 3: ',online', 4: ',storage'}[choice])
         return True
-    if choice == 4:
-        if xbmc.Player().isPlaying():
-            return False
-        xbmc.executebuiltin('RunScript(script.bobbi.start,storage)')
-        return True
-    if choice == 5:
-        from bobbi_platform.ce_update_notice import NoticeProfile, enabled
-        binding = NoticeProfile()
-        work = binding.root('script.bobbi.start')
-        index = dialog.select(_tr(32060, '新版本提醒', 'Update Notifications'), [
-            _tr(32064, '空闲时提醒', 'Notify when idle'),
-            _tr(32065, '关闭提醒', 'Disable notifications'),
-        ], preselect=0 if enabled(work) else 1)
-        if index in (0, 1) and binding.is_current():
-            enabled(work, index == 0)
-            return True
-        return False
-    if choice == 6:
-        return show_auto_update_policy(dialog)
+    if choice in (5, 6):
+        return _toggle_update(dialog, binding, automatic=choice == 6)
     return False
 
 
@@ -728,6 +696,5 @@ if __name__ == '__main__':
         xbmc.log('[bobbi] setup failed: ' + type(error).__name__, xbmc.LOGERROR)
         xbmcgui.Dialog().ok(
             _tr(32066, '操作未完成', 'Action Not Completed'),
-            _tr(32067, '请重新打开“影院设置”重试，已保存的设置保留。',
-                'Reopen "Cinema Setup" and try again; saved settings are kept.'),
+            _tr(32067, '请重新打开影院设置。', 'Reopen Cinema settings.'),
         )

@@ -134,17 +134,20 @@ def test_status_bridge_import_has_no_kodi_adapter_or_network_startup_dependency(
 
 @pytest.mark.parametrize('state', ['adapter_ready', 'adapter_offline', 'adapter_invalid',
                                    'adapter_unavailable', 'adapter_configured'])
-def test_existing_backend_has_one_status_and_no_pairing_or_install_menu(setup_ui, monkeypatch, tmp_path, state):
+def test_existing_backend_offers_repair_when_unavailable(setup_ui, monkeypatch, tmp_path, state):
     monkeypatch.setattr(setup_ui.module, 'existing_backend_status', lambda: state)
     monkeypatch.setattr(setup_ui.module, 'existing_backend_state', lambda: state)
     monkeypatch.setattr(setup_ui.module, 'load_pairing', lambda path: pytest.fail('do not substitute another helper'))
     assert setup_ui.module.helper_status(tmp_path/'pairing.json') == state
+    setup_ui.choice = -1
     setup_ui.module.pair_helper(setup_ui.dialog, tmp_path/'pairing.json')
-    assert setup_ui.selections == [] and setup_ui.called == [] and setup_ui.builtins == []
+    assert bool(setup_ui.selections) == (state != 'adapter_ready')
+    assert not setup_ui.called and not setup_ui.builtins
     assert not (tmp_path/'pairing.json').exists()
     label = dict(steps({}, helper_state=state))['helper']
     assert '尚未连接' not in label and '重新配对' not in label
-    assert '现有' in str(setup_ui.dialogs) or '已有' in str(setup_ui.dialogs)
+    if setup_ui.selections:
+        assert '修复' in setup_ui.selections[0][0]
 
 
 def select_bt_action(setup_ui, monkeypatch, action, *, ce):
@@ -167,7 +170,7 @@ def test_adapter_configured_while_selector_open_blocks_second_pairing_or_engine(
     setup_ui.module.pair_helper(setup_ui.dialog, tmp_path/'pairing.json')
     assert setup_ui.called == [] and setup_ui.builtins == []
     assert not (tmp_path/'pairing.json').exists()
-    assert '现有 BT 后台' in str(setup_ui.dialogs)
+    assert not setup_ui.dialogs
 
 
 def test_legacy_helper_still_works_when_no_adapter_is_configured(setup_ui, monkeypatch, tmp_path):
@@ -206,7 +209,7 @@ def test_adapter_appearing_during_final_dialog_or_probe_preserves_previous_pairi
     setup_ui.dialog.browse = lambda *args, **kwargs: step('browse', setup_ui.selected)
     progress = SimpleNamespace(create=lambda *args: step('progress', None), update=lambda *args: None,
         close=lambda: setattr(state, 'progress_closed', True), iscanceled=lambda: False)
-    monkeypatch.setattr(setup_ui.module.xbmcgui, 'INPUT_NUMERIC', 1, raising=False)
+    monkeypatch.setattr(setup_ui.module.xbmcgui, 'ALPHANUM_HIDE_INPUT', 1, raising=False)
     monkeypatch.setattr(setup_ui.module.xbmcgui, 'DialogProgress', lambda: progress, raising=False)
     monkeypatch.setitem(sys.modules, 'bobbi_platform.native_engine',
                         SimpleNamespace(install=lambda **kwargs: effect('install')))
@@ -219,6 +222,42 @@ def test_adapter_appearing_during_final_dialog_or_probe_preserves_previous_pairi
     assert state.present and path.read_bytes() == before
     assert 'install' not in state.effects and 'save' not in state.effects
     assert state.effects == (['exchange'] if action == 'Android 助手配对' and appear_at == 'ready' else [])
-    assert '现有 BT 后台' in str(setup_ui.dialogs)
+    assert not setup_ui.dialogs
     if action == '安装 CoreELEC BT 后台':
         assert state.progress_closed
+
+
+@pytest.mark.parametrize('case', ['ready', 'timeout', 'cancelled'])
+def test_repair_polls_until_actual_backend_response_and_saves_old_adapter(setup_ui, monkeypatch, case):
+    from bobbi_platform.paths import ProfileBinding
+    profile = ProfileBinding().root()
+    config = profile.parent / bt_setup.ADAPTER_ID / 'backend.json'
+    config.parent.mkdir(parents=True)
+    config.write_bytes(b'broken')
+    select_bt_action(setup_ui, monkeypatch, '安装 CoreELEC BT 后台', ce=True)
+    monkeypatch.setattr(setup_ui.module, 'existing_backend_state', lambda: 'adapter_invalid')
+    monkeypatch.setattr(setup_ui.module, 'existing_backend_status', lambda: 'adapter_invalid')
+    counts, notices = [], []
+    def check(_, *, local_only):
+        assert local_only
+        counts.append(1)
+        return 'ready' if len(counts) == 2 and case == 'ready' else 'offline'
+    monkeypatch.setattr(setup_ui.module, 'helper_status', check)
+    monkeypatch.setitem(sys.modules, 'bobbi_platform.native_engine', SimpleNamespace(install=lambda **kw: None))
+    setup_ui.dialog.notification = lambda *a: notices.append(a)
+    setup_ui.dialog.yesno = lambda *a: True
+    progress = SimpleNamespace(create=lambda *a: None, update=lambda *a: None,
+                               close=lambda: None, iscanceled=lambda: case == 'cancelled')
+    monkeypatch.setattr(setup_ui.module.xbmcgui, 'DialogProgress', lambda: progress, raising=False)
+    monkeypatch.setattr(setup_ui.module.xbmc, 'Monitor', lambda: SimpleNamespace(
+        waitForAbort=lambda _: False, abortRequested=lambda: False))
+    setup_ui.module.pair_helper(setup_ui.dialog, profile / 'helper-pairing.json')
+    if case == 'cancelled':
+        assert not notices and not counts and config.read_bytes() == b'broken'
+    else:
+        if case == 'ready':
+            assert not config.exists() and next(config.parent.glob('*.bak')).read_bytes() == b'broken'
+        else:
+            assert config.read_bytes() == b'broken'
+        assert len(counts) == (2 if case == 'ready' else 10)
+        assert len(notices) == 1 and ('已连接' in str(notices)) == (case == 'ready')
