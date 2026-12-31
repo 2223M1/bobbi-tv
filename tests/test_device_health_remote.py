@@ -66,7 +66,7 @@ def test_device_health_has_no_storage_or_configuration_side_effects(device):
         'audiooutput.truehdpassthrough', 'audiooutput.dtshdpassthrough'}
     (event, title, body), = device.dialog.events
     assert event == 'details' and '体检' in title
-    for expected in ('21.3', 'HDMI', '1920x1080', '杜比视界', 'CEC', '音频直通 关', 'TrueHD 开', '未报告', 'DV FEL'):
+    for expected in ('21.3', 'HDMI', '1920x1080', '杜比视界', 'CEC', '音频直通 关', 'TrueHD 开', '未知', 'HDR 输出'):
         assert expected in body
     assert '192.168.0.55' not in body and '02:00' not in body
 
@@ -87,13 +87,13 @@ def test_health_reads_sysfs_and_cec_without_emitting_bus_commands(device, tmp_pa
     settings.write_bytes(raw)
     host = DeviceSession()
     body = device_health.report(host.info, host.rpc, host.profile, english=True, sys_root=root)
-    for expected in ('2160p60hz', 'Connected', 'HDR10', 'DolbyVision', 'Loaded', 'CEC adapter setting  Off', '0x0'):
+    for expected in ('2160p60hz', 'Connected', 'HDR10', 'DolbyVision', 'Loaded', 'CEC  Off', '0x0'):
         assert expected in body
     assert 'SECRET' not in body and 'raw' not in body
     assert settings.read_bytes() == raw and (root / 'class/aocec/fun_cfg').read_text() == '0x0'
     assert not device.writes
     settings.write_text('<settings><setting id="enabled" value="1"/><setting id="enabled" value="0"/></settings>')
-    assert 'CEC adapter setting  Unknown' in device_health.report(host.info, host.rpc, host.profile,
+    assert 'CEC  Unknown' in device_health.report(host.info, host.rpc, host.profile,
                                                                 english=True, sys_root=root)
 
 
@@ -110,21 +110,44 @@ def test_remote_guide_uses_custom_ports_current_ip_mac_and_real_builtins(device)
     assert not device.commands and not device.writes and not list(device.master.iterdir())
 
 
-@pytest.mark.parametrize('switch,label', [('webserver', '启用 Kodi'), ('zeroconf', '启用自动发现')])
-def test_explicit_consent_only_enables_one_stock_switch_then_reads_it_back(device, switch, label):
-    device.dialog.choices = [label]
+@pytest.mark.parametrize('auth', [True, False])
+@pytest.mark.parametrize('ip', ['192.168.0.55', '100.64.0.1', '100.127.255.254', 'fe80::1'])
+def test_pairing_requires_hidden_pin_and_authenticated_http_before_discovery(device, auth, ip):
+    device.labels['Network.IPAddress'] = ip
+    device.settings['services.webserverauthentication'] = auth
+    device.dialog.choices = ['配对手机']
     device.run('remote_setup')
-    assert device.writes == [('services.' + switch, True)]
-    assert len([row for row in device.dialog.events if row[0] == 'confirm']) == 1
-    assert any(row[0] == 'ok' and '已确认开启' in row[1] for row in device.dialog.events)
-    assert not device.settings['services.esallinterfaces'] and device.settings['services.webserverport'] == 8888
+    expected = [('services.webserverauthentication', True)] if not auth else []
+    assert device.writes == expected + [
+        ('services.webserverpassword', '<hidden>'), ('services.webserverusername', 'kodi'),
+        ('services.webserver', True), ('services.zeroconf', True)]
+    assert all(event[0] != 'confirm' for event in device.dialog.events)
+    assert '123456' not in repr(device.dialog.events) + repr(device.writes)
+    assert any(event[0] == 'ok' and ip in event[2] and '8888' in event[2] for event in device.dialog.events)
+    assert not device.settings['services.esallinterfaces']
+
+
+@pytest.mark.parametrize('pin', ['', '123', '1234567', '12a4', '１２３４'])
+def test_invalid_pin_cannot_enable_remote_access(device, pin):
+    device.dialog.labels = [pin]
+    device.dialog.choices = ['配对手机']
+    device.run('remote_setup')
+    assert not device.writes
+
+
+def test_discovery_is_a_single_click_with_readback(device):
+    device.dialog.choices = ['启用自动发现', '关闭自动发现']
+    device.run('remote_setup')
+    assert device.writes == [('services.zeroconf', True), ('services.zeroconf', False)]
+    assert [e[0] for e in device.dialog.events].count('toast') == 2
+    assert not any(e[0] in ('ok', 'confirm') for e in device.dialog.events)
 
 
 @pytest.mark.parametrize('change', ['decline', 'profile', 'auth', 'ip', 'port', 'lock', 'skin', 'abort', 'playing'])
 def test_old_consent_never_applies_to_a_new_scope_or_setting(device, change):
     def confirm():
         if change == 'decline':
-            return False
+            return ''
         if change == 'profile':
             device.profile = device.other
         elif change == 'auth':
@@ -141,17 +164,17 @@ def test_old_consent_never_applies_to_a_new_scope_or_setting(device, change):
             device.aborted = True
         elif change == 'playing':
             device.playing = True
-        return True
-    device.dialog.choices = ['启用 Kodi']
-    device.dialog.confirm = confirm
+        return '123456'
+    device.dialog.choices = ['配对手机']
+    device.dialog.labels = [confirm]
     device.run('remote_setup')
     assert not device.writes and not device.commands
 
 
-@pytest.mark.parametrize('ip', ['127.0.0.1', '0.0.0.0', '8.8.8.8', '224.0.0.1', '192.168.0.5[CR]', ''])
+@pytest.mark.parametrize('ip', ['100.63.255.255', '100.128.0.0', '127.0.0.1', '0.0.0.0', '8.8.8.8', '224.0.0.1', '192.168.0.5[CR]', ''])
 def test_cannot_enable_services_when_home_lan_is_unconfirmed(device, ip):
     device.labels['Network.IPAddress'] = ip
-    device.dialog.choices = ['启用 Kodi', '启用自动发现']
+    device.dialog.choices = ['配对手机', '启用自动发现']
     device.run('remote_setup')
     assert not device.writes
 
@@ -161,7 +184,9 @@ def test_absent_or_unprotected_http_can_only_open_native_settings(device, authen
     device.settings['services.webserverauthentication'] = authentication
     device.dialog.choices = ['打开 Kodi 服务设置']
     device.run('remote_setup')
-    assert not any('启用 Kodi 认证' in row for row in device.dialog.events[0][2])
+    if authentication is not False:
+        assert not any('配对手机' in row for row in device.dialog.events[0][2])
+    assert not any(e[0] == 'confirm' for e in device.dialog.events)
     assert not device.writes
     assert device.commands == ['ActivateWindow(ServiceSettings,control)']
 
@@ -169,16 +194,17 @@ def test_absent_or_unprotected_http_can_only_open_native_settings(device, authen
 @pytest.mark.parametrize('field', ['rpc_accept', 'persist'])
 def test_kodi_denial_or_failed_readback_cannot_claim_success(device, field):
     setattr(device, field, False)
-    device.dialog.choices = ['启用 Kodi']
+    device.dialog.choices = ['配对手机']
     device.run('remote_setup')
-    assert '未确认开启' in str(device.dialog.events) and '已确认开启' not in str(device.dialog.events)
+    assert '请在 Kodi 服务设置' in str(device.dialog.events)
+    assert not any(event[0] == 'toast' for event in device.dialog.events)
 
 
 def test_guest_and_locked_master_cannot_change_device_settings_and_switch_back_is_revoked(device):
     host = DeviceSession()
     device.profile = device.other
     assert not host.current()
-    device.dialog.choices = ['启用 Kodi']
+    device.dialog.choices = ['配对手机']
     device.run('remote_setup')
     device.profile = device.master
     assert not host.current()
@@ -251,3 +277,13 @@ def test_invisible_audio_switches_use_only_saved_flags_and_label_them(device, tm
     assert 'PRIVATE' not in body
     settings.write_text('<!DOCTYPE settings><settings><setting id="audiooutput.ac3passthrough">true</setting></settings>')
     assert 'AC3 Unknown' in device_health.report(host.info, host.rpc, host.profile, english=True, sys_root=tmp_path)
+
+
+def test_failed_authentication_write_never_sets_password_or_enables_http(device):
+    device.settings['services.webserverauthentication'] = False
+    device.persist = False
+    device.dialog.choices = ['配对手机']
+    device.run('remote_setup')
+    assert device.writes == [('services.webserverauthentication', True)]
+    assert device.settings['services.webserver'] is False
+    assert '123456' not in repr(device.dialog.events)

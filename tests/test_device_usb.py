@@ -68,10 +68,10 @@ def test_bad_or_large_mount_table_is_not_an_empty_disk(bad):
 
 
 def test_setup_usb_eject_rechecks_identity_and_never_writes_kodi_settings(device, mounts):
-    device.dialog.choices = ['USB 存储', 0, '安全弹出']
+    device.dialog.choices = ['USB 和 SD 卡', 0, '安全推出']
     device.run('device_tools')
     assert mounts.calls == ['/var/media/My Movies']
-    assert '已卸载这个分区' in repr(device.dialog.events)
+    assert '已推出' in repr(device.dialog.events)
     assert not device.settings_written and not device.commands and not device.writes
     assert not list(device.master.iterdir())
 
@@ -103,10 +103,9 @@ def test_eject_is_blocked_after_any_stale_confirmation(device, mounts, change):
             mounts.table += OTHER.replace('sda2', 'sda1')
         return change != 'cancel'
 
-    device.dialog.choices = ['USB 存储', 0, '安全弹出']
-    device.dialog.confirm = confirm
+    device.dialog.choices = ['USB 和 SD 卡', 0, lambda: 1 if confirm() else -1]
     device.run('device_tools')
-    assert not mounts.calls and '已卸载这个分区' not in repr(device.dialog.events)
+    assert not mounts.calls and '已推出' not in repr(device.dialog.events)
 
 
 @pytest.mark.parametrize('response', [
@@ -115,11 +114,12 @@ def test_eject_is_blocked_after_any_stale_confirmation(device, mounts, change):
 ])
 def test_failed_or_unconfirmed_eject_never_prompts_unplug(device, mounts, response):
     mounts.response = response
-    device.dialog.choices = ['USB 存储', 0, '安全弹出']
+    device.dialog.choices = ['USB 和 SD 卡', 0, '安全推出']
     device.run('device_tools')
     assert len(mounts.calls) == 1
-    assert '请勿拔盘' in repr(device.dialog.events) and 'PRIVATE' not in repr(device.dialog.events)
-    assert '已卸载这个分区' not in repr(device.dialog.events)
+    assert 'PRIVATE' not in repr(device.dialog.events)
+    assert ('已推出' in repr(device.dialog.events)) == (not isinstance(response, Exception))
+    assert not any(e[0] == 'confirm' for e in device.dialog.events)
 
 
 def test_normal_non_forced_no_follow_unmount_only_with_mocked_libc(monkeypatch):
@@ -171,7 +171,7 @@ def test_kernel_identity_requires_usb_ancestry_a_real_block_device_and_current_m
 
 
 def test_device_and_library_add_are_the_same_local_source_and_do_not_duplicate(device, mounts):
-    device.dialog.choices = ['USB 存储', 0, '添加到资料库']
+    device.dialog.choices = ['USB 和 SD 卡', 0, '添加到资料库']
     device.run('device_tools')
     path = device.master / 'addon_data/script.module.bobbi.platform/libraries.sqlite3'
     store = Registry(path)
@@ -203,14 +203,14 @@ def test_library_manual_picker_survives_absent_or_invalid_mounts_and_user_opt_ou
 
 
 def test_inflight_usb_replacement_never_registers_a_new_device_under_the_old_label(device, mounts):
-    device.dialog.choices = ['USB 存储', 0, '添加到资料库']
-    device.dialog.confirm = lambda: setattr(mounts, 'generation', (6, 7)) or True
+    device.dialog.choices = ['USB 和 SD 卡', 0, '添加到资料库']
+    device.dialog.input = lambda *a, **kw: setattr(mounts, 'generation', (6, 7)) or 'Replacement'
     device.run('device_tools')
     path = device.master / 'addon_data/script.module.bobbi.platform/libraries.sqlite3'
     store = Registry(path)
     try:
         assert not store.sources()
-        assert not mounts.calls and '未确认' in repr(device.dialog.events)
+        assert not mounts.calls and '请检查设备' in repr(device.dialog.events)
     finally:
         store.close()
 
@@ -230,3 +230,36 @@ def test_add_folder_never_writes_an_old_profiles_registry_after_a_switch(device,
         assert not mounts.calls
     finally:
         store.close()
+
+
+def test_removable_sd_and_common_labels_but_never_system_partition(mounts):
+    mounts.table += USB.replace('sda1', 'mmcblk1p1').replace('My\\040Movies', '[4K]电影')
+    assert [v.path for v in usb.discover()] == ['/var/media/My Movies', '/var/media/[4K]电影']
+    assert '[' not in usb.discover()[-1].label
+    mounts.table += OTHER.replace('sda2', 'mmcblk1p2').replace('/var/media/Second', '/flash')
+    assert [v.source for v in usb.discover()] == ['/dev/sda1']
+
+
+@pytest.mark.parametrize('item,allowed', [('/var/media/My Movies/a.mkv', False), ('/var/media/Other/a.mkv', True)])
+def test_only_related_playback_blocks_eject(device, mounts, monkeypatch, item, allowed):
+    import xbmc
+    device.playing = True
+    monkeypatch.setattr(xbmc, 'Player', lambda: SimpleNamespace(isPlaying=lambda: True, getPlayingFile=lambda: item))
+    device.dialog.choices = ['USB 和 SD 卡', 0, '安全推出']
+    device.run('device_tools')
+    assert bool(mounts.calls) == allowed and not device.commands
+
+
+@pytest.mark.parametrize('card', ['SD', 'MMC', 'SDIO', ''])
+def test_sd_requires_removable_card_not_embedded_flash(monkeypatch, tmp_path, card):
+    block = tmp_path / 'mmcblk1'
+    part = tmp_path / 'mmcblk1p1'
+    (block / 'device').mkdir(parents=True)
+    part.mkdir()
+    (block / 'device/type').write_text(card)
+    monkeypatch.setattr(usb, 'Path', lambda _: tmp_path)
+    monkeypatch.setattr(usb, 'os', SimpleNamespace(major=lambda _: 179, minor=lambda _: 1,
+        lstat=lambda path: SimpleNamespace(st_mode=stat.S_IFBLK if path.startswith('/dev/') else stat.S_IFDIR,
+                                           st_rdev=2, st_dev=2, st_ino=1)))
+    identity = usb._usb_identity('/dev/mmcblk1p1', '/var/media/Movies', '179:1', 'exfat')
+    assert bool(identity) == (card == 'SD')

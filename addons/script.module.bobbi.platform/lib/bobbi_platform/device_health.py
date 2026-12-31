@@ -72,7 +72,7 @@ class RemoteStatus:
             return False
         address = ip_address(self.ip)
         return any(address in ip_network(net)
-                   for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'))
+                   for net in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7', '100.64.0.0/10', 'fe80::/10'))
 
     @property
     def application_control(self):
@@ -160,7 +160,7 @@ def report(info, rpc, profile, *, english, sys_root=Path('/sys')):
             return unknown
         return value
 
-    unknown = t('未报告', 'Unknown')
+    unknown = t('未知', 'Unknown')
     display = collect_display_summary(get_info=lambda k: _label(info, k), rpc_call=rpc,
                                       sysfs_root=sys_root / 'class')
     hdmi = sys_root / 'class/amhdmitx/amhdmitx0'
@@ -184,23 +184,21 @@ def report(info, rpc, profile, *, english, sys_root=Path('/sys')):
     lines = [
         f'Kodi {version}  ·  GUI {gui}  ·  ' + t(f'缩放 {zoom}', f'Zoom {zoom}'),
         f'HDMI {mode} ({connected})',
-        t(f'盒端 HDR 状态  {hdr}', f'Host HDR status  {hdr}'),
-        t(f'杜比视界声明  {dv}  ·  dovi 模块  {dovi}', f'Dolby Vision capability  {dv}  ·  dovi module  {dovi}'),
+        t(f'HDR 输出  {hdr}', f'HDR output  {hdr}'),
+        t(f'杜比视界  {dv}  ·  解码器  {dovi}', f'Dolby Vision capability  {dv}  ·  Decoder  {dovi}'),
         audio,
-        t(f'CEC 适配器设置  {cec}  ·  盒端掩码  {mask}', f'CEC adapter setting  {cec}  ·  Host mask  {mask}'),
+        t(f'CEC  {cec}  ·  配置  {mask}', f'CEC  {cec}  ·  Configuration  {mask}'),
         t('手机遥控设置', 'Remote settings') + '  ·  HTTP ' + flag(remote.http)
         + t('  ·  认证 ', '  ·  Auth ') + flag(remote.auth)
         + t('  ·  其他设备控制 ', '  ·  LAN control ') + flag(remote.application_control),
     ]
     if saved_audio:
-        lines.append(t('* 档案上次保存的设置。Kodi 当前没有报告该开关。',
-                       '* Saved profile setting. Kodi did not expose this switch.'))
+        lines.append(t('* 已保存的设置。',
+                       '* Saved profile setting.'))
     if remote.http and remote.auth is not True:
-        lines.append(t('请到 Kodi 服务设置核对 HTTP 认证，避免开放匿名访问。',
-                       'Review HTTP authentication in Kodi service settings to prevent anonymous access.'))
+        lines.append(t('请在 Kodi 服务设置中开启认证。',
+                       'Enable authentication in Kodi service settings.'))
     if remote.application_control:
-        lines.append(t('局域网应用控制无需密码。请仅在可信网络使用。',
-                       'LAN application control has no password. Use only on a trusted network.'))
-    lines.extend(('', t('仅读取本机。电视或功放实际收到的信号、DV FEL 处理及音频直通效果需用影片验证。',
-                         'Local readings only. Verify TV or receiver input, DV FEL processing and audio passthrough with test media.')))
+        lines.append(t('局域网应用控制无需密码。',
+                       'LAN application control has no password.'))
     return '\n'.join(lines)

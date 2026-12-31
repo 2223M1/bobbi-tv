@@ -31,7 +31,15 @@ class Screen:
             return next(i for i, label in enumerate(labels) if choice in label)
         return choice
 
-    def input(self, heading, defaultt):
+    def notification(self, heading, message):
+        self.events.append(('toast', heading, message))
+
+    def input(self, heading, defaultt='', option=None):
+        if option is not None:
+            assert option == 77
+            self.events.append(('hidden', heading))
+            response = self.labels.pop(0) if self.labels else '123456'
+            return response() if callable(response) else response
         self.events.append(('input', heading, defaultt))
         return self.labels.pop(0) if self.labels else defaultt
 
@@ -88,18 +96,25 @@ def device(tmp_path, monkeypatch):
         method = request['method']
         args = request['params']
         key = args['setting']
-        assert not any(item in key for item in ('password', 'username'))
         if method == 'Settings.GetSettingValue':
+            assert not any(item in key for item in ('password', 'username'))
             state.reads.append(key)
             if key not in state.settings:
                 return '{"error":{"code":-32602}}'
             return json.dumps({'result': {'value': state.settings[key]}})
         assert method == 'Settings.SetSettingValue'
-        assert key in ('services.webserver', 'services.zeroconf')
-        assert args['value'] is True
-        state.writes.append((key, args['value']))
+        assert key in ('services.webserver', 'services.zeroconf', 'services.webserverauthentication',
+                       'services.webserverpassword', 'services.webserverusername')
+        if key == 'services.webserver':
+            assert state.settings['services.webserverauthentication'] is True and args['value'] is True
+        if key == 'services.webserverpassword':
+            assert re.fullmatch('[0-9]{4,6}', args['value'])
+        if key == 'services.webserverusername':
+            assert args['value'] == 'kodi'
+        value = '<hidden>' if key.endswith('password') else args['value']
+        state.writes.append((key, value))
         if state.rpc_accept and state.persist:
-            state.settings[key] = True
+            state.settings[key] = value
         return json.dumps({'result': state.rpc_accept})
 
     def visible(key):
@@ -134,7 +149,7 @@ def device(tmp_path, monkeypatch):
 
     monkeypatch.setattr(glass_settings, 'runtime_summary_line', lambda: 'Glass')
     monkeypatch.setattr(glass_settings, 'refresh_owned', lambda: pytest.fail('Unexpected setup side effect'))
-    state.install(monkeypatch, vfs={}, addon=Addon, gui=dict(Dialog=lambda: state.dialog),
+    state.install(monkeypatch, vfs={}, addon=Addon, gui=dict(Dialog=lambda: state.dialog, ALPHANUM_HIDE_INPUT=77),
                   kodi=dict(getInfoLabel=info, getCondVisibility=visible, executebuiltin=execute,
                             executeJSONRPC=rpc, getSkinDir=lambda: state.skin))
     spec = importlib.util.spec_from_file_location('_script_device_test', ROOT / 'addons/script.bobbi.setup/default.py')

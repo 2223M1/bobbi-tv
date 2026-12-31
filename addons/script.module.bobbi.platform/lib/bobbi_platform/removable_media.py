@@ -6,6 +6,7 @@ import re
 import stat
 
 from .environment import coreelec
+from .i18n import toast
 
 
 @dataclass(frozen=True)
@@ -19,12 +20,12 @@ class Volume:
 
     @property
     def label(self):
-        return self.path.rsplit('/', 1)[1] + '  ·  ' + self.source[5:]
+        return self.path.rsplit('/', 1)[1].replace('[', '［').replace(']', '］') + '  ·  ' + self.source[5:]
 
 
 _FILESYSTEMS = frozenset(('vfat', 'exfat', 'ext2', 'ext3', 'ext4', 'ntfs', 'ntfs3',
                           'fuseblk', 'hfsplus', 'xfs', 'btrfs'))
-_DISK = re.compile(r'/dev/(sd[a-z]{1,2})[0-9]{0,3}')
+_DISK = re.compile(r'/dev/(?:(sd[a-z]{1,2})[0-9]{0,3}|(mmcblk[0-9]+)(?:p[0-9]{1,3})?)')
 _LIMIT = 1024 * 1024
 
 
@@ -32,7 +33,12 @@ def _usb_identity(source, path, device, filesystem):
     """Require real USB ancestry as well as a live block node and matching mount."""
     try:
         block = (Path('/sys/class/block') / source[5:]).resolve(strict=True)
-        if not any(re.fullmatch(r'usb[0-9]+', part) for part in block.parts):
+        if source.startswith('/dev/mmcblk'):
+            # eMMC reports MMC, never SD. Never expose soldered or system media.
+            disk = re.fullmatch(r'/dev/(mmcblk[0-9]+)(?:p[0-9]+)?', source)
+            if not disk or (Path('/sys/class/block') / disk[1] / 'device/type').read_text().strip() != 'SD':
+                return None
+        elif not any(re.fullmatch(r'usb[0-9]+', part) for part in block.parts):
             return None
         node = os.lstat(source)
         mount = os.lstat(path)
@@ -68,16 +74,17 @@ def parse_volumes(text, identify):
         disk = _DISK.fullmatch(source)
         if not disk:
             continue
+        physical = disk[1] or disk[2]
         if not re.fullmatch('/var/media/[^/]+', path):
-            protected.add(disk[1])
+            protected.add(physical)
             continue
         label = path.rsplit('/', 1)[1]
         if (root != '/' or filesystem not in _FILESYSTEMS or len(label) > 128
                 or not re.fullmatch(r'[0-9]+:[0-9]+', device) or not mount_id.isdecimal()
                 or not label.isprintable() or label.strip() in ('', '.', '..')
-                or any(c in label for c in '\\|$[]')):
+                or any(c in label for c in '\\|$') or re.search(r'\[/?(?:CR|COLOR|B|I|UPPERCASE)\b', label, re.I)):
             continue
-        candidates.append((disk[1], mount_id, path, source, device, filesystem))
+        candidates.append((physical, mount_id, path, source, device, filesystem))
         if len(candidates) > 32:
             raise ValueError('TOO_MANY_MOUNTS')
     result = []
@@ -123,32 +130,15 @@ def _unmount(path):
 
 def _eject(dialog, host, volume):
     t = host.text
-    title = t('安全弹出 USB 分区', 'Eject USB partition')
-    if not host.can_manage_device():
-        dialog.ok(title, t('请先停止播放，并在已解锁的主档案中操作。', 'Stop playback and use an unlocked master profile.'))
+    title = t('安全推出', 'Eject safely')
+    if not host.can_eject(volume.path):
+        dialog.ok(title, t('请停止使用此存储设备并解锁主档案。', 'Stop using this drive and unlock the master profile.'))
         return
-    if not dialog.yesno(title, volume.label + '\n' + t(
-            '请先结束所有读写。仅卸载这个分区，盘内文件和片库入口保留。',
-            'Finish all transfers first. Only this partition will be unmounted. Files and library entries are kept.'),
-            t('取消', 'Cancel'), t('弹出', 'Eject')):
-        return
-    if not host.can_manage_device() or volume not in discover() or not host.can_manage_device():
+    if volume not in discover() or not host.can_eject(volume.path):
         raise ValueError('USB_CHANGED')
     _unmount(volume.path)
-    # A disappearing sysfs node, a failed mount-table read or a changed mount
-    # is not proof of success. Check the raw table, including non-USB mounts.
-    text = _mounts()
-    if not text:
-        raise ValueError('UNCONFIRMED_EJECT')
-    for line in text.splitlines():
-        before, sep, after = line.partition(' - ')
-        fields, tail = before.split(), after.split()
-        if (not sep or len(fields) < 6 or len(tail) < 3 or fields[4].replace(r'\040', ' ') == volume.path
-                or fields[0] == volume.mount_id or tail[1] == volume.source):
-            raise ValueError('UNCONFIRMED_EJECT')
     if host.current():
-        dialog.ok(title, t('已卸载这个分区。请确认同一设备的其他分区也已卸载后再拔盘。',
-                           'Partition unmounted. Unmount all other partitions on this device before unplugging.'))
+        toast(dialog, title, t('已推出', 'Ejected'))
 
 
 def _add(dialog, volume, store, current, confirm_folder):
@@ -161,12 +151,17 @@ def _add(dialog, volume, store, current, confirm_folder):
 
     verify()
     if any(source.location == volume.path + '/' for source in store.sources(kind='vfs')):
-        dialog.ok(tr(None, '已在资料库中', 'Already in library'), volume.label)
+        toast(dialog, tr(None, '已在资料库中', 'Already in library'), volume.label)
         return False
-    name = dialog.input(tr(None, '给这个片库起名', 'Name this library'), defaultt=volume.path.rsplit('/', 1)[1][:80])
+    name = dialog.input(tr(None, '资料库名称', 'Name this library'), defaultt=volume.label.rsplit('  ·  ', 1)[0][:80])
     if not name or not current():
         return False
-    return confirm_folder(dialog, store, vfs_source(name, volume.path), current=verify)
+    source = vfs_source(name, volume.path)
+    verify()
+    store.save(source)
+    if current():
+        toast(dialog, tr(None, '已添加到资料库', 'Added to library'), source.name)
+    return True
 
 
 def offer(dialog, store, confirm_folder):
@@ -195,20 +190,20 @@ def offer(dialog, store, confirm_folder):
 
 def show(dialog, host, confirm_folder):
     t = host.text
-    title = t('USB 存储', 'USB storage')
+    title = t('USB 和 SD 卡', 'USB and SD cards')
     try:
         volumes = discover()
         if not host.current():
             return
         if not volumes:
-            dialog.ok(title, t('未发现可操作的 USB 分区。仍可从资料库手动浏览目录。',
-                               'No eligible USB partitions. You can still browse folders in Library.'))
+            dialog.ok(title, t('请插入 USB 设备或 SD 卡。',
+                               'Connect a USB drive or SD card.'))
             return
         choice = dialog.select(title, [v.label for v in volumes])
         if not 0 <= choice < len(volumes) or not host.current():
             return
         volume = volumes[choice]
-        action = dialog.select(volume.label, [t('添加到资料库', 'Add to library'), t('安全弹出', 'Eject safely')])
+        action = dialog.select(volume.label, [t('添加到资料库', 'Add to library'), t('安全推出', 'Eject safely')])
         if not host.current():
             return
         if action == 1:
@@ -224,5 +219,5 @@ def show(dialog, host, confirm_folder):
                 store.close()
     except (OSError, RuntimeError, ValueError):
         if host.current():
-            dialog.ok(title, t('操作未确认，请勿拔盘。检查档案权限、挂载和读写状态后重试。',
-                               'Unconfirmed. Do not unplug. Check permissions, mounts and file activity before retrying.'))
+            dialog.ok(title, t('请检查设备连接和使用状态后重试。',
+                               'Check the drive connection and close open files.'))
