@@ -340,22 +340,19 @@ class RecoveryStore:
 
 
 def show(installer, host, dialog):
+    from .bootstrap_i18n import notify
     host.check_idle()
     listing = installer.saved_generations()
     points = listing['points']
     if not points:
-        dialog.ok(tr('recovery_empty_title', host=host), tr('recovery_empty_body', host=host))
+        notify(dialog, host, 'recovery_empty_title', 'recovery_empty_body')
         return False
     rows = [tr('recovery_row', host=host, seq=row['sequence'], mib=row['size'] / 1024**2) for row in points]
     choice = dialog.select(tr('recovery_select_title', host=host), rows)
     if choice < 0:
         return False
     point = points[choice]
-    dialog.textviewer(
-        tr('recovery_info_title', host=host),
-        tr('recovery_info_body', host=host, seq=point['sequence'], unavailable=listing['unavailable']),
-    )
-    if not dialog.yesno(tr('recovery_confirm_title', host=host), tr('recovery_confirm_body', host=host),
+    if not dialog.yesno(tr('recovery_confirm_title', host=host, seq=point['sequence']), tr('rollback_confirm_body', host=host),
                        *button_labels(host, 'restore')):
         return False
     host.check_idle()

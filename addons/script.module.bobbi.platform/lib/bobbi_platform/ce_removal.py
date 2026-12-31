@@ -116,21 +116,27 @@ def _cleanup(installer, state):
     if not retired.is_dir():
         return
     for name, tree in state['removal']['programs'].items():
-        path = _safe_path(retired / name)
-        if path.exists():
+        try:
+            path = _safe_path(retired / name)
+            if not path.exists():
+                continue
             if program_tree(path) != tree:
-                # A power loss in rmtree may leave a proper subset. Reopen
-                # the signed package rather than trusting the directory name.
+                # A power loss may leave only a subset. Recheck every file.
                 with _source(installer, state) as signed:
                     signed.check_all()
                     if _release(signed) != state['removal']['release']:
-                        raise UpdateError('REMOVAL_PROOF_REQUIRED')
+                        continue
                     approved = next((files for key, files in _components(signed) if key == name), None)
                     if not approved:
-                        raise UpdateError('REMOVAL_PROOF_REQUIRED')
+                        continue
                     program_tree(path, expected_files=approved)
             shutil.rmtree(path)
-    retired.rmdir()
+        except (OSError, UpdateError):
+            continue  # Never touch unverified leftovers or block a reinstall.
+    try:
+        retired.rmdir()
+    except OSError:
+        pass  # Committed removal; retry private cleanup on the next launch.
 
 
 def recover(installer, state):
@@ -179,6 +185,18 @@ def _finish_cleanup(installer, state):
     installer._write(state)
 
 
+def _restore_preferences(host, current):
+    """Optional settings may have vanished along with a native skin."""
+    for restore in (host.remove_sound_theme, host.remove_subtitle_defaults):
+        if not current():
+            return
+        try:
+            restore(current)
+        except UpdateError as error:
+            if str(error) not in ('REMOVAL_SOUND_UNCONFIRMED', 'REMOVAL_SUBTITLES_UNCONFIRMED'):
+                raise
+
+
 def detached(addons, *, current=lambda: True):
     """Kodi's own add-on manager removed the skin. Do not restart the cinema.
 
@@ -196,8 +214,7 @@ def detached(addons, *, current=lambda: True):
         if (not current() or not installed_sequence(state) or skin not in state.get('versions', {})
                 or host.details(skin) is not None or _safe_path(installer.addons / skin).exists()):
             return False
-        host.remove_sound_theme(current)
-        host.remove_subtitle_defaults(current)
+        _restore_preferences(host, current)
         if not current():
             return False
         plan = installer._plan_glass_opt_in_revert(None)
@@ -232,10 +249,10 @@ def remove(installer, expected, current, *, progress=None):
         host.check_idle()
         # Restore before the resource is disabled. Afterwards Kodi can reset
         # the setting itself, so the original write could no longer be proved.
-        host.remove_sound_theme(current)
-        host.remove_subtitle_defaults(current)
+        _restore_preferences(host, current)
         if not current():
             raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
+        host.check_idle()
         state.update(high_watermark=installed_watermark(state), phase='removing', removal=receipt)
         validate(state)
         retired = _retired(installer, state)

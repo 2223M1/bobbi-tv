@@ -201,6 +201,7 @@ def plan_dependencies(
     candidate_manifests=None,
     strict_roots=False,
     require_installed_upstream=False,
+    bundled_updates=False,
 ):
     """Single authoritative dependency closure planner across Owned -> Upstream/Host.
 
@@ -208,6 +209,7 @@ def plan_dependencies(
     - Optional `<import optional="true">` edges are ignored.
     - Rejects cycles, malformed/illegal addon IDs/versions, path traversal, or
       conflicting manifest identities BEFORE any disk write.
+    - A verified upgrade uses the newer bundled manifest for dependency order.
     - Retained installed upstream addons read their OWN installed `addon.xml` so
       unreachable/unused staged manifests never impose ghost floor requirements.
     """
@@ -308,6 +310,17 @@ def plan_dependencies(
                 resolved_info[name] = res
                 return res
             has_dir = _has_residual_entry(addons_path, name) if addons_path is not None else False
+            if has_dir and bundled_updates:
+                seed = get_staged_seed(name)
+                if seed is not None and (info is None or compare_versions(seed.get('version'), info['version']) > 0):
+                    # Unregistered leftovers are backed up whole. For an
+                    # installed package, require Kodi and its XML to agree.
+                    if info is not None and _addon(addons_path, name).get('version') != info['version']:
+                        raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
+                    res = dict(id=name, node=seed, manifest_source='bundled_update', installed=info,
+                               base_state=MISSING_SEEDABLE)
+                    resolved_info[name] = res
+                    return res
             if info is not None:
                 if has_dir:
                     try:
@@ -358,13 +371,20 @@ def plan_dependencies(
         has_dir = _has_residual_entry(addons_path, name) if addons_path is not None else False
         if has_dir:
             xml_file = addons_path / name / 'addon.xml'
+            live_node = None
             if not xml_file.is_symlink() and xml_file.is_file():
-                live_node = _addon(addons_path, name)
+                try:
+                    live_node = _addon(addons_path, name)
+                except UpdateError:
+                    # A stale manifest may belong to an unregistered directory.
+                    # Only the later host pass can establish registration.
+                    _safe_path(xml_file)
+            if live_node is not None:
                 info = {'version': live_node.get('version'), 'enabled': True}
                 res = dict(id=name, node=live_node, manifest_source='installed', installed=info,
                            base_state=SATISFIED)
             else:
-                # Directory already exists on disk (e.g. origin-only fixture); never seed over it.
+                # Directory replacement reuses the staged bytes via rename.
                 seed_node = get_staged_seed(name)
                 res = dict(id=name, node=seed_node, manifest_source='existing_dir', installed=None,
                            base_state=DIRECTORY_CONFLICT)
@@ -519,6 +539,11 @@ def plan_dependencies(
             state=state,
             manifest_source=selected['manifest_source'],
         )
+
+        if selected['manifest_source'] == 'bundled_update':
+            if state != MISSING_SEEDABLE:
+                raise UpdateError('DEPENDENCY_UNAVAILABLE:' + name)
+            items[name].update(observed=installed, bundled_version=seed_ver)
 
     upstream_minimums = {name: floors[name] for name in sorted(floors) if name in UPSTREAM_COMPONENTS}
     return dict(

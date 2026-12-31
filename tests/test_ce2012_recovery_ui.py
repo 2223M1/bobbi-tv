@@ -25,20 +25,20 @@ def test_rollback_result_never_covers_kodis_keep_prompt(monkeypatch, outcome):
     host.restore_stock_font = lambda: events.append('font')
     host.skin = lambda: 'skin.estuary'
 
-    def choose(target, current):
-        assert current() and target == 'skin.bobbi.cinema'
+    def choose(target, current, maintenance):
+        assert maintenance and current() and target == 'skin.bobbi.cinema'
         events.append('native')
         return outcome == 'kept'
 
     host.wait_for_skin = choose
     monkeypatch.setattr(ui.kodi, 'rpc', lambda *a: True)
     host.restore('skin.estuary' if outcome == 'unchanged' else 'skin.bobbi.cinema', [])
-    ui._restored(host, SimpleNamespace(ok=lambda *a: events.append('result')))
+    ui._restored(host, SimpleNamespace(notification=lambda *a, **kw: events.append('result')))
     assert events == {'kept': ['native', 'result'], 'declined': ['native', 'font', 'result'],
                       'exit': ['native'], 'unchanged': ['result']}[outcome]
 
 
-@pytest.mark.parametrize('choice', ['exit', 'retry_exit', 'rollback'])
+@pytest.mark.parametrize('choice', ['exit', 'retry_exit', 'rollback', 'decline'])
 def test_real_main_keeps_recovery_choices_reachable(installed, monkeypatch, choice):
     actor = installed
     before = actor.host.read()
@@ -47,13 +47,15 @@ def test_real_main_keeps_recovery_choices_reachable(installed, monkeypatch, choi
     actor.host.activate = fail
     with pytest.raises(RuntimeError):
         actor.apply(actor.addons.parent / 'two.zip')
-    choices = iter([0, -1] if choice == 'retry_exit' else [1, -1] if choice == 'rollback' else [-1])
+    choices = iter([0, -1] if choice == 'retry_exit' else [1, -1] if choice in ('rollback', 'decline') else [-1])
     menus = []
     def select(title, actions, **kw):
         menus.append((title, actions))
         return next(choices)
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace())
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(select=select)))
+    confirmations = []
+    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(
+        select=select, yesno=lambda *a: confirmations.append(a) or choice == 'rollback')))
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda _: str(actor.addons)))
     monkeypatch.setattr(ui, 'profile', lambda *a, **kw: actor.work)
     monkeypatch.setattr(ui, 'KodiHost', lambda: actor.host)
@@ -62,6 +64,7 @@ def test_real_main_keeps_recovery_choices_reachable(installed, monkeypatch, choi
     ui.main()
     assert menus[0][0] == '安装未完成'
     assert len(menus[0][1]) == 3
+    assert len(confirmations) == int(choice in ('rollback', 'decline'))
     assert (actor.addons.parent / 'user-history').read_text() == 'new user data'
     if choice == 'rollback':
         assert actor._read()['phase'] == 'restored'

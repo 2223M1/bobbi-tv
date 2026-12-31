@@ -11,7 +11,7 @@ from bobbi_platform.ce_installer import Installer, MANAGED
 
 @pytest.fixture
 def profile(tmp_path, monkeypatch):
-    p = SimpleNamespace(active='B', aborted=False, playing=False, agree=True, choice=0, after_prompt=None,
+    p = SimpleNamespace(active='B', aborted=False, playing=False, choice=0, after_selection=None,
                         on_enable=None, on_call=None, calls=0, enabled=set(), events=[], commands=[],
                         errors=[], menus=[], dialogs=[], broken=None, missing=None, ignored=None)
     p.versions = dict.fromkeys(MANAGED, '1.2.3')
@@ -52,15 +52,10 @@ def profile(tmp_path, monkeypatch):
 
     def select(title, actions, **kwargs):
         p.menus.append(actions)
-        return p.choice
-
-    def yesno(title, body, cancel, action):
-        assert (cancel, action) in (('取消', '启用'), ('Cancel', 'Enable'))
-        p.dialogs.append((title, body))
         with ui._Lock(actor.work / 'installation.lock'):
-            if p.after_prompt:
-                p.after_prompt()
-        return p.agree
+            if p.after_selection:
+                p.after_selection()
+        return p.choice
 
     def install(addons, work, host):
         actor.host = host
@@ -68,7 +63,7 @@ def profile(tmp_path, monkeypatch):
 
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=translate))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: SimpleNamespace(
-        select=select, yesno=yesno, ok=lambda *args: p.errors.append(args))))
+        select=select, notification=lambda *a, **kw: p.dialogs.append(a), ok=lambda *args: p.errors.append(args))))
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
         Player=lambda: SimpleNamespace(isPlaying=lambda: p.playing),
         Monitor=lambda: SimpleNamespace(abortRequested=lambda: p.aborted, waitForAbort=lambda _: p.aborted),
@@ -94,7 +89,7 @@ def test_new_profile_activates_registered_program_without_reinstall_or_watermark
     before = p.actor.state.read_bytes()
     p.enabled.add('script.module.bobbi.core')
     ui.main()
-    assert not p.errors and len(p.dialogs) == 1 and '当前档案' in p.menus[0][0]
+    assert not p.errors and p.dialogs == [('波比 TV', '已启用影院')] and '当前档案' in p.menus[0][0]
     assert p.enabled == MANAGED and p.calls == 1
     assert all(root == 'B' and name != 'script.module.bobbi.core' for root, name in p.events)
     assert p.commands == ['RunScript(script.bobbi.setup,first_run)']
@@ -104,7 +99,7 @@ def test_new_profile_activates_registered_program_without_reinstall_or_watermark
     assert p.commands[-1] == 'RunScript(script.bobbi.setup)'
 
 
-@pytest.mark.parametrize('action', ['no', 'back', 'play', 'switch', 'abort', 'replace', 'version', 'missing'])
+@pytest.mark.parametrize('action', ['back', 'play', 'switch', 'abort', 'replace', 'version', 'missing'])
 def test_new_profile_cancel_or_stale_selection_never_enables_any_component(profile, action):
     p = profile
     def change():
@@ -118,12 +113,11 @@ def test_new_profile_cancel_or_stale_selection_never_enables_any_component(profi
             p.actor._write(dict(p.state, tx='b' * 32))
         if action in ('version', 'missing'):
             setattr(p, 'broken' if action == 'version' else action, 'script.module.bobbi.core')
-    p.after_prompt = change
-    p.agree = action != 'no'
+    p.after_selection = change
     p.choice = -1 if action == 'back' else 0
     ui.main()
     assert not p.events and not p.commands and not p.calls
-    if action in ('back', 'no'):
+    if action == 'back':
         assert not p.errors and p.actor.state.read_bytes() == p.before
     else:
         assert p.errors

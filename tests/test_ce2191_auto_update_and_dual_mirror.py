@@ -603,10 +603,10 @@ def test_rls02_rls03_pre_handoff_idle_recheck_sequence_binding_and_entry_pending
             else:
                 assert ret is True and final_seq == 2
                 assert any('ENTRY_SYNC_FAILED' in ln for ln in logs)
-                assert notices and '启动器待同步' in notices[-1][1] and '已自动升级至' not in notices[-1][1]
+                assert notices and '重启 Kodi 完成更新' in notices[-1][1] and '已自动升级至' not in notices[-1][1]
                 assert ET.parse(env.addons / 'script.bobbi.start/addon.xml').getroot().get('version') == '1.0.0'
 
-    # Manual online & offline paths bind applied['sequence'] and surface entry_pending in dialog.ok!
+    # Manual online & offline paths bind applied['sequence'] and surface entry_pending in a notification.
     manual_dir = tmp_path / 'manual_seq_and_dialog'
     manual_dir.mkdir()
     with pytest.MonkeyPatch.context() as mp:
@@ -634,7 +634,7 @@ def test_rls02_rls03_pre_handoff_idle_recheck_sequence_binding_and_entry_pending
         ui.main(online=True)
         # Stale candidate b2 (seq=2 vs journal seq=3) was skipped cleanly, AND dialog informed user launcher sync is pending!
         assert ET.parse(env.addons / 'script.bobbi.start/addon.xml').getroot().get('version') == '1.0.0'
-        assert st.dialogs and '启动器入口尚未同步' in st.dialogs[-1][1] and '重新打开' not in st.dialogs[-1][1]
+        assert not st.dialogs and st.notices and '请重启 Kodi' in st.notices[-1][1]
 
 
 @pytest.mark.parametrize('boundary', ['track', 'watermark', 'playback'])

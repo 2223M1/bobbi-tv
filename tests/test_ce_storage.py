@@ -191,7 +191,7 @@ def test_settings_exposes_storage_without_changing_existing_actions(setup_ui):
 
 
 def test_space_plan_counts_allocation_and_only_missing_dependency_copies(environment, signing):
-    from bobbi_platform.ce_storage import RESERVE, plan_text
+    from bobbi_platform.ce_storage import RESERVE, require_space
     env = environment
     path = package(env.root/'one.zip', signing)
     plan = env.installer.plan_space(path)
@@ -208,7 +208,8 @@ def test_space_plan_counts_allocation_and_only_missing_dependency_copies(environ
     missing = env.installer.plan_space(path)
     assert missing['dependency_copy_bytes'] > 0
     assert missing['required_bytes'] == plan['required_bytes']+missing['dependency_copy_bytes']
-    assert '未统计完整' in plan_text(dict(plan, existing_sizes_complete=False))
+    with pytest.raises(UpdateError, match='INSTALLATION_SPACE_REQUIRED'):
+        require_space(dict(plan, complete=False))
 
 
 @pytest.mark.parametrize('remaining_bytes', [16*1024**2-1, 16*1024**2+1, 40*1024**2])
@@ -321,60 +322,66 @@ def test_existing_backup_and_live_code_do_not_double_charge_extra_space(environm
                                      + plan['metadata_bytes'] + plan['rollback_copy_bytes'])
 
 
-def test_storage_details_scroll_and_delete_confirmation_stays_short(entry):
+@pytest.mark.parametrize('change', ['timestamp', 'different_file', 'different_size', 'unchanged'])
+def test_storage_releases_locks_during_single_choice_and_rechecks_files(entry, change):
     from bobbi_platform import ce_install_ui as ui
     entries = cache_files(entry.env)
-    ui.main(storage=True)
-    assert len(entry.textviews) == len(entry.confirmations) == 1
-    assert '旧安装临时文件' in entry.textviews[0][1]
-    assert len(entry.confirmations[0][1]) < 150
-    assert all(not path.exists() for path in entries)
 
-
-@pytest.mark.parametrize('playing_during_details', [False, True])
-def test_offline_space_details_precede_short_confirmation_and_recheck_idle(entry, monkeypatch, playing_during_details):
-    from bobbi_platform import ce_install_ui as ui
-    import sys
-    path = entry.env.root/'online.zip'
-    monkeypatch.setattr(sys.modules['xbmcvfs'], 'translatePath', lambda p: str(entry.env.addons) if p.startswith('special:') else p)
-    def view(*args):
-        entry.textviews.append(args)
-        entry.playing = playing_during_details
-    entry.dialog.textviewer = view
-    def decline(*args):
+    def choose(*args):
         entry.confirmations.append(args)
-        return False
-    entry.dialog.yesno = decline
-    ui.main(payload=path)
-    assert len(entry.textviews) == 1 and '解压需' in entry.textviews[0][1]
-    if playing_during_details:
-        assert not entry.confirmations
+        for name in ('installation.lock', '.bobbi-component-download.lock', '.bobbi-online-download.lock'):
+            with _Lock(entry.env.work / name):
+                pass
+        if change == 'timestamp':
+            os.utime(entries[0], (12345, 12345))
+        if change == 'different_file':
+            entries[0].rename(entry.env.root / 'original-cache')
+            entries[0].write_bytes(b'rebuildable')
+        if change == 'different_size':
+            entries[0].write_bytes(b'new')
+        return True
+
+    entry.dialog.yesno = choose
+    ui.main(storage=True)
+    assert not entry.textviews and len(entry.confirmations) == 1
+    assert 'MB' in entry.confirmations[0][1] and len(entry.confirmations[0][1]) < 60
+    if change.startswith('different'):
+        assert all(path.exists() for path in entries)
+        assert entry.dialogs and not entry.notices
     else:
-        assert len(entry.confirmations) == 1 and len(entry.confirmations[0][1]) < 150
-    assert entry.env.installer._read() is None and entry.env.calls == []
+        assert all(not path.exists() for path in entries)
+        assert not entry.dialogs and '已释放' in str(entry.notices)
 
 
-@pytest.mark.parametrize('answer', [0, -1, True, None, 1])
-def test_kodi_space_prompt_requires_explicit_yes_and_opens_breakdown_only_on_request(answer):
-    from types import SimpleNamespace
+@pytest.mark.parametrize('state', ['available', 'full', 'playing', 'font_unavailable'])
+def test_first_install_checks_capacity_and_playback_without_prompt(entry, monkeypatch, state):
     from bobbi_platform import ce_install_ui as ui
-    calls = []
-    host = SimpleNamespace(check_idle=lambda: calls.append('idle'))
-    dialog = SimpleNamespace(yesnocustom=lambda *args: answer,
-                             textviewer=lambda *args: pytest.fail('Unrequested detail view'))
-    result = ui.confirm_local(dialog, host, dict(required_bytes=1, free_bytes=8, fits=True))
-    assert result is (type(answer) is int and answer == 1)
-    assert calls == ['idle']
+    import xbmcvfs
+    path = entry.env.root / 'online.zip'
+    monkeypatch.setattr(xbmcvfs, 'translatePath', lambda p: str(entry.env.addons) if p.startswith('special:') else p)
+    monkeypatch.setattr(ui, 'readable_text', lambda *a: state != 'font_unavailable')
+    if state == 'full':
+        available_space(monkeypatch, 0)
+    entry.playing = state == 'playing'
+    ui.main(payload=path)
+    assert not entry.textviews and not entry.confirmations
+    if state in ('playing', 'full'):
+        assert entry.env.installer._read() is None and not entry.env.calls and not entry.commands
+        assert entry.dialogs
+    else:
+        assert entry.env.installer._read()['phase'] == 'complete'
+        assert not entry.dialogs and entry.commands == ['RunScript(script.bobbi.setup,first_run)']
 
 
-def test_detail_view_does_not_confirm_or_reuse_previous_idle_state(monkeypatch):
-    from types import SimpleNamespace
-    from bobbi_platform import ce_install_ui as ui, ce_storage
-    flow = []
-    answers = iter((2, 0))
-    host = SimpleNamespace(check_idle=lambda: flow.append('idle'))
-    dialog = SimpleNamespace(yesnocustom=lambda *args: next(answers),
-                             textviewer=lambda title, text: flow.append(text))
-    monkeypatch.setattr(ce_storage, 'plan_text', lambda plan, host: 'allocation')
-    assert not ui.confirm_local(dialog, host, dict(required_bytes=1, free_bytes=8, fits=True))
-    assert flow == ['idle', 'allocation', 'idle']
+@pytest.mark.parametrize('accept', [False, True])
+def test_saved_restore_has_one_short_confirmation_for_selected_version(entry, accept):
+    from bobbi_platform import ce_recovery
+    installer = entry.env.installer
+    installer.saved_generations = lambda: dict(points=[dict(name='one', sequence=88, size=1234)], unavailable=0)
+    restored = []
+    installer.restore_saved = restored.append
+    entry.choice = 0
+    entry.dialog.yesno = lambda *a: entry.confirmations.append(a) or accept
+    assert ce_recovery.show(installer, entry.env.host, entry.dialog) is accept
+    assert not entry.textviews and len(entry.confirmations) == 1 and '88' in entry.confirmations[0][0]
+    assert restored == (['one'] if accept else [])

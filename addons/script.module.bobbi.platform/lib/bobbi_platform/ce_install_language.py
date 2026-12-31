@@ -10,7 +10,7 @@ import zipfile
 
 from . import kodi
 from .bootstrap_i18n import (ZH_CN_ADDON_ID, ZH_CN_FILENAME, ZH_CN_RELATIVE_DIR, is_cjk_locale,
-                             normalize_locale, tr, verify_zh_cn_archive)
+                             normalize_locale, notify, tr, verify_zh_cn_archive)
 from .offline_updates import SignedBundle
 from .updates import UpdateError, _atomic, _json, _safe_path, archive_rows
 from .upstream_addons import kodi_version
@@ -244,9 +244,7 @@ def ensure_zh_cn_ready_and_selected(host, addons_root, dialog, *, payload=None, 
         if not installed or not installed.get('enabled'):
             return dict(ok=False, reason='pack_enable_unconfirmed')
 
-    # Verify CJK font readability BEFORE switching UI to Chinese
-    if not readable_text(host, dialog, locale=ZH_CN_ADDON_ID, cjk_needed=True, rpc_fn=call_rpc):
-        return dict(ok=False, reason='cjk_font_declined_or_unconfirmed')
+    readable_text(host, dialog, locale=ZH_CN_ADDON_ID, cjk_needed=True, rpc_fn=call_rpc)
 
     check = getattr(host, 'check_idle', None)
     if callable(check):
@@ -347,10 +345,9 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None, 
     if before_install and not bobbi_installed and payload:
         # Kodi loads add-on strings on a language change, not on a local
         # add-on scan. Keep the consent local until the bundle is registered.
-        if not readable_text(host, dialog, cjk_needed=True, rpc_fn=call_rpc):
-            return dict(action='cancelled', locale=current_locale)
         installer._pending_language = (preferences, current_locale, requested)
-        host.install_locale = 'zh_cn'
+        if readable_text(host, dialog, cjk_needed=True, rpc_fn=call_rpc):
+            host.install_locale = 'zh_cn'
         return dict(action='pending_registration', locale=current_locale)
 
     result = ensure_zh_cn_ready_and_selected(
@@ -361,16 +358,12 @@ def ensure_host_language(host, installer, dialog, *, payload=None, rpc_fn=None, 
         _write_language_marker(preferences, decision, ZH_CN_ADDON_ID)
         return dict(action=decision, locale=ZH_CN_ADDON_ID, version=result['version'])
     installer._pending_language = (preferences, current_locale, requested)
-    if hasattr(dialog, 'ok'):
-        dialog.ok(
-            tr('lang_pack_unavailable_title', locale=current_locale),
-            tr('lang_pack_unavailable_body', locale=current_locale),
-        )
+    notify(dialog, host, 'lang_pack_unavailable_title', 'lang_pack_unavailable_body')
     return dict(action='pack_unavailable', locale=current_locale, reason=result['reason'])
 
 
 def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
-    """Offer Kodi's built-in Unicode Arial font only when CJK text is actually needed on Estuary Default."""
+    """Best-effort CJK typography. Never change a custom font or block installation."""
     if host.skin() != 'skin.estuary':
         return True
     if cjk_needed is False:
@@ -385,23 +378,17 @@ def readable_text(host, dialog, *, locale=None, cjk_needed=None, rpc_fn=None):
         # English / non-CJK UI renders English bootstrap strings cleanly on Estuary Default font.
         return True
     call_rpc = rpc_fn or kodi.rpc
-    font = call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value')
-    remember = getattr(host, 'remember_stock_font', None)
-    if font != 'Default':
-        if font == 'Arial' and remember:
-            remember()
+    try:
+        font = call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value')
+        if font == 'Default':
+            host.check_idle()
+            if call_rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.font', 'value': 'Arial'}) is not True:
+                return False
+            font = call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value')
+            if font != 'Arial':
+                return False
+        if font == 'Arial' and getattr(host, 'remember_stock_font', None):
+            host.remember_stock_font()
         return True
-    host.check_idle()
-    if not dialog.yesno('Display Chinese text',
-            'Bobbi TV uses Chinese menus. Enable the built-in Arial font so they are readable? '
-            'This changes only the interface font. Video subtitles stay the same.', 'Cancel', 'Use Arial'):
+    except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
         return False
-    host.check_idle()
-    changed = call_rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.font', 'value': 'Arial'})
-    actual = call_rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.font'}).get('value')
-    if changed is not True or actual != 'Arial':
-        dialog.ok('Font not changed', 'Open Settings > Interface > Skin > Fonts, select Arial, then open Bobbi TV again.')
-        return False
-    if remember:
-        remember()
-    return True

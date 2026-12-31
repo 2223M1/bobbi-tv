@@ -299,28 +299,6 @@ def require_space(report):
         raise SpaceRequired(report)
 
 
-def plan_text(plan, *, locale=None, host=None):
-    def mib(value): return (value+1024**2-1)//1024**2
-    text = tr(
-        'storage_plan_main',
-        locale=locale,
-        host=host,
-        archive=mib(plan['archive_bytes']),
-        stage=mib(plan['stage_bytes']),
-        seed=mib(plan['dependency_copy_bytes']),
-        current=mib(plan['current_program_bytes']),
-        backup=mib(plan['retained_backup_bytes']),
-        rollback=mib(plan.get('rollback_copy_bytes', 0)),
-        metadata=mib(plan.get('metadata_bytes', 0)),
-        reserve=mib(plan['reserve_bytes']),
-        required=mib(plan['required_bytes']),
-        free=mib(plan['free_bytes']),
-    )
-    if not plan['existing_sizes_complete']:
-        text += tr('storage_plan_incomplete', locale=locale, host=host)
-    return text + tr('storage_plan_footer', locale=locale, host=host)
-
-
 def _identity(path, root):
     path = _safe_path(path)
     if root not in path.parents:
@@ -328,11 +306,11 @@ def _identity(path, root):
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_dev != root.stat().st_dev:
         raise UpdateError('ONLINE_CACHE_PATH_INVALID')
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return (info.st_dev, info.st_ino, info.st_size)
 
 
 class Maintenance:
-    """Locks span preview/confirmation/delete. Handoff archives are never owned."""
+    """Lock each scan or cleanup, leaving the UI outside the critical section."""
     def __init__(self, installer):
         self.installer = installer
         self.work = _safe_path(installer.work)
@@ -475,7 +453,7 @@ class Maintenance:
 
 def show(installer, host, dialog):
     """Use the active skin's existing dialogs, with one explicit delete choice."""
-    from .bootstrap_i18n import button_labels
+    from .bootstrap_i18n import button_labels, notify
 
     def active():
         host.check_idle()
@@ -487,40 +465,22 @@ def show(installer, host, dialog):
     with Maintenance(installer) as storage:
         plan = storage.preview()
         size = (plan['reclaimable_bytes'] + plan['retired_transaction_bytes'] + plan['preparation_bytes'])/(1024**2)
-        detail = tr(
-            'storage_preview_main',
-            host=host,
-            free=plan['free_bytes']/1024**2,
-            cache=plan['reclaimable_bytes']/1024**2,
-            files=plan['files'],
-            kept=plan['protected_transaction_bytes']/1024**2,
-            retired=plan['retired_transaction_bytes']/1024**2,
-            transactions=plan['retired_transactions'],
-        )
-        detail += tr(
-            'storage_preview_prep',
-            host=host,
-            prep=plan['preparation_bytes']/1024**2,
-            count=plan['preparation_transactions'],
-        )
-        if plan['protected_unknown_transactions']:
-            detail += tr('storage_preview_unknown', host=host, unknown=plan['protected_unknown_transactions'])
-        if not plan['protected_sizes_complete']:
-            detail += tr('storage_preview_incomplete', host=host)
-        dialog.textviewer(tr('storage_title', host=host), detail)
-        if not plan['files'] and not plan['retired_transactions'] and not plan['preparation_transactions']:
-            return
-        active()
-        if not dialog.yesno(
-            tr('storage_confirm_title', host=host),
-            tr('storage_confirm_body', host=host, size=size, files=plan['files'],
-               tx=plan['retired_transactions'] + plan['preparation_transactions']),
-            *button_labels(host, 'cleanup'),
-        ):
-            return
-        active()
-        result = storage.clear(plan, active=active)
-        dialog.ok(
-            tr('storage_done_title', host=host),
-            tr('storage_done_body', host=host, removed=result['removed_bytes']/1024**2),
-        )
+        # Capture only internal proof, never the caller's mutable display values.
+        observed = storage.plan[2:]
+    if not plan['files'] and not plan['retired_transactions'] and not plan['preparation_transactions']:
+        notify(dialog, host, 'storage_title', 'storage_empty')
+        return
+    active()
+    if not dialog.yesno(
+        tr('storage_title', host=host),
+        tr('storage_confirm_body', host=host, size=size, free=plan['free_bytes']/1024**2),
+        *button_labels(host, 'cleanup'),
+    ):
+        return
+    active()
+    with Maintenance(installer) as storage:
+        fresh = storage.preview()
+        if storage.plan[2:] != observed:
+            raise UpdateError('STORAGE_PLAN_CHANGED')
+        result = storage.clear(fresh, active=active)
+    notify(dialog, host, 'storage_done_title', 'storage_done_body', removed=result['removed_bytes']/1024**2)

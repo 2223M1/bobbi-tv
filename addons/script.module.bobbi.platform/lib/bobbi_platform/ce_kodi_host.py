@@ -2,15 +2,14 @@
 from contextlib import contextmanager
 import os
 import shutil
-import threading
 import time
 import uuid
 
 from . import kodi
-from .bootstrap_i18n import is_cjk_locale, tr
-from .ce_installer import MANAGED, PlaybackActive, _read_ordinary_bytes
+from .bootstrap_i18n import is_cjk_locale
+from .ce_installer import MANAGED, PlaybackActive, _read_ordinary_bytes, program_tree
 from .paths import ProfileBinding, profile
-from .updates import UpdateError, _json, _safe_path
+from .updates import UpdateError, _atomic, _json, _safe_path, _sync_dir
 from .upstream_addons import (DIRECTORY_CONFLICT, MISSING_SEEDABLE, NEEDS_UPGRADE, STATE_UNKNOWN,
                               UPSTREAM_COMPONENTS, compare_versions, plan_dependencies)
 
@@ -47,43 +46,12 @@ class KodiHost:
     def _is_keep_skin_dialog(self, expected_skin=None):
         if not self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)'):
             return False
-        if expected_skin is not None and self.skin() != expected_skin:
+        if expected_skin is not None and (self.skin() != expected_skin or self.xbmc.getSkinDir() != expected_skin):
             return False
-        heading = self.xbmc.getInfoLabel('Control.GetLabel(1)') or ''
-        body = self.xbmc.getInfoLabel('Control.GetLabel(2)') or ''
-        keep_title = self.xbmc.getLocalizedString(13123) or ''
-        return bool(
-            (keep_title and heading == keep_title)
-            or '保持皮肤' in heading or '保持皮肤' in body
-            or 'keep this change' in body.lower()
-        )
-
-    @contextmanager
-    def _skin_keep_confirmer(self, expected_skin=None):
-        if not getattr(self, 'unattended', False):
-            yield
-            return
-        stop = threading.Event()
-
-        def _watch():
-            while not stop.is_set():
-                try:
-                    if self._is_keep_skin_dialog(expected_skin):
-                        if stop.wait(0.2):
-                            break
-                        if self._is_keep_skin_dialog(expected_skin):
-                            self.xbmc.executebuiltin('SendClick(yesnodialog,11)', False)
-                except Exception:
-                    pass
-                stop.wait(0.15)
-
-        worker = threading.Thread(target=_watch, name='BobbiKeepSkinAuto', daemon=True)
-        worker.start()
-        try:
-            yield
-        finally:
-            stop.set()
-            worker.join(1.0)
+        # Stock Omega asks exactly #13123 / #13111. Never click a different
+        # confirmation just because its text happens to mention a skin.
+        heading = self.xbmc.getInfoLabel('Control.GetLabel(1)')
+        return bool(heading and heading == self.xbmc.getLocalizedString(13123))
 
     def skin(self):
         reply = kodi.rpc('Settings.GetSettingValue', {'setting': 'lookandfeel.skin'})
@@ -123,29 +91,29 @@ class KodiHost:
     def enabled(self):
         return [name for name in sorted(MANAGED) if (self.details(name) or {}).get('enabled')]
 
-    def refresh(self):
+    @contextmanager
+    def _queue_fence(self):
+        """Yield until a queued Kodi command has passed the main message loop."""
         import xbmcgui
-        window = xbmcgui.Window(10000)
         key = 'bobbi.install.refresh.' + uuid.uuid4().hex
-        deadline = time.monotonic() + 15
         try:
-            # Synchronous executebuiltin retains the Python lock on Omega.
-            # Queue a FIFO fence and yield via Monitor, never wait in SendMsg.
-            self.xbmc.executebuiltin('UpdateLocalAddons', False)
             self.xbmc.executebuiltin('SetProperty(%s,ready,10000)' % key, False)
-            while window.getProperty(key) != 'ready':
+            # A skin reload replaces Home. Never retain a native window
+            # reference across the reload.
+            yield lambda: xbmcgui.Window(10000).getProperty(key) == 'ready'
+        finally:
+            xbmcgui.Window(10000).clearProperty(key)
+
+    def refresh(self):
+        # Synchronous executebuiltin retains the Python lock on Omega.
+        deadline = time.monotonic() + 15
+        self.xbmc.executebuiltin('UpdateLocalAddons', False)
+        with self._queue_fence() as ready:
+            while not ready():
                 if self.monitor.waitForAbort(.05):
                     raise UpdateError('ADDON_REFRESH_CANCELLED')
                 if time.monotonic() >= deadline:
                     raise UpdateError('ADDON_REFRESH_NOT_CONFIRMED')
-        finally:
-            window.clearProperty(key)
-
-    def open_dependency_upgrade(self, addon_id):
-        check = getattr(self, 'check_idle', None)
-        if callable(check):
-            check()
-        self.xbmc.executebuiltin('ActivateWindow(AddonBrowser,addons://dependencies/,return)', False)
 
     def _capture_profile_guard(self):
         try:
@@ -196,7 +164,78 @@ class KodiHost:
         except (OSError, RuntimeError, AttributeError, ImportError, ValueError):
             pass  # Optional typography must not alter installation or prompt ownership.
 
-    def dependencies(self, staged, dialog=None):
+    def recover_dependency(self, root, work):
+        """Undo a publication interrupted between the rename and Kodi readback."""
+        import re
+        marker = _safe_path(work / 'dependency-pending.json')
+        if not marker.exists():
+            return
+        self.check_idle()
+        row = _json(_read_ordinary_bytes(marker, 4096) or b'{}')
+        if (not isinstance(row, dict) or set(row) != {'name', 'tx', 'old', 'new'}
+                or any(not isinstance(v, str) for v in row.values()) or row['name'] not in UPSTREAM_COMPONENTS
+                or not re.fullmatch('[a-f0-9]{32}', row['tx'])
+                or any(not re.fullmatch('[a-f0-9]{64}', row[k]) for k in ('old', 'new'))):
+            raise UpdateError('INSTALLATION_JOURNAL_INVALID')
+        folder = _safe_path(work / 'dependency-backups' / row['tx'])
+        live = _safe_path(root / row['name'])
+        backup = _safe_path(folder / row['name'])
+        if backup.exists():
+            if program_tree(backup) != row['old']:
+                raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + row['name'])
+            if live.exists():
+                if program_tree(live) != row['new'] or _safe_path(folder / 'failed').exists():
+                    raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + row['name'])
+                os.rename(live, folder / 'failed')
+            os.rename(backup, live)
+            _sync_dir(root)
+            _sync_dir(folder)
+        if program_tree(live) != row['old']:
+            raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + row['name'])
+        self.refresh()
+        marker.unlink()
+        _sync_dir(work)
+
+    def _publish_dependency(self, root, staged, work, item, current):
+        """Keep old files outside Kodi's scan roots. Both roots share a volume."""
+        name = item['id']
+        target = _safe_path(root / name)
+        source = _safe_path(staged / name)
+        if not target.is_dir() or self.details(name) != item['observed']:
+            raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
+        tx = uuid.uuid4().hex
+        folder = _safe_path(work / 'dependency-backups' / tx)
+        folder.mkdir(parents=True, mode=0o700)
+        _sync_dir(folder.parent)
+        marker = _safe_path(work / 'dependency-pending.json')
+        if marker.exists():
+            raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
+        row = dict(name=name, tx=tx, old=program_tree(target), new=program_tree(source))
+        current()
+        self.check_idle()
+        _atomic(marker, row)
+        try:
+            current()
+            self.check_idle()
+            os.rename(target, folder / name)
+            _sync_dir(folder)
+            _sync_dir(root)
+            os.rename(source, target)
+            _sync_dir(root)
+            self.refresh()
+            current()
+            self.check_idle()
+            actual = self.details(name)
+            if not actual or actual['version'] != item['bundled_version'] or program_tree(target) != row['new']:
+                raise UpdateError('DEPENDENCY_UNAVAILABLE:' + name)
+            marker.unlink()
+            _sync_dir(work)
+            return actual
+        except Exception:
+            self.recover_dependency(root, work)
+            raise
+
+    def dependencies(self, staged, dialog=None, *, verified_work=None):
         addons_attr = getattr(self, 'addons', None)
         if addons_attr is not None:
             root = _safe_path(addons_attr)
@@ -207,65 +246,36 @@ class KodiHost:
             except ImportError:
                 root = None
         staged_path = _safe_path(staged)
-        active_dialog = dialog if dialog is not None else getattr(self, 'dialog', None)
         ensure_active = self._capture_profile_guard()
         ensure_active()
 
-        plan = plan_dependencies(root, staged_path, managed=MANAGED, details=self.details, strict_roots=True)
-
-        # 1. Fail closed BEFORE any disk write if any required addon's RPC state is unknown.
+        if verified_work is not None:
+            verified_work = _safe_path(verified_work)
+            if (root is None or staged_path.name != 'stage' or staged_path.parent.parent != verified_work
+                    or verified_work.stat().st_dev != root.stat().st_dev):
+                raise UpdateError('INSTALLATION_PATHS_INVALID')
+        plan = plan_dependencies(root, staged_path, managed=MANAGED, details=self.details, strict_roots=True,
+                                 bundled_updates=verified_work is not None)
         for name in plan['order']:
-            if plan['items'][name]['state'] == STATE_UNKNOWN:
-                raise UpdateError('ADDON_STATE_UNKNOWN:' + name)
-
-        # 2. Bounded single refresh & recheck for residual unregistered directory conflicts.
-        # NEVER overwrite or delete a residual user directory!
-        if any(plan['items'][name]['state'] == DIRECTORY_CONFLICT for name in plan['order']):
-            ensure_active()
-            self.refresh()
-            plan = plan_dependencies(root, staged_path, managed=MANAGED, details=self.details, strict_roots=True)
-            for name in plan['order']:
-                if plan['items'][name]['state'] == STATE_UNKNOWN:
-                    raise UpdateError('ADDON_STATE_UNKNOWN:' + name)
-                if plan['items'][name]['state'] == DIRECTORY_CONFLICT:
-                    raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
-
-        # 3. Handle NEEDS_UPGRADE without ever calling InstallAddon(...) on an installed addon!
-        for name in list(plan['order']):
             item = plan['items'][name]
-            if item['state'] != NEEDS_UPGRADE:
-                continue
-            have = item['installed_version'] or '0.0.0'
-            need = item['minimum']
-            if active_dialog is not None and hasattr(active_dialog, 'yesno'):
-                ensure_active()
-                if not active_dialog.yesno(
-                    tr('dep_upgrade_title', host=self),
-                    tr('dep_upgrade_body', host=self, addon=name, have=have, need=need),
-                ):
-                    raise UpdateError(f'DEPENDENCY_NEEDS_UPGRADE:{name}:{have}->{need}')
-                ensure_active()
-                self.open_dependency_upgrade(name)
-                raise UpdateError(f'DEPENDENCY_HANDOFF_OPENED:{name}:{have}->{need}')
-            else:
-                raise UpdateError(f'DEPENDENCY_NEEDS_UPGRADE:{name}:{have}->{need}')
+            if item['state'] == STATE_UNKNOWN:
+                raise UpdateError('ADDON_STATE_UNKNOWN:' + name)
+            if item['state'] == DIRECTORY_CONFLICT:
+                raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
+            if item['state'] == NEEDS_UPGRADE:
+                raise UpdateError(f"DEPENDENCY_NEEDS_UPGRADE:{name}:{item['installed_version']}->{item['minimum']}")
 
-        # 4. Execute topological seeding/host-install/enabling with readback verification.
         for name in plan['order']:
             ensure_active()
+            if verified_work is not None:
+                self.check_idle()
             item = plan['items'][name]
             minimum = item['minimum']
             state = item['state']
-            if state == STATE_UNKNOWN:
-                raise UpdateError('ADDON_STATE_UNKNOWN:' + name)
-            if state == DIRECTORY_CONFLICT:
-                raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
-            if state == NEEDS_UPGRADE:
-                have = item['installed_version'] or '0.0.0'
-                raise UpdateError(f'DEPENDENCY_NEEDS_UPGRADE:{name}:{have}->{minimum}')
-
             installed = self.details(name)
-            if state == MISSING_SEEDABLE and not installed and name in UPSTREAM_COMPONENTS and root is not None:
+            if item.get('bundled_version'):
+                installed = self._publish_dependency(root, staged_path, verified_work, item, ensure_active)
+            elif state == MISSING_SEEDABLE and not installed and name in UPSTREAM_COMPONENTS and root is not None:
                 target = _safe_path(root / name)
                 if target.exists() or target.is_symlink():
                     raise UpdateError('DEPENDENCY_DIRECTORY_CONFLICT:' + name)
@@ -273,6 +283,8 @@ class KodiHost:
                 try:
                     shutil.copytree(staged_path / name, temporary)
                     ensure_active()
+                    if verified_work is not None:
+                        self.check_idle()
                     os.rename(temporary, target)
                 except BaseException:
                     if temporary.exists():
@@ -332,27 +344,39 @@ class KodiHost:
         if self.xbmc.Player().isPlaying():
             raise PlaybackActive('PLAYBACK_ACTIVE')
 
-    def wait_for_skin(self, target, *, current=None):
-        """Wait past Kodi's own Keep Skin prompt. The setting changes before the decision."""
+    def wait_for_skin(self, target, *, current=None, maintenance=False):
+        """Kodi posts ReloadSkin(confirm) after changing the setting. Wait for
+        the queue, not the setting alone. Only the installer's own handoff
+        may accept a stable, localized Keep Skin prompt.
+        """
         deadline = time.monotonic() + 28
-        loaded = None
-        saw_dialog = False
-        while True:
-            now = time.monotonic()
-            if current is not None and not current():
-                return False
-            if self.skin() != target:
-                return False
-            if self.xbmc.getSkinDir() == target:
-                if loaded is None:
-                    loaded = now
-                modal = self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
-                if modal and self._is_keep_skin_dialog(target):
-                    saw_dialog = True
-                if not modal and (saw_dialog or now - loaded >= 12):
-                    return self.skin() == target and self.xbmc.getSkinDir() == target
-            if now >= deadline or self.monitor.waitForAbort(.1):
-                return False
+        clicked = False
+        stable_since = None
+        with self._queue_fence() as ready:
+            while time.monotonic() < deadline:
+                if (current is not None and not current()) or self.skin() != target:
+                    return False
+                visible = self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')
+                if visible:
+                    stable_since = None
+                    if maintenance and not clicked and self._is_keep_skin_dialog(target):
+                        if self.monitor.waitForAbort(.15) or (current is not None and not current()):
+                            return False
+                        if self._is_keep_skin_dialog(target):
+                            self.xbmc.executebuiltin('SendClick(yesnodialog,11)', False)
+                            clicked = True
+                elif ready() and self.xbmc.getSkinDir() == target:
+                    if stable_since is None:
+                        stable_since = time.monotonic()
+                    elif time.monotonic() - stable_since >= .35:
+                        return self.skin() == target and (current is None or current())
+                if self.monitor.waitForAbort(.05):
+                    return False
+        return False
+
+    def _maintenance_current(self):
+        return (self._profile_current() and not self.monitor.abortRequested()
+                and not self.xbmc.Player().isPlaying())
 
     def kept_cinema(self, current):
         """The native dialog may close just before Kodi rolls the skin back."""
@@ -365,17 +389,15 @@ class KodiHost:
             return
         self.check_idle()
         target = getattr(self, 'return_skin', 'skin.estuary')
-        with self._skin_keep_confirmer(expected_skin=target):
-            if (kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
-                    or not self.wait_for_skin(target, current=lambda: self._profile_current()
-                                              and not self.xbmc.Player().isPlaying())):
-                raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
+        if (kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True
+                or not self.wait_for_skin(target, current=self._maintenance_current, maintenance=True)):
+            raise UpdateError('INSTALL_SKIN_NOT_CONFIRMED')
         self.check_idle()
         if target == 'skin.estuary':
             self.restore_stock_font()
 
     def restore_skin_after_install(self, previous_skin):
-        """Only an unattended update may confirm Kodi's own skin prompt."""
+        """Restore the cinema selected before this install."""
         target = 'skin.bobbi.cinema'
         if previous_skin != target:
             return True
@@ -384,16 +406,13 @@ class KodiHost:
         if (self.skin() == target and self.xbmc.getSkinDir() == target
                 and not self.xbmc.getCondVisibility('Window.IsVisible(yesnodialog)')):
             return True
-        with self._skin_keep_confirmer(expected_skin=target):
-            if self.skin() != target:
-                if self.skin() != getattr(self, 'return_skin', 'skin.estuary'):
-                    return False
-                self.check_idle()
-                if kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
-                    return False
-            if not getattr(self, 'unattended', False):
-                return self.skin() == target
-            return self.wait_for_skin(target)
+        if self.skin() != target:
+            if self.skin() != getattr(self, 'return_skin', 'skin.estuary'):
+                return False
+            self.check_idle()
+            if kodi.rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': target}) is not True:
+                return False
+        return self.wait_for_skin(target, current=self._maintenance_current, maintenance=True)
 
     def quiesce(self):
         self.check_idle()
@@ -522,15 +541,15 @@ class KodiHost:
             self.xbmc.executebuiltin('Action(ReloadKeymaps)')
 
     def remove_sound_theme(self, current):
-        from .sound_theme import SoundTheme
         try:
+            from .sound_theme import SoundTheme
             SoundTheme(self, current=current).remove()
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
             raise UpdateError('REMOVAL_SOUND_UNCONFIRMED') from error
 
     def remove_subtitle_defaults(self, current):
-        from .subtitle_defaults import SubtitleDefaults
         try:
+            from .subtitle_defaults import SubtitleDefaults
             SubtitleDefaults(self, current=current).remove()
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as error:
             raise UpdateError('REMOVAL_SUBTITLES_UNCONFIRMED') from error
@@ -550,7 +569,7 @@ class KodiHost:
             self.ensure_running()
 
     def finish_skin_restore(self):
-        """Wait outside the install lock. Kodi owns the viewer's Keep Skin decision."""
+        """Finish the rollback handoff outside the installation lock."""
         target, self._restored_skin = self._restored_skin, None
         if not target:
             return True
@@ -558,7 +577,7 @@ class KodiHost:
         def current():
             return not self.monitor.abortRequested() and self._profile_current() and not self.xbmc.Player().isPlaying()
 
-        kept = self.wait_for_skin(target, current=current)
+        kept = self.wait_for_skin(target, current=current, maintenance=True)
         if not current():
             return False
         if not kept and self.skin() == 'skin.estuary':

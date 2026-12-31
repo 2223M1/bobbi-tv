@@ -12,45 +12,34 @@ def test_keeps_existing_skin_or_font(monkeypatch, skin, font):
     assert ui.readable_text(host,object()) is True
 
 
-@pytest.mark.parametrize('accept',[False,True])
-def test_first_stock_font_requires_explicit_choice(monkeypatch,accept):
-    calls=[]; state={'font':'Default'}
-    def rpc(method,params):
-        calls.append((method,params))
-        if method=='Settings.GetSettingValue':return {'value':state['font']}
-        assert params=={'setting':'lookandfeel.font','value':'Arial'}
-        state['font']='Arial';return True
-    monkeypatch.setattr(ui.kodi, 'rpc',rpc)
-    checks=[]
-    host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=lambda:checks.append('idle'))
-    def choose(title, message, cancel, action):
-        assert (cancel, action) == ('Cancel', 'Use Arial')
-        assert title.isascii() and message.isascii()
-        return accept
-    assert ui.readable_text(host,SimpleNamespace(yesno=choose)) is accept
-    assert state['font']==('Arial' if accept else 'Default')
-    assert len(checks)==(2 if accept else 1)
-    assert all(p['setting']=='lookandfeel.font' for _,p in calls)
+@pytest.mark.parametrize('response', ['stored', 'noop', 'rpc_error', 'playing'])
+def test_estuary_font_is_optional_silent_and_read_back(monkeypatch, response):
+    calls, remembered = [], []
+    font = ['Default']
 
+    def rpc(method, params):
+        assert params['setting'] == 'lookandfeel.font'
+        calls.append(method)
+        if method == 'Settings.GetSettingValue':
+            return {'value': font[0]}
+        assert params['value'] == 'Arial'
+        if response == 'rpc_error':
+            raise RuntimeError('busy')
+        if response == 'stored':
+            font[0] = 'Arial'
+        return True
 
-def test_new_playback_during_prompt_prevents_font_change(monkeypatch):
-    monkeypatch.setattr(ui.kodi, 'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else pytest.fail('must not write'))
-    calls=[]
     def idle():
-        calls.append(1)
-        if len(calls)==2:raise RuntimeError('PLAYBACK_ACTIVE')
-    host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=idle)
-    with pytest.raises(RuntimeError,match='PLAYBACK_ACTIVE'):
-        ui.readable_text(host,SimpleNamespace(yesno=lambda *a:True))
+        if response == 'playing':
+            raise ui.PlaybackActive('PLAYBACK_ACTIVE')
 
-
-def test_silent_setting_noop_is_not_success(monkeypatch):
-    monkeypatch.setattr(ui.kodi, 'rpc',lambda method,params: {'value':'Default'} if method=='Settings.GetSettingValue' else True)
-    messages=[]
-    host=SimpleNamespace(skin=lambda:'skin.estuary',check_idle=lambda:None)
-    dialog=SimpleNamespace(yesno=lambda *a:True,ok=lambda *a:messages.append(a))
-    assert ui.readable_text(host,dialog) is False
-    assert messages and all(s.isascii() for s in messages[0])
+    monkeypatch.setattr(ui.kodi, 'rpc', rpc)
+    host = SimpleNamespace(skin=lambda: 'skin.estuary', check_idle=idle,
+                           remember_stock_font=lambda: remembered.append(font[0]))
+    assert ui.readable_text(host, object()) is (response == 'stored')
+    assert remembered == (['Arial'] if response == 'stored' else [])
+    assert calls.count('Settings.SetSettingValue') == int(response != 'playing')
+    assert calls.count('Settings.GetSettingValue') == (2 if response in ('stored', 'noop') else 1)
 
 
 @pytest.mark.parametrize('kind', ['return', 'other_language', 'other_skin', 'new_profile', 'custom', 'unseen', 'aborted'])

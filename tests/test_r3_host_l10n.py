@@ -120,7 +120,7 @@ def test_start_default_rescue_keeps_bilingual_message_and_stable_code_when_boots
     title, msg = shown[0]
     assert 'Bobbi TV' in title and '操作未完成' in title
     assert '初始化 · ENTRY_BOOTSTRAP_UNAVAILABLE' in msg
-    assert 'Bootstrap unavailable; re-download the full script.bobbi.start ZIP.' in msg
+    assert 'Download the full Bobbi TV ZIP again.' in msg
 
 
 def test_readable_text_is_locale_aware_and_never_blocks_english_default_font():
@@ -151,10 +151,10 @@ def test_readable_text_is_locale_aware_and_never_blocks_english_default_font():
     assert prompts == []
     assert settings['lookandfeel.font'] == 'Default'
 
-    # Chinese UI on Estuary + Default -> prompts to switch to Arial and verifies readback
+    # Chinese UI on Estuary + Default -> silently switches to Arial and verifies readback
     settings['locale.language'] = 'resource.language.zh_cn'
     assert readable_text(host, dialog, rpc_fn=fake_rpc) is True
-    assert len(prompts) == 1
+    assert not prompts
     assert settings['lookandfeel.font'] == 'Arial'
 
 
@@ -228,7 +228,7 @@ def test_fresh_managed_profile_defaults_to_verified_zh_cn_once_with_readback(tmp
     assert settings['locale.language'] == 'resource.language.en_gb'
 
 
-@pytest.mark.parametrize('change', ['decline_font', 'profile', 'locale'])
+@pytest.mark.parametrize('change', ['font_unavailable', 'profile', 'locale'])
 def test_first_bundle_language_consent_cannot_survive_a_change(tmp_path, monkeypatch, change):
     from bobbi_platform import ce_install_language as language
 
@@ -236,13 +236,14 @@ def test_first_bundle_language_consent_cannot_survive_a_change(tmp_path, monkeyp
     work.mkdir()
     host = SimpleNamespace(locale=lambda: 'resource.language.en_gb', details=lambda key: None)
     installer = SimpleNamespace(work=work, preferences=work, addons=tmp_path / 'addons', _read=lambda: None)
-    monkeypatch.setattr(language, 'readable_text', lambda *a, **kw: change != 'decline_font')
+    monkeypatch.setattr(language, 'readable_text', lambda *a, **kw: change != 'font_unavailable')
     monkeypatch.setattr(language, 'ensure_zh_cn_ready_and_selected',
                         lambda *a, **kw: pytest.fail('stale language consent'))
     decision = ensure_host_language(host, installer, None, payload='bundle.zip', before_install=True)
     assert not (work / LANGUAGE_MARKER).exists()
-    if change == 'decline_font':
-        assert decision['action'] == 'cancelled' and not installer._pending_language
+    if change == 'font_unavailable':
+        assert decision['action'] == 'pending_registration' and installer._pending_language
+        assert not getattr(host, 'install_locale', None)
         return
     assert decision['action'] == 'pending_registration'
     installer._read = lambda: {'phase': 'complete'}

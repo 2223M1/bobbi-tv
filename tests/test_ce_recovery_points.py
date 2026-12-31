@@ -159,10 +159,11 @@ def test_native_recovery_dialog_preserves_user_cancel_and_uses_existing_visuals(
         restore_saved=lambda name: calls.append(('restore', name)))
     host = SimpleNamespace(check_idle=lambda: calls.append('idle'))
     dialog = SimpleNamespace(select=lambda *a: -1 if cancel == 'selection' else 0,
-        textviewer=lambda *a: calls.append('textviewer'), yesno=lambda *a: cancel != 'confirmation')
+        textviewer=lambda *a: calls.append('textviewer'),
+        yesno=lambda *a: calls.append('confirm') or cancel != 'confirmation')
     assert show(installer, host, dialog) == (cancel == 'none')
     assert (('restore', 'point') in calls) == (cancel == 'none')
-    assert ('textviewer' in calls) == (cancel != 'selection')
+    assert 'textviewer' not in calls and calls.count('confirm') == int(cancel != 'selection')
 
 
 def test_cleanup_only_retires_receipted_unreferenced_transactions(environment, signing):

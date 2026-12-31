@@ -5,7 +5,7 @@ import re
 import time
 
 from . import kodi
-from .bootstrap_i18n import active_locale, button_labels, normalize_locale, tr
+from .bootstrap_i18n import active_locale, button_labels, normalize_locale, notify, tr
 from .ce_entry import _ENTRY_BOOTSTRAP_FILES, ensure_entry_synced_from_recovery, sync_entry_from_bundle
 from .ce_install_errors import diagnosis, failure_message
 from .ce_install_language import ensure_host_language, readable_text
@@ -36,6 +36,14 @@ def _refresh_upgrade_glass(installer, host, sequence=None):
         xbmc.log('[bobbi-install] GLASS_REFRESH_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
 
 
+def _rollback(installer, host, dialog):
+    if dialog.yesno(tr('rollback_confirm_title', host=host), tr('rollback_confirm_body', host=host),
+                    *button_labels(host, 'restore')):
+        installer.rollback()
+        if host is not None and hasattr(host, 'finish_skin_restore'):
+            _restored(host, dialog)
+
+
 def recover_interactive(installer, dialog, report=None, *, host=None):
     """Persistent host failure must never hide rollback/exit behind recover."""
     while True:
@@ -61,8 +69,8 @@ def recover_interactive(installer, dialog, report=None, *, host=None):
                 continue
             if rollback and choice == 1:
                 try:
-                    installer.rollback()
-                    return True
+                    _rollback(installer, host, dialog)
+                    return False  # Never open another menu over the restored program.
                 except (OSError, ValueError, RuntimeError) as error:
                     if report:
                         report('rollback', error)
@@ -84,28 +92,6 @@ def choose_package(dialog, payload, first, *, host=None):
         if choice == 1:
             return embedded
     return dialog.browse(1, tr('source_browse_heading', host=host), 'files', mask='.zip')
-
-
-def confirm_local(dialog, host, plan):
-    """Keep the capacity calculation mandatory and its breakdown optional."""
-    from .ce_storage import plan_text, require_space
-    require_space(plan)
-    title = tr('install_confirm_title', host=host)
-    message = tr('install_confirm_body', host=host,
-                 required=plan['required_bytes']/1024**2, free=plan['free_bytes']/1024**2)
-    details = tr('space_title', host=host)
-    buttons = button_labels(host, 'install')
-    choose = getattr(dialog, 'yesnocustom', None)
-    if not callable(choose) or not plan.get('existing_sizes_complete', True):
-        dialog.textviewer(details, plan_text(plan, host=host))
-        host.check_idle()
-        return dialog.yesno(title, message, *buttons)
-    while True:
-        host.check_idle()
-        answer = choose(title, message, details, *buttons)
-        if answer != 2:
-            return type(answer) is int and answer == 1
-        dialog.textviewer(details, plan_text(plan, host=host))
 
 
 @contextmanager
@@ -188,36 +174,17 @@ def install_online(installer, host, dialog, *, outcome=None):
     try:
         progress.create(tr('online_title', host=host), tr('online_checking', host=host))
         cancelled = lambda: host.monitor.abortRequested() or progress.iscanceled()
-        track, mirrors = selected_track(installer.preferences), {}
-        offer = latest(cancelled, track=track, report=mirrors)
+        track = selected_track(installer.preferences)
+        offer = latest(cancelled, track=track)
         state = installer._read() or {}
         watermark = installed_watermark(state)
         progress.close()
         if offer['sequence'] <= watermark and not (
                 state.get('phase') == 'removed' and offer['sequence'] == watermark):
-            prefix = (
-                tr('online_stable_behind', host=host)
-                if track == 'stable' and offer['sequence'] < watermark
-                else ''
-            )
-            dialog.ok(tr('online_up_to_date_title', host=host), prefix + tr('online_up_to_date_body', host=host))
+            key = ('online_stable_behind' if track == 'stable' and offer['sequence'] < watermark
+                   else 'online_up_to_date_body')
+            notify(dialog, host, 'online_title', key)
             return False
-        mirror_lbl = {
-            'synchronized': tr('mirror_sync', host=host),
-            'out-of-sync': tr('mirror_out_of_sync', host=host),
-            'unavailable': tr('mirror_unavailable', host=host),
-        }.get(mirrors.get('mirrors'), tr('mirror_unreported', host=host))
-        dialog.textviewer(
-            tr('online_offer_title', host=host),
-            tr(
-                'online_offer_body',
-                host=host,
-                track=tr('track_stable' if track == 'stable' else 'track_preview', host=host),
-                installed=installed_sequence(state) or tr('not_installed', host=host),
-                tag=offer['tag'].upper(),
-                mirror=mirror_lbl,
-            ),
-        )
         if not dialog.yesno(
             tr('online_confirm_title', host=host, tag=offer['tag'].upper()),
             tr('online_confirm_body', host=host, mb=(offer['size'] + 1024 * 1024 - 1) // (1024 * 1024)),
@@ -260,7 +227,7 @@ def _profile_activation_needed(host, state):
         return False
 
 
-def _enable_in_profile(installer, host, state, dialog):
+def _enable_in_profile(installer, host, state):
     """Attach one Kodi profile without installing, rolling back or changing the journal."""
     binding = _StartProfileBinding()
 
@@ -271,10 +238,6 @@ def _enable_in_profile(installer, host, state, dialog):
         host.check_idle()
 
     guard()
-    if not dialog.yesno(
-            tr('menu_enable', host=host), tr('profile_enable', host=host),
-            *button_labels(host, 'enable')):
-        return False
     with _Lock(installer.work / 'installation.lock'):
         guard()
         versions = state.get('versions')
@@ -384,33 +347,13 @@ def install_auto_online(installer, host, *, outcome=None):
         notify_fn = getattr(xbmcgui.Dialog(), 'notification', None)
         if callable(notify_fn):
             tag_label = offer['tag'].upper()
-            if entry_pending and skin_ok is False:
-                notify_fn(
-                    'Bobbi TV Core Updated' if en else '波比 TV 主程序已更新',
-                    (f'Core updated to {tag_label}; launcher sync & skin switch pending'
-                     if en else f'主程序已升至 {tag_label}，启动器待同步，请重新进入影院界面'),
-                    sound=False,
-                )
-            elif entry_pending:
-                notify_fn(
-                    'Bobbi TV Core Updated' if en else '波比 TV 主程序已更新',
-                    (f'Core updated to {tag_label}; launcher sync pending (auto-heals on restart)'
-                     if en else f'主程序已升至 {tag_label}，启动器待同步（重启后自动补齐）'),
-                    sound=False,
-                )
+            if entry_pending:
+                message = 'Restart Kodi to finish setup' if en else '请重启 Kodi 完成更新'
             elif skin_ok is False:
-                notify_fn(
-                    'Bobbi TV Updated' if en else '波比 TV 已更新',
-                    (f'Updated to {tag_label}; reopen Bobbi Cinema to switch skin'
-                     if en else f'已升级至 {tag_label}，请重新进入影院界面'),
-                    sound=False,
-                )
+                message = 'Reopen Bobbi Cinema' if en else '请重新进入影院'
             else:
-                notify_fn(
-                    'Bobbi TV Updated' if en else '波比 TV 已自动更新',
-                    (f'Updated to {tag_label}' if en else f'已自动升级至 {tag_label}'),
-                    sound=False,
-                )
+                message = f'Updated to {tag_label}' if en else f'已自动升级至 {tag_label}'
+            notify_fn('Bobbi TV' if en else '波比 TV', message, sound=False)
         return True
     except (Cancelled, PlaybackActive):
         return False
@@ -420,7 +363,7 @@ def install_auto_online(installer, host, *, outcome=None):
 
 
 def _resume_cinema(installer, host, binding, previous_tx):
-    """Return from the temporary installer skin, with Kodi's own Keep prompt."""
+    """Resume only the profile and generation which started the update."""
     def current():
         return (binding.is_current() and not host.monitor.abortRequested()
                 and not host.xbmc.Player().isPlaying())
@@ -434,7 +377,7 @@ def _resume_cinema(installer, host, binding, previous_tx):
                 return False
             if not current() or not host.restore_skin_after_install(receipt['previous_skin']):
                 return False
-        return host.kept_cinema(current)
+        return current() and host.skin() == 'skin.bobbi.cinema'
     except (OSError, ValueError, RuntimeError):
         # A denied or unavailable skin cannot undo the committed install.
         return False
@@ -500,7 +443,7 @@ def _switch_skin(host, state, expected, *, sound_profile=None):
 def _restored(host, dialog):
     """Never cover Kodi's Keep Skin prompt with the result of a committed rollback."""
     if host.finish_skin_restore():
-        dialog.ok(tr('restored_title', host=host), tr('restored_body', host=host))
+        notify(dialog, host, 'restored_title', 'restored_body')
 
 
 def _remove_interactive(installer, host, dialog, state):
@@ -520,11 +463,12 @@ def _remove_interactive(installer, host, dialog, state):
     host.check_idle()
     if not dialog.yesno(title, tr('removal_confirm', host=host), *button_labels(host, 'remove')) or not current():
         return
+    host.install_profile = binding
     host.return_skin = _return_skin(host, state)
     with _install_progress(host, 'remove') as progress:
         remove(installer, state, current, progress=progress)
     if current():
-        dialog.ok(title, tr('removal_done', host=host))
+        notify(dialog, host, 'menu_title', 'removal_done')
 
 
 def main(payload=None, online=False, storage=False, auto=False, action=None):
@@ -608,8 +552,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
                 stage = 'lang'
                 ensure_host_language(host, installer, dialog, payload=payload, before_install=True)
         stage = 'font'
-        if not readable_text(host, dialog):
-            return
+        readable_text(host, dialog)
         stage = 'recover'
         if not recover_interactive(installer, dialog, report, host=host):
             return
@@ -634,7 +577,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             tr('menu_online', host=host),
             tr('menu_storage', host=host),
             tr('menu_recovery', host=host),
-            tr('menu_track', host=host),
+            tr('track_title', host=host),
         ]
         if active:
             actions.append(tr('menu_remove', host=host))
@@ -648,11 +591,10 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
         if choice == 0 and repair:
             stage = 'recover'
             binding = _StartProfileBinding()
-            if not dialog.yesno(
-                    tr('menu_repair', host=host), tr('repair_confirm', host=host),
-                    *button_labels(host, 'repair')):
-                return
             binding.require_current()
+            if binding.root('script.bobbi.start') != installer.preferences:
+                raise UpdateError('DEPENDENCY_PREPARATION_CANCELLED')
+            host.install_profile = binding
             if installer._read() != state:
                 raise UpdateError('INSTALLATION_RECOVERY_REQUIRED')
             with _install_progress(host, 'repair') as progress:
@@ -661,21 +603,22 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             first = True
         if choice == 0 and attach:
             stage = 'settings'
-            if not _enable_in_profile(installer, host, state, dialog):
-                return
+            _enable_in_profile(installer, host, state)
+            notify(dialog, host, 'menu_title', 'profile_enabled')
             first = True
         if choice == 7:
             from .online_updates import selected_track, TRACKS
+            binding = _StartProfileBinding()
             current = selected_track(installer.preferences)
             selected = dialog.select(
                 tr('track_title', host=host),
                 [tr('track_opt_stable', host=host), tr('track_opt_preview', host=host)],
                 preselect=TRACKS.index(current),
             )
-            if selected in (0, 1) and (selected == 0 or dialog.yesno(
-                    tr('track_preview_confirm_title', host=host),
-                    tr('track_preview_confirm_body', host=host))):
+            if selected in (0, 1) and TRACKS[selected] != current:
+                binding.require_current()
                 selected_track(installer.preferences, TRACKS[selected])
+                notify(dialog, host, 'track_title', 'track_opt_preview' if selected else 'track_opt_stable')
             return
         if choice in (2, 6) and cinema:
             host.install_profile = cinema
@@ -683,7 +626,11 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             stage = 'rollback'
             from .ce_recovery import show
             if show(installer, host, dialog):
-                _restored(host, dialog)
+                if cinema and not _resume_cinema(installer, host, cinema, state['tx']):
+                    if cinema.is_current() and not host.monitor.abortRequested() and not host.xbmc.Player().isPlaying():
+                        notify(dialog, host, 'restored_title', 'reopen_restored')
+                else:
+                    _restored(host, dialog)
             return
         if choice == 5:
             stage = 'storage'
@@ -710,8 +657,7 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             if not selected:
                 return
             selected = xbmcvfs.translatePath(selected)
-            if not confirm_local(dialog, host, installer.plan_space(selected)):
-                return
+            # Installer checks space under the write lock before creating its transaction.
             host.check_idle()
             stage = 'apply'
             _, entry_pending = _install_selected(installer, host, selected, 'offline')
@@ -721,26 +667,18 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             if diagnostic_root is not None:
                 observe(diagnostic_root, 'update' if choice == 4 else 'install',
                         'handoff' if entry_pending or not restored else 'ok', started)
-            message = 'installed_online_body' if choice == 4 else 'installed_offline_body'
-            if cinema:
-                if not cinema.is_current() or host.monitor.abortRequested() or host.xbmc.Player().isPlaying():
-                    return
-                message = 'restored_body'
+            if cinema and (not cinema.is_current() or host.monitor.abortRequested() or host.xbmc.Player().isPlaying()):
+                return
             if not first or entry_pending:
-                body = tr(message, host=host)
-                if entry_pending:
-                    body += tr('installed_entry_pending_suffix', host=host)
-                dialog.ok(tr('installed_title', host=host), body)
-            if cinema:
+                message = ('installed_entry_pending' if entry_pending else 'reopen_cinema' if not restored
+                           else 'installed_online_body' if choice == 4 else 'installed_offline_body')
+                notify(dialog, host, 'menu_title', message)
+            if not first:
                 return
             choice = 0
         elif choice == 2:
             stage = 'rollback'
-            if dialog.yesno(
-                    tr('rollback_confirm_title', host=host), tr('rollback_confirm_body', host=host),
-                    *button_labels(host, 'restore')):
-                installer.rollback()
-                _restored(host, dialog)
+            _rollback(installer, host, dialog)
             return
         elif choice == 3:
             if active:
@@ -755,10 +693,6 @@ def main(payload=None, online=False, storage=False, auto=False, action=None):
             command = 'RunScript(script.bobbi.setup,first_run)' if first else 'RunScript(script.bobbi.setup)'
             xbmc.executebuiltin(command)
     except Exception as error:
-        if str(error).startswith('DEPENDENCY_HANDOFF_OPENED:'):
-            if hasattr(xbmc, 'log'):
-                xbmc.log('[bobbi-install] ' + diagnosis(stage, error), getattr(xbmc, 'LOGINFO', 1))
-            return
         report(stage, error)
     finally:
         close = getattr(host, 'close', None)

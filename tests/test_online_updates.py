@@ -175,7 +175,7 @@ def entry(environment, signing, monkeypatch):
     env = environment
     raw = package(env.root/'online.zip', signing).read_bytes()
     offer = offer_for(raw)
-    state = SimpleNamespace(playing=False, cancelled=False, commands=[], dialogs=[],
+    state = SimpleNamespace(playing=False, cancelled=False, commands=[], dialogs=[], notices=[],
         selections=[], confirmations=[], textviews=[], progress=[], closes=0, choice=4)
     def idle():
         if state.playing: raise PlaybackActive('PLAYBACK_ACTIVE')
@@ -189,6 +189,7 @@ def entry(environment, signing, monkeypatch):
         state.confirmations.append(args)
         return True
     dialog = SimpleNamespace(select=select, yesno=confirm,
+        notification=lambda *a, **kw: state.notices.append(a),
         textviewer=lambda *args: state.textviews.append(args),
         ok=lambda *args: state.dialogs.append(args))
     progress = SimpleNamespace(create=lambda *args: None,
@@ -214,13 +215,17 @@ def test_real_entry_online_install_preserves_user_data(entry, monkeypatch, route
     env = entry.env
     assert env.installer._read()['phase'] == 'complete'
     assert env.installer._read()['sequence'] == 1
-    assert entry.commands == ['RunScript(script.bobbi.setup)' if route == 'menu' else 'RunScript(script.bobbi.setup,first_run)']
+    assert entry.commands == ([] if route == 'menu' else ['RunScript(script.bobbi.setup,first_run)'])
+    assert len(entry.confirmations) == 1 and not entry.textviews and not entry.dialogs
+    assert 'MB' in entry.confirmations[0][1] and entry.offer['tag'].upper() in entry.confirmations[0][0]
+    if route == 'menu':
+        assert len(entry.notices) == 1
     assert (env.user/'watching').read_text() == 'user-history'
     assert (env.addons/'plugin.user.other/keep').read_text() == 'other-addon'
     assert not list((env.work/'downloads').glob('online-*.zip'))
     assert env.installer._read()['previous_skin'] == 'skin.user.original'
     assert env.host.skin() == 'skin.user.original'
-    if route == 'menu': assert entry.selections[0][4] == '检查在线更新'
+    if route == 'menu': assert entry.selections[0][4] == '检查更新'
 
 
 @pytest.mark.parametrize('when', ['initial', 'confirmation', 'downloading', 'cancel', 'decline'])
@@ -250,7 +255,7 @@ def test_current_version_does_not_download_or_replace(entry, monkeypatch):
     before = list(entry.env.calls)
     monkeypatch.setattr(online, '_open', lambda _: pytest.fail('No second download'))
     ui.main(online=True)
-    assert '无需重复更新' in str(entry.dialogs)
+    assert '暂无新版本' in str(entry.notices) and not entry.dialogs
     assert entry.env.calls == before and entry.commands == [] and not entry.confirmations
 
 

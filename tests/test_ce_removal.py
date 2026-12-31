@@ -245,7 +245,7 @@ def test_direct_uninstall_is_an_attended_master_profile_operation(installed, mon
     calls = []
     def yesno(*args):
         assert args[2:] == ('取消', '卸载')
-        assert '所有档案' in args[1] and '账号、片库、观看记录和其他插件保留' in args[1]
+        assert '所有档案' in args[1] and '账号、资料库和观看记录会保留' in args[1]
         calls.append(args)
         if inactive == 'switched':
             active[0] = False
@@ -330,9 +330,8 @@ def test_signed_removal_releases_only_confirmed_sounds_before_disabling_the_reso
         assert removal.detached(e.addons)
         assert (e.addons / sound.BOBBI).is_dir()
     elif action == 'failed':
-        with pytest.raises(UpdateError, match='REMOVAL_SOUND_UNCONFIRMED'):
-            e.remove()
-        assert e.installer._read() == e.state and (e.addons / sound.BOBBI).is_dir()
+        assert e.remove()['phase'] == 'removed' and not (e.addons / sound.BOBBI).exists()
+        unchanged(e)
         assert theme.file.path.exists() and writes == [sound.BOBBI, sound.KODI]
         return
     else:
@@ -377,11 +376,9 @@ def test_confirmed_subtitle_default_is_restored_before_signed_or_native_removal(
     settings['subtitles.movie'] = 'service.user'
     settings['lookandfeel.skin'] = 'skin.estuary'
     if mode == 'failed':
-        with pytest.raises(UpdateError, match='REMOVAL_SUBTITLES_UNCONFIRMED') as error:
-            e.remove()
-        assert e.installer._read() == e.state and (e.addons / defaults.SERVICE).is_dir()
-        assert '字幕' in ui.failure_message(error.value, locale='zh_cn')
-        assert 'subtitle' in ui.failure_message(error.value, locale='en_gb')
+        assert e.remove()['phase'] == 'removed' and not (e.addons / defaults.SERVICE).exists()
+        assert owner.file.path.exists()
+        unchanged(e)
         return
     if mode == 'native':
         monkeypatch.setattr(paths, 'installation_root', lambda: e.work)
@@ -412,8 +409,8 @@ def test_partial_program_cleanup_requires_signed_subset_and_preserves_foreign_da
     assert state['phase'] == 'removed'
     retired = removal._retired(e.installer, state)
     if unknown:
-        with pytest.raises(UpdateError, match='REMOVAL_CUSTOM_FILES'):
-            e.installer.recover()
+        assert not e.installer.recover()
+        assert e.installer._read()['phase'] == 'removed'
         assert next(retired.glob('*/user-note')).read_text() == 'personal'
     else:
         e.installer.recover()
@@ -484,4 +481,23 @@ def test_reinstall_with_retained_multi_server_profile_and_an_empty_program_vecto
     e.installer.apply(e.bundle)
     assert e.installer._read()['phase'] == 'complete' and not blocked(e.work)
     assert path.read_bytes() == kept
+    unchanged(e)
+
+
+def test_one_locked_retired_folder_does_not_prevent_uninstall_or_retry(installed, monkeypatch):
+    e = installed
+    original = removal.shutil.rmtree
+
+    def locked(folder):
+        if folder.name == 'plugin.video.bobbi':
+            raise PermissionError()
+        original(folder)
+
+    with monkeypatch.context() as m:
+        m.setattr(removal.shutil, 'rmtree', locked)
+        state = e.remove()
+        assert state['phase'] == 'removed'
+        retired = removal._retired(e.installer, state)
+        assert [p.name for p in retired.iterdir()] == ['plugin.video.bobbi']
+    assert not e.installer.recover() and not retired.exists()
     unchanged(e)
