@@ -2559,14 +2559,6 @@ msgctxt "#90249"
 msgid "Your personal Jackgram API token for authentication."
 msgstr "Your personal Jackgram API token for authentication."
 
-msgctxt "#90250"
-msgid "Subtitles Found"
-msgstr "Subtitles Found"
-
-msgctxt "#90251"
-msgid "There are already downloaded subtitles for this video.\nDo you want to use the existing subtitles?"
-msgstr "There are already downloaded subtitles for this video.\nDo you want to use the existing subtitles?"
-
 msgctxt "#90252"
 msgid "No subtitles found"
 msgstr "No subtitles found"
@@ -2574,14 +2566,6 @@ msgstr "No subtitles found"
 msgctxt "#90253"
 msgid "No subtitles selected"
 msgstr "No subtitles selected"
-
-msgctxt "#90254"
-msgid "Translate Subtitles"
-msgstr "Translate Subtitles"
-
-msgctxt "#90255"
-msgid "Do you want to also translate the selected subtitles?"
-msgstr "Do you want to also translate the selected subtitles?"
 
 msgctxt "#90256"
 msgid "Select Subtitle to Download"
@@ -3923,14 +3907,6 @@ msgctxt "#90626"
 msgid "Log Out"
 msgstr "Log Out"
 
-msgctxt "#90627"
-msgid "Use Existing"
-msgstr "Use Existing"
-
-msgctxt "#90628"
-msgid "Download New"
-msgstr "Download New"
-
 msgctxt "#90629"
 msgid "Playback Failed"
 msgstr "Playback Failed"
@@ -4059,17 +4035,9 @@ msgctxt "#90665"
 msgid "Subtitle No. %d"
 msgstr "Subtitle No. %d"
 
-msgctxt "#90666"
-msgid "Free DeepL usage available!\nCharacters left in free quota: %s\nCharacters to translate: %s\n\nDo you want to proceed with the translation?"
-msgstr "Free DeepL usage available!\nCharacters left in free quota: %s\nCharacters to translate: %s\n\nDo you want to proceed with the translation?"
-
-msgctxt "#90667"
-msgid "Free DeepL Usage"
-msgstr "Free DeepL Usage"
-
 msgctxt "#90668"
-msgid "Total characters to translate: %s\nEstimated cost: $%.2f USD\n\nDo you want to proceed with the translation?"
-msgstr "Total characters to translate: %s\nEstimated cost: $%.2f USD\n\nDo you want to proceed with the translation?"
+msgid "Translate %s characters for about $%.2f?"
+msgstr "Translate %s characters for about $%.2f?"
 
 msgctxt "#90669"
 msgid "Translation Cost"

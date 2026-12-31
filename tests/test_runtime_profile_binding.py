@@ -502,21 +502,21 @@ def test_animegarden_internal_query_cache_rechecks_profile_after_parse(chain, pr
     assert not result and not writes and not published and not profiles.other.exists()
 
 
-@pytest.mark.parametrize('stage', ['search', 'select', 'download', 'confirm'])
-def test_manual_ui_keeps_original_profile_and_never_opens_browser_after_switch(profiles, stage):
-    from test_manual_subtitle_ui import ui, RPC, Dialogs, Provider, Progress, NoLock
+@pytest.mark.parametrize('stage', ['search', 'select', 'download', 'delivery'])
+def test_manual_ui_keeps_original_profile_and_never_opens_browser_after_switch(profiles, stage, monkeypatch):
+    from test_manual_subtitle_ui import on_delivery, ui, RPC, Dialogs, Provider, Progress, NoLock
     root = profiles.root / 'subtitle-browser'
     root.mkdir(parents=True)
     dialogs, provider, calls = Dialogs(), Provider(None), []
     if stage == 'search': provider.onsearch = profiles.revoke
     elif stage == 'select': dialogs.onselect = profiles.revoke
     elif stage == 'download': provider.ondownload = profiles.revoke
-    else: dialogs.onyes = profiles.revoke
+    else: on_delivery(monkeypatch, profiles.revoke)
     rpc = RPC()
     result = ui.run(rpc, dialogs, Progress, SimpleNamespace(abortRequested=lambda: False),
         lambda _: provider, profiles.root / 'manual-state', root=root, visit=rpc.visit(calls),
         lock_factory=NoLock, current=profiles.binding.is_current)
-    assert result in ('cancelled', 'downloaded') and not calls
+    assert result == 'cancelled' and not calls
     assert not profiles.other.exists()
     if stage in ('search', 'select'):
         assert provider.downloads == 0 and list(root.iterdir()) == []

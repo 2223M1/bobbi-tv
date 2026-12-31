@@ -23,11 +23,11 @@ msgid "Find Subtitles · OpenSubtitles"
 msgstr ""
 
 msgctxt "#32003"
-msgid "Chinese Subtitle Candidate"
+msgid "Chinese Subtitles"
 msgstr ""
 
 msgctxt "#32004"
-msgid "%s  ·  %s  ·  Sync unverified"
+msgid "%s  ·  %s"
 msgstr ""
 
 msgctxt "#32005"
@@ -35,75 +35,75 @@ msgid "Chinese"
 msgstr ""
 
 msgctxt "#32006"
-msgid "Enter your OpenSubtitles API Key in the add-on settings first. Current playback is unaffected."
+msgid "Enter your API Key in add-on settings."
 msgstr ""
 
 msgctxt "#32007"
-msgid "Current player does not support this subtitle action; existing subtitles and playback are kept."
+msgid "This player cannot search for subtitles."
 msgstr ""
 
 msgctxt "#32008"
-msgid "Start playing a video first and wait for video output before searching subtitles."
+msgid "Start playing a video first."
 msgstr ""
 
 msgctxt "#32009"
-msgid "Action cancelled or playback changed; no subtitle was loaded."
+msgid "Subtitle search cancelled."
 msgstr ""
 
 msgctxt "#32010"
-msgid "Insufficient media metadata to search for matching subtitles."
+msgid "Check the title or episode number."
 msgstr ""
 
 msgctxt "#32011"
-msgid "Subtitle download or search quota reached; retry later. Existing subtitles are kept."
+msgid "Limit reached. Try again later."
 msgstr ""
 
 msgctxt "#32012"
-msgid "Subtitle service timed out; retry later. Existing subtitles are kept."
+msgid "Subtitle service timed out. Try again."
 msgstr ""
 
 msgctxt "#32013"
-msgid "Subtitle service authentication failed; check add-on settings. Existing subtitles are kept."
+msgid "Sign-in failed. Check subtitle settings."
 msgstr ""
 
 msgctxt "#32014"
-msgid "Subtitle action did not complete; retry later. Existing subtitles and playback are kept."
+msgid "Could not load subtitles. Try again."
+msgstr ""
+
+msgctxt "#32015"
+msgid "Simplified"
 msgstr ""
 
 msgctxt "#32016"
-msgid "Reused cached file without consuming download quota."
+msgid "Traditional"
 msgstr ""
 
 msgctxt "#32017"
-msgid "Last recorded remaining downloads: %d (subject to website)."
+msgid "Chinese & English"
 msgstr ""
 
 msgctxt "#32018"
-msgid "Remaining downloads: %d (subject to website)."
+msgid "Subtitles loaded. %d downloads left."
 msgstr ""
 
 msgctxt "#32020"
-msgid "Searching Chinese subtitles for current video; press Back to cancel."
+msgid "Searching for subtitles"
 msgstr ""
 
 msgctxt "#32021"
-msgid "No Chinese subtitles found; existing subtitles are kept."
+msgid "No Chinese subtitles found."
 msgstr ""
 
 msgctxt "#32022"
-msgid " · Select to Download"
+msgid "Search by Title"
 msgstr ""
 
 msgctxt "#32023"
-msgid "Downloading selected subtitle; saved locally only and never auto-applied."
-msgstr ""
-
-msgctxt "#32024"
-msgid "Later"
+msgid "Loading subtitles"
 msgstr ""
 
 msgctxt "#32026"
-msgid "Another subtitle search window is active; finish or cancel it first."
+msgid "Subtitle search in progress."
 msgstr ""
 
 msgctxt "#32027"
@@ -111,17 +111,13 @@ msgid "Find Chinese Subtitles"
 msgstr ""
 
 msgctxt "#32028"
-msgid "Load this subtitle? Timing may need adjustment."
+msgid "Subtitles loaded."
 msgstr ""
 
 msgctxt "#32029"
-msgid "Load subtitle"
-msgstr ""
-
-msgctxt "#32030"
-msgid "Download this subtitle using your personal OpenSubtitles quota?"
+msgid "Find Other Subtitles"
 msgstr ""
 
 msgctxt "#32031"
-msgid "Subtitle found for the current video · Sync unverified"
+msgid "Saved Subtitles"
 msgstr ""

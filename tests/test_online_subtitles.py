@@ -565,3 +565,48 @@ def test_assrt_http_error_transfers_only_the_bounded_cooldown(monkeypatch, retry
     with pytest.raises(ValueError, match=f'^ASSRT_HTTP_429_RETRY_{seconds}$'):
         worker.fetch(dict(mode='assrt', url='https://api.assrt.net/v1/sub/search',
                           method='GET', headers={}, limit=512))
+
+
+@pytest.mark.parametrize('scenario', ['title', 'ambiguous', 'revoked', 'automatic'])
+def test_bare_title_fallback_only_for_manual_search(online, monkeypatch, scenario):
+    from bobbi_platform import catalog_keywords
+    p = online
+    p.provider.token_file.unlink()
+    p.data.update(year=None, tmdb=None, imdb=None, _manual_search=True, release='Series.IMAX.mkv')
+    calls = []
+    def lookup(title, attempt):
+        calls.append(title)
+        rows = [dict(media_type='movie', id=42, original_title='Series', release_date='2024-04-03')]
+        if scenario == 'ambiguous':
+            rows.append(dict(media_type='movie', id=45, title='Series', release_date='1997-03-01'))
+        if scenario == 'revoked':
+            p.active = False
+        return dict(results=rows, page=1, total_pages=1, total_results=len(rows))
+    monkeypatch.setattr(catalog_keywords, '_lookup', lookup)
+    def run():
+        return find_chinese(p.provider, p.data, p.end, p.cancelled, root=p.root, clock=p.clock,
+                            automatic=scenario == 'automatic')
+    if scenario == 'title':
+        result = run()
+        assert result['origin'] == 'opensubtitles'
+        assert Path(result['file']['path']).read_bytes() == RAW
+        assert p.requests[-2:] == [INDEX + 'movie/tt1234567.json', FILE + '10']
+    else:
+        with pytest.raises(subs.LookupStopped):
+            run()
+        assert not p.requests and not p.root.exists()
+    assert calls == ([] if scenario == 'automatic' else ['series'])
+
+
+def test_manual_assrt_search_without_year_keeps_title_and_language_checks(online):
+    p = online
+    p.data.update(year=None, tmdb=None, imdb=None, _manual_search=True, release='Series.IMAX.mkv')
+    assert subs.query_plan(p.data) == (('Series', 0, True),)
+    row = dict(videoname='Series.2024.Extended', filename='Series.2024.chs.srt', lang={'desc':'中文'})
+    other = dict(row, videoname='Another Film', filename='Different.2024.chs.srt')
+    assert subs.rank(row, p.data) < subs.rank(dict(row, videoname='Series.2024.IMAX'), p.data)
+    assert subs.rank(other, p.data) is None
+    assert subs.rank(dict(row, filename='Series.forced.srt'), p.data) is None
+    assert subs.rank(row, dict(p.data, year=2025)) is None
+    with pytest.raises(ValueError, match='Movie year required'):
+        subs.identity(dict(p.data, _manual_search=False))

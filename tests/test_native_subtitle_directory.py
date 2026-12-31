@@ -364,17 +364,20 @@ def test_no_second_submission_after_rejection_or_uncertain_reply(native, cause):
 
 def test_kodi_auto_first_cannot_silently_spend_a_personal_quota(native, visit):
     native.key, native.downloadfirst = KEY, True
-    visit.dialogs.browse = False
     query = native.search()
-    assert not native.invoke(query)
-    assert len(native.requests) == 1 and not native.claims and not native.results
-    assert visit.dialogs.messages == [('找中文字幕', '使用个人 OpenSubtitles 下载额度获取这份字幕吗？')]
+    assert native.invoke(query) and len(native.claims) == 1
+    assert all(mode not in ('opensubtitles_api', 'opensubtitles_download') for mode, _ in native.requests)
+    assert not visit.dialogs.messages
 
 
-def test_new_track_during_a_quota_confirmation_cancels_the_post(native, visit):
-    native.key, native.downloadfirst = KEY, True
-    visit.dialogs.onyes = lambda: setattr(visit, 'sub', 3)
+@pytest.mark.parametrize('change', ['track', 'downloadfirst'])
+def test_change_before_personal_download_cancels_the_post(native, visit, change):
+    native.key = KEY
     query = native.search()
+    if change == 'track':
+        visit.sub = 3
+    else:
+        native.downloadfirst = True
     assert not native.invoke(query)
     assert len(native.requests) == 1 and not native.claims and not native.results
 

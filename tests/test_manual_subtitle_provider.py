@@ -114,3 +114,44 @@ def test_download_cancelled_before_submission(tmp_path):
     with pytest.raises(provider.ProviderError, match='CANCELLED'):
         value.download(choices[0], context(), time.monotonic() + 2, lambda: True, tmp_path / 'subs')
     assert len(transport.calls) == 1
+
+
+@pytest.mark.parametrize('mode', ['hash', 'title', 'typed'])
+def test_sparse_identity_can_search_download_and_reuse_edition_mismatch(tmp_path, mode):
+    from urllib.parse import urlsplit, parse_qs
+    data = dict(context(), tmdb=None, imdb=None, year=None, release='Fixture.Movie.Extended')
+    expected = 'Fixture Movie'
+    if mode == 'hash':
+        data.update(moviehash='0123456789abcdef')
+    if mode == 'typed':
+        data.update(title='', _manual_query=expected)
+    transport = Transport()
+    client = make(tmp_path, transport)
+    choices = client.search(data, time.monotonic() + 2, lambda: False)
+    query = parse_qs(urlsplit(transport.calls[0][0]).query)
+    assert 'year' not in query and 'tmdb_id' not in query and 'imdb_id' not in query
+    assert query['query'] == [expected]
+    if mode == 'hash':
+        assert query['moviehash'] == [data['moviehash']]
+    assert len(choices) == 1
+    data.pop('_manual_query', None)  # Kodi runs the download in a fresh interpreter.
+    result = client.download(choices[0], data, time.monotonic() + 2, lambda: False, tmp_path / 'subs')
+    assert Path(result['path']).read_bytes() == transport.raw
+    if mode == 'title':
+        with pytest.raises(provider.ProviderError, match='IDENTITY_REJECTED'):
+            client.download(choices[0], dict(data, title='Another Film'), time.monotonic() + 2,
+                            lambda: False, tmp_path / 'subs')
+    assert len(transport.calls) == 3
+
+
+def test_edition_is_a_tiebreaker_and_never_blocks_a_pick(tmp_path):
+    exact, other = row(), row()
+    exact['attributes']['release'] = 'Fixture.Movie.2020.IMAX'
+    exact['attributes']['files'][0]['file_id'] = 8
+    data = dict(context(), release='Fixture.Movie.2020.IMAX.mkv')
+    transport = Transport([other, exact])
+    client = make(tmp_path, transport)
+    choices = client.search(data, time.monotonic() + 2, lambda: False)
+    assert [c['file_id'] for c in choices] == [8, 7]
+    result = client.download(choices[1], data, time.monotonic() + 2, lambda: False, tmp_path / 'subs')
+    assert Path(result['path']).read_bytes() == transport.raw

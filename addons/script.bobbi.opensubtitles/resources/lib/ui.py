@@ -1,5 +1,5 @@
 # Modified for bobbi portability and explicit credentials, 2026-10-19.
-"""Manual source picker. Download first, then ask before loading in this playback."""
+"""Manual source picker. Load the selected inspected file into the same playback."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import stat
 import tempfile
 import time
 
-from resources.lib.context import ContextUnavailable, capture, text
+from resources.lib.context import ContextUnavailable, capture, search_query, text
 from bobbi_platform.instance_lock import InstanceLock
 
 
@@ -115,27 +115,27 @@ def readable_alias(result, context, root, cancelled=lambda: False):
     title = re.sub(r"[^\w .()（）-]", "_", title).strip(" .") or "影片"
     episode = " S{:02d}E{:02d}".format(context["season"], context["episode"]) if context.get("mode") == "tv" else ""
     year = " {}".format(context["year"]) if context.get("year") else ""
-    language = {"zh-tw": "繁中", "zh-Hant": "繁中", "zh-cn": "简中", "ze": "中文双语"}.get(result.get("language"), "中文")
+    language = {"zh-tw": "繁中", "zh-Hant": "繁中", "zh-cn": "简中", "ze": "中英双语"}.get(result.get("language"), "中文")
     if result.get("bilingual") is True and not language.endswith("双语"):
         language += "双语"
-    prefix = "手动下载-"
-    suffix = "{}{}-{}-待校准-{}{}".format(year, episode, language, digest[:8], source.suffix)
-    title_budget = 240 - len((prefix + suffix).encode("utf-8"))
+    suffix = "{}{}-{}-{}{}".format(year, episode, language, digest[:8], source.suffix)
+    title_budget = 240 - len(suffix.encode("utf-8"))
     title = title.encode("utf-8")[:title_budget].decode("utf-8", "ignore").rstrip(" .") or "影片"
-    name = prefix + title + suffix
+    name = title + suffix
     try:
         os.fsencode(name)
-        return _publish_alias(directory, name, raw, digest, cancelled)
+        return _publish_alias(directory, name, raw, digest, cancelled, source)
     except UnicodeEncodeError:
         # Some embedded Kodi interpreters use ASCII for filesystem calls.
         # Only change the display copy's filename, never its bytes or root.
         if cancelled():
             raise ContextUnavailable("PLAYBACK_CHANGED")
-        name = "manual-unsynced-" + digest[:32] + source.suffix
-        return _publish_alias(directory, name, raw, digest, cancelled)
+        name = "subtitle-" + digest[:32] + source.suffix
+        return _publish_alias(directory, name, raw, digest, cancelled, source)
 
 
-def _publish_alias(directory, name, raw, digest, cancelled):
+def _publish_alias(directory, name, raw, digest, cancelled, source):
+    from bobbi_core.subtitle_candidates import trim_cache, touch_cache
     target = directory / name
     if target.exists() or target.is_symlink():
         info = target.lstat()
@@ -143,11 +143,11 @@ def _publish_alias(directory, name, raw, digest, cancelled):
                 or (os.name == "posix" and (info.st_mode & 0o222 or info.st_uid != os.getuid()))
                 or hashlib.sha256(target.read_bytes()).hexdigest() != digest):
             raise ValueError("ALIAS_COLLISION")
+        if cancelled():
+            raise ContextUnavailable("PLAYBACK_CHANGED")
+        touch_cache(target)
         return target
-    # Keep this local cache bounded even if the same lookup is repeated.
-    for count, unused in enumerate(directory.iterdir(), 1):
-        if count >= 480:
-            raise ValueError("BROWSER_CAPACITY")
+    trim_cache(directory, len(raw), lambda: not cancelled(), keep=source)
     fd, temporary = tempfile.mkstemp(prefix=".manual-source-", dir=str(directory))
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -171,63 +171,44 @@ def _publish_alias(directory, name, raw, digest, cancelled):
 
 def _label(candidate):
     label = text(candidate.get("title") or candidate.get("label") or candidate.get("release"), 150)
-    label = label.replace("[", "［").replace("]", "］") or _tr(32003, "中文字幕候选", "Chinese Subtitle Candidate")
-    language = text(candidate.get("language"), 20)
-    return _tr(32004, "%s  ·  %s  ·  待校准", "%s  ·  %s  ·  Sync unverified") % (
-        label, language or _tr(32005, "中文", "Chinese")
+    label = label.replace("[", "［").replace("]", "］") or _tr(32003, "中文字幕", "Chinese Subtitles")
+    language = {"zh-cn": (32015, "简中", "Simplified"), "zh-tw": (32016, "繁中", "Traditional"),
+                "ze": (32017, "中英双语", "Chinese & English")}.get(candidate.get("language"))
+    return _tr(32004, "%s  ·  %s", "%s  ·  %s") % (
+        label, _tr(*language) if language else _tr(32005, "中文", "Chinese")
     )
 
 
 def _failure(error):
     reason = str(getattr(error, "reason", str(error)))
-    if reason == 'PROVIDER_NOT_CONFIGURED':
-        return _tr(32006, '请先在“找中文字幕”插件设置中填写 OpenSubtitles API Key。当前播放不受影响。',
-                   'Enter your OpenSubtitles API Key in the add-on settings first. Current playback is unaffected.')
-    if reason == 'READ_ONLY_RPC_UNAVAILABLE':
-        return _tr(32007, '当前播放器不支持此字幕功能，原字幕和播放保留。',
-                   'Current player does not support this subtitle action; existing subtitles and playback are kept.')
+    if reason == "PROVIDER_NOT_CONFIGURED":
+        return _tr(32006, "请在插件设置中填写 API Key", "Enter your API Key in add-on settings.")
+    if reason == "READ_ONLY_RPC_UNAVAILABLE":
+        return _tr(32007, "播放器不支持字幕搜索", "This player cannot search for subtitles.")
     if reason in {"NO_ACTIVE_PLAYBACK", "DURATION_UNAVAILABLE"}:
-        return _tr(32008, "请先开始播放影片，待画面出现后再找字幕。",
-                   "Start playing a video first and wait for video output before searching subtitles.")
+        return _tr(32008, "请先开始播放影片", "Start playing a video first.")
     if reason in {"PLAYBACK_CHANGED", "CANCELLED", "CANCELLED_OR_DEADLINE"}:
-        return _tr(32009, "操作已取消或播放选择已变化，未加载字幕。",
-                   "Action cancelled or playback changed; no subtitle was loaded.")
+        return _tr(32009, "已取消字幕搜索", "Subtitle search cancelled.")
     if reason in {"MEDIA_CONTEXT_UNAVAILABLE", "CONTEXT_INVALID"}:
-        return _tr(32010, "影片资料不足，无法查找对应字幕。",
-                   "Insufficient media metadata to search for matching subtitles.")
+        return _tr(32010, "请检查片名或集数", "Check the title or episode number.")
     if "LIMIT" in reason or "QUOTA" in reason or "429" in reason:
-        return _tr(32011, "字幕下载或查询次数已达限制，请稍后重试。原字幕保留。",
-                   "Subtitle download or search quota reached; retry later. Existing subtitles are kept.")
+        return _tr(32011, "已达次数上限，请稍后重试", "Limit reached. Try again later.")
     if "TIMEOUT" in reason or "DEADLINE" in reason:
-        return _tr(32012, "字幕服务响应超时，请稍后重试。原字幕保留。",
-                   "Subtitle service timed out; retry later. Existing subtitles are kept.")
+        return _tr(32012, "字幕服务超时，请重试", "Subtitle service timed out. Try again.")
     if "AUTH" in reason:
-        return _tr(32013, "字幕服务登录验证失败，请检查插件设置。原字幕保留。",
-                   "Subtitle service authentication failed; check add-on settings. Existing subtitles are kept.")
-    return _tr(32014, "字幕操作未完成，请稍后重试。原字幕和播放保留。",
-               "Subtitle action did not complete; retry later. Existing subtitles and playback are kept.")
+        return _tr(32013, "登录失败，请检查字幕设置", "Sign-in failed. Check subtitle settings.")
+    return _tr(32014, "字幕加载失败，请重试", "Could not load subtitles. Try again.")
 
 
-def _completion_message(alias, result):
-    lines = [_tr(32028, "加载这份字幕吗？时间可能需要调整。", "Load this subtitle? Timing may need adjustment.")]
-    cached = result.get("cached") is True
-    if cached:
-        lines.append(_tr(32016, "使用已下载文件，不占下载次数。",
-                         "Reused cached file without consuming download quota."))
+def _completion_message(result):
     remaining = result.get("remaining")
-    if type(remaining) is int and remaining >= 0:
-        if cached:
-            lines.append(_tr(32017, "上次记录还可下载 %d 次，以网站为准。",
-                             "Last recorded remaining downloads: %d (subject to website).") % remaining)
-        else:
-            lines.append(_tr(32018, "还可下载 %d 次，以网站为准。",
-                             "Remaining downloads: %d (subject to website).") % remaining)
-    lines.append(alias.name)
-    return "\n".join(lines)
+    if not result.get("cached") and type(remaining) is int and remaining >= 0:
+        return _tr(32018, "字幕已加载，还可下载 %d 次", "Subtitles loaded. %d downloads left.") % remaining
+    return _tr(32028, "字幕已加载", "Subtitles loaded.")
 
 
 def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directory,
-        root, visit, *, clock=time.monotonic, lock_factory=InvocationLock, current=lambda: True):
+        root, visit, *, clock=time.monotonic, lock_factory=InvocationLock, current=lambda: True, hash_local=False):
     """Only an explicit choice can load an inspected file, once per invocation."""
     heading = _heading()
 
@@ -241,37 +222,45 @@ def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directo
         if current() is not True:
             return 'cancelled'
         with lock_factory(state_directory):
-            context = capture(rpc, visit)
+            context = capture(rpc, visit, hash_local=hash_local)
             provider = provider_factory(state_directory)
-            if getattr(provider, "shared_search", False) is True:
+            shared = getattr(provider, "shared_search", False) is True
+            if shared:
                 heading = _tr(32027, "找中文字幕", "Find Chinese Subtitles")
-            progress = progress_factory()
-            progress.create(heading, _tr(32020, "正在搜索当前影片的中文字幕；可返回取消。",
-                                         "Searching Chinese subtitles for current video; press Back to cancel."))
-            guard = Guard(visit, monitor, progress, clock, current)
-            try:
-                choices = provider.search(context, clock() + OPERATION_SECONDS, guard)
-                if guard(force=True):
+            prompt = _tr(32022, "按片名搜索", "Search by Title")
+            ask = not context["title"] and (shared or not any(context.get(k) for k in ("tmdb", "imdb", "moviehash")))
+            while True:
+                if ask:
+                    query = dialogs.input(prompt, context.get("_manual_query") or context["title"])
+                    if not query or not current() or monitor.abortRequested() or not visit.current():
+                        return "cancelled"
+                    search_query(context, query)
+                progress = progress_factory()
+                progress.create(heading, _tr(32020, "正在搜索字幕", "Searching for subtitles"))
+                guard = Guard(visit, monitor, progress, clock, current)
+                try:
+                    choices = provider.search(context, clock() + OPERATION_SECONDS, guard)
+                    if guard(force=True):
+                        return "cancelled"
+                finally:
+                    progress.close()
+                if not isinstance(choices, list) or len(choices) > 20 or any(not isinstance(c, dict) for c in choices):
+                    raise ValueError("PROVIDER_CANDIDATES_INVALID")
+                if not choices:
+                    if not ask and not context.get("tmdb") and not context.get("imdb"):
+                        ask = True
+                        continue
+                    notice(_tr(32021, "未找到中文字幕", "No Chinese subtitles found."))
+                    return "empty"
+                selected = dialogs.select(heading, [_label(c) for c in choices] + [prompt])
+                if (type(selected) is not int or not 0 <= selected <= len(choices)
+                        or not current() or not visit.current() or monitor.abortRequested()):
                     return "cancelled"
-            finally:
-                progress.close()
-            if not isinstance(choices, list) or len(choices) > 20 or any(not isinstance(c, dict) for c in choices):
-                raise ValueError("PROVIDER_CANDIDATES_INVALID")
-            if not choices:
-                notice(_tr(32021, "未找到中文字幕，原字幕保留。",
-                           "No Chinese subtitles found; existing subtitles are kept."))
-                return "empty"
-            selected = dialogs.select(
-                heading + _tr(32022, " · 选择后下载", " · Select to Download"),
-                [_label(c) for c in choices],
-            )
-            if type(selected) is not int or not 0 <= selected < len(choices):
-                return "cancelled"
-            if current() is not True or not visit.current() or monitor.abortRequested():
-                return "cancelled"
+                if selected < len(choices):
+                    break
+                ask = True
             progress = progress_factory()
-            progress.create(heading, _tr(32023, "正在下载所选字幕；仅保存到本地，不自动应用。",
-                                         "Downloading selected subtitle; saved locally only and never auto-applied."))
+            progress.create(heading, _tr(32023, "正在加载字幕", "Loading subtitles"))
             guard = Guard(visit, monitor, progress, clock, current)
             try:
                 result = provider.download(choices[selected], context,
@@ -283,22 +272,16 @@ def run(rpc, dialogs, progress_factory, monitor, provider_factory, state_directo
                     return "cancelled"
             finally:
                 progress.close()
-            confirm = dialogs.yesno(
-                heading, _completion_message(alias, result),
-                nolabel=_tr(32024, "稍后", "Later"),
-                yeslabel=_tr(32029, "加载字幕", "Load subtitle"))
-            if not confirm:
-                return "downloaded"
-            if not current() or monitor.abortRequested():
+            # Progress closure can dispatch Kodi events, including a new selection.
+            if not current() or monitor.abortRequested() or not visit.current():
                 return "cancelled"
-            # Recheck the immutable copy after the open-ended dialog.
             checked = readable_alias(result, context, root, lambda: not current())
             if checked == alias and current() and not monitor.abortRequested() and visit.load(checked):
+                notice(_completion_message(result))
                 return "loaded"
             return "cancelled"
     except AlreadyRunning:
-        notice(_tr(32026, "已有字幕搜索窗口，请先完成或取消上次操作。",
-                   "Another subtitle search window is active; finish or cancel it first."))
+        notice(_tr(32026, "正在搜索字幕", "Subtitle search in progress."))
         return "busy"
     except (ContextUnavailable, RuntimeError, ValueError, TypeError, OSError) as error:
         notice(_failure(error))
