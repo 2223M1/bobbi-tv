@@ -21,6 +21,13 @@ from .playback_client import capture_transport
 
 def next_selection_locator(candidate: dict) -> str:
     meta = candidate.get('_owned_source') if isinstance(candidate, dict) else None
+    if isinstance(candidate, dict) and candidate.get('_folder_series'):
+        from bobbi_core.typed_ref import digest
+        ref = (candidate.get('_file_history') or {}).get('file_ref')
+        key = digest(ref) if ref else (meta or {}).get('content_fingerprint')
+        if not key:
+            raise ValueError('OWNED_NEXT_LOCATOR_MISSING')
+        return 'folder-next://' + key
     if isinstance(meta, dict) and meta.get('source_id') and meta.get('item_id'):
         provider = str(meta.get('provider') or 'owned')
         mid = str(meta.get('media_source_id') or '')
@@ -340,7 +347,7 @@ class OwnedPlaybackReservation:
                 if next_candidate.get('movie_parts'):
                     data['tv_data'] = dict(season=1, episode=next_candidate['part_number'])
                 data['_emby_season_ref'] = episode_group(meta.get('source_id', ''), next_candidate)
-        if not resume_offset or resume_offset <= 0:
+        if start_over or not resume_offset or resume_offset <= 0:
             if start_over or meta.get('provider') != 'strm':
                 data['_bobbi_start_over'] = True
                 data['_resume_offset_seconds'] = 0
@@ -365,6 +372,8 @@ class OwnedPlaybackReservation:
         subtitles: list[str] | None = None,
         next_candidate: dict | None = None,
         osd: dict | None = None,
+        directory_relative: str | None = None,
+        directory_kind: str | None = None,
         ready=None,
         resolve_fn=None,
         play_fn=None,
@@ -378,19 +387,38 @@ class OwnedPlaybackReservation:
             self.cancel()
             raise SelectionChanged('PLAYBACK_NOT_READY')
 
-        data = self.build_data(
-            url,
-            title=title,
-            source_meta=source_meta,
-            info=info,
-            art=art,
-            mime=mime,
-            resume_offset=resume_offset,
-            start_over=start_over,
-            subtitles=subtitles,
-            next_candidate=next_candidate,
-            osd=osd,
-        )
+        if directory_kind:
+            # A registered VFS path goes to Kodi. The owner sees the account,
+            # path without credentials, and a digest of the file observation.
+            from bobbi_core.library_contract import public_vfs_path
+            from bobbi_core.typed_ref import KINDS, LibraryFile
+            check_media({'url': url})
+            data = dict(request_id=self.request_id, _account=deepcopy(self.account_scope),
+                        url=public_vfs_path(url), _mounted_path=True, selection_policy='exact',
+                        title=title, source_title=title, file_evidence='USER_CONFIRMED_FILE',
+                        _owned_source=validate_owned_source_meta(source_meta), _directory_kind=directory_kind)
+            if (directory_kind not in KINDS or not directory_relative or not LibraryFile.for_playback(data)
+                    or data['_owned_source'].get('provider') != 'vfs'):
+                raise SelectionChanged('PLAYBACK_SELECTION_SUPERSEDED')
+            if start_over:
+                data['_bobbi_start_over'] = True
+        else:
+            data = self.build_data(
+                url,
+                title=title,
+                source_meta=source_meta,
+                info=info,
+                art=art,
+                mime=mime,
+                resume_offset=resume_offset,
+                start_over=start_over,
+                subtitles=subtitles,
+                next_candidate=next_candidate,
+                osd=osd,
+            )
+        if directory_relative:
+            from bobbi_core.typed_ref import relative
+            data['_directory_relative'] = relative(directory_relative)
         raw_url = url.partition('|')[0]
         handoff_id = selected_identity(f'{self.request_id}\n{raw_url}')
 
@@ -414,6 +442,8 @@ class OwnedPlaybackReservation:
             if not isinstance(tracked, dict) or tracked.get('tracked') is not True:
                 raise SelectionChanged('OWNED_SELECTION_SUPERSEDED')
 
+        if directory_kind:
+            data = dict(data, url=url)
         if handle >= 0 and resolve_fn is None:
             import xbmcplugin
             resolve_fn = xbmcplugin.setResolvedUrl

@@ -365,6 +365,9 @@ def _is_valid_standard_emby_url(data):
 
 
 def next_data(current, cancelled, *, session=None, host=None):
+    if current.get('_folder_series'):
+        from bobbi_platform.directory_playback import resolve
+        return resolve(current, host, cancelled)
     if current.get('file_evidence') in PLAY_ONCE_EVIDENCE or cancelled():
         return None
     same_pack = current.get('_continuation_same_pack') is True
@@ -1105,6 +1108,9 @@ class StandardPlayback:
                     pass
 
     def discard_episode(self, data):
+        if data.get('_folder_series'):
+            from bobbi_platform.directory_playback import release
+            return release(self.host, data)
         streams = getattr(self.host, 'source_streams', None)
         if streams is not None and hasattr(streams, 'revoke') and data.get('request_id'):
             streams.revoke(data['request_id'])
@@ -1163,9 +1169,15 @@ class StandardPlayback:
                 child.source.verified_successor = True
                 data = dict(data)
                 apply_registration(data, receipt)
-            identity = selected_identity(data['url'])
+            playback = data
+            if child.directory and data.get('_folder_series'):
+                from bobbi_platform.directory_playback import playback_data
+                playback = playback_data(self.host, data)
+                if direction:
+                    apply_registration(playback, dict(resume_seconds=self.history.directory_offset(child.directory)))
+            identity = selected_identity(playback['url'])
             handoff = standard_handoff(identity, -1, ready=ready)
-            status = handoff.submit(identity, data)['status']
+            status = handoff.submit(identity, playback)['status']
         except Exception:
             # A lost acknowledgement cannot authorize a second play. Keep
             # matching the submitted file until AV start or the start deadline.

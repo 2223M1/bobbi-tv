@@ -452,6 +452,8 @@ class MountedSession:
                 rows.append(dict(directory=True, relative=child))
             elif stat.S_ISREG(info.st_mode) and any(name.lower().endswith(ext) for ext in VIDEO_EXTENSIONS):
                 rows.append(dict(directory=False, reference=typed_ref.observed(self.authority, child, info)))
+            elif stat.S_ISREG(info.st_mode) and name.lower().endswith('.strm'):
+                rows.append(dict(directory=False, relative=child, reference=None))
             else:
                 rows.append(dict(directory=False, reference=None))
         self.check()

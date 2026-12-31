@@ -531,7 +531,7 @@ def _append_cards(entry, account, query, page, mode, source_name):
         if card['entity_kind'] != 'file':
             detail += _tr(91608, ' · %d 个文件版本') % card.get('variant_count', 0)
         else:
-            detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') + _tr(91611, ' · 从头播放，不继承旧路径进度') if mounted else
+            detail += ' · ' + ({'local_path': _tr(91609, '本地'), 'network_path': _tr(91610, '网络目录（实验）')}.get(account.get('reference_kind'), 'CD2') if mounted else
                               NAMES.get(account['provider'], account['provider']))
             from bobbi_core.catalog_display import file_description, filename_specs
             # A disc index is only a few KiB. Its size is not the disc size.
@@ -577,7 +577,7 @@ def _append_cards(entry, account, query, page, mode, source_name):
         if card['entity_kind'] == 'file':
             percent = progress.get(card['entity_id'])
             server = account.get('provider') in SERVER_PROVIDERS
-            from_start = bool(mounted)
+            from_start = False
             if percent is not None:
                 properties['PercentPlayed'] = percent
                 detail += _tr(91617, ' · 本文件已观看 %d%%') % percent
@@ -622,6 +622,10 @@ def _append_cards(entry, account, query, page, mode, source_name):
         headline = item.getProperty('Bobbi.Title.zh') or title
         item.setProperty('Bobbi.Title.Wide', 'true' if wide_title(headline) else '')
         if card['entity_kind'] == 'file' and hasattr(item, 'addContextMenuItems'):
+            if mounted or account.get('provider') not in SERVER_PROVIDERS:
+                restart = route(action='personal_catalog_play', object_id=card['entity_id'],
+                                start_over='true', **scope_params(account))
+                item.addContextMenuItems([(_tr(91619, '从头播放本文件'), 'PlayMedia("' + restart + '")')])
             item.addContextMenuItems([(_tr(91626, '整理这个原文件'), 'RunPlugin(' + route(
                 action='personal_catalog_manage', object_id=card['entity_id'],
                 source_id=query.get('source_id'), **scope_params(account)) + ')'),

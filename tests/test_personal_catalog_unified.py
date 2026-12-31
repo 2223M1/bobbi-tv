@@ -95,12 +95,13 @@ def test_changed_registered_root_cannot_publish_old_cards(cd2, mounted_ui):
     assert mounted_ui.plugin.ended[-1][1]['succeeded'] is False
 
 
-def test_declining_current_file_selection_never_reserves_or_claims(cd2, mounted_ui):
+def test_current_file_selection_needs_no_second_confirmation(cd2, mounted_ui):
     scan(cd2)
     mounted_ui.confirmed = False
     mounted_ui.play(movie(cd2)['entity_id'])
-    assert not mounted_ui.plugin.resolved
-    assert [action for action, _ in mounted_ui.calls] == ['catalog_mount_scope']
+    assert len(mounted_ui.plugin.resolved)==1 and mounted_ui.plugin.resolved[0][1] is True
+    actions=[action for action,_ in mounted_ui.calls]
+    assert actions.count('catalog_mount_prepare')==actions.count('catalog_mount_claim')==1
 
 
 def test_mounted_menu_exposes_shared_management_and_explicit_scan(cd2, mounted_ui):

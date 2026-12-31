@@ -523,7 +523,9 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
         except (ValueError, OSError, RuntimeError):
             previous = None
         from bobbi_core.server_ref import resumable
-        if (resumable(expected) and previous and previous['position'] > 0
+        if params.get('start_over') == 'true' and expected['provider'] not in SERVER_PROVIDERS:
+            position = 0
+        elif (resumable(expected) and previous and previous['position'] > 0
                 and previous['completion_reason'] != 'NATURAL_EOF'):
             choice = _choose_position(previous['position'])
             if choice not in (0, 1):
@@ -634,6 +636,7 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
             return store.source_snapshot(source_id) == (source, revision)
         url = joined_path(source, selected['relative'])
         observed = dict(request_id=request, _account=account, _mounted_path=True,
+                        _directory_relative=selected['relative'], _directory_kind=expected['reference_kind'],
                         file_evidence='USER_CONFIRMED_FILE', url=public_vfs_path(url),
                         _owned_source=dict(provider='vfs', source_id=source_id, source_generation=revision,
                                            content_fingerprint=selected['identity']))
@@ -669,4 +672,4 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
         if store is not None:
             store.close()
     if failure is not None and failure != 'CATALOG_SELECTION_CANCELLED':
-        xbmcgui.Dialog().ok('从头播放 · ' + source_label, MOUNTED_MESSAGES.get(failure, '未收到播放确认，请检查播放器状态。'))
+        xbmcgui.Dialog().notification(source_label, MOUNTED_MESSAGES.get(failure, '播放失败，请重试'))
