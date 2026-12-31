@@ -19,7 +19,7 @@ msgid "Connect personal cloud drives, NAS, and local helper"
 msgstr ""
 
 msgctxt "#32002"
-msgid "Existing BT Backend"
+msgid "BT playback"
 msgstr ""
 
 msgctxt "#32003"
@@ -51,11 +51,7 @@ msgid "Helper Pairing Code (6 digits)"
 msgstr ""
 
 msgctxt "#32010"
-msgid "Helper Connected"
-msgstr ""
-
-msgctxt "#32011"
-msgid "Open Helper and start the backend whenever you want to play BT sources."
+msgid "Helper connected"
 msgstr ""
 
 msgctxt "#32012"
@@ -63,7 +59,7 @@ msgid "Pairing Incomplete"
 msgstr ""
 
 msgctxt "#32013"
-msgid "Open Helper to get a new pairing code and try again. Previous pairing is kept."
+msgid "Get a new pairing code and try again."
 msgstr ""
 
 msgctxt "#32014"
@@ -71,7 +67,7 @@ msgid "BT Playback Guide"
 msgstr ""
 
 msgctxt "#32015"
-msgid "BT sources require a torrent backend. CoreELEC can install it here; Android uses the companion local Helper.\nSkip this if you only use 115 or local / NAS libraries."
+msgid "Install BT on CoreELEC or pair the local Helper on Android."
 msgstr ""
 
 msgctxt "#32016"
@@ -87,7 +83,7 @@ msgid "Install BT Backend?"
 msgstr ""
 
 msgctxt "#32019"
-msgid "Downloads about 63 MB and runs locally only. Does not modify CD2 or system services."
+msgid "Download and install the 63 MB BT service?"
 msgstr ""
 
 msgctxt "#32020"
@@ -95,15 +91,15 @@ msgid "Installing BT Backend"
 msgstr ""
 
 msgctxt "#32021"
-msgid "Downloading; you can cancel at any time."
+msgid "Downloading"
 msgstr ""
 
 msgctxt "#32022"
-msgid "BT Backend Installed"
+msgid "BT connected"
 msgstr ""
 
 msgctxt "#32023"
-msgid "Select \"Recheck Connection\" shortly. Restart Kodi if it still has not started."
+msgid "BT installed. Check connection."
 msgstr ""
 
 msgctxt "#32024"
@@ -111,7 +107,7 @@ msgid "Installation Incomplete"
 msgstr ""
 
 msgctxt "#32025"
-msgid "Requires ARM CoreELEC and GitHub access. Check your network and retry; cloud and NAS libraries remain available."
+msgid "Check the network and CoreELEC version."
 msgstr ""
 
 msgctxt "#32026"
@@ -123,7 +119,7 @@ msgid "Not Connected Yet"
 msgstr ""
 
 msgctxt "#32028"
-msgid "%s\nPrevious pairing was not changed."
+msgid "%s"
 msgstr ""
 
 msgctxt "#32029"
@@ -131,11 +127,7 @@ msgid "Invalid Pairing File"
 msgstr ""
 
 msgctxt "#32030"
-msgid "Use the file exported by bobbi Helper on this device. Previous pairing was not changed."
-msgstr ""
-
-msgctxt "#32031"
-msgid "You can return to select media. The pairing file contains credentials; do not share it."
+msgid "Choose the pairing file from the local Helper."
 msgstr ""
 
 msgctxt "#32032"
@@ -143,11 +135,11 @@ msgid "Connection Check"
 msgstr ""
 
 msgctxt "#32033"
-msgid "Helper is connected and ready for test playback."
+msgid "Helper connected"
 msgstr ""
 
 msgctxt "#32034"
-msgid "Not connected. Open Helper and start the backend first; re-pair if Helper was reinstalled."
+msgid "Open Helper and start the service."
 msgstr ""
 
 msgctxt "#32035"
@@ -214,56 +206,32 @@ msgctxt "#32050"
 msgid "Switching skins will close the current playback screen."
 msgstr ""
 
-msgctxt "#32053"
-msgid "Stop video playback before updating."
-msgstr ""
-
 msgctxt "#32054"
 msgid "Updates & Recovery"
 msgstr ""
 
 msgctxt "#32055"
-msgid "Manage Kodi Dependencies"
+msgid "Kodi dependencies"
 msgstr ""
 
 msgctxt "#32056"
-msgid "Manage Installed Add-ons"
+msgid "Installed add-ons"
 msgstr ""
 
 msgctxt "#32057"
-msgid "Local Install & Version Recovery"
+msgid "Install or restore"
 msgstr ""
 
 msgctxt "#32058"
-msgid "Check for bobbi TV Updates"
+msgid "Check for updates"
 msgstr ""
 
 msgctxt "#32059"
-msgid "Storage Space & Cleanup"
+msgid "Storage and cleanup"
 msgstr ""
 
 msgctxt "#32060"
-msgid "Update Notifications"
-msgstr ""
-
-msgctxt "#32061"
-msgid "Kodi Add-on Management"
-msgstr ""
-
-msgctxt "#32062"
-msgid "Manage add-ons and dependencies on the next screen. Update bobbi Cinema using full release bundles rather than overriding individual components."
-msgstr ""
-
-msgctxt "#32063"
-msgid "Cancelled opening updates while playback is active. Try again after watching."
-msgstr ""
-
-msgctxt "#32064"
-msgid "Notify when idle"
-msgstr ""
-
-msgctxt "#32065"
-msgid "Disable notifications"
+msgid "Update notifications"
 msgstr ""
 
 msgctxt "#32066"
@@ -271,27 +239,19 @@ msgid "Action Not Completed"
 msgstr ""
 
 msgctxt "#32067"
-msgid "Reopen \"Cinema Setup\" and try again; saved settings are kept."
+msgid "Reopen Cinema settings."
 msgstr ""
 
 msgctxt "#32068"
-msgid "Automatic Updates · Enabled (Default)"
+msgid "Automatic updates · On"
 msgstr ""
 
 msgctxt "#32069"
-msgid "Automatic Updates · Disabled"
+msgid "Automatic updates · Off"
 msgstr ""
 
 msgctxt "#32070"
-msgid "Automatic Updates"
-msgstr ""
-
-msgctxt "#32071"
-msgid "Auto-download & install when idle (Default)"
-msgstr ""
-
-msgctxt "#32072"
-msgid "Disable automatic updates (Manual check only)"
+msgid "Automatic updates"
 msgstr ""
 
 msgctxt "#32073"

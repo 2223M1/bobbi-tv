@@ -363,7 +363,8 @@ class Downloader:
             else:
                 self.progress_handler = ProgressHandler()
         try:
-            with download_lock(translatePath(self.dest_path)):
+            from bobbi_platform.power_menu import transfer_activity
+            with download_lock(translatePath(self.dest_path)), transfer_activity():
                 self._transfer_download()
         except DownloadBusyError:
             notification("Download already in progress.")
