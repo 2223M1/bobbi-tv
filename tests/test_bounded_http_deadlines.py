@@ -167,10 +167,10 @@ def test_r12_03_slow_media_probe_never_returns_success_past_budget(monkeypatch):
         monkeypatch.setattr(
             source_media_http,
             'connection',
-            lambda u, rem, **kw: (HTTPConnection(urlsplit(u).hostname, urlsplit(u).port, timeout=rem()), urlsplit(u).path or '/'),
+            lambda u, rem, **kw: (HTTPConnection(urlsplit(url2).hostname, urlsplit(url2).port, timeout=rem()), urlsplit(u).path or '/'),
         )
         with pytest.raises(LibraryError, match='^MEDIA_TIMEOUT$'):
-            source_media_http.probe(url2 + '/video.mkv', {}, deadline=t0 + 0.15)
+            source_media_http.probe('https://movie.example.invalid/video.mkv', {}, deadline=t0 + 0.15)
         assert (time.monotonic() - t0) < 0.45
     finally:
         stop2.set()
