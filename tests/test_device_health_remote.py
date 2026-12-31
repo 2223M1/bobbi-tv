@@ -211,10 +211,12 @@ def test_first_run_keeps_cinema_first_and_never_reuses_a_previous_profiles_choic
     monkeypatch.setattr(setup, 'probe', lambda *args: {'standard_playback': True})
     monkeypatch.setattr(setup, 'helper_state', lambda path: 'not_paired')
     monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
-    device.dialog.choices = [lambda: setattr(device, 'profile', device.other) or 1]
+    def switch_profile(*args):
+        device.profile = device.other
+        return {'standard_playback': True}
+    monkeypatch.setattr(setup, 'probe', switch_profile)
     setup.main()
-    only, = device.dialog.events
-    assert only[2][:2] == ['进入波比影院', '手机遥控 · Yatse / iOS']
+    assert not device.dialog.events
     assert not device.reads and not device.writes and not device.commands
 
 

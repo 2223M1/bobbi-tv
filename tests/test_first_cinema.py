@@ -1,5 +1,6 @@
 """Real setup routing and activation with a disposable stock Kodi monitor."""
 from types import SimpleNamespace as NS
+from contextlib import nullcontext
 import json
 import sys
 
@@ -89,6 +90,7 @@ def first(setup_ui, monkeypatch, tmp_path):
     monkeypatch.setattr(module, 'rpc', rpc)
     monkeypatch.setattr(ui.kodi, 'rpc', rpc)
     monkeypatch.setattr('bobbi_platform.ce_kodi_host.time', NS(monotonic=lambda: p.clock))
+    monkeypatch.setattr(ui.KodiHost, '_queue_fence', lambda self: nullcontext(lambda: p.clock >= .2))
     monkeypatch.setattr(glass, '_is_master_profile', lambda: True)
     monkeypatch.setattr(glass, 'coreelec', lambda: True)
     monkeypatch.setattr(glass, 'refresh_owned', lambda: None)
@@ -100,27 +102,21 @@ def first(setup_ui, monkeypatch, tmp_path):
     return p
 
 
-def test_default_has_clear_consent_and_only_restarts_application_after_skin_persistence(first):
+def test_default_goes_straight_to_cinema_and_only_restarts_application_after_skin_persistence(first):
     p = first
     p.module.main()
-    title, labels = p.selections[0]
-    assert '可撤销' in title and '用户区' in title
-    assert '实时玻璃' in labels[0] and '重启 Kodi' in labels[0]
-    assert '经典外观' in labels[3] and '无需重启' in labels[3]
+    assert not p.selections and p.skin == glass.SKIN
     assert p.flags == {glass.SETTING}
     assert p.changes == ['enabled'] and p.drop.read_bytes() == glass.UNIT
     assert p.builtins == ['Skin.SetBool(' + glass.SETTING + ')', 'RestartApp']
 
 
-@pytest.mark.parametrize('action', ['abort', 'decline', 'playing', 'profile', 'skip', 'classic', 'generation',
+@pytest.mark.parametrize('action', ['abort', 'decline', 'playing', 'profile', 'disabled', 'generation',
                                     'off', 'unsupported', 'foreign', 'secondary', 'wrong_skin'])
 def test_cancel_or_other_choice_cannot_arm_the_loader(first, action, monkeypatch):
     p = first
-    if action == 'skip':
-        p.choice = -1
-    if action == 'classic':
-        p.choice = 3
-        p.flags.add(glass.AUTO)
+    if action == 'disabled':
+        p.flags.add(glass.DISABLED)
     if action == 'decline':
         p.decline = True
     if action == 'unsupported':
@@ -143,13 +139,13 @@ def test_cancel_or_other_choice_cannot_arm_the_loader(first, action, monkeypatch
     p.during_wait = change
     p.module.main()
     assert not p.changes and 'RestartApp' not in p.builtins
-    assert p.flags == ({glass.DISABLED} if action == 'classic' else set())
+    assert p.flags == ({glass.DISABLED} if action == 'disabled' else set())
     if action == 'foreign':
         assert p.drop.read_text() == 'custom'
     else:
         assert not p.drop.exists()
     if action in ('secondary', 'unsupported', 'foreign', 'off'):
-        assert p.selections[0][1][0] == '进入波比影院'
+        assert not p.selections and p.skin == glass.SKIN
 
 
 @pytest.mark.parametrize('what', ['switched', 'playing', 'abort'])

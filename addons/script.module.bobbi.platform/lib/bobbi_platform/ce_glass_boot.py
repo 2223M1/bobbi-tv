@@ -167,14 +167,9 @@ def _release(state, installation):
             or (user['phase'] == 'restored' and not all(i['had_old'] for i in items))
             or {i.get('id') for i in items} != set(versions)):
         return None
-    proof = _record(installation.parent / tx / 'complete.json', 8192)
-    if (not proof or type(proof.get('schema')) is not int or proof['schema'] != 1
-            or proof['sequence'] != seq or proof.get('tx') != tx
-            or not isinstance(proof.get('trees'), dict) or not proof['trees']
-            or set(proof['trees']) - {'stage', 'backup', 'validator', 'abandoned'}
-            or any(not isinstance(v, str) or not re.fullmatch('[a-f0-9]{64}', v)
-                   for v in proof['trees'].values())):
-        return None
+    # The journal is the commit point. Backup-pruning receipts may already
+    # have been retired. The live add-on versions and native bytes are checked
+    # below, and the same journal must still be current after qualification.
     if maintained and maintained['sequence'] == seq:
         if any(maintained['versions'].get(k) != v for k, v in versions.items()):
             return None
@@ -580,7 +575,7 @@ def qualify_host(executable, renderer, *, lib_dirs=None, expected_renderer_sha=P
 
 
 def verify_glass_assets(addons):
-    """Validate packaged glass_assets.json and every material digest against addons/."""
+    """Check the renderer contract and binary materials. UI XML may change independently."""
     manifest_path = Path(addons) / GLASS_ASSETS_FILE
     if _ordinary_file(manifest_path, limit=512 * 1024) is None:
         return None
@@ -594,8 +589,7 @@ def verify_glass_assets(addons):
             or data.get('renderer_sha256') != PACKAGED_RENDERER):
         return None
     materials = data.get('materials')
-    if (not isinstance(materials, dict) or len(materials) < 33
-            or 'skin.bobbi.cinema/1080p/Variables.xml' not in materials):
+    if not isinstance(materials, dict) or not materials:
         return None
     dialogs = data.get('modal_dialogs', [])
     if (not isinstance(dialogs, list) or any(not isinstance(path, str) or path not in materials
@@ -609,17 +603,32 @@ def verify_glass_assets(addons):
                 or any(part in ('', '.', '..') for part in rel.split('/'))):
             return None
         target = addons_root / rel
-        if _ordinary_file(target, limit=32 * 1024 * 1024) is None or sha(target) != expected:
+        if _ordinary_file(target, limit=32 * 1024 * 1024) is None:
+            return None
+        layout = rel.startswith('skin.bobbi.cinema/1080p/') and rel.endswith('.xml')
+        if not layout and sha(target) != expected:
             return None
     return data, manifest_sha
 
 
 def changes_kodi_startup(name, raw):
     """Never share an optical loader with a different Kodi executable or launcher."""
-    return name == '60-am6b-subtitle284.conf' or any(marker in raw for marker in (
-        b'LD_PRELOAD', b'bobbi-glass', b'EnvironmentFile', b'ExecStart',
-        b'BindReadOnlyPaths', b'BindPaths', b'RootImage', b'RootDirectory',
-    ))
+    if name == '60-am6b-subtitle284.conf':
+        return True
+    # Ignore comments, descriptions and unrelated service tuning. A change
+    # to the executable, its libraries or mount namespace still disqualifies it.
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith((b'#', b';')):
+            continue
+        key = line.partition(b'=')[0].strip()
+        if key == b'Description':
+            continue
+        if (key.startswith(b'ExecStart') or key in (b'EnvironmentFile', b'BindReadOnlyPaths',
+                b'BindPaths', b'RootImage', b'RootDirectory') or b'LD_PRELOAD' in line
+                or b'LD_LIBRARY_PATH' in line or b'bobbi-glass' in line):
+            return True
+    return False
 
 
 def _dropins_safe_for_boot(dropin_dir):

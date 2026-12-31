@@ -31,10 +31,10 @@ def test_packaged_real_renderer_identity_and_private_snapshot(tmp_path):
 @pytest.mark.parametrize('case,allowed', [
     ('user-only', True), ('older-maintenance', True), ('equal', True),
     ('tie-differs', False), ('newer-unknown', False), ('rollback', False),
-    ('pending', False), ('activation', False), ('host-pending', False), ('no-proof', False),
-    ('wrong-proof', False), ('wrong-tx', False), ('bad-tree', False), ('bad-vector', False),
+    ('pending', False), ('activation', False), ('host-pending', False), ('no-proof', True),
+    ('wrong-proof', True), ('wrong-tx', True), ('bad-tree', True), ('bad-vector', False),
     ('low-watermark', False), ('boolean-schema', False), ('mixed-files', False),
-    ('changed-material', False), ('wrong-kodi', False), ('wrong-renderer', False),
+    ('changed-layout', True), ('changed-material', False), ('wrong-kodi', False), ('wrong-renderer', False),
     ('changes-during-hash', False),
     ('stock-zip', True), ('stock-without-journal', False), ('stock-rollback', False),
 ])
@@ -87,8 +87,12 @@ def test_normal_zip_has_its_own_completed_generation(tmp_path, monkeypatch, case
     lib = addons / guard.PACKAGED_FILE
     if case == 'mixed-files':
         (addons / 'skin.bobbi.cinema/addon.xml').write_text('<addon id="skin.bobbi.cinema" version="99"/>')
-    if case == 'changed-material':
+    if case == 'changed-layout':
         (addons / 'skin.bobbi.cinema/1080p/Variables.xml').write_text('<drift/>')
+    if case == 'changed-material':
+        manifest = json.loads((addons / guard.GLASS_ASSETS_FILE).read_text())
+        binary = next(path for path in manifest['materials'] if not path.endswith('.xml'))
+        (addons / binary).write_bytes(b'changed')
     if case == 'wrong-kodi':
         exe.write_bytes(b'not an ELF')
     if case == 'wrong-renderer':
@@ -103,6 +107,15 @@ def test_normal_zip_has_its_own_completed_generation(tmp_path, monkeypatch, case
                 journal.write_text(json.dumps(dict(user, phase='restoring')))
             return digest(path)
         monkeypatch.setattr(guard, 'sha', change)
+    # Only the committed installation journal is authoritative for loading;
+    # complete.json is a cleanup receipt and must not be consumed here.
+    record = guard._record
+
+    def read_record(path, *args):
+        assert path != proof
+        return record(path, *args)
+
+    monkeypatch.setattr(guard, '_record', read_record)
     result = guard.verified_module(state, addons, exe, lib, installation=journal,
                                    lib_dirs=(libraries,), proc_root=proc)
     assert (result == lib) is allowed

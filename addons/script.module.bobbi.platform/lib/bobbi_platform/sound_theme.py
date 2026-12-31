@@ -4,6 +4,7 @@ The installer and the running service share this module and the installation
 lock. Volume, sound mode and player settings are read-only here. Pending
 or contradictory receipts cannot authorize a later setter.
 """
+import re
 import time
 
 from . import kodi
@@ -37,15 +38,21 @@ def _theme():
     return value
 
 
+def _restorable(value):
+    return (isinstance(value, str) and value != BOBBI and '..' not in value
+            and re.fullmatch(r'resource\.uisounds\.[A-Za-z0-9_.-]{1,100}', value) is not None)
+
+
 def _enabled(settings):
     theme, mode, gain = settings
-    return (theme == KODI and type(mode) is int and mode in (1, 2)
+    return (_restorable(theme) and type(mode) is int and mode in (1, 2)
             and type(gain) is int and 0 < gain <= 100)
 
 
-def _changed(status, settings):
+def _changed(status, settings, raw):
+    from .updates import _json
     return ((status == 'active' and settings[0] != BOBBI)
-            or (status == 'released' and not _enabled(settings)))
+            or (status == 'released' and (not _enabled(settings) or settings[0] != _json(raw)['target'])))
 
 
 def pin_upgrade_choice(host, state):
@@ -113,7 +120,9 @@ class SoundTheme:
     def _record(self, status, *, before=None, target=None, accepted=None, readback=None, choice=None):
         import json
         from uuid import uuid4
-        return json.dumps(dict(schema=1, profile=self.owner, id=choice or uuid4().hex, status=status,
+        other = before if target == BOBBI else target
+        schema = 2 if _restorable(other) and other != KODI else 1
+        return json.dumps(dict(schema=schema, profile=self.owner, id=choice or uuid4().hex, status=status,
                                before=before, target=target, accepted=accepted, readback=readback),
                           sort_keys=True, separators=(',', ':')).encode()
 
@@ -122,14 +131,17 @@ class SoundTheme:
             return None
         from .updates import _json
         data = _json(raw)
-        if (not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] != 1
+        if (not isinstance(data, dict) or type(data.get('schema')) is not int or data['schema'] not in (1, 2)
                 or data.get('profile') != self.owner or type(data.get('id')) is not str
                 or len(data['id']) != 32 or any(c not in '0123456789abcdef' for c in data['id'])
                 or set(data) != {'schema', 'profile', 'id', 'status', 'before', 'target', 'accepted', 'readback'}):
             raise ValueError('SOUND_RECEIPT_INVALID')
         status = data['status']
         if status in ('active', 'released'):
-            before, target = (KODI, BOBBI) if status == 'active' else (BOBBI, KODI)
+            original = data['before'] if status == 'active' else data['target']
+            if not _restorable(original) or (data['schema'] == 1) != (original == KODI):
+                raise ValueError('SOUND_RECEIPT_INVALID')
+            before, target = (original, BOBBI) if status == 'active' else (BOBBI, original)
             if (data['accepted'] is not True or data['before'] != before
                     or data['target'] != target or data['readback'] != target):
                 raise ValueError('SOUND_RECEIPT_INVALID')
@@ -141,10 +153,13 @@ class SoundTheme:
         return _theme(), _read(MODE), _read(GAIN)
 
     def _switch(self, raw, skin, target, status, *, snapshot=None, removing=False, choice=None):
-        before = KODI if target == BOBBI else BOBBI
-        if target == KODI and self._status(raw) != 'active':
+        from .updates import _json
+        before = snapshot[0] if target == BOBBI else BOBBI
+        original = before if target == BOBBI else target
+        if (not _restorable(original) or (target != BOBBI and
+                (self._status(raw) != 'active' or target != _json(raw)['before']))):
             raise ValueError('SOUND_RECEIPT_INVALID')
-        if ((self.host.details(KODI) or {}).get('enabled') is not True or
+        if ((self.host.details(original) or {}).get('enabled') is not True or
                 (target == BOBBI and (self.host.details(BOBBI) or {}).get('enabled') is not True)):
             raise ValueError('SOUND_THEME_UNAVAILABLE')
         self._check(skin, removing=removing)
@@ -193,8 +208,9 @@ class SoundTheme:
         self._check(CINEMA)
         status, settings = self._status(raw), self._settings()
         if status == 'active' and settings[0] == BOBBI:
-            return KODI, state, raw, settings
-        if _changed(status, settings):
+            from .updates import _json
+            return _json(raw)['before'], state, raw, settings
+        if _changed(status, settings, raw):
             # The settings page has seen a manual change. Even if the user
             # later selects Bobbi again, this earlier write no longer owns it.
             with _Lock(self.work / 'installation.lock'):
@@ -205,7 +221,7 @@ class SoundTheme:
                 self.file.replace(raw, retired, self.valid)
                 raw = retired
         if (_enabled(settings) and (self.host.details(BOBBI) or {}).get('enabled') is True
-                and (self.host.details(KODI) or {}).get('enabled') is True):
+                and (self.host.details(settings[0]) or {}).get('enabled') is True):
             self._check(CINEMA)
             return BOBBI, state, raw, settings
         return None
@@ -223,7 +239,7 @@ class SoundTheme:
                 raise ValueError('SOUND_PREVIEW_CHANGED')
             observed = self._settings()
             if observed != settings:
-                if _changed(status, observed):
+                if _changed(status, observed, raw):
                     self.file.replace(raw, self._record('off'), self.valid)
                 if consent is not True:
                     return
@@ -259,10 +275,10 @@ class SoundTheme:
                 if _theme() != BOBBI:
                     self.file.replace(raw, self._record('off'), self.valid)
                 elif skin != CINEMA:
-                    self._switch(raw, skin, KODI, 'released', choice=choice if skin == 'skin.estuary' else None)
+                    self._switch(raw, skin, _json(raw)['before'], 'released', choice=choice if skin == 'skin.estuary' else None)
             elif status == 'released':
                 settings = self._settings()
-                if not _enabled(settings):
+                if _changed(status, settings, raw):
                     self.file.replace(raw, self._record('off'), self.valid)
                 elif skin == CINEMA and (entered or choice):
                     self._switch(raw, skin, BOBBI, 'active', snapshot=settings)
@@ -283,12 +299,13 @@ class SoundTheme:
             raise ValueError('SOUND_VISIT_CHANGED')
         self._check(skin, removing=True)
         if status == 'active' and _theme() == BOBBI:
-            raw = self._switch(raw, skin, KODI, 'off', removing=True)
+            from .updates import _json
+            raw = self._switch(raw, skin, _json(raw)['before'], 'off', removing=True)
         self.file.replace(raw, None, self.valid)
 
 
 def prompt_theme(dialog, host, binding, text, *, entry=None):
-    """An entry offers sounds once. Only the settings menu can revise a choice."""
+    """First entry is silent. The settings menu can revise the preference."""
     title = text(32117, '影院导航音效', 'Cinema navigation sounds')
     asked = False
     try:
@@ -298,38 +315,34 @@ def prompt_theme(dialog, host, binding, text, *, entry=None):
         if preview is None:
             if entry is None and theme.valid() and host.xbmc.getSkinDir() == CINEMA:
                 if theme.selected():
-                    message = text(32128, 'Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。',
-                                    'Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi.')
+                    message = text(32128, '已使用波比音效', 'Bobbi sounds are already on')
                 else:
-                    message = text(32122, '已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。',
-                                    'Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume.')
+                    message = text(32122, '请在 Kodi 中开启界面音效', 'Enable GUI sounds in Kodi')
                 if theme.valid() and host.xbmc.getSkinDir() == CINEMA:
-                    dialog.ok(title, message)
+                    dialog.notification(title, message)
+            return
+        if entry is not None:
+            theme.choose(preview, True, first=True)
             return
         if preview[0] == BOBBI:
-            message = text(32118, '在影院使用波比导航音效？切换到其他皮肤时恢复 Kodi 音效，再次进入影院时沿用此选择。',
-                            'Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit.')
-            no = text(32119, '保留 Kodi', 'Keep Kodi')
+            message = text(32118, '在影院使用波比导航音效？', 'Use Bobbi sounds in Cinema?')
+            no = text(32119, '取消', 'Cancel')
             yes = text(32120, '使用波比', 'Use Bobbi')
         else:
-            message = text(32121, '恢复 Kodi 导航音效？下次进入影院时也会保留 Kodi 音效。',
-                            'Restore Kodi sounds? Cinema will keep them on future visits too.')
-            no = text(32124, '保留波比', 'Keep Bobbi')
-            yes = text(32125, '恢复 Kodi', 'Restore Kodi')
+            message = text(32121, '恢复之前的导航音效？', 'Restore the previous navigation sounds?')
+            no = text(32124, '取消', 'Cancel')
+            yes = text(32125, '恢复', 'Restore')
         # Translations can race another dialog, playback or a profile switch.
         theme._check(CINEMA)
-        if entry is not None and theme.file.read() is not None:
-            return
         asked = True
         consent = dialog.yesno(title, message, no, yes)
         if theme.valid() and host.xbmc.getSkinDir() == CINEMA:
-            theme.choose(preview, consent, first=entry is not None)
+            theme.choose(preview, consent)
     except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
         if ((asked or entry is None) and not host.monitor.abortRequested()
                 and binding is not None and binding.is_current() and host.xbmc.getSkinDir() == CINEMA
                 and not host.xbmc.Player().isPlaying() and not host.xbmc.getCondVisibility('System.HasVisibleModalDialog')):
-            dialog.ok(title, text(32123, '无法确认音效包。请在 Kodi 的“系统 → 音频”中检查界面音效。',
-                                  'Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi.'))
+            dialog.ok(title, text(32123, '请在 Kodi 中检查界面音效。', 'Check GUI sounds in Kodi.'))
 
 
 def visit(root, current, *, entered, initial=False):
@@ -345,7 +358,7 @@ def visit(root, current, *, entered, initial=False):
         return None
     skin = host.xbmc.getSkinDir()
     started = time.monotonic()
-    ready = started + 12  # Same missed-prompt guard as KodiHost.wait_for_skin.
+    ready = started + 1  # Allow the initial reload to post the stock prompt.
     due = started
 
     def tick():

@@ -34,7 +34,7 @@ def sounds(first, monkeypatch):
 
     def rpc(method, params):
         if method == 'Addons.GetAddonDetails':
-            assert params['addonid'] in (KODI, BOBBI, CINEMA)
+            assert params['addonid'] in (KODI, BOBBI, CINEMA, 'resource.uisounds.custom')
             return dict(addon=dict(version='1.0.0', enabled=p.resource))
         key = params['setting']
         if key == 'lookandfeel.skin':
@@ -80,29 +80,32 @@ def sounds(first, monkeypatch):
     return p
 
 
-@pytest.mark.parametrize('live', [True, False, None])
-@pytest.mark.parametrize('consent', [True, False])
-def test_attended_kept_new_install_can_offer_bobbi_once(sounds, live, consent):
+@pytest.mark.parametrize('live', [True, False])
+@pytest.mark.parametrize('original', [KODI, 'resource.uisounds.custom'])
+def test_first_kept_visit_switches_once_and_preserves_previous_sound_pack(sounds, live, original):
     p = sounds
-    if live is None:
-        p.available = False
-    elif not live:
-        p.choice = 3
-    p.approved = consent
+    p.available = live
+    p.settings[THEME] = original
     p.enter()
-    assert p.clock >= 1 and len(p.asks) == 1 and not p.dialogs
-    assert p.asks[0][2:] == ('保留 Kodi', '使用波比')
-    assert p.writes == ([BOBBI] if consent else [])
-    assert p.settings == {**NATIVE_DEFAULTS, THEME: BOBBI if consent else KODI}
-    assert ('RestartApp' in p.builtins) == (live is True)
-    assert p.receipt()['status'] == ('active' if consent else 'declined')
-    if consent:
-        assert {key: p.receipt()[key] for key in ('before', 'target', 'accepted', 'readback')} == {
-            'before': KODI, 'target': BOBBI, 'accepted': True, 'readback': BOBBI}
-    # A repeated RunScript(first_run) cannot reopen the theme question.
+    assert p.clock >= 1 and not p.asks and not p.dialogs
+    assert p.writes == [BOBBI]
+    assert p.settings == {**NATIVE_DEFAULTS, THEME: BOBBI}
+    assert ('RestartApp' in p.builtins) == live
+    assert p.receipt()['status'] == 'active'
+    assert {key: p.receipt()[key] for key in ('before', 'target', 'accepted', 'readback')} == {
+        'before': original, 'target': BOBBI, 'accepted': True, 'readback': BOBBI}
     p.skin = STOCK
     p.enter()
-    assert len(p.asks) == 1
+    assert not p.asks and p.writes == [BOBBI]
+    p.skin = STOCK
+    SoundTheme(p.host).reconcile(STOCK)
+    assert p.writes == [BOBBI, original]
+    p.skin = CINEMA
+    SoundTheme(p.host).reconcile(CINEMA, entered=True)
+    assert p.writes == [BOBBI, original, BOBBI]
+    p.skin = STOCK
+    SoundTheme(p.host).remove()
+    assert p.writes == [BOBBI, original, BOBBI, original]
 
 
 @pytest.mark.parametrize('fault', ['decline', 'profile', 'playing', 'abort', 'modal', 'generation',
@@ -155,33 +158,28 @@ def upgraded(sounds, monkeypatch):
 
 
 @pytest.mark.parametrize('route', ['setup', 'first_run', 'launcher'])
-@pytest.mark.parametrize('consent', [False, True])
-def test_upgrade_offers_once_on_explicit_entry_and_keeps_the_manual_return_path(upgraded, monkeypatch, route, consent):
+def test_upgrade_silently_applies_once_and_keeps_manual_return_path(upgraded, monkeypatch, route):
     p = upgraded
     if route == 'first_run':
         monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
     elif route == 'launcher':
         p.enter = lambda: ce_install_ui.main(action='skin')
         monkeypatch.setattr(ce_kodi_host.KodiHost, 'locale', lambda self: 'resource.language.zh_cn')
-    p.approved = consent
     p.settings.update({GAIN: 43, MODE: 2})
     assert p.watch(True) is None
     p.enter()
-    assert len(p.asks) == 1 and p.clock >= 1 and not p.dialogs
-    assert p.asks[0][2:] == ('保留 Kodi', '使用波比')
-    assert p.settings == {THEME: BOBBI if consent else KODI, MODE: 2, GAIN: 43}
-    assert p.writes == ([BOBBI] if consent else []) and not p.builtins
-    assert p.receipt()['status'] == ('active' if consent else 'declined')
+    assert not p.asks and p.clock >= 1 and not p.dialogs
+    assert p.settings == {THEME: BOBBI, MODE: 2, GAIN: 43}
+    assert p.writes == [BOBBI] and not p.builtins
+    assert p.receipt()['status'] == 'active'
     p.skin = STOCK
     p.enter()
-    assert len(p.asks) == 1 and not p.dialogs
-    p.approved = True
+    assert not p.asks and not p.dialogs
     p.show()
-    assert p.receipt()['status'] == ('off' if consent else 'active')
-    assert p.writes == ([BOBBI, KODI] if consent else [BOBBI])
+    assert p.receipt()['status'] == 'off' and p.writes == [BOBBI, KODI]
 
 
-def test_launcher_menu_can_ask_in_english_without_full_setup_modules(upgraded, monkeypatch):
+def test_launcher_menu_initializes_silently_without_full_setup_modules(upgraded, monkeypatch):
     p = upgraded
     monkeypatch.setitem(sys.modules, 'bobbi_platform.ui_sounds', None)
     monkeypatch.setitem(sys.modules, 'bobbi_platform.cinema_start', None)
@@ -190,11 +188,11 @@ def test_launcher_menu_can_ask_in_english_without_full_setup_modules(upgraded, m
     monkeypatch.setattr(ce_install_ui, 'recover_interactive', lambda *a, **kw: True)
     monkeypatch.setattr(ce_kodi_host.KodiHost, 'locale', lambda self: 'resource.language.en_gb')
     monkeypatch.setattr(ce_kodi_host.KodiHost, 'details', lambda self, name: dict(enabled=True))
-    monkeypatch.setattr(p.dialog, 'select', lambda title, rows: rows.index('Switch to Bobbi TV'))
+    monkeypatch.setattr(p.dialog, 'select', lambda title, rows: rows.index('Enter Bobbi Cinema'))
     p.approved = False
     ce_install_ui.main()
-    assert p.asks[0][2:] == ('Keep Kodi', 'Use Bobbi')
-    assert p.receipt()['status'] == 'declined' and not p.writes and not p.dialogs
+    assert not p.asks and not p.dialogs and p.writes == [BOBBI]
+    assert p.receipt()['status'] == 'active'
 
 
 @pytest.mark.parametrize('launcher', [True, False])
@@ -209,18 +207,17 @@ def test_missing_sound_module_during_upgrade_cannot_prevent_entry(upgraded, monk
 
 
 @pytest.mark.parametrize('args', [[], ['wizard']])
-@pytest.mark.parametrize('consent', [False, True])
-def test_in_place_upgrade_can_offer_once_in_setup_without_switching_skin(upgraded, monkeypatch, args, consent):
+def test_in_place_upgrade_applies_once_without_switching_skin(upgraded, monkeypatch, args):
     p = upgraded
-    p.skin, p.approved = CINEMA, consent
+    p.skin = CINEMA
     monkeypatch.setattr(sys, 'argv', ['default.py', *args])
     monkeypatch.setattr(p.module, 'rpc', lambda *_: pytest.fail('No skin switch requested'))
     monkeypatch.setattr(p.dialog, 'select', lambda title, rows: p.selections.append(title) or -1)
     p.enter()
     p.enter()
     assert p.selections == ['影院设置', '影院设置'] and not p.dialogs
-    assert len(p.asks) == 1 and p.receipt()['status'] == ('active' if consent else 'declined')
-    assert p.writes == ([BOBBI] if consent else []) and p.clock == 0 and not p.builtins
+    assert not p.asks and p.receipt()['status'] == 'active'
+    assert p.writes == [BOBBI] and p.clock == 0 and not p.builtins
 
 
 @pytest.mark.parametrize('reason', ['new_install', 'playing', 'modal', 'muted', 'other', 'status_refresh'])
@@ -234,7 +231,7 @@ def test_in_place_upgrade_only_prompts_at_an_eligible_setup_visit(upgraded, monk
     elif reason == 'muted':
         p.settings[GAIN] = 0
     elif reason == 'other':
-        p.settings[THEME] = 'resource.uisounds.other'
+        p.settings[THEME] = 'OFF'
     elif reason == 'status_refresh':
         monkeypatch.setattr(sys, 'argv', ['default.py', 'liquid_glass_status'])
         monkeypatch.setattr('bobbi_platform.glass_settings.sync_runtime_property', lambda: None)
@@ -266,7 +263,7 @@ def test_no_upgrade_reprompts_or_retires_an_existing_receipt(upgraded, status):
 def test_upgrade_does_not_interrupt_or_override_existing_choices(upgraded, case):
     p = upgraded
     if case == 'custom':
-        p.settings[THEME] = 'resource.uisounds.other'
+        p.settings[THEME] = 'foreign.addon'
     elif case == 'muted':
         p.settings[GAIN] = 0
     elif case == 'disabled':
@@ -295,7 +292,7 @@ def test_upgrade_does_not_interrupt_or_override_existing_choices(upgraded, case)
         assert not p.receipt_path.exists()
 
 
-@pytest.mark.parametrize('key,value', [(THEME, 'resource.uisounds.custom'), (THEME, BOBBI), (THEME, ''),
+@pytest.mark.parametrize('key,value', [(THEME, 'unrelated.id'), (THEME, BOBBI), (THEME, ''),
                                         (THEME, 'OFF'), (THEME, None), (MODE, 0), (MODE, True), (MODE, 9),
                                         (GAIN, False), (GAIN, 0), (GAIN, '100'), (GAIN, 101)])
 def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value):
@@ -305,9 +302,9 @@ def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value
     p.enter()
     assert not p.asks and not p.dialogs
     p.show()
-    assert p.dialogs and not p.asks and not p.writes and not p.receipt_path.exists()
+    assert (p.dialogs if value is None else p.notices) and not p.asks and not p.writes and not p.receipt_path.exists()
     if key == THEME and value == BOBBI:
-        assert '已选用波比' in p.dialogs[0][1]
+        assert '波比音效' in str(p.notices)
     assert p.settings == before
     p.skin = STOCK
     SoundTheme(p.host).remove()
@@ -317,7 +314,7 @@ def test_a_different_or_disabled_native_choice_is_not_claimed(sounds, key, value
 @pytest.mark.parametrize('upgrade', [False, True])
 @pytest.mark.parametrize('cause', ['profile', 'skin', 'playback', 'abort', 'modal', 'installation',
                                    'disabled', 'zero', 'theme', 'resources', 'concurrent'])
-def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause, upgrade):
+def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause, upgrade, monkeypatch):
     p = sounds
     if upgrade:
         p.state['items'][0]['had_old'] = True
@@ -338,9 +335,13 @@ def test_foreground_choice_rechecks_the_exact_preview_and_owner(sounds, cause, u
             p.skin = STOCK
         else:
             setattr(p, {'profile': 'switched', 'playback': 'playing'}.get(cause, cause), True)
-    p.interrupt = change
+    choose = SoundTheme.choose
+    def before_write(self, *args, **kwargs):
+        change()
+        return choose(self, *args, **kwargs)
+    monkeypatch.setattr(SoundTheme, 'choose', before_write)
     p.enter()
-    assert len(p.asks) == 1 and not p.writes
+    assert not p.asks and not p.writes
     if cause == 'concurrent':
         assert p.receipt_path.read_text() == 'other'
     else:
@@ -356,7 +357,7 @@ def test_unknown_setter_result_never_grants_restore_or_replay(sounds, fault):
     p.enter()
     assert p.writes == [BOBBI]
     assert p.receipt()['status'] == ('pending' if fault == 'switched' else 'uncertain')
-    assert bool(p.dialogs) == (fault != 'switched')
+    assert not p.dialogs and not p.asks
     if fault == 'ignored':
         assert p.receipt()['readback'] == KODI
     if fault == 'rejected':
@@ -384,7 +385,7 @@ def test_manual_from_settings_is_reversible_and_cancel_is_inert(sounds, monkeypa
     assert p.writes == [BOBBI] and p.receipt()['status'] == 'active'
     p.approved = True
     p.enter()
-    assert p.asks[-1][2:] == ('保留波比', '恢复 Kodi')
+    assert p.asks[-1][2:] == ('取消', '恢复')
     assert p.settings == {THEME: KODI, MODE: 2, GAIN: 43}
     assert p.receipt()['status'] == 'off' and p.watch(True) is None
 
@@ -463,7 +464,7 @@ def test_upgrade_release_survives_only_its_own_restart(sounds, case):
         assert p.writes == [BOBBI, KODI] and p.settings == before
         if case in ('manual', 'manual_bobbi', 'muted', 'disabled'):
             assert p.receipt()['status'] == 'off'
-    assert len(p.asks) == 1 and not p.dialogs
+    assert not p.asks and not p.dialogs
 
 
 def test_native_keep_prompt_revert_restart_and_later_confirmed_return(sounds):
@@ -488,11 +489,11 @@ def test_native_keep_prompt_revert_restart_and_later_confirmed_return(sounds):
     assert p.receipt()['status'] == 'released'
     p.skin = CINEMA
     tick = p.watch(True)
-    p.clock += 4
+    p.clock += .4
     assert tick() and p.settings[THEME] == KODI
-    p.clock += 9
+    p.clock += 1
     assert not tick() and p.writes == [BOBBI, KODI, BOBBI]
-    assert len(p.asks) == 1 and not p.dialogs
+    assert not p.asks and not p.dialogs
 
 
 @pytest.mark.parametrize('case', ['playing', 'before_dispatch', 'manual', 'missing_skin'])
@@ -527,7 +528,7 @@ def test_return_keeps_the_same_receipt_until_idle_and_rechecks_before_writing(so
     assert not tick()
     assert p.writes == [BOBBI, KODI] + ([] if case == 'manual' else [BOBBI])
     assert p.settings[THEME] == ('resource.uisounds.custom' if case == 'manual' else BOBBI)
-    assert len(p.asks) == 1 and not p.dialogs
+    assert not p.asks and not p.dialogs
 
 
 @pytest.mark.parametrize('field,value', [(THEME, 'resource.uisounds.other'), (THEME, ''),
@@ -612,7 +613,7 @@ def test_a_long_native_modal_defers_release_until_the_actual_outcome(sounds, res
         p.switched = True
     p.clock += 2
     assert not tick() and p.writes == ([BOBBI, KODI] if result == 'keep' else [BOBBI])
-    assert len(p.asks) == 1 and not p.dialogs
+    assert not p.asks and not p.dialogs
 
 
 @pytest.mark.parametrize('failure', ['missing', 'translation', 'dialog', 'profile', 'playback', 'abort'])

@@ -22,7 +22,7 @@ def _label(level):
 
 
 def show_theme(dialog, *, host=None, binding=None, first=None):
-    """Foreground only. Never infer consent from the installed sound resource."""
+    """Initialize on first entry, or edit the current profile from Settings."""
     from .ce_kodi_host import KodiHost
     from .sound_theme import prompt_theme
     prompt_theme(dialog, host or KodiHost(), binding, _text, entry=first)
@@ -128,21 +128,15 @@ def show_volume(dialog):
             saved = rpc('Settings.SetSettingValue', {'setting': _VOLUME, 'value': choice})
             if saved is not True or _level() != choice:
                 raise ValueError('GUI sound volume not confirmed')
+            if choice > initial and _read('audiooutput.guisoundmode') == 0 and current():
+                if (rpc('Settings.SetSettingValue', {'setting': 'audiooutput.guisoundmode', 'value': 1}) is not True
+                        or _read('audiooutput.guisoundmode') != 1):
+                    raise ValueError('GUI sounds not enabled')
     except (OSError, RuntimeError, ValueError):
         if current():
-            dialog.ok(_title(), _text(32103, '无法确认音量。请在 Kodi 的“系统 → 音频”中检查界面音效。',
-                                      'Could not verify the volume. Check GUI sounds under System → Audio in Kodi.'))
+            dialog.ok(_title(), _text(32103, '请在 Kodi 中检查界面音效。',
+                                      'Check GUI sounds in Kodi.'))
         return
     finally:
         if current():
             sync_volume_label()
-
-    if choice and current():
-        try:
-            disabled = _read('audiooutput.guisoundmode') == 0 or _read('lookandfeel.soundskin') in ('', 'OFF')
-        except (OSError, RuntimeError, ValueError):
-            return
-        if disabled and current() and dialog.yesno(_title(), _text(
-                32104, 'Kodi 已关闭界面音效或未选择音效包。要打开系统音频设置吗？',
-                'GUI sounds are off or no sound theme is selected. Open Kodi audio settings?')) and current():
-            xbmc.executebuiltin('ActivateWindow(SystemSettings,audio)')

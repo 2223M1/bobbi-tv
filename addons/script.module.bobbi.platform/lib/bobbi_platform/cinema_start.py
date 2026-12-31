@@ -1,7 +1,5 @@
-"""The attended first-use choice owns the only automatic Kodi app restart.
-
-Ordinary service startup, profile changes and updates never opt anyone in.
-Nothing here can set an appearance until Kodi has kept the cinema skin.
+"""Start the selected profile after Kodi has kept Cinema. Optional settings
+must never block the first visit or overwrite a prior user choice.
 """
 from contextlib import ExitStack
 
@@ -45,6 +43,11 @@ def after_switch(profile, dialog, *, first=None, upgrade=None, optics=None, live
                     xbmc.log('[bobbi] AUDIO_PREFERENCE_UNCONFIRMED', getattr(xbmc, 'LOGWARNING', 2))
             if not kept() or kodi.skin() != glass.SKIN:
                 return
+            try:
+                from .subtitle_defaults import SubtitleDefaults
+                SubtitleDefaults(kodi, profile, current=kept).initialize(first)
+            except (AttributeError, ImportError, OSError, RuntimeError, ValueError):
+                pass  # Older versions have no first-visit subtitle preference.
         # An older Cinema may predate the sound pack. Only the sound choice
         # is eligible on upgrade, never first-install track initialization.
         if first is not None or upgrade is not None:
@@ -75,8 +78,7 @@ class FirstCinema:
             if not glass.coreelec() or not glass._is_master_profile():
                 return None
             host = glass.HostOptics(True)
-            # A reinstall can retain the profile preference, but activation
-            # still requires a new attended choice after removing the loader.
+            # Respect previous opt-outs and allow an opted-in repair.
             if not glass._fresh_profile() and not glass.boot.opted_in(host.storage / '.kodi/userdata'):
                 return None
             work = installation_root()
