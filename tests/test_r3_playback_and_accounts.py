@@ -429,14 +429,14 @@ def test_s03_library_root_media_server_filter_and_unknown_kind_rejection(tmp_pat
     labels = [row[1].label for row in added_items]
     assert labels == ['管理媒体服务器', 'Emby 主账号', 'Emby 家人', 'Jellyfin 书房']
     emby_b_item = next(row[1] for row in added_items if row[1].label == 'Emby 家人')
-    assert '当前浏览账号' in emby_b_item.label2
+    assert '当前账号' in emby_b_item.label2
 
     # Unfiltered root keeps all sources + native_pan + personal_catalog.
     added_items.clear()
     mod.execute(1, {'action': 'root'})
     unfiltered_labels = [row[1].label for row in added_items]
     assert '客厅 NAS' in unfiltered_labels and '直链列表' in unfiltered_labels
-    assert '我的网盘' in unfiltered_labels and '影视海报库' in unfiltered_labels
+    assert '我的网盘' in unfiltered_labels and '资料库' in unfiltered_labels
 
     # Unknown kind or unexpected query keys fail explicitly, never falling back to unfiltered root.
     for invalid_params in (

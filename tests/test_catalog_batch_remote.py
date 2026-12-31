@@ -73,7 +73,7 @@ def test_direct_remote_never_opens_phone_and_uses_the_real_typed_index(batch, lo
         if action == 'pan_status':
             return dict(providers=[])
         return owner.dispatch(action, body)
-    control = Remote(source.name, '筛选', '自动匹配', '勾选', '处理', '确认各自', picks=[[0]])
+    control = Remote(source.name, '筛选', '自动匹配', '勾选', '处理', '应用自动匹配', picks=[[0]])
     monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(getInfoLabel=lambda _: '', getSkinDir=lambda: 'skin.bobbi.cinema'))
     monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(Dialog=lambda: control, ListItem=SimpleNamespace))
     monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(translatePath=lambda url: str(tmp_path / url.rsplit('/',1)[-1])))

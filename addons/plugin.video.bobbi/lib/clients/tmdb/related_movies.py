@@ -5,6 +5,7 @@ candidates, requiring a full catalog title plus an explicit film marker,
 matching original language and animation class. No substring/fuzzy matching,
 per-work tables, searches per home card, or special-episode substitution.
 """
+from bobbi_platform.i18n import addon_po_string
 import json
 import re
 import time
@@ -381,15 +382,15 @@ def show_related_movies(params):
         kodilog('Related movie catalog failed: ' + type(error).__name__)
         return fail_directory('相关电影资料请求失败，可重试')
     if stale:
-        notification('网络不可用，显示最近缓存的相关电影')
+        notification(addon_po_string('plugin.video.bobbi', 92318))
     rows = movie_entries(value['movies'])
     set_content_type('movies')
     if not value['complete'] or stale:
         rows.append(directory_entry({'tmdb_id': identifier}, '电影目录未查全 · 重试'))
     elif not rows:
-        notification('未找到关联电影，可按电影名称搜索')
-        item = make_list_item(label='未找到关联电影 · 查看剧集')
-        item.getVideoInfoTag().setTitle('未找到关联电影 · 查看剧集')
+        notification(addon_po_string('plugin.video.bobbi', 92319))
+        item = make_list_item(label=addon_po_string('plugin.video.bobbi', 92320))
+        item.getVideoInfoTag().setTitle(addon_po_string('plugin.video.bobbi', 92320))
         item.setProperty('IsPlayable', 'false')
         rows.append((build_url('show_seasons_details', ids={'tmdb_id': identifier}, mode='tv', media_type='tv'), item, True))
     add_directory_items_batch(rows)

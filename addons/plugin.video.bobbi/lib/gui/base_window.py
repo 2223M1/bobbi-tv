@@ -312,7 +312,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         restricted_range = bool(getattr(source, 'requiresCatalogEpisodeProof', False))
         if restricted_range and (self.item_information.get('selection_policy') != 'exact'
                 or not self.item_information.get('request_id') or pack_select or not is_torrent):
-            raise RuntimeError('合集需要已核验的作品与集数，请返回普通选源播放')
+            raise RuntimeError('请返回片源列表选择分集。')
         tv_data = self.item_information.get("tv_data")
         current_season = tv_data.get("season") if isinstance(tv_data, dict) else None
         release_binding = None

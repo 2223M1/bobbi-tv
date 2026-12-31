@@ -821,7 +821,7 @@ class TraktClient:
                 end_of_directory(cache=False)
                 return
             if query in (Trakt.CALENDAR, Trakt.UP_NEXT, Trakt.SEARCH_LISTS):
-                notification("No results found", time=3000)
+                notification(translation(92213), time=3000)
 
         query_handlers = {
             Trakt.TRENDING: lambda: execute_thread_pool(
@@ -987,7 +987,7 @@ class TraktClient:
             list_type, user, slug, with_auth, trakt_id, page
         )
         if not data:
-            notification("No results found", time=3000)
+            notification(translation(92213), time=3000)
             end_of_directory(cache=not bool(with_auth))
             return
         execute_thread_pool(data, TraktPresentation.show_lists_content_items)
@@ -1009,7 +1009,7 @@ class TraktClient:
         page, mode, list_type=None, user=None, slug=None, with_auth="", trakt_id=None
     ):
         if not list_type:
-            notification("Unable to load this Trakt list page", time=3000)
+            notification(translation(92237), time=3000)
             end_of_directory(cache=False)
             return
         return TraktClient.show_trakt_list_content(

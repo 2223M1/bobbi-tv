@@ -11,7 +11,7 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 msgctxt "#32000"
-msgid "Cloud & Libraries"
+msgid "Cloud Drives and Library"
 msgstr ""
 
 msgctxt "#32001"
@@ -19,7 +19,7 @@ msgid "Manage Library Sources"
 msgstr ""
 
 msgctxt "#32002"
-msgid "Connect cloud drives, CD2 mounts, and LAN shares"
+msgid "Connect Cloud Drives, CD2 and Network Shares"
 msgstr ""
 
 msgctxt "#32003"
@@ -43,7 +43,7 @@ msgid "Play Media Referenced by STRM?"
 msgstr ""
 
 msgctxt "#32008"
-msgid "Will connect to %s://%s without sending library credentials."
+msgid "Media address: %s://%s"
 msgstr ""
 
 msgctxt "#32009"
@@ -55,11 +55,11 @@ msgid "No Videos Found"
 msgstr ""
 
 msgctxt "#32011"
-msgid "Folder may be empty or unreadable. Check the connection in \"Manage Library Sources\"."
+msgid "Folder empty or unavailable. Check the source."
 msgstr ""
 
 msgctxt "#32012"
-msgid "Library Temporarily Unavailable"
+msgid "Library Unavailable"
 msgstr ""
 
 msgctxt "#32013"
@@ -71,9 +71,9 @@ msgid "Manage Media Servers"
 msgstr ""
 
 msgctxt "#32015"
-msgid "Add, verify, or switch Emby / Jellyfin / Plex connections"
+msgid "Add or Switch Emby, Jellyfin and Plex Accounts"
 msgstr ""
 
 msgctxt "#32016"
-msgid "Active Account"
+msgid "Current Account"
 msgstr ""

@@ -61,8 +61,8 @@ def entries(entry, store=None):
             action='personal_catalog_manage', mode='view_edit', view_id=record['id']) + ')')])
     if not snapshot['items']:
         entry(_tr(91232, '尚无常用视图'), route(action='personal_catalog'),
-              detail=_tr(91233, '先进入片库筛选，再选择“保存为常用视图”'))
-    entry(_tr(91234, '恢复默认主页片库'), route(action='personal_catalog_manage', mode='view_default'), False)
+              detail=_tr(91233, '在资料库筛选后，选择“保存为常用视图”。'))
+    entry(_tr(91234, '恢复默认主页资料库'), route(action='personal_catalog_manage', mode='view_default'), False)
 
 
 def current(view_id=None, store=None):
@@ -135,7 +135,7 @@ def manage(params, rpc, store=None):
                 return
         elif action == 'delete' and not dialog.yesno(
                 _tr(91247, '删除常用视图？'),
-                _tr(91248, '只删除筛选描述，原文件与观看记录均保留。')):
+                _tr(91248, '将删除这个筛选条件，保留文件和观看记录。')):
             return
         store.change(snapshot, action, identifier=identifier, title=title)
     changed()

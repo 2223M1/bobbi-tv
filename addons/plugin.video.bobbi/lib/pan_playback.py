@@ -202,7 +202,7 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
             data['_file_resume_position'] = position
             if position == 0:
                 data['_bobbi_start_over'] = True  # Override any Kodi bookmark for this path.
-        progress.create('正在打开原文件', _cancel_hint())
+        progress.create(_msg(None, '正在打开文件', 'Opening file'), _cancel_hint())
         def current():
             binding.require_current()
             return not monitor.abortRequested()
@@ -270,9 +270,9 @@ def play(params, reservation=None, *, transport=_CAPTURE_PLAYBACK):
     if failure is not None and vfs:
         notify = getattr(xbmcgui.Dialog(), 'notification', None)
         if notify and not monitor.abortRequested():
-            notify(_msg(None, '未打开网盘文件', 'Could Not Play Drive File'), failure)
+            notify(_msg(None, _msg(None, '网盘文件打开失败', 'Cannot Open Cloud File'), 'Could Not Play Drive File'), failure)
     elif failure is not None:
-        xbmcgui.Dialog().ok('未打开网盘文件', failure)
+        xbmcgui.Dialog().ok(_msg(None, '网盘文件打开失败', 'Cannot Open Cloud File'), failure)
     if fallback is not None:
         binding.require_current()
         xbmc.executebuiltin('ActivateWindow(Videos,"' + fallback + '",return)')
@@ -487,7 +487,7 @@ def single(params):
             return mounted(target, handle=-1, transport=transport, picker_match=guard)
         return indexed(target, single=guard, versions=versions, transport=transport)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
-        xbmcgui.Dialog().ok('未打开片库文件', _failure(error))
+        xbmcgui.Dialog().ok(_msg(None, '文件打开失败', 'Cannot Open File'), _failure(error))
 
 
 def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, request_sink=None):
@@ -539,14 +539,14 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
                            position=position, versions=versions)
         return _prepare_and_play(transport, 'catalog_prepare_play', body, '正在查找原文件', reservation)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
-        labels = {'CATALOG_RECHECK_INCOMPLETE': '尚未找到原文件，请到「我的文件」自行选择。',
-                  'CATALOG_SOURCE_UNAVAILABLE': '索引来源暂不可用，原文件与观看记录仍保留。',
-                  'PAN_ACCOUNT_CHANGED': '账号已变化，请返回片库重新选择。',
-                  'CATALOG_SINGLE_CHANGED': '片库文件或作品关联已变化，请重新搜索后再选择。'}
+        labels = {'CATALOG_RECHECK_INCOMPLETE': '请在「我的文件」中选择。',
+                  'CATALOG_SOURCE_UNAVAILABLE': '来源暂不可用，请重试。',
+                  'PAN_ACCOUNT_CHANGED': '账号已切换，请重新选择资料库。',
+                  'CATALOG_SINGLE_CHANGED': '资料库已更新，请重新搜索。'}
         if str(error) == 'CATALOG_SINGLE_CHANGED' and versions is not None:
             fallback = versions
         else:
-            xbmcgui.Dialog().ok('未打开片库文件', labels.get(str(error), _failure(error)))
+            xbmcgui.Dialog().ok(_msg(None, '文件打开失败', 'Cannot Open File'), labels.get(str(error), _failure(error)))
     if fallback is not None:
         import xbmc
         binding.require_current()
@@ -554,16 +554,16 @@ def indexed(params, *, single=None, versions=None, transport=_CAPTURE_PLAYBACK, 
 
 
 MOUNTED_MESSAGES = {
-    'CATALOG_SINGLE_CHANGED': '片库文件或作品关联已变化，请重新搜索后再选择。',
+    'CATALOG_SINGLE_CHANGED': '资料库已更新，请重新搜索。',
     'CATALOG_NETWORK_INCOMPLETE': '网络目录的文件列表不完整，请回原目录选择。',
-    'CATALOG_NETWORK_METADATA_REQUIRED': '网络目录缺少文件大小或精确修改时间，请回原目录选择。',
-    'CATALOG_CURSOR_STALE': '片库已更新，请返回刷新后继续。',
-    'CATALOG_RECHECK_INCOMPLETE': '尚未找到原文件，请回原目录选择。',
+    'CATALOG_NETWORK_METADATA_REQUIRED': '文件信息不全，请打开原目录。',
+    'CATALOG_CURSOR_STALE': '资料库已更新，请刷新。',
+    'CATALOG_RECHECK_INCOMPLETE': '请在原目录中选择文件。',
     'CATALOG_SOURCE_UNAVAILABLE': '来源暂不可用，请检查目录或挂载状态。',
     'CATALOG_AUTHORITY_CHANGED': '来源设置或挂载已变化，请重新选择文件。',
     'CATALOG_FILE_CHANGED': '文件或来源已变化，请重新扫描后选择。',
-    'CATALOG_SOURCE_UNSUPPORTED': '此目录不支持直接播放，请选择原目录中的文件。本地目录不支持符号链接。',
-    'CATALOG_SCAN_BUSY': '已有扫描正在进行，可在扫描进度中查看或取消。',
+    'CATALOG_SOURCE_UNSUPPORTED': '请打开原目录选择文件。',
+    'CATALOG_SCAN_BUSY': '正在扫描，可查看或取消。',
 }
 
 
@@ -669,4 +669,4 @@ def mounted(params, handle=None, rpc=None, *, transport=_CAPTURE_PLAYBACK, picke
         if store is not None:
             store.close()
     if failure is not None and failure != 'CATALOG_SELECTION_CANCELLED':
-        xbmcgui.Dialog().ok('从头播放 · ' + source_label, MOUNTED_MESSAGES.get(failure, '未收到播放确认，请检查播放器状态。'))
+        xbmcgui.Dialog().ok('从头播放 · ' + source_label, MOUNTED_MESSAGES.get(failure, '请检查播放状态。'))

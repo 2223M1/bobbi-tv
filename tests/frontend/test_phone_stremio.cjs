@@ -6,7 +6,7 @@ test('an expired Stremio grant cannot revive the old browser controls', async ()
   const ui = await boot({hash:'', handlers:{
     '/manage/api/session':()=>response({csrf:'old', scopes:['stremio_addons']}),
   }});
-  assert.match(ui.text('status'), /重新授权/);
+  assert.match(ui.text('status'), /重新扫描电视上的二维码/);
   assert.ok(ui.element('workspace').classList.contains('hidden'));
   assert.equal(calls(ui,'catalog_query').length,0);
   assert.equal(ui.requests.some(r=>r.body.action?.startsWith('stremio_')), false);

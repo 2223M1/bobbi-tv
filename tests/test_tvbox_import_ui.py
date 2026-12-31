@@ -411,9 +411,9 @@ def test_phone_browser_shows_counts_and_receipt_without_diagnostics():
         source_import_status:()=>response({state,diagnosis,upload_id:'a'.repeat(32)})
       }});
       const row=api.text('rows');
-      for(const label of ['2 个站点可直接导入','1 个站点尚需扩展','相对地址','4 个目录','核对上传'])
+      for(const label of ['2 个站点可直接导入','1 个站点需要 T3 服务','3 个站点需要原配置地址','4 个目录','电视将自动导入'])
         assert.ok(row.includes(label),row);
-      assert.doesNotMatch(row,/SHA|private-value|分片|Spider|type-3|关闭二维码/);
+      assert.doesNotMatch(row,/SHA|private-value|分片|Spider|type-3|关闭二维码|核对上传/);
       api.visibility(true);await api.tick(2000);api.visibility(false);
       state='saved';await api.tick(2000);
       assert.match(api.text('status'),/已保存到电视/);

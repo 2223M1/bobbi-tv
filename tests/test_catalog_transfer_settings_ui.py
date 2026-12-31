@@ -33,6 +33,8 @@ def ui(tmp_path, monkeypatch):
     for name, fields in imports.items():
         module = SimpleNamespace(**{field: field if field.isupper() else noop for field in fields})
         monkeypatch.setitem(sys.modules, name, module)
+    from bobbi_platform.i18n import addon_po_string
+    sys.modules['lib.utils.kodi.utils'].translation = lambda key: addon_po_string('plugin.video.bobbi',key,lang='zh_cn')
     state = SimpleNamespace(root=tmp_path / 'A', active=tmp_path / 'A', calls=[], views=[], messages=[],
                             selections=[], after=None, chosen=None, properties={})
     state.root.mkdir()
@@ -143,7 +145,7 @@ def test_missing_target_file_is_unresolved_and_other_selected_files_still_import
     ui.payload['entries'].append(dict(ui.payload['entries'][0], reference=ref(99)))
     result = ui.subject._restore_catalog_descriptions(ui.payload, ui.dialog)
     assert result['saved'] == 7
-    assert any('未找到当前文件' in text for _, text in ui.views)
+    assert any('文件已变更或缺失' in text for _, text in ui.views)
 
 
 def test_manual_export_entry_is_credential_free_and_never_overwrites_existing_artifact(ui, monkeypatch):

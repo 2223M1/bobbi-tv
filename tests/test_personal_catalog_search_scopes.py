@@ -155,7 +155,13 @@ def test_configured_sources_search_returns_same_title_in_each_private_scope(libr
     for expected, view, source in ((cloud, 'seasons', '115'), (mount, 'files', 'Library')):
         bound = library.ui.catalog.scope_params(expected)
         target, item, folder = next(row for row in results if bound.items() <= row[0].items())
-        assert folder and target['action'] == 'personal_catalog' and target['view'] == view
+        if expected is mount:
+            assert not folder and target['action'] == 'personal_catalog_open'
+            variants = params(item.properties['Bobbi.Catalog.Variants'])
+            assert variants['view'] == view and variants['parent_entity_id'] == target['parent_entity_id']
+            assert bound.items() <= variants.items() and variants['text'] == TERM
+        else:
+            assert folder and target['action'] == 'personal_catalog' and target['view'] == view
         assert target['text'] == TERM and TERM in item.label
         assert source in item.properties['Bobbi.Search.Source']
         assert source in item.properties['Bobbi.Library.Location']

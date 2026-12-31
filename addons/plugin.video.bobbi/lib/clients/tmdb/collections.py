@@ -86,7 +86,7 @@ class TmdbCollections(BaseTmdbClient):
         current_page_collections = POPULAR_COLLECTIONS[start_index:end_index]
 
         if not current_page_collections:
-            notification("No more popular collections to display.")
+            notification(translation(92232))
             end_of_directory()
             return
 
@@ -109,7 +109,7 @@ class TmdbCollections(BaseTmdbClient):
         current_page_collections = TOP_RATED_COLLECTIONS[start_index:end_index]
 
         if not current_page_collections:
-            notification("No more collections to display.")
+            notification(translation(92233))
             end_of_directory()
             return
 
@@ -140,7 +140,7 @@ class TmdbCollections(BaseTmdbClient):
 
         results = tmdb_get("search_collections", params={"query": query, "page": page})
         if not results or getattr(results, "total_results", 0) == 0:
-            notification("No results found for your search.")
+            notification(translation(92234))
             end_of_directory()
             return
 

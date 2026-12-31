@@ -39,7 +39,7 @@
       </control>
       <control type="label" id="1200">
         <left>48</left><top>124</top><width>620</width><height>32</height>
-        <label>确认 应用   ·   返回 上一步</label>
+        <label>确定 应用   ·   返回 上一步</label>
         <font>CardSub22</font><textcolor>E6EBEBF5</textcolor>
         <animation effect="fade" start="100" end="68" time="0" condition="String.IsEqual(Window().Property(Bobbi.Glass.DrawMode),live)">Conditional</animation>
       </control>

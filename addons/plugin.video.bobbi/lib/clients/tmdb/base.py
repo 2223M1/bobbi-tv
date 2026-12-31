@@ -118,7 +118,7 @@ class BaseTmdbClient:
         )
         genres = tmdb_get(path=path)
         if genres is None or len(genres) == 0:
-            notification("No genres found")
+            notification(translation(92231))
             end_of_directory()
             return
 

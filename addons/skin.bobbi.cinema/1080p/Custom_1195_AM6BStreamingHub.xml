@@ -259,7 +259,7 @@
         <width>1540</width>
         <height>52</height>
         <font>Hero60</font>
-        <label>电视剧</label>
+        <label>剧集</label>
         <textcolor>FFFFFFFF</textcolor>
       </control>
       <control type="label">
@@ -340,7 +340,7 @@
           </item>
           <item id="2">
             <label>近期热门[CR]TRENDING</label>
-            <label2>当前热门电视剧</label2>
+            <label2>当前热门剧集</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=trending_week&amp;tmdb_type=tv",return)</onclick>
           </item>
           <item id="3">
@@ -565,7 +565,7 @@
         <content>
           <item id="1">
             <label>继续观看[CR]CONTINUE WATCHING</label>
-            <label2>尚未播放完的电影与剧集</label2>
+            <label2>继续观看电影和剧集</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=continue_watching_menu&amp;",return)</onclick>
           </item>
           <item id="2">
@@ -580,7 +580,7 @@
           </item>
           <item id="4">
             <label>未看完剧集[CR]UNFINISHED SERIES</label>
-            <label2>电视剧与动画续播列表</label2>
+            <label2>剧集与动画续播列表</label2>
             <onclick>ActivateWindow(Videos,"special://skin/playlists/inprogress_TVShows.xsp",return)</onclick>
           </item>
           <item id="5">
@@ -690,17 +690,17 @@
           </item>
           <item id="4">
             <label>动漫[CR]ANIME</label>
-            <label2>动漫元数据与候选搜索</label2>
+            <label2>搜索动漫和片源</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=anime_menu&amp;",return)</onclick>
           </item>
           <item id="5">
-            <label>电视剧 / 电影[CR]SERIES / FILMS</label>
+            <label>剧集 / 电影[CR]SERIES / FILMS</label>
             <label2>TMDb 发现与详情</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.themoviedb.helper/?info=dir_multisearch&amp;tmdb_type=None",return)</onclick>
           </item>
           <item id="6">
-            <label>BT 候选[CR]BT SOURCES</label>
-            <label2>查看候选片源，不自动播放</label2>
+            <label>BT 片源[CR]BT SOURCES</label>
+            <label2>查看可用的 BT 片源</label2>
             <onclick>ActivateWindow(Videos,"plugin://plugin.video.bobbi/?action=search_menu&amp;",return)</onclick>
           </item>
         </content>

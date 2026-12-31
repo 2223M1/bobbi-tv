@@ -96,7 +96,7 @@ def episode_action(result, direction, data, english):
     if result.detail == 'confirm_tail':
         return 'retry', ('跳过片尾？', 'Skip the ending?')[english], ('播放下一集', 'Play next episode')[english]
     if result.detail == 'unconfirmed_start':
-        reason = ('未确认起播', 'Playback not confirmed')
+        reason = ('播放未开始', 'Playback did not start')
     elif result.outcome == 'confirmed_end':
         reason = ('已经是第一集', 'First episode') if direction < 0 else ('已经是最后一集', 'Last episode')
     elif result.detail == 'special_hidden':
@@ -116,7 +116,7 @@ def episode_action(result, direction, data, english):
     elif result.outcome == 'needs_selection' and result.detail in ('multi_version', 'other_version', 'ambiguous'):
         return 'retry', ('需要选择版本', 'Multiple versions')[english], ('选版本', 'Choose version')[english]
     elif result.outcome == 'needs_selection' or result.detail in ('identity', 'identity_changed', 'order_unknown'):
-        reason = ('未能确认同版', 'No matching version')
+        reason = ('未找到匹配版本', 'No matching version')
     else:
         if result.outcome == 'offline':
             reason = ('连接超时', 'Connection timed out') if result.detail == 'timeout' else ('片源离线', 'Source offline')
@@ -389,14 +389,14 @@ def open_picker(params):
                 return False
             episode = media['tv_data']
             message = (f"Couldn't start S{episode['season']} E{episode['episode']}. Choose a source?" if english else
-                       f"第{episode['season']}季第{episode['episode']}集未能自动续播。要选择片源吗？")
+                       f"第{episode['season']}季第{episode['episode']}集播放失败，选择片源？")
         elif reply.get('reason') == 'start':
             if reply.get('failure'):
                 from bobbi_core.share_failure import message as share_message
                 message = share_message(reply['failure'], english=english)
             else:
                 message = ("Playback didn't start. Choose another source?" if english else
-                           "未确认影片开始播放。要重新选择片源吗？")
+                           "播放失败，选择其他片源？")
         else:
             return False
         if check('show').get('allowed') is not True:

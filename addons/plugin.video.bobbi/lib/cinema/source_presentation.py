@@ -40,14 +40,14 @@ def window_fields(info, details=None, season_details=None):
 
 
 _SHARELIB_FAILURE_TEXT = {
-    'auth': '授权检查未通过，请检查共享目录授权',
-    'access': '服务拒绝访问，请检查目录权限',
+    'auth': '连接失败，请检查权限',
+    'access': '无法打开，请检查权限',
     'rate': '服务限流，请稍后重试',
     'service': '服务暂不可用，请稍后重试',
-    'response': '响应格式无法读取，可先选其他来源',
-    'size': '响应超出处理上限，可先选其他来源',
-    'network': '传输未完成，请检查连接后重试',
-    'retry': '暂不能重试授权，请稍后重试',
+    'response': '加载失败，请换源',
+    'size': '内容过多，请换源',
+    'network': '连接中断，请重试',
+    'retry': '登录失败，请稍后重试',
 }
 
 
@@ -56,7 +56,7 @@ def _bt_failure(key, row):
         return ''
     receipt = row.get('completion') or {}
     if row.get('state') == 'FAILED' and receipt.get('local_refused') is True:
-        return '本机 BT 检索服务拒绝连接'
+        return 'BT 搜索连接失败'
     planned = receipt.get('planned')
     if (row.get('state') == 'TIMEOUT' and type(planned) is int and planned > 0
             and receipt.get('timed_out') == planned):
@@ -79,7 +79,7 @@ def search_status(providers, has_results):
     partial = sum(row.get('state') == 'PARTIAL' for row in providers.values())
     failures = sum(provider_failed(row) for row in providers.values())
     names = {'sharelib': '共享目录', 'qqdocs': '腾讯文档', 'jackett': 'BT 检索', 'animegarden': '动漫检索',
-             '115-local-index': '我的 115 片库', 'prowlarr': 'Prowlarr', '漫迪 mdsub': '漫迪'}
+             '115-local-index': '我的 115 资料库', 'prowlarr': 'Prowlarr', '漫迪 mdsub': '漫迪'}
     from bobbi_core.library_labels import PUBLIC_STATIONS
     notes = []
     for key, row in providers.items():
@@ -105,7 +105,7 @@ def search_status(providers, has_results):
             if specific:
                 note = name + specific
         if has_results and not receipt.get('stale') and row.get('count', 0):
-            note += '，已收到 {} 个候选'.format(row['count'])
+            note += '，已找到 {} 个片源'.format(row['count'])
         if note not in notes:
             notes.append(note)
     status = ('正在查询 {} 个来源'.format(pending) if pending else
@@ -151,7 +151,7 @@ def source_site_label(label, source_type, filter_option=False):
     if key == 'jacktook':
         return '影院来源'
     if key == 'torrserver':
-        return '本机 BT 后台'
+        return '本机 BT'
     if source_type == 'Torrent' and key == 'jackett':
         return 'BT种子' if filter_option else ''
     return label

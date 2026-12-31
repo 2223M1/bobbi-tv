@@ -74,7 +74,7 @@ def test_root_lists_sources_without_network_or_credentials(plugin):
     plugin.module.execute(17, {})
     assert len(plugin.rows) == 4
     assert not plugin.calls and not plugin.resolved
-    assert plugin.rows[0][1].label == '管理片库来源'
+    assert plugin.rows[0][1].label == '管理资料库来源'
     assert plugin.rows[1][1].label == 'NAS'
     assert plugin.rows[0][1].properties['Bobbi.Library.Manage'] == 'true'
     assert plugin.rows[1][1].properties['Bobbi.Library.Kind'] == 'smb'
@@ -83,7 +83,7 @@ def test_root_lists_sources_without_network_or_credentials(plugin):
     assert plugin.rows[2][1].label == '我的网盘'
     assert dict(parse_qsl(urlsplit(plugin.rows[2][0]).query)) == {'action': 'native_files'}
     assert plugin.rows[2][1].properties['Bobbi.Library.Kind'] == 'native_pan'
-    assert plugin.rows[3][1].label == '影视海报库'
+    assert plugin.rows[3][1].label == '资料库'
     assert dict(parse_qsl(urlsplit(plugin.rows[3][0]).query)) == {'action': 'personal_catalog'}
     assert not any(item.properties.get('Bobbi.Library.Kind') == 'mounted_catalog'
                    for _, item, _ in plugin.rows)

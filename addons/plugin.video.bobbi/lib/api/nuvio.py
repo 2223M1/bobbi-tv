@@ -1497,7 +1497,7 @@ class NuvioClient:
             except requests.RequestException as error:
                 kodilog(f"[NUVIO] logout request failed ({type(error).__name__})")
         self._clear_session()
-        notification("Nuvio authorization removed.", time=3000)
+        notification(translation(92217), time=3000)
 
 
 def _setting_enabled(setting_id):

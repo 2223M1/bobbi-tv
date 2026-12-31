@@ -227,7 +227,7 @@ class SearchStatusWindow(BaseWindow):
         percent = int((completed_tasks / total_tasks) * 100) if total_tasks else 0
         self.getControl(13002).setPercent(percent)
 
-        self.setProperty("search_results_count", _tr(91184, "已找到 %d 个候选") % total_results)
+        self.setProperty("search_results_count", _tr(91184, "找到 %d 个片源") % total_results)
         self.setProperty("search_progress_text", "{} / {}".format(completed_tasks, total_tasks))
         self.setProperty("search_active", "true" if completed_tasks < total_tasks else "false")
 

@@ -25,11 +25,11 @@ class TerminalActions(xbmcgui.WindowXMLDialog):
             else _tr(91186, '播放已结束', 'Playback Ended')
         )
         self.getControl(101).setLabel(
-            _tr(91187, '未找到可靠的同版下一集，可查看分集手动选择。',
-                'No verified same-release next episode found. Browse episodes to choose manually.')
+            _tr(91187, '下一集暂不可用，请从分集列表选择。',
+                'Next episode unavailable. Choose one from the episode list.')
             if self.ended
-            else _tr(91188, '可返回选源重试，不会自动更换版本。',
-                     'Return to source selection to retry; releases are never switched automatically.')
+            else _tr(91188, '请返回选源重试。',
+                     'Go back and choose another source.')
         )
         self.getControl(9002).setVisible(self.episode)
         self.setFocusId(9003)  # No default action ever starts media or searches.

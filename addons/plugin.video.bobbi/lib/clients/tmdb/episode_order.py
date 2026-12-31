@@ -1,4 +1,5 @@
 """Bounded cached production-season orders for collapsed anime catalogs."""
+from bobbi_platform.i18n import addon_po_string
 from datetime import timedelta
 from bobbi_platform.artwork import image_url as tmdb_image_url
 from bobbi_core.episode_order import validate_group, lookup, continuous_episode
@@ -146,7 +147,7 @@ def show_order_episodes(params):
     ids = json.loads(params.get('ids', '{}'))
     order = get_order(ids.get('tmdb_id'))
     if order is None or params.get('digest') != order['digest']:
-        notification('分季数据已更新或不可用，请返回作品重新打开')
+        notification(addon_po_string('plugin.video.bobbi', 92317))
         end_of_directory()
         return
     number = int(params.get('season', 0))

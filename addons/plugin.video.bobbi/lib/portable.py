@@ -1,4 +1,5 @@
 """Standard Kodi source picker using the same resolvers and resident lifecycle."""
+from bobbi_platform.i18n import addon_po_string
 from time import monotonic
 from uuid import uuid4
 import xbmc
@@ -78,7 +79,7 @@ def local_client():
         try:
             config = load_config(path)
         except BackendError:
-            raise UnsupportedPlayback('已有 BT 配置无法读取，请在影院设置中检查 BT 后台。') from None
+            raise UnsupportedPlayback('请在影院设置中检查 BT 连接。') from None
         binding.require_current()
         return ConfiguredMagnet(binding, config)
     pair = load(binding.root() / 'helper-pairing.json')
@@ -98,7 +99,7 @@ def resolve_torrent(source, still_selected, information=None, force_picker=False
     expected, magnet = selected_magnet(source.infoHash, supplied[0] if supplied else None)
     client = local_client()
     progress = xbmcgui.DialogProgress()
-    progress.create('正在准备片源', '正在读取文件列表，最多等待 30 秒，可随时取消。')
+    progress.create('正在准备片源', '正在读取文件列表，按返回取消。')
     choosing = False
     evidence = None
     def cancelled():
@@ -679,7 +680,7 @@ def manual_modal(window, base_modal):
                 from lib.utils.debrid.debrid_utils import PROVIDER_FILE_TYPES
                 provider_files = source.debridType in PROVIDER_FILE_TYPES
             if source.type not in ('Direct', 'Stremio', 'Torrent') and not provider_files:
-                raise UnsupportedPlayback('暂不支持打开此片源，请选择其他片源。')
+                raise UnsupportedPlayback('无法播放，请换源。')
             subtitle_data = compact_subtitle_data(window.item_information)
             subtitle_data['source_title'] = getattr(source, 'title', '')
             from lib.clients.catalog_providers import provider_for
@@ -763,7 +764,7 @@ def manual_modal(window, base_modal):
                         from lib.sources.one_retry import verify_local_file
                         verify_local_file(window, source, data)
                 elif offline:
-                    raise UnsupportedPlayback('无法确认这条磁力，请返回选源。')
+                    raise UnsupportedPlayback('磁力链接无效，请换源。')
                 elif not source_data.get('is_torrent', True):
                     data = source_data
                 else:
@@ -844,7 +845,7 @@ def manual_modal(window, base_modal):
             if not retire():
                 return False
             if offline:
-                xbmcgui.Dialog().notification('115 离线播放', '已取消等待，已提交的任务会保留。', sound=False)
+                xbmcgui.Dialog().notification(addon_po_string('plugin.video.bobbi', 92322), addon_po_string('plugin.video.bobbi', 92321), sound=False)
             window._restore_position = window.position
             if getattr(window, 'source_session', None):
                 window.source_session.reopen()
@@ -860,7 +861,7 @@ def manual_modal(window, base_modal):
             if handoff is not None and handoff.state == 'submission_unknown':
                 # The command may have reached Kodi. Never obscure a new
                 # video with a blocking dialog or replay the handoff.
-                window.last_error = '未确认是否已开播，请打开播放控制查看。本次不会自动重试。'
+                window.last_error = '请打开播放菜单查看状态。'
                 notify = getattr(xbmcgui.Dialog(), 'notification', None)
                 if notify:
                     notify('波比 TV', window.last_error, time=4500, sound=False)

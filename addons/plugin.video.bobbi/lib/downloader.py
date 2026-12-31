@@ -48,7 +48,7 @@ def handle_download_file(params):
     destination = params.get("destination")
     if not destination:
         kodilog(f"[Downloader] Invalid download destination: {destination}")
-        notification("Invalid download destination.")
+        notification(translation(92201))
         return
 
     xbmcvfs.mkdirs(destination)
@@ -65,7 +65,7 @@ def handle_download_file(params):
     entry = manager.register(name=file_name, dest_path=dest_path, url=url)
     if entry is None:
         kodilog(f"[Downloader] Download already in progress: {dest_path}")
-        notification("Download already in progress.")
+        notification(translation(92202))
         return
 
     downloader = Downloader(
@@ -93,7 +93,7 @@ def download_cloud_file(params):
     filename = (ref or {}).get("name", "") if isinstance(ref, dict) else ""
     mode = params.get("mode", "movie")
     if not url:
-        notification("Download link unavailable.")
+        notification(translation(92203))
         return
 
     dest_data = {
@@ -102,7 +102,7 @@ def download_cloud_file(params):
     }
     destination = get_destination_path(dest_data)
     if not destination:
-        notification("Invalid download destination.")
+        notification(translation(92201))
         return
 
     file_name = normalize_file_name(filename, url)
@@ -111,7 +111,7 @@ def download_cloud_file(params):
     manager = DownloadManager()
     entry = manager.register(name=file_name, dest_path=dest_path, url=url)
     if entry is None:
-        notification("Download already in progress.")
+        notification(translation(92202))
         return
 
     downloader = Downloader(
@@ -311,7 +311,7 @@ class Downloader:
 
     def run(self):
         if not self.url:
-            notification("No URL provided for download.")
+            notification(translation(92208))
             return None
         thread = threading.Thread(target=self._run, daemon=True)
         thread.start()
@@ -327,7 +327,7 @@ class Downloader:
 
         self._prepare_url()
         if not self._validate_url():
-            notification("Invalid URL for download.")
+            notification(translation(92209))
             self._set_registry_status("error")
             self.progress_handler.close()
             return
@@ -367,10 +367,10 @@ class Downloader:
             with download_lock(translatePath(self.dest_path)), transfer_activity():
                 self._transfer_download()
         except DownloadBusyError:
-            notification("Download already in progress.")
+            notification(translation(92202))
         except Exception as e:
             self._set_registry_status("error")
-            notification(f"Download error: {e!s}")
+            notification(translation(92243))
         finally:
             if self.progress_handler:
                 self.progress_handler.close()
@@ -578,7 +578,7 @@ class Downloader:
             if not complete_body:
                 self._finish_transfer("paused",
                                       "truncated", downloaded)
-                notification("Download interrupted. Resume to continue.")
+                notification(translation(92211))
                 return
             reason = self._stop_reason()
             if reason:
@@ -587,7 +587,7 @@ class Downloader:
                 return
             publish_download(translatePath(self.temp_path), translatePath(self.dest_path))
             self._finish_transfer("completed", "complete", downloaded)
-            notification(f"Download completed: {self.name}")
+            notification(translation(92241) % self.name)
         except Exception as exc:
             # HTTPError owns an HTTP response too, despite being raised before
             # entry to the response context manager (for example HTTP 416).
@@ -604,7 +604,7 @@ class Downloader:
                 if self._transfer.get("complete"):
                     reason, status = "publication_failed", "paused"
             self._finish_transfer(status, reason, downloaded)
-            notification("Download interrupted. Try again.")
+            notification(translation(92212))
 
 
 def handle_cancel_download(params, refresh=True):
@@ -623,7 +623,7 @@ def handle_cancel_download(params, refresh=True):
         if refresh:
             xbmc.executebuiltin("Container.Refresh")
     else:
-        notification("No active download found.")
+        notification(translation(92204))
 
 
 def handle_pause_download(params, refresh=True):
@@ -649,13 +649,13 @@ def handle_pause_download(params, refresh=True):
         if refresh:
             xbmc.executebuiltin("Container.Refresh")
     else:
-        notification("No active download found.")
+        notification(translation(92204))
 
 
 def resume_download(params):
     file_path = json.loads(params.get("file_path"))
     if not file_path:
-        notification("File not found.")
+        notification(translation(92205))
         return
 
     # Derive final path (strip .part if present)
@@ -664,7 +664,7 @@ def resume_download(params):
 
     # Must have at least the temp file or the final file
     if not xbmcvfs.exists(temp_path) and not xbmcvfs.exists(final_path):
-        notification("File not found.")
+        notification(translation(92205))
         return
 
     meta_path = final_path + ".bobbi.json"
@@ -673,18 +673,18 @@ def resume_download(params):
             meta = json.load(f)
     except Exception as e:
         kodilog(f"[Downloader] Failed to read metadata for resume: {e!s}")
-        notification("No metadata found for resume.")
+        notification(translation(92210))
         return
 
     if meta.get("status") == "cancelled" or cancel_flag_cache.cancelled(final_path):
-        notification("Download was cancelled; start a new download explicitly.")
+        notification(translation(92206))
         return
 
     manager = DownloadManager()
     entry = manager.register(name=os.path.basename(final_path), dest_path=final_path,
                              url=meta.get("url", ""))
     if entry is None:
-        notification("Download already in progress.")
+        notification(translation(92202))
         return
     cancel_flag_cache.set(final_path, False)
     downloader = Downloader(
@@ -716,7 +716,7 @@ def get_download_metadata(path):
 def handle_delete_file(params):
     file_path = json.loads(params.get("file_path"))
     if not xbmcvfs.exists(file_path):
-        notification("File not found.")
+        notification(translation(92205))
         return
     try:
         xbmcvfs.delete(file_path)
@@ -728,11 +728,11 @@ def handle_delete_file(params):
         meta_path = final_path + ".bobbi.json"
         if xbmcvfs.exists(meta_path):
             xbmcvfs.delete(meta_path)
-        notification("File Deleted")
+        notification(translation(92207))
         xbmc.executebuiltin("Container.Refresh")
     except Exception as e:
         kodilog(f"Error deleting file: {e!s}")
-        notification(f"Failed to delete file: {e!s}")
+        notification(translation(92242))
 
 
 def _count_active_downloads(directory):

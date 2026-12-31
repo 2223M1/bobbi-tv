@@ -2,6 +2,7 @@ import re
 from typing import Any, Callable, List, Optional, Tuple
 from urllib.parse import quote, urlparse
 
+from bobbi_platform.i18n import addon_po_string
 from lib.clients.base import BaseClient, TorrentStream
 from lib.utils.general.utils import Indexer, IndexerType
 from lib.utils.kodi.utils import kodilog
@@ -251,7 +252,7 @@ class Easynews(BaseClient):
 
             if not acc_info or not usage_info:
                 if self.notification:
-                    self.notification("Easynews Account Error")
+                    self.notification(addon_po_string('plugin.video.bobbi', 92225))
                 return
 
             try:
@@ -279,7 +280,7 @@ class Easynews(BaseClient):
 
             kodilog(f"Error fetching Easynews info: {e}\n{traceback.format_exc()}")
             if self.notification:
-                self.notification("Error fetching Easynews info")
+                self.notification(addon_po_string('plugin.video.bobbi', 92226))
 
     def _guess_quality(self, title: str) -> str:
         t = title.upper().replace(" ", ".").split(".")

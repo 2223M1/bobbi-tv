@@ -45,7 +45,7 @@ class CompanionDrop:
         server.start()
         if not server.is_running:
             manager.revoke()
-            dialog.ok(_tr(91279, '手机管理暂不可用'), _tr(91280, '端口可能已被使用，请关闭原手机管理窗口后重试。'))
+            dialog.ok(_tr(91279, '手机管理暂不可用'), _tr(91280, '请关闭其他手机管理窗口后重试。'))
             return None
         done = Event()
         qr_path = self.binding.root('plugin.video.bobbi') / ('drop-' + uuid4().hex + '.png')
@@ -160,7 +160,7 @@ def _review_phone_catalog(dialog, binding, committed, manager=None):
         return 'saved'
     except (ValueError, OSError, RuntimeError) as exc:
         if binding.is_current():
-            dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
+            dialog.ok(_tr(91288, '未导入资料库'), library_ui.message(exc))
         return finish('failed')
 
 
@@ -210,7 +210,7 @@ def _review_phone_import(dialog, binding, committed, manager=None):
         raise
     except (ValueError, OSError, RuntimeError) as exc:
         if binding.is_current():
-            dialog.ok(_tr(91288, '片库未更改'), library_ui.message(exc))
+            dialog.ok(_tr(91288, '未导入资料库'), library_ui.message(exc))
         return finish('failed')
     if result == 'saved' and binding.is_current():
         xbmc.executebuiltin('Container.Refresh')
@@ -233,7 +233,7 @@ def source_import_manage_phone(params):
         manager = drop.present(dialog, {'local_scope': 'source_import'}, SOURCE_IMPORT_SCOPES,
                                _tr(91962, '手机上传'))
     except (ValueError, OSError, RuntimeError):
-        dialog.ok(_tr(91286, '手机上传暂不可用'), _tr(91960, '电视片库未更改'))
+        dialog.ok(_tr(91286, '手机上传暂不可用'), _tr(91960, '未导入，请检查文件。'))
         return False
     committed = manager.consume_committed_import() if manager else None
     if not committed:
@@ -242,15 +242,15 @@ def source_import_manage_phone(params):
     result = _review_phone_import(dialog, binding, committed)
     if result == 'saved' and binding.is_current():
         from bobbi_platform.i18n import toast
-        toast(dialog, _tr(91959, '已保存到电视'))
+        toast(dialog, _tr(91959, '已导入电视'))
     diag = committed['diagnosis']
     if result == 'declined' and not diag.get('can_save') and diag.get('pending_spiders') and binding.is_current():
         nxt = dialog.select(
-            _tr(91290, '后续操作建议'),
+            _tr(91290, '更多选项'),
             [
-                _tr(91291, '暂不添加（保持原片库不变）'),
-                _tr(91292, '改连原生 WebDAV / AList 网盘'),
-                _tr(91293, '改连原生 Emby / Jellyfin 媒体服'),
+                _tr(91291, '暂不添加'),
+                _tr(91292, '连接 WebDAV 或 AList'),
+                _tr(91293, '连接 Emby 或 Jellyfin'),
             ],
         )
         if nxt in (1, 2):
@@ -263,5 +263,5 @@ def source_import_manage_phone(params):
                     return True
             except (OSError, ValueError, RuntimeError) as error:
                 if binding.is_current():
-                    dialog.ok(_tr(91288, '片库未更改'), library_ui.message(error))
+                    dialog.ok(_tr(91288, '未导入资料库'), library_ui.message(error))
     return result == 'saved'

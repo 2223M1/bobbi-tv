@@ -51,10 +51,10 @@ test('Once the commit request is in flight the cancel button cannot report a fal
   const pending=deferred(),{ui,upload,cancel}=await scene({subtitle_upload_commit:()=>pending.promise});
   const sending=upload.fire();await flush();assert.equal(calls(ui,'subtitle_upload_commit').length,1);
   assert.equal(cancel.disabled,true);
-  assert.match(ui.text('rows'),/已送出应用请求/);
+  assert.match(ui.text('rows'),/正在加载字幕/);
   await cancel.fire();assert.equal(calls(ui,'subtitle_upload_cancel').length,0);
   pending.resolve(response({state:'committed',committed:true,target_id:target,file_name:'demo.srt'}));await sending;
-  assert.match(ui.text('status'),/字幕上传完成.*电视上确认/);
+  assert.match(ui.text('status'),/字幕已上传/);
   assert.ok(upload.disabled && cancel.disabled);
 });
 
@@ -64,7 +64,7 @@ test('A second tab cannot replace the subtitle waiting on the TV, even after reo
       ?{subtitle_upload_status:()=>response({state:'committed',target_id:target,file_name:'first.srt'})}
       :{subtitle_upload_begin:()=>response({error:'SUBTITLE_PENDING'},409)});
     await upload.fire();await cancel.fire();await upload.fire();
-    assert.match(ui.text('status'),/已有字幕.*电视/);
+    assert.match(ui.text('status'),/电视正在接收字幕/);
     assert.ok(upload.disabled && cancel.disabled && file.disabled);
     assert.equal(calls(ui,'subtitle_upload_begin').length,fresh?0:1);
     for(const op of ['chunk','commit','cancel'])assert.equal(calls(ui,'subtitle_upload_'+op).length,0);
@@ -75,7 +75,7 @@ test('A receipt for another target never confirms this upload or promises playba
   const {ui,upload}=await scene({subtitle_upload_commit:()=>response({
     state:'committed',committed:true,target_id:'b'.repeat(32),file_name:'other.srt'})});
   await upload.fire();
-  assert.match(ui.text('status'),/未确认/);
+  assert.match(ui.text('status'),/已停止上传，请刷新查看结果/);
   assert.doesNotMatch(ui.text('rows'),/other.srt|正在自动/);
 });
 

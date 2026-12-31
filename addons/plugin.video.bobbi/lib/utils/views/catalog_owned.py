@@ -26,7 +26,7 @@ def annotate(cards, rpc=None):
             label = '资料库 · %d 个文件' % row['file_count']
             item.setProperty('Bobbi.Catalog.OwnedCount', str(row['file_count']))
         elif row and row.get('state') == 'not_indexed':
-            label = '当前片库未收录 · 查看其他来源'
+            label = '未收录 · 查看其他来源'
         elif page.get('state') == 'choose_scope':
             label = '我的版本 · 选择账号或来源'
         else:

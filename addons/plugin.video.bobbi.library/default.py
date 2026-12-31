@@ -216,15 +216,15 @@ def execute(handle, params):
             return listing_owner.publish([_drives_card()])
         store = ProfileRegistryGate.for_binding(binding).open()
         binding.require_current()
-        category = _tr(32000, '云盘与片库', 'Cloud & Libraries')
+        category = _tr(32000, '网盘与资料库', 'Cloud Drives and Library')
         if action == 'root':
             if set(params) - {'action', 'kind'}:
                 raise LibraryError('INVALID_VALUE')
             kind_filter = params.get('kind')
             profile = profile_tag(binding.root())
             if kind_filter is None:
-                rows.append(item(_tr(32001, '管理片库来源', 'Manage Library Sources'), route(action='manage'), False, playable=False,
-                                 label2=_tr(32002, '连接云盘账号、CD2 挂载与局域网共享', 'Connect cloud drives, CD2 mounts, and LAN shares'),
+                rows.append(item(_tr(32001, '管理资料库来源', 'Manage Library Sources'), route(action='manage'), False, playable=False,
+                                 label2=_tr(32002, '连接网盘、CD2 和局域网共享', 'Connect Cloud Drives, CD2 and Network Shares'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
                 cards = store.catalog_cards()
                 sources = store.directory_rows()
@@ -233,16 +233,16 @@ def execute(handle, params):
                     favourite, poster = cards.get(source.id, (False, ''))
                     rows.append(_source_row(source, revision, profile, favourite=favourite, poster=poster))
                 rows.append(_drives_card())
-                rows.append(item(_tr(32005, '影视海报库', 'Poster Library'), 'plugin://plugin.video.bobbi/?action=personal_catalog',
+                rows.append(item(_tr(32005, '资料库', 'Poster Library'), 'plugin://plugin.video.bobbi/?action=personal_catalog',
                     label2=_tr(32006, '已刮削电影、剧集与多版本片源', 'Indexed movies, series, and multi-release files'),
                     properties={'Bobbi.Library.Kind': 'personal_catalog'}))
             elif kind_filter == 'media_server':
                 category = _tr(32013, '媒体服务器', 'Media Servers')
                 rows.append(item(_tr(32014, '管理媒体服务器', 'Manage Media Servers'), route(action='manage', kind='media_server'), False, playable=False,
-                                 label2=_tr(32015, '添加、核验或切换当前浏览的 Emby / Jellyfin / Plex 连接',
-                                            'Add, verify, or switch Emby / Jellyfin / Plex connections'),
+                                 label2=_tr(32015, '添加或切换 Emby、Jellyfin 和 Plex 账号',
+                                            'Add or Switch Emby, Jellyfin and Plex Accounts'),
                                  properties={'Bobbi.Library.Manage': 'true'}))
-                active_tag = _tr(32016, '当前浏览账号', 'Active Account')
+                active_tag = _tr(32016, '当前账号', 'Current Account')
                 rows.extend(_source_row(source, revision, profile, badge=active_tag if active else '')
                             for source, revision, active in store.directory_rows(servers_only=True))
             else:
@@ -469,7 +469,7 @@ if __name__ == '__main__':
         xbmc.log('[bobbi] library operation failed: ' + type(error).__name__, xbmc.LOGWARNING)
         if not xbmc.Monitor().abortRequested():
             from bobbi_platform.library_ui import message
-            title = _tr(32012, '片库暂时不可用', 'Library Temporarily Unavailable')
+            title = _tr(32012, '资料库暂不可用', 'Library Unavailable')
             dialog = xbmcgui.Dialog()
             if handle >= 0 and query.get('action') in ('browse', 'native_files', 'pan_folder', 'play', 'play_pointer'):
                 # A remote Files.GetDirectory request must not wait for a TV acknowledgement.

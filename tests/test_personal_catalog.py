@@ -135,7 +135,7 @@ def test_only_a_verified_server_history_can_offer_a_resume_point(catalog, monkey
     _, item, _ = catalog.rows[0]
     assert item.properties['PercentPlayed'] == '25'
     assert item.properties['Bobbi.Catalog.ActionLabel'] == ('播放本文件' if stamp else '从头播放本文件')
-    assert ('历史进度仅供查看' in item.label2) == (not stamp)
+    assert ('从头播放' in item.label2) == (not stamp)
 
 
 def test_cursor_stale_restarts_once_and_keeps_query(catalog):

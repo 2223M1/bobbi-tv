@@ -1,4 +1,4 @@
-<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.204" provider-name="bobbi TV">
+<addon id="plugin.video.bobbi" name="波比 TV · 影院" version="0.1.204" provider-name="Bobbi TV">
   <requires>
     <import addon="script.module.bobbi.core" version="0.1.143" />
     <import addon="script.module.bobbi.mdsub" version="0.1.3" />
@@ -20,12 +20,12 @@
   <extension point="xbmc.addon.metadata">
     <!-- Home issues simultaneous requests. Each must acquire a distinct Kodi thread state. -->
     <reuselanguageinvoker>false</reuselanguageinvoker>
-    <summary lang="en_GB">bobbi TV cinema</summary>
-    <summary lang="en">bobbi TV cinema</summary>
+    <summary lang="en_GB">Bobbi TV Cinema</summary>
+    <summary lang="en">Bobbi TV Cinema</summary>
     <summary lang="zh_CN">波比 TV 影院</summary>
-    <description lang="en_GB">Browse films and series, select a source and play.</description>
-    <description lang="en">Browse films and series, select a source and play.</description>
-    <description lang="zh_CN">浏览电影与剧集，手动选择片源后播放。</description>
+    <description lang="en_GB">Browse movies and series, choose a source or play automatically.</description>
+    <description lang="en">Browse movies and series, choose a source or play automatically.</description>
+    <description lang="zh_CN">浏览电影和剧集，选择片源或自动播放。</description>
     <source>https://github.com/2223M1/bobbi-tv</source>
     <assets>
       <icon>resources/bobbi-play.png</icon>

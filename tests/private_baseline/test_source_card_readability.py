@@ -34,7 +34,7 @@ def test_unknown_subtitle_evidence_never_invents_badge():
     ('ShareLib', 'Direct', '115 资源目录'),
     ('AnimeGarden', 'Torrent', '动漫检索'),
     ('Jacktook', 'Torrent', '影院来源'),
-    ('TorrServer', 'Torrent', '本机 BT 后台'),
+    ('TorrServer', 'Torrent', '本机 BT'),
     ('Nyaa', 'Torrent', 'Nyaa'),
 ])
 def test_display_labels_do_not_modify_source_identity(raw, kind, label):
