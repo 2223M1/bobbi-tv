@@ -1866,7 +1866,7 @@
       "status": "candidate",
       "evidence": {
         "path": "tests/test_device_health_remote.py",
-        "symbol": "test_explicit_consent_only_enables_one_stock_switch_then_reads_it_back"
+        "symbol": "test_pairing_requires_hidden_pin_and_authenticated_http_before_discovery"
       },
       "note": "Candidate mapping. See the execution record for actual results."
     },
