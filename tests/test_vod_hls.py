@@ -73,3 +73,53 @@ def test_a_line_longer_than_the_token_cache_keeps_its_first_episode_and_cannot_p
         assert queue[-1][1][2].startswith('Show · B · E')
         with pytest.raises(LibraryError, match='T4_CHANGED'):
             queue_selection(db, scope, anchor, dict(detail, lines=[('B', entries[:-1])]), meta, queue[-1][0], 'Test')
+
+
+def test_adaptive_vod_keeps_key_and_segment_credentials_private():
+    master = (b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000,CODECS="avc1.64001f,mp4a.40.2"\n'
+              b'http://cdn.invalid/small.m3u8?sig=redacted\n'
+              b'#EXT-X-STREAM-INF:BANDWIDTH=8000000\nlarge.m3u8\n')
+    playlist = (b'#EXTM3U\n#EXT-X-TARGETDURATION:6\n'
+                b'#EXT-X-KEY:METHOD=AES-128,URI="key?a=1,b=2",IV=0x00000000000000000000000000000007\n'
+                b'#EXTINF:5.2,\n1.ts\n#EXT-X-ENDLIST\n')
+    calls = []
+    class Session:
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        @contextmanager
+        def get(self,url,*,headers,origin_policy,**kwargs):
+            origin_policy(url)
+            calls.append((url, headers))
+            data = (master if url.endswith('root.m3u8') else playlist if '.m3u8' in url else
+                    b'a'*16 if '/key?' in url else b'part')
+            yield SimpleNamespace(iter_content=lambda n:iter([data]),status_code=200,final_url=url,
+                                  headers={'Content-Length':str(len(data))})
+    service = vod_hls.VodHls(Session)
+    read = build_opener(ProxyHandler({})).open
+    try:
+        url = local_media_url(service.open('https://t4.invalid/root.m3u8', {'Authorization':'demo'}, lambda _:None))
+        with read(url) as f:
+            body = f.read()
+            assert b'variant-0/video.m3u8' in body and b'variant-1/video.m3u8' in body
+            assert b'cdn.invalid' not in body and b'sig=' not in body
+        small = urljoin(url,'variant-0/video.m3u8')
+        with read(small) as f:
+            body = f.read()
+            assert b'URI="part-0.key"' in body and b'IV=0x00000000000000000000000000000007' in body
+            assert b'a=1' not in body and b'1.ts\n#EXT-X-ENDLIST' in body
+        with read(urljoin(small,'part-0.key')) as f:
+            assert f.read() == b'a'*16
+        with read(urljoin(small,'part-1.ts')) as f:
+            assert f.read() == b'part'
+        assert calls[2][0] == 'http://cdn.invalid/key?a=1,b=2'
+        assert all('Authorization' not in h for _,h in calls[1:])
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize('ref',['file:///tmp/key','http://127.0.0.1/key','http://192.168.2.3/key'])
+def test_hls_private_key_or_variant_never_reaches_player(ref):
+    for index in ('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128\n'+ref,
+                  '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="'+ref+'"\n#EXTINF:1,\ns.ts\n#EXT-X-ENDLIST'):
+        with pytest.raises(LibraryError):
+            vod_hls.media_index(index.encode(), 'https://media.invalid/master.m3u8', lambda _:None)

@@ -283,7 +283,7 @@ def _allow_fixture_http(env, monkeypatch):
     original = source_endpoint.endpoint
     allowed = env.srv.base + '/Videos/v4k/stream'
     monkeypatch.setattr(source_endpoint, 'endpoint',
-        lambda url, code='SOURCE_HTTP_URL': url if url == allowed else original(url, code))
+        lambda url, code='SOURCE_HTTP_URL', **opts: url if url == allowed else original(url, code, **opts))
     monkeypatch.setattr(source_media_http, 'connection', lambda url, remaining: (
         HTTPConnection('127.0.0.1', env.srv.server.server_port, timeout=remaining()), urlsplit(url).path))
 

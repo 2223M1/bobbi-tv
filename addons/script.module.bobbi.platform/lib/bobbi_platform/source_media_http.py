@@ -15,7 +15,7 @@ from bobbi_core.bounded_http import (
     open_connection,
 )
 from bobbi_core.library_contract import LibraryError
-from bobbi_core.source_endpoint import endpoint
+from bobbi_core.source_endpoint import endpoint, media_endpoint
 
 _STD_HTTP = HTTPConnection
 _STD_HTTPS = HTTPSConnection
@@ -25,16 +25,16 @@ _STD_HTTPS = HTTPSConnection
 MESSAGES = {
     'POINTER_INVALID': 'STRM 必须是单行 UTF-8 HTTP(S) 媒体地址，且不超过 16 KB。',
     'POINTER_PROPERTY_UNSUPPORTED': '这个 STRM 依赖未支持的 Kodi 属性。',
-    'MEDIA_NOT_FINITE': '不支持将直播或播放列表作为有限原片播放。',
-    'HLS_VOD_UNSUPPORTED': '这条线路不是可识别的点播分集。请选择其他线路；目前支持独立 TS 和 fMP4 分片。',
-    'MEDIA_TIMEOUT': '读取媒体超时，请检查连接后重试。',
-    'MEDIA_UNAVAILABLE': '原始媒体暂时不可用。',
-    'MEDIA_AUTH': '原片授权已过期或没有读取权限，请重新选择。',
-    'MEDIA_REDIRECT': '媒体服务器要求重定向，请提供最终的原片地址。',
-    'MEDIA_RANGE_UNSUPPORTED': '此服务器不支持准确的分段读取，无法按原片播放。',
-    'MEDIA_RANGE_INVALID': '服务器返回的范围、长度或实际字节不匹配。',
-    'MEDIA_TYPE_UNSUPPORTED': '服务器返回的不是支持的媒体类型。',
-    'MEDIA_IDENTITY_UNVERIFIED': '服务器未提供可核对文件版本的强 ETag，无法安全定位原片。',
+    'MEDIA_NOT_FINITE': '请选择点播影片。',
+    'HLS_VOD_UNSUPPORTED': '无法播放，请换条线路。',
+    'MEDIA_TIMEOUT': '连接超时，请重试。',
+    'MEDIA_UNAVAILABLE': '无法播放，请稍后重试。',
+    'MEDIA_AUTH': '请重新登录再播放。',
+    'MEDIA_REDIRECT': '链接失效，请重新选片。',
+    'MEDIA_RANGE_UNSUPPORTED': '无法定位，请换条线路。',
+    'MEDIA_RANGE_INVALID': '视频数据不完整，请重试。',
+    'MEDIA_TYPE_UNSUPPORTED': '格式不支持，请换个版本。',
+    'MEDIA_IDENTITY_UNVERIFIED': '无法读取文件，请重新选片。',
     'SOURCE_STREAM_INVALID': '无法识别这项媒体选择。',
 
     'T4_AUTH': '站点拒绝了授权，请检查订阅是否过期。',
@@ -52,28 +52,28 @@ MESSAGES = {
     'T4_TIMEOUT': '站点超时，请稍后再试。',
     'T4_NETWORK': '无法读取站点，请检查连接和权限。',
     'T4_LINES': '线路与分集无法一一对应，未选择其他版本。',
-    'T4_PLAY_UNSUPPORTED': '仅支持无需解析的有限 HTTP(S) 原片；不支持网页解析、分离音视频或直播。',
-    'T4_MEDIA_ORIGIN': '此媒体不在已验证的站点域名内，暂不能安全播放。',
-    'T4_HEADERS': '此片源要求未支持的媒体请求头。',
+    'T4_PLAY_UNSUPPORTED': '无法播放，请换条线路。',
+    'T4_MEDIA_ORIGIN': '无法连接，请换条线路。',
+    'T4_HEADERS': '请换条线路播放。',
     'T4_CHANGED': '站点、线路或分集已变化，请重新选择。',
-    'T4_TOKEN_EXPIRED': '选片令牌已过期或来源已更新，请返回上一级重新打开目录。',
-    'SOURCE_HTTP_URL': '原片地址不在允许的网络范围内。',
+    'T4_TOKEN_EXPIRED': '来源已更新，请重新选片。',
+    'SOURCE_HTTP_URL': '地址无效，请检查链接。',
     'SOURCE_STREAM_CHANGED': '来源或文件已经变化，请返回重新选片。',
 }
 
 MESSAGES_EN = {
     'POINTER_INVALID': 'STRM must be a single-line UTF-8 HTTP(S) media URL up to 16 KB.',
     'POINTER_PROPERTY_UNSUPPORTED': 'This STRM relies on an unsupported Kodi property.',
-    'MEDIA_NOT_FINITE': 'Live streams or playlists cannot be played as finite original media.',
-    'HLS_VOD_UNSUPPORTED': 'Choose another line. This one is not a supported on-demand episode with standalone TS or fMP4 segments.',
-    'MEDIA_TIMEOUT': 'Timed out reading media. Check your connection and try again.',
-    'MEDIA_UNAVAILABLE': 'Original media is temporarily unavailable.',
-    'MEDIA_AUTH': 'Media authorization expired or access was denied. Please reselect.',
-    'MEDIA_REDIRECT': 'The media server requested a redirect; please provide the final direct URL.',
-    'MEDIA_RANGE_UNSUPPORTED': 'This server does not support accurate byte-range reads required for original playback.',
-    'MEDIA_RANGE_INVALID': 'Server returned mismatched byte range, content length, or body size.',
-    'MEDIA_TYPE_UNSUPPORTED': 'The server returned an unsupported media content type.',
-    'MEDIA_IDENTITY_UNVERIFIED': 'Server did not provide a verifiable strong ETag for safe file identity.',
+    'MEDIA_NOT_FINITE': 'Choose an on-demand video.',
+    'HLS_VOD_UNSUPPORTED': 'Try another playback line.',
+    'MEDIA_TIMEOUT': 'Connection timed out. Try again.',
+    'MEDIA_UNAVAILABLE': 'Video unavailable. Try again later.',
+    'MEDIA_AUTH': 'Sign in again to play.',
+    'MEDIA_REDIRECT': 'Link expired. Choose the video again.',
+    'MEDIA_RANGE_UNSUPPORTED': 'Cannot seek. Try another source.',
+    'MEDIA_RANGE_INVALID': 'Incomplete video data. Try again.',
+    'MEDIA_TYPE_UNSUPPORTED': 'Unsupported format. Try another version.',
+    'MEDIA_IDENTITY_UNVERIFIED': 'Cannot read this file. Choose the video again.',
     'SOURCE_STREAM_INVALID': 'Could not recognize this media selection.',
 
     'T4_AUTH': 'Site authorization rejected. Check whether your subscription has expired.',
@@ -91,12 +91,12 @@ MESSAGES_EN = {
     'T4_TIMEOUT': 'Site request timed out. Please try again later.',
     'T4_NETWORK': 'Could not read from site. Check your network connection and permissions.',
     'T4_LINES': 'Playback lines and episodes do not match 1:1; no alternate version was selected.',
-    'T4_PLAY_UNSUPPORTED': 'Only finite direct HTTP(S) media is supported; web parsers, split A/V, and live streams are not supported.',
-    'T4_MEDIA_ORIGIN': 'Media is hosted outside verified site origins and cannot be played without approval.',
-    'T4_HEADERS': 'This source requires unsupported media request headers.',
+    'T4_PLAY_UNSUPPORTED': 'Try another playback line.',
+    'T4_MEDIA_ORIGIN': 'Cannot connect. Try another playback line.',
+    'T4_HEADERS': 'Try another playback line.',
     'T4_CHANGED': 'Site, playback line, or episode list changed; please select again.',
-    'T4_TOKEN_EXPIRED': 'Selection token expired or source was updated; go back and reopen the directory.',
-    'SOURCE_HTTP_URL': 'Original media URL is outside allowed network ranges.',
+    'T4_TOKEN_EXPIRED': 'Source updated. Choose the video again.',
+    'SOURCE_HTTP_URL': 'Invalid address. Check the link.',
     'SOURCE_STREAM_CHANGED': 'Source or media file changed; return and select again.',
 }
 
@@ -118,9 +118,12 @@ def connection(
     ssl_context=None,
     connect_cap=None,
     registered_server=False,
+    media=False,
+    public_only=False,
 ):
     """Both JSON and media connect to the vetted address, preserving TLS SNI."""
-    u = urlsplit(url if registered_server else endpoint(url, invalid))
+    check = media_endpoint if media else endpoint
+    u = urlsplit(url if registered_server else check(url, invalid))
     if attempt is None:
         def _check():
             if remaining() <= 0:
@@ -134,7 +137,9 @@ def connection(
         ip = getattr(ip, 'ipv4_mapped', None) or ip
         if ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
             raise LibraryError(invalid)
-        if u.scheme == 'http' and not ip.is_private:
+        if public_only and not ip.is_global:
+            raise LibraryError(invalid)
+        if not media and u.scheme == 'http' and not ip.is_private:
             raise LibraryError('T4_URL')
 
     cls = HTTPSConnection if u.scheme == 'https' else HTTPConnection
@@ -194,13 +199,9 @@ def _origin_key(url: str) -> tuple[str, str | None, int]:
 def _strip_redirect_headers(headers: dict, prev_url: str, next_url: str) -> dict:
     if _origin_key(prev_url) == _origin_key(next_url):
         return dict(headers)
-    stripped = {}
-    for k, v in headers.items():
-        kl = k.lower()
-        if kl in ('authorization', 'cookie', 'referer', 'x-emby-token', 'x-plex-token'):
-            continue
-        stripped[k] = v
-    return stripped
+    allowed = {'range', 'if-match', 'if-range', 'accept', 'accept-language',
+               'accept-encoding', 'connection', 'user-agent'}
+    return {k: v for k, v in headers.items() if k.lower() in allowed}
 
 
 class Session:
@@ -231,6 +232,7 @@ class Session:
         cancelled=None,
         max_redirects=None,
         origin_policy=None,
+        sequential=False,
     ):
         if not stream or allow_redirects:
             raise LibraryError('MEDIA_RANGE_INVALID')
@@ -245,10 +247,11 @@ class Session:
 
         for hop in range(allowed_hops + 1):
             registered_server = bool(self.registered_server_policy and self.registered_server_policy(cur_url))
-            if connection is _DEFAULT_CONNECTION and not registered_server:
-                endpoint(cur_url, 'SOURCE_HTTP_URL')
+            public_only = _origin_key(url) != _origin_key(cur_url)
             if active_origin_policy is not None:
-                active_origin_policy(cur_url)
+                public_only |= active_origin_policy(cur_url) is True
+            if not registered_server:
+                media_endpoint(cur_url, public_only=public_only)
             hop_conn = None
             try:
                 with AttemptHandle(
@@ -263,7 +266,7 @@ class Session:
                             attempt=attempt,
                             ssl_context=self.ssl_context,
                             connect_cap=connect_cap,
-                            registered_server=registered_server,
+                            registered_server=registered_server, media=True, public_only=public_only,
                         )
                     else:
                         hop_conn, target = connection(cur_url, lambda: attempt.remaining(connect_cap))
@@ -281,18 +284,18 @@ class Session:
                         next_url = urljoin(cur_url, loc.strip())
                         if next_url in visited:
                             raise LibraryError('MEDIA_REDIRECT')
-                        prev_scheme = urlsplit(cur_url).scheme.lower()
-                        next_scheme = urlsplit(next_url).scheme.lower()
-                        if prev_scheme == 'https' and next_scheme != 'https':
-                            raise LibraryError('MEDIA_REDIRECT')
-                        endpoint(next_url, 'SOURCE_HTTP_URL')
+                        media_endpoint(next_url, public_only=_origin_key(next_url) != _origin_key(cur_url))
                         cur_headers = _strip_redirect_headers(cur_headers, cur_url, next_url)
                         cur_url = next_url
                         visited.add(cur_url)
                         continue
                     with reply:
+                        if sequential and reply.status == 200:
+                            # Bounded headers and connect, then the ordinary per-read idle timeout.
+                            attempt.deadline = time.monotonic() + 86400
                         resp = Response(reply)
                         resp.final_url = cur_url
+                        resp.final_headers = cur_headers
                         yield resp
                         attempt.finish()
                         return
@@ -308,15 +311,15 @@ class Session:
         raise LibraryError('MEDIA_REDIRECT')
 
 
-def evidence(response, *, require_etag=True):
+def evidence(response, *, require_etag=True, sequential=False):
     status = response.status_code
     if status in (401, 403):
         raise LibraryError('MEDIA_AUTH')
     if 300 <= status < 400:
         raise LibraryError('MEDIA_REDIRECT')
-    if status in (200, 416):
+    if status == 416 or status == 200 and not sequential:
         raise LibraryError('MEDIA_RANGE_UNSUPPORTED')
-    if status != 206:
+    if status != (200 if sequential else 206):
         raise LibraryError('MEDIA_UNAVAILABLE')
     media = response.headers.get('Content-Type', '').partition(';')[0].strip().lower()
     if not (media.startswith(('audio/', 'video/')) or media in (
@@ -363,6 +366,16 @@ def probe(url, headers, session_factory=Session, *, deadline=None, cancelled=Non
             return probe_evidence(reply)
 
 
+def sequential_evidence(reply):
+    tag = evidence(reply, require_etag=False, sequential=True)
+    length = reply.headers.get('Content-Length')
+    if (reply.headers.get('Content-Range') or length is not None and
+            (not re.fullmatch('[1-9][0-9]{0,18}', length) or int(length) >= 2**63
+             or reply.headers.get('Transfer-Encoding'))):
+        raise LibraryError('MEDIA_RANGE_INVALID')
+    return int(length or 0), tag
+
+
 def probe_stream(
     url,
     headers,
@@ -388,11 +401,22 @@ def probe_stream(
         elif origin_policy is not None:
             origin_policy(url)
         with session.get(url, **kwargs) as reply:
-            size, raw_tag = probe_evidence(reply, require_etag=False)
             mime = reply.headers.get('Content-Type', '').partition(';')[0].strip().lower()
+            if reply.status_code in (200, 206) and (mime in (
+                    'application/vnd.apple.mpegurl', 'application/x-mpegurl', 'audio/x-mpegurl', 'audio/mpegurl')
+                    or urlsplit(getattr(reply, 'final_url', url)).path.lower().endswith('.m3u8')):
+                return {'identity_mode': 'vod_playlist'}
+            sequential = reply.status_code == 200
+            if sequential:
+                size, raw_tag = sequential_evidence(reply)
+                if not next(iter(reply.iter_content(1)), b''):
+                    raise LibraryError('MEDIA_UNAVAILABLE')
+            else:
+                size, raw_tag = probe_evidence(reply, require_etag=False)
             strong = bool(raw_tag and re.fullmatch(r'"[!#-~]{1,128}"', raw_tag))
             return {
                 'size': size,
+                'sequential': sequential,
                 'etag': raw_tag if strong else '',
                 'mime': mime,
                 'identity_mode': 'strong_etag' if strong else 'weak_session',

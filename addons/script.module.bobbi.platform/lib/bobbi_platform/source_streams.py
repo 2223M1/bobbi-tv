@@ -4,16 +4,18 @@ from hashlib import sha256
 import json
 import re
 from threading import Lock, local
-from urllib.parse import urlencode, urlsplit
+from time import monotonic
+from uuid import uuid4
+from urllib.parse import unquote, urlencode, urlsplit
 
 from bobbi_core.library_contract import LibraryError, direct_url
 from bobbi_core.server_ref import PROVIDERS, identifier
-from bobbi_core.share_stream import MediaGateway, ShareStream
+from bobbi_core.share_stream import MediaGateway, ShareStream, byte_range
 from bobbi_core.t4 import ALLOWED_HEADERS
 from .libraries import ProfileRegistryGate, WORKER_WAIT
 from .pan_accounts import PanError
 from .server_online import protocol
-from .source_media_http import Session, evidence, probe_stream, content_fingerprint
+from .source_media_http import _origin_key, Session, evidence, probe_stream, content_fingerprint, sequential_evidence
 from .t4_tokens import T4TokenStore
 
 ALLOWED_STREAM_HEADER_NAMES = frozenset(ALLOWED_HEADERS.values()) | {'If-Match'}
@@ -33,10 +35,12 @@ def check_stream_url(url):
 
 
 def local_media_url(result):
-    if (isinstance(result, dict) and set(result) == {'url', 'identity_mode'}
+    if (isinstance(result, dict) and set(result) in ({'url', 'identity_mode'}, {'url', 'identity_mode', 'play_session_id', 'mime'})
             and result['identity_mode'] == 'vod_playlist'):
         url = check_stream_url(result['url'])
-        if not url.endswith('/video.m3u8'):
+        if (not url.endswith('/video.m3u8') or 'play_session_id' in result and
+                (result['mime'] != 'application/vnd.apple.mpegurl' or type(result['play_session_id']) is not str
+                 or not re.fullmatch('[ -~]{1,128}', result['play_session_id']))):
             raise LibraryError('SOURCE_STREAM_INVALID')
         return url
     if (
@@ -48,7 +52,8 @@ def local_media_url(result):
         or ('mime' in result and (type(result['mime']) is not str or not re.fullmatch(
             r'[a-z0-9.+-]+/[a-z0-9.+-]+', result['mime'])))
         or type(result['size']) is not int
-        or not 0 < result['size'] < 2**63
+        or not 0 <= result['size'] < 2**63
+        or result['size'] == 0 and result.get('identity_mode') != 'sequential'
         or (
             'play_session_id' in result
             and (
@@ -72,6 +77,7 @@ class SourceStreams:
         self._active_policy = local()
         self.gateway = gateway or MediaGateway()
         self.transport, self.vod, self.closed = None, None, False
+        self.linear = {}
 
     def _dispatch_origin_policy(self, target_url: str) -> None:
         policy = getattr(self._active_policy, 'fn', None)
@@ -100,8 +106,8 @@ class SourceStreams:
         policy = getattr(self._active_policy, 'fn', None)
         if not getattr(policy, 'registered_server', False):
             return False
-        policy(url)  # Exact canonical URL plus current account/source check.
-        return True
+        policy(url)
+        return policy.canonical(url)
 
     def source(self, body):
         if self.closed or not self.current():
@@ -147,42 +153,36 @@ class SourceStreams:
         kind = selection.get('kind')
         original = body.get('upstream')
 
-        def verify_hop(target_url: str) -> None:
+        def verify_hop(target_url: str):
+            """True confines third-party hosts to public addresses, including after DNS."""
             nonlocal original
             live_source = self.source(body)
             if kind == 'strm':
-                return
-            if kind == 't4':
-                from .t4_http import _media_origin_allowed, canonical_media_origin, site_for_choice
-                site = site_for_choice(live_source, selection)
-                with T4TokenStore(self.token_db_path, read_only=True) as tstore:
-                    approved = tstore.approved_origins(live_source.id, body['generation'])
-                if not _media_origin_allowed(target_url, site, approved):
-                    err = LibraryError('T4_MEDIA_ORIGIN')
-                    err.blocked_origin = canonical_media_origin(target_url)
-                    raise err
-                return
-            if kind == 'emby_file':
-                _, _, item, media, _ = self._validate_emby_selection(live_source, selection)
-                expected = protocol(live_source.metadata['provider']).original(live_source.location, item, media, target_url)
                 if original is None:
-                    original = expected
-                if target_url != original or target_url != expected:
-                    raise LibraryError('SOURCE_STREAM_CHANGED')
-                return
-            if kind == 'emby_http':
-                from .server_emby import emby_media_origin_allowed
-                from .t4_http import canonical_media_origin
-                self._validate_emby_selection(live_source, selection)
-                with T4TokenStore(self.token_db_path, read_only=True) as tstore:
-                    approved = tstore.approved_origins(live_source.id, body['generation'])
-                if not emby_media_origin_allowed(target_url, live_source.location, approved):
-                    err = LibraryError('T4_MEDIA_ORIGIN')
-                    err.blocked_origin = canonical_media_origin(target_url)
-                    raise err
-                return
+                    original = target_url
+                return _origin_key(target_url) != _origin_key(original)
+            if kind == 't4':
+                from .t4_http import site_for_choice
+                site = site_for_choice(live_source, selection)
+                return _origin_key(target_url) != _origin_key(site['api'])
+            if kind in ('emby_http', 'emby_file'):
+                _, _, item, media, _ = self._validate_emby_selection(live_source, selection)
+                if kind == 'emby_file':
+                    if original is None:
+                        original = target_url
+                    expected = protocol(live_source.metadata['provider']).original(
+                        live_source.location, item, media, original)
+                    if original != expected:
+                        raise LibraryError('SOURCE_STREAM_CHANGED')
+                    if target_url == original:
+                        return False
+                external = _origin_key(target_url) != _origin_key(live_source.location)
+                if external and live_source.password in unquote(target_url):
+                    raise LibraryError('MEDIA_AUTH')
+                return external
             raise LibraryError('SOURCE_STREAM_INVALID')
 
+        verify_hop.canonical = lambda url: url == original
         verify_hop.registered_server = kind == 'emby_file'
         return verify_hop
 
@@ -300,46 +300,39 @@ class SourceStreams:
         self._active_policy.fn = origin_policy
         # Resolve outside the admission lock. Never transmit credentials or a
         # target URL across the runtime control socket or the Kodi plugin route.
-        try:
-            url, headers, filename, declared_size, play_session_id = self.resolve(request)
-            origin_policy(url)
-            if request['selection'].get('kind') == 't4' and urlsplit(url).path.lower().endswith('.m3u8'):
-                from .vod_hls import VodHls
-                with self.lock:
-                    if self.closed:
-                        raise LibraryError('SOURCE_STREAM_CHANGED')
-                    if self.vod is None:
-                        self.vod = VodHls(self.sessions, gateway=self.gateway)
-                    vod = self.vod
-                return vod.open(url, {'User-Agent': 'BobbiTV', **headers}, origin_policy)
+        url, headers, filename, declared_size, play_session_id = self.resolve(request)
+        origin_policy(url)
+        if urlsplit(url).path.lower().endswith('.m3u8'):
+            probed = {'identity_mode': 'vod_playlist'}
+        else:
             probed = probe_stream(
-                url,
-                {'User-Agent': 'BobbiTV', **headers},
-                self._transport_sessions(),
-                max_redirects=3,
-                cancelled=lambda: self.closed or not self.current(),
+                url, {'User-Agent': 'BobbiTV', **headers}, self._transport_sessions(),
+                max_redirects=3, cancelled=lambda: self.closed or not self.current(),
                 origin_policy=origin_policy,
             )
-        except LibraryError as err:
-            blocked = getattr(err, 'blocked_origin', None)
-            if err.code == 'T4_MEDIA_ORIGIN' and blocked and self.root.is_dir():
-                try:
-                    with T4TokenStore(self.token_db_path) as tstore:
-                        tstore.record_blocked_origin(
-                            request['source_id'],
-                            request['generation'],
-                            request['request_id'],
-                            blocked,
-                        )
-                except LibraryError:
-                    pass
-            raise
+        if probed['identity_mode'] == 'vod_playlist':
+            from .vod_hls import VodHls
+            with self.lock:
+                if self.closed:
+                    raise LibraryError('SOURCE_STREAM_CHANGED')
+                if self.vod is None:
+                    self.vod = VodHls(self.sessions, gateway=self.gateway)
+                vod = self.vod
+            def bound(target):
+                if request['selection']['kind'] == 'strm':
+                    self.resolve(request)
+                return origin_policy(target)
+            result = vod.open(url, {'User-Agent': 'BobbiTV', **headers}, bound)
+            if play_session_id:
+                result.update(play_session_id=play_session_id, mime='application/vnd.apple.mpegurl')
+            return result
 
         size = probed['size']
-        if declared_size is not None and size != declared_size:
+        if (size and declared_size is not None and
+                abs(size - declared_size) > max(4096, min(1024 * 1024, size // 1000))):
             raise LibraryError('SOURCE_STREAM_CHANGED')
         tag = probed['etag']
-        identity_mode = probed['identity_mode']
+        identity_mode = probed['identity_mode'] if size else 'sequential'
         mime = probed['mime']
         if request['selection'].get('kind') == 'emby_file' and mime in (
                 'video/vnd.mpeg.dash.mpd', 'audio/mpegurl', 'audio/x-mpegurl'):
@@ -352,7 +345,7 @@ class SourceStreams:
         if request['selection'].get('kind') == 'emby_file' and filename in ('video.iso', 'video.m2ts'):
             name = filename
         stream_headers = {'User-Agent': 'BobbiTV', **headers}
-        if identity_mode == 'strong_etag':
+        if tag:
             stream_headers['If-Match'] = tag
         body = dict(
             request,
@@ -372,7 +365,9 @@ class SourceStreams:
         with self.lock:
             if self.closed:
                 raise LibraryError('SOURCE_STREAM_CHANGED')
-            if self.transport is None:
+            if probed.get('sequential'):
+                result = self._open_linear(body)
+            elif self.transport is None:
                 # Only open() can construct a body. The transport is private
                 # and never accepts caller-provided stream registration fields.
                 self.transport = ShareStream(
@@ -387,7 +382,8 @@ class SourceStreams:
                     response_check=self.check_reply,
                     gateway=self.gateway,
                 )
-            result = self.transport.register(body)
+            if not probed.get('sequential'):
+                result = self.transport.register(body)
         self.check(body)
         out = dict(url=result['url'], size=size, identity_mode=identity_mode)
         if request['selection'].get('kind') in ('emby_http', 'emby_file'):
@@ -399,10 +395,85 @@ class SourceStreams:
             out['play_session_id'] = play_session_id
         return out
 
+    max_connections = 4
+    write_timeout = 8
+
+    def _open_linear(self, body):
+        # A server ignoring Range must not be re-opened for every ShareStream block.
+        if not hasattr(self, 'linear_server'):
+            self.linear_server = self.gateway.attach(self, self._serve_linear)
+        if len(self.linear) >= 3:
+            self.linear.pop(next(iter(self.linear)))
+        token = uuid4().hex
+        self.linear[token] = body
+        self.linear_server.publish(self, self.linear)
+        return {'url': f'http://127.0.0.1:{self.linear_server.server_port}/stream/{token}/{body["title"]}'}
+
+    def _serve_linear(self, handler, head):
+        _, _, token, name = handler.path.split('/', 3)
+        with self.lock:
+            body = self.linear.get(token)
+        if not body or name != body['title']:
+            handler.send_error(404)
+            return
+        size = body['size']
+        def cancelled():
+            return self.closed or not self.current() or token not in self.linear
+        try:
+            start, end, status = byte_range(handler.headers.get('Range') if size else None, size)
+        except ValueError:
+            handler.send_error(416)
+            return
+        sent = False
+        try:
+            self.check(body)
+            headers = dict(body['headers'], **{'Accept-Encoding':'identity'})
+            with self._transport_sessions()() as session, session.get(
+                    body['upstream'], headers=headers, stream=True, allow_redirects=False,
+                    timeout=(4, 10), sequential=True, cancelled=cancelled) as reply:
+                actual, tag = sequential_evidence(reply)
+                mime = reply.headers.get('Content-Type', '').partition(';')[0].strip().lower()
+                if actual != size or body['etag'] and tag != body['etag'] or mime != body['mime']:
+                    raise LibraryError('SOURCE_STREAM_CHANGED')
+                self.check(body)
+                handler.send_response(status)
+                handler.send_header('Content-Type', mime)
+                handler.send_header('Connection', 'close')
+                if size:
+                    handler.send_header('Content-Length', str(end - start + 1))
+                    handler.send_header('Accept-Ranges', 'bytes')
+                    if status == 206:
+                        handler.send_header('Content-Range', f'bytes {start}-{end}/{size}')
+                handler.end_headers()
+                sent = True
+                if head:
+                    return
+                offset, checked = 0, monotonic()
+                for block in reply.iter_content(128 * 1024):
+                    if cancelled():
+                        return
+                    if monotonic() - checked >= 1:
+                        self.check(body)
+                        checked = monotonic()
+                    stop = offset + len(block)
+                    if stop > start:
+                        handler.wfile.write(block[max(start-offset, 0):end-offset+1 if size else None])
+                    if size and stop > end:
+                        return
+                    offset = stop
+        except (LibraryError, OSError, ValueError, RuntimeError):
+            if not sent:
+                handler.send_error(502)
+
     def revoke(self, request_id):
         if type(request_id) is not str or not re.fullmatch(r'[0-9a-f]{32}', request_id):
             return False
         with self.lock:
+            for token, body in self.linear.items():
+                if body['request_id'] == request_id:
+                    self.linear.pop(token)
+                    self.linear_server.publish(self, self.linear)
+                    return True
             transport = self.transport
         if transport is None:
             return False
@@ -416,6 +487,9 @@ class SourceStreams:
     def close(self):
         with self.lock:
             self.closed, transport, vod = True, self.transport, self.vod
+            self.linear.clear()
+        if hasattr(self, 'linear_server'):
+            self.gateway.detach(self)
         if transport is not None:
             transport.close()
         if vod is not None:
@@ -437,7 +511,7 @@ def open_emby_http_gateway_playback(
     open_session: bool = True,
     _kind: str = 'emby_http',
 ) -> dict | None:
-    """Open an Emby HTTP / RequiredHttpHeaders MediaSource through SourceStreams with per-hop TV approval (U09)."""
+    """Open an Emby HTTP / RequiredHttpHeaders MediaSource through SourceStreams."""
     selection = {
         'kind': _kind,
         'server_id': server_id,
@@ -446,37 +520,14 @@ def open_emby_http_gateway_playback(
         'media_source_id': media_source_id,
         'open_session': bool(open_session),
     }
-    for _ in range(5):
-        try:
-            result = reservation.host_call(
-                'source_stream_open',
-                {
-                    'source_id': source_id,
-                    'generation': generation,
-                    'request_id': reservation.request_id,
-                    'selection': selection,
-                },
-                timeout=24,
-            )
-            local_media_url(result)
-            return result
-        except LibraryError as err:
-            if err.code != 'T4_MEDIA_ORIGIN':
-                raise
-            cand_origin = getattr(err, 'blocked_origin', None)
-            if not cand_origin:
-                with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
-                    cand_origin = tstore.pop_blocked_origin(source_id, generation, reservation.request_id)
-            if not cand_origin or not dialog.yesno(
-                '允许连接外部媒体域名？',
-                f'此片源位于 {cand_origin}，是否允许当前来源按需读取（不会发送服务器凭据）？',
-            ):
-                return None
-            require_current()
-            reservation.require_current()
-            with T4TokenStore(root / 't4-tokens.sqlite3') as tstore:
-                tstore.approve_origin(source_id, generation, cand_origin)
-    raise LibraryError('MEDIA_REDIRECT')
+    require_current()
+    reservation.require_current()
+    result = reservation.host_call('source_stream_open', {
+        'source_id': source_id, 'generation': generation,
+        'request_id': reservation.request_id, 'selection': selection,
+    }, timeout=24)
+    local_media_url(result)
+    return result
 
 
 def open_emby_file_gateway_playback(*args, **kwargs):

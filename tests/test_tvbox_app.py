@@ -122,8 +122,7 @@ def test_host_checks_exact_app_id_episode_and_origin():
         with pytest.raises(LibraryError, match='T4_CHANGED'):
             resolve_selected(source, choice, fetch=lambda _: raw)
     other = 'https://elsewhere.example.invalid/movie.mp4'
-    with pytest.raises(LibraryError, match='T4_MEDIA_ORIGIN'):
-        resolve_selected(source, selection(site, '7', 'A', other), fetch=lambda _: reply(url=other))
+    assert resolve_selected(source, selection(site, '7', 'A', other), fetch=lambda _: reply(url=other))[0] == other
 
 
 @pytest.mark.parametrize('ext', [

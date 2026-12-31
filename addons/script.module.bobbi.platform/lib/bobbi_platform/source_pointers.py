@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from bobbi_core import media_pointer
 from bobbi_core.library_contract import LibraryError, SCHEMES, joined_path, relative_path
-from bobbi_core.source_endpoint import endpoint
+from bobbi_core.source_endpoint import media_endpoint
 
 
 def _local(root, relative):
@@ -53,6 +53,6 @@ def read(source, relative):
         else:
             raw = _local(source.location, relative)
         url, observation = media_pointer.parse(raw)
-        return endpoint(url), observation
+        return media_endpoint(url), observation
     except (OSError, RuntimeError, UnicodeError):
         raise LibraryError('POINTER_INVALID') from None

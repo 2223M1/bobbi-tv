@@ -65,7 +65,7 @@ def _allow_http_url(env, url, monkeypatch):
     monkeypatch.setattr(
         source_endpoint,
         'endpoint',
-        lambda target, code='SOURCE_HTTP_URL': target if target == url else orig_ep(target, code),
+        lambda target, code='SOURCE_HTTP_URL', **opts: target if target == url else orig_ep(target, code, **opts),
     )
     monkeypatch.setattr(
         source_media_http,
@@ -222,17 +222,18 @@ def test_auto_next_multi_version_final_episode_cancel_and_unapproved_http_origin
     cancelled_res = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: True, open_session=True)
     assert cancelled_res.outcome == 'cancelled'
 
-    # 2. Unapproved external Http origin returns needs_selection without any background dialog!
+    # Public CDN previews and final gateway requests need no dialog.
     ep4 = env.srv.items[('ua', 'ep4')]
     orig_ms = deepcopy(ep4['MediaSources'])
-    ep4['MediaSources'] = [dict(
-        orig_ms[0], Protocol='Http', Path='https://unapproved-cdn.example/s02e04.mkv',
-    )]
+    cdn_url = 'https://other-cdn.example/Videos/ms4/stream'
+    ep4['MediaSources'] = [dict(orig_ms[0], Protocol='Http', Path=cdn_url)]
     dialogs_before = len(env.dialogs)
     selections_before = len(env.selections)
-    for open_flag in (False, True):
-        res_http = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=open_flag)
-        assert res_http.outcome == 'needs_selection' and res_http.detail == 'T4_MEDIA_ORIGIN'
+    with monkeypatch.context() as local:
+        _allow_http_url(env, cdn_url, local)
+        for open_flag in (False, True):
+            res_http = resolve_next_episode_result(ep3_data, ep3_data['_owned_next'], lambda: False, open_session=open_flag)
+            assert res_http.outcome == 'candidate'
     assert len(env.dialogs) == dialogs_before and len(env.selections) == selections_before
 
     # Same-origin Http MediaSource succeeds through Host emby_http gateway without dialogs!

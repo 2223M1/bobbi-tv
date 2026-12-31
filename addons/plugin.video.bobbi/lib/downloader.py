@@ -21,7 +21,7 @@ from xbmcplugin import (
 )
 
 from lib.download_control_flags import DownloadControlFlags
-from lib.download_file_io import DownloadBusyError, download_lock, open_download_file, publish_download
+from lib.download_file_io import DownloadBusyError, download_lock, open_download_file, publish_download, verify_download_prefix
 from lib.utils.kodi.paths import join_kodi_path
 from lib.download_manager import DownloadManager
 from lib.gui.custom_progress import CustomProgressDialog
@@ -402,11 +402,6 @@ class Downloader:
     def _finish_transfer(self, status, reason, downloaded):
         if status != "completed" and cancel_flag_cache.cancelled(self.dest_path):
             status, reason = "cancelled", "cancelled"
-        if (status == "paused" and downloaded and not self._transfer.get("complete")
-                and (not self._transfer.get("etag") or self._transfer.get("total") is None)):
-            # UI offers Resume only for paused. Do not advertise unsafe resume
-            # without both a stable validator and a verified total for the prefix.
-            status = "error"
         self._reason = reason
         percent = 100 if status == "completed" else min(
             99, int(downloaded * 100 / self.file_size) if self.file_size else 0)
@@ -444,22 +439,21 @@ class Downloader:
             meta = get_download_metadata(self.dest_path)
             transfer = meta.get("transfer", {})
             downloaded = xbmcvfs.Stat(self.temp_path).st_size()
-            if (transfer.get("version") != 1 or transfer.get("identity") != identity
-                    or (downloaded and (transfer.get("total") is None
-                        or (not transfer.get("etag") and not transfer.get("complete"))))):
-                self._reject_resume(meta, "Cannot verify this partial file for resume; preserved it. "
-                                    "Choose another download name or explicitly delete it first")
+            if transfer.get("version") != 1 or transfer.get("identity") != identity:
+                self._reject_resume(meta, "Choose another download name")
             digest = self._file_digest()
             if digest.hexdigest() != transfer.get("sha256"):
                 self._reject_resume(meta, "Partial file differs from its saved checkpoint; preserved it. "
                                     "Choose another download name or explicitly delete it first")
             if downloaded or transfer.get("complete"):
                 self._transfer = dict(transfer)
-                self.file_size = expected = transfer["total"]
-                if downloaded > expected:
+                expected = transfer.get("total")
+                self.file_size = expected or 0
+                if expected is not None and downloaded > expected:
                     raise OSError("Partial file exceeds its verified size; preserved it")
-                headers["Range"] = f"bytes={downloaded}-"
-                headers["If-Range"] = transfer["etag"]
+                if transfer.get("etag") and expected is not None and downloaded < expected:
+                    headers["Range"] = f"bytes={downloaded}-"
+                    headers["If-Range"] = transfer["etag"]
 
         self._start_time = time.time()
         try:
@@ -498,7 +492,7 @@ class Downloader:
                     raise ValueError("Unsupported download transfer encoding")
                 if chunked and length is not None:
                     raise ValueError("Ambiguous response framing")
-                if self._transfer:
+                if self._transfer and response.status == 206 and 'Range' in headers:
                     content_range = re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)",
                                                 response.headers.get("Content-Range", ""))
                     if (response.status != 206 or not content_range
@@ -513,6 +507,16 @@ class Downloader:
                         raise ValueError("Expected a full download response")
                     if length is None and not chunked:
                         raise ValueError("Unknown download length without complete HTTP chunk framing")
+                    if downloaded:
+                        # A server can ignore Range or omit validators. Re-read and compare
+                        # the prefix from this same response, then append only its suffix.
+                        if length is not None and length < downloaded:
+                            raise ValueError("Download length changed")
+                        reason = verify_download_prefix(response, downloaded, digest.hexdigest(), self._stop_reason)
+                        if reason:
+                            self._finish_transfer("cancelled" if reason == "cancelled" else "paused",
+                                                  reason, downloaded)
+                            return
                     expected = length
                     self.file_size = expected or 0
                     self._transfer = dict(version=1, identity=identity, etag=strong_etag,
@@ -520,7 +524,7 @@ class Downloader:
                 self._reason = ""
                 self._write_metadata("downloading", 0, size=self.file_size, downloaded=downloaded)
                 self._set_registry_status("downloading")
-                with open_download_file(translatePath(self.temp_path), "ab" if "Range" in headers else "wb") as file:
+                with open_download_file(translatePath(self.temp_path), "ab" if downloaded else "wb") as file:
                     while True:
                         reason = self._stop_reason()
                         if reason:
@@ -571,9 +575,9 @@ class Downloader:
                                       reason, downloaded)
                 return
             if not complete_body:
-                self._finish_transfer("paused" if self._transfer.get("etag") else "error",
+                self._finish_transfer("paused",
                                       "truncated", downloaded)
-                notification("Download incomplete; partial file preserved.")
+                notification("Download interrupted. Resume to continue.")
                 return
             reason = self._stop_reason()
             if reason:
@@ -593,13 +597,13 @@ class Downloader:
                 status = "cancelled" if reason == "cancelled" else "paused"
             elif isinstance(exc, http.client.IncompleteRead):
                 reason = "truncated"
-                status = "paused" if self._transfer.get("etag") and expected is not None else "error"
+                status = "paused" if self._transfer else "error"
             else:
                 reason, status = "error", "error"
                 if self._transfer.get("complete"):
                     reason, status = "publication_failed", "paused"
             self._finish_transfer(status, reason, downloaded)
-            notification(f"Download error (partial file preserved): {exc!s}")
+            notification("Download interrupted. Try again.")
 
 
 def handle_cancel_download(params, refresh=True):

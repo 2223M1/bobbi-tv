@@ -17,6 +17,6 @@ def parse(raw):
     if value.startswith('#KODIPROP'):
         raise LibraryError('POINTER_PROPERTY_UNSUPPORTED')
     target = direct_url(value)
-    if unquote(urlsplit(target).path).lower().endswith(('.m3u', '.m3u8', '.mpd', '.pls')):
+    if unquote(urlsplit(target).path).lower().endswith(('.m3u', '.mpd', '.pls')):
         raise LibraryError('MEDIA_NOT_FINITE')
     return target, sha256(raw).hexdigest()

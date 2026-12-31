@@ -296,9 +296,8 @@ def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, 
     """Read-only check for Http auto-next prefetch: never probes network or pops hidden auth dialogs."""
     from urllib.parse import unquote
     from bobbi_core.library_contract import LibraryError
-    from bobbi_core.source_endpoint import endpoint as media_endpoint
-    from .server_emby import emby_media_origin_allowed
-    from .t4_tokens import T4TokenStore
+    from bobbi_core.source_endpoint import media_endpoint
+    from .source_media_http import _origin_key
 
     if media.get('IsInfiniteStream') or media.get('RequiresOpening') or media.get('LiveStreamId'):
         return 'unsupported_protocol'
@@ -306,7 +305,7 @@ def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, 
     if vtype is not None and vtype != 'VideoFile':
         return 'unsupported_protocol'
     container = str(media.get('Container') or '').strip().lower()
-    if container in ('m3u8', 'hls', 'dash', 'mpd', 'ism', 'bluray', 'bdmv', 'dvd', 'video_ts', 'strm'):
+    if container in ('dash', 'mpd', 'ism', 'bluray', 'bdmv', 'dvd', 'video_ts', 'strm'):
         return 'unsupported_protocol'
     raw_url = media.get('Path')
     if not isinstance(raw_url, str) or not raw_url.strip():
@@ -314,23 +313,13 @@ def _check_http_origin_preapproved(root: Path, source_id: str, generation: str, 
     if token and token in unquote(raw_url):
         return 'unsupported_protocol'
     raw_path_lower = unquote(urlsplit(raw_url).path).lower()
-    if (raw_path_lower.endswith(('.m3u', '.m3u8', '.mpd', '.ism', '.pls', '.strm', '.bdmv', '.ifo'))
+    if (raw_path_lower.endswith(('.m3u', '.mpd', '.ism', '.pls', '.strm', '.bdmv', '.ifo'))
             or '/bdmv/' in raw_path_lower or '/video_ts/' in raw_path_lower):
         return 'unsupported_protocol'
     try:
-        checked_url = media_endpoint(raw_url, 'SOURCE_HTTP_URL')
-    except LibraryError:
+        media_endpoint(raw_url, public_only=_origin_key(raw_url) != _origin_key(server_base))
+    except (LibraryError, ValueError):
         return 'unsupported_protocol'
-    approved = set()
-    token_db = root / 't4-tokens.sqlite3'
-    if token_db.is_file():
-        try:
-            with T4TokenStore(token_db, read_only=True) as tstore:
-                approved = tstore.approved_origins(source_id, generation)
-        except LibraryError:
-            approved = set()
-    if not emby_media_origin_allowed(checked_url, server_base, approved):
-        return 'T4_MEDIA_ORIGIN'
     return None
 
 

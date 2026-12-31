@@ -6,7 +6,7 @@ from urllib.parse import quote, urlsplit
 from .library_contract import LibraryError, _text
 
 
-def endpoint(url, code='SOURCE_HTTP_URL'):
+def endpoint(url, code='SOURCE_HTTP_URL', *, public_http=False, public_only=False):
     """Allow explicit household HTTP endpoints; never accept device-local service URLs."""
     try:
         _text(url, 8192)
@@ -27,9 +27,10 @@ def endpoint(url, code='SOURCE_HTTP_URL'):
                 raise ValueError() from None
         if ip is not None:
             ip = getattr(ip, 'ipv4_mapped', None) or ip
-            if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved:
+            if public_only and not ip.is_global or ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip.is_reserved:
                 raise ValueError()
-        if (host == 'localhost' or host.endswith('.localhost') or u.scheme == 'http' and
+        if (host == 'localhost' or host.endswith('.localhost') or public_only and host.endswith(('.local', '.lan', '.home.arpa'))
+                or u.scheme == 'http' and not public_http and
                 not (ip is not None and ip.is_private or host.endswith(('.local', '.lan', '.home.arpa')))):
             raise ValueError()
     except (ValueError, UnicodeError):
@@ -37,3 +38,10 @@ def endpoint(url, code='SOURCE_HTTP_URL'):
     # Only percent-encode Unicode octets. Preserve existing % escapes, signatures
     # and separators in paths or queries; never unquote opaque provider IDs.
     return ''.join(ch if ch.isascii() else quote(ch, safe='') for ch in url)
+
+
+def media_endpoint(url, code='SOURCE_HTTP_URL', *, public_only=False):
+    # Playback accepts cleartext media, never userinfo or local services.
+    if not public_only and isinstance(url, str) and url.lower().startswith('https:'):
+        return endpoint(url, code)
+    return endpoint(url, code, public_http=True, public_only=public_only)
