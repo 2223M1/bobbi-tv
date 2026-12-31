@@ -138,9 +138,24 @@ class Client:
         item = self.session.request('/Users/' + self.saved['user_id'] + '/Items/' + _id(entry))
         if type(item) is not dict or item.get('Id') != entry or item.get('IsFolder') is True:
             raise PanError('PAN_FILE_CHANGED')
-        if item.get('PartCount', 1) != 1:
-            raise PanError('PAN_MEDIA_UNSUPPORTED')  # AdditionalParts are not alternate versions.
+        if type(item.get('PartCount', 1)) is not int or not 1 <= item.get('PartCount', 1) <= 256:
+            raise PanError('PAN_REPLY_INVALID')
         return item
+
+    def additional_parts(self, item):
+        # Emby and Jellyfin expose successive files as separate authenticated items.
+        entry, count = _id(item['Id']), item['PartCount']
+        reply = self.session.request('/Videos/' + entry + '/AdditionalParts',
+                                     query=dict(UserId=self.saved['user_id']))
+        rows = _rows(reply, 'Items')
+        if (len(rows) != count - 1 or reply.get('TotalRecordCount', len(rows)) != len(rows)
+                or any(row.get('ServerId', self.saved['server_id']) != self.saved['server_id']
+                       or row.get('IsFolder') for row in rows)):
+            raise PanError('PAN_FILE_CHANGED')
+        chain = [entry] + [_id(row.get('Id')) for row in rows]
+        if len(set(chain)) != count:
+            raise PanError('PAN_FILE_CHANGED')
+        return chain
 
     def media_segments(self, detail):
         """Optional playback-only GET. Emby normally embeds typed Chapters."""

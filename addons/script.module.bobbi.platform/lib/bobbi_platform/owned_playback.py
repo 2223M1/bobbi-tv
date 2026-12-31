@@ -88,8 +88,38 @@ def video_profile(media):
             codec.lower() if isinstance(codec, str) and re.fullmatch('[a-zA-Z0-9_.-]{1,32}', codec) else '')
 
 
+def first_parts(detail):
+    # Plex exposes all parts under one edition. Only part 1 is a version choice.
+    return [m for m in detail.get('MediaSources') or () if m.get('PartIndex', 1) == 1]
+
+
+def resume_part(detail, selected):
+    if 'EditionId' in selected:
+        ticks = (detail.get('UserData') or {}).get('PlaybackPositionTicks')
+        if type(ticks) is int and ticks > 0:
+            for media in detail['MediaSources']:
+                offset = media.get('PartOffsetTicks')
+                if (media.get('EditionId') == selected['EditionId'] and type(offset) is int
+                        and offset <= ticks < offset + media.get('RunTimeTicks', 0)):
+                    return media
+    return selected
+
+
 def episode_spec(root, detail, media):
     """Keep only the show, season and selected file's span from the authenticated detail."""
+    count = media.get('PartCount', detail.get('PartCount', 1))
+    index = media.get('PartIndex', 1)
+    if type(count) is not int or type(index) is not int or not 1 <= index <= count <= 256:
+        raise ValueError('INVALID_PART')
+    part = {}
+    if count > 1:
+        part = dict(part_root=identifier(detail.get('Id')), part_count=count, part_number=index,
+                    split_source=identifier(media.get('Id')))
+        if media.get('EditionId'):
+            part['part_edition'] = identifier(media['EditionId'])
+        if detail.get('Type') == 'Movie':
+            return dict(resolver='emby_same_season', profile_root=str(root), movie_parts=True,
+                        season_id=part['part_root'], season=1, episode=index, **part)
     season = detail.get('ParentIndexNumber')
     if detail.get('Type') != 'Episode' or type(season) is not int or season < 0:
         return None
@@ -104,8 +134,7 @@ def episode_spec(root, detail, media):
         height, codec = video_profile(media)
         if height or codec:
             spec.update(height=height, codec=codec)
-        if split_episode(detail, media.get('Id')):
-            spec['split_source'] = identifier(media.get('Id'))
+        spec.update(part)
         if items := edition_items(detail):
             spec['edition_group'] = edition_group(items)
         return spec
@@ -308,6 +337,8 @@ class OwnedPlaybackReservation:
                 and isinstance(next_candidate.get('season_id'), str)
             ):
                 data['mode'] = 'tv'
+                if next_candidate.get('movie_parts'):
+                    data['tv_data'] = dict(season=1, episode=next_candidate['part_number'])
                 data['_emby_season_ref'] = episode_group(meta.get('source_id', ''), next_candidate)
         if start_over or not resume_offset or resume_offset <= 0:
             data['_bobbi_start_over'] = True

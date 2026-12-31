@@ -104,7 +104,7 @@ def basename(part, index, count):
         raise PanError('PAN_REPLY_INVALID')
     if count > 1:
         stem, dot, ext = name.rpartition('.')
-        name = (stem if dot else name) + ' [分卷 %d-%d，不自动续播]' % (index, count) + ('.' + ext if dot else '')
+        name = (stem if dot else name) + ' [分卷 %d-%d]' % (index, count) + ('.' + ext if dot else '')
     return name
 
 
@@ -195,7 +195,12 @@ def card(item, *, detail=False):
     for media, part, index, count in parts(item):
         version = dict(Id=ident(part['id']))
         if count > 1:
-            version['PartCount'] = count  # A span cannot stand in for an entire episode.
+            version.update(PartCount=count, PartIndex=index, EditionId=ident(media['id']))
+            # Without complete durations the files can still play in order,
+            # but the item-level position cannot be translated into this part.
+            durations = [part.get('duration') for part in media['Part']]
+            if all(type(d) is int and d > 0 for d in durations):
+                version['PartOffsetTicks'] = _ticks(sum(durations[:index-1]))
         if detail:
             part_key(part)
             container = part.get('container') or media.get('container')
@@ -203,7 +208,7 @@ def card(item, *, detail=False):
                            Name=basename(part, index, count) if part.get('file') else
                            ('%d/%d' % (index, count) if count > 1 else ''),
                            Container=container[:24] if type(container) is str else '',
-                           RunTimeTicks=_ticks(part.get('duration') or media.get('duration') or item.get('duration') or 0),
+                           RunTimeTicks=_ticks(part.get('duration') or (media.get('duration') or item.get('duration') if count == 1 else 0) or 0),
                            MediaStreams=_tracks(part))
         versions.append(version)
     result['MediaSources'] = versions

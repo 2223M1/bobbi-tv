@@ -120,7 +120,12 @@ def media(data):
             season, episode = map(int, values)
             if not (0 <= season <= 999 and 0 < episode <= 99999):
                 return None
-            return 'emby:season:%s:s%d:e%d' % (emby_ref, season, episode)
+            reference = 'emby:season:%s:s%d:e%d' % (emby_ref, season, episode)
+            spec = data.get('_owned_next')
+            part = spec.get('part_number') if isinstance(spec, dict) else None
+            if type(part) is int and 1 <= part <= 256:
+                return reference + ':p%d' % part
+            return reference
         except (ValueError, TypeError):
             return None
     ids = data.get('ids')
@@ -140,7 +145,8 @@ def media(data):
 
 def same_series(current_ref, next_ref):
     return bool(current_ref and next_ref and current_ref != next_ref
-                and current_ref.rsplit(':', 2)[0] == next_ref.rsplit(':', 2)[0])
+                and current_ref.partition(':p')[0].rsplit(':', 2)[0] ==
+                next_ref.partition(':p')[0].rsplit(':', 2)[0])
 
 
 def episode_ref(data):
@@ -215,7 +221,7 @@ def checked(value):
         raise ValueError('NEXT_SUMMARY_INVALID')
     for key in ('current_media_ref', 'next_media_ref'):
         if value[key] is not None and (type(value[key]) is not str or not re.fullmatch(
-                r'(?:tmdb:tv:[1-9][0-9]{0,9}|emby:season:[0-9a-f]{16}):s[0-9]{1,3}:e[1-9][0-9]{0,4}', value[key])):
+                r'(?:tmdb:tv:[1-9][0-9]{0,9}|emby:season:[0-9a-f]{16}):s[0-9]{1,3}:e[1-9][0-9]{0,4}(?::p[1-9][0-9]{0,2})?', value[key])):
             raise ValueError('NEXT_SUMMARY_INVALID')
     family = value['release_family_ref']
     if family is not None and (type(family) is not str or not re.fullmatch('[0-9a-f]{64}', family)):
@@ -258,6 +264,8 @@ def label(summary, *, english=False):
     if summary.get('choice') == 'confirmed':
         text = ('已确认继续连播', 'Autoplay confirmed')[english]
     if text and value['next_media_ref']:
+        if part := re.search(r':p([1-9][0-9]{0,2})$', value['next_media_ref']):
+            return ('Up next · Part ' if english else '即将播放 · 第 ') + part[1] + ('' if english else ' 卷')
         match = re.search(r':s([0-9]+):e([0-9]+)$', value['next_media_ref'])
         text += ' · S%02dE%02d' % tuple(map(int, match.groups()))
     return text

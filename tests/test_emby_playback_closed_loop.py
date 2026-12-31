@@ -944,7 +944,7 @@ def test_multicut_resume_rail_uses_authenticated_item_progress(plugin, emby_env)
     emby_env.picks[:] = [0]
     plugin.module.execute(17, route)
     _, ok, item = plugin.resolved[-1]
-    assert ok and float(item.properties.get('StartOffset', 0)) == 0
+    assert ok and float(item.properties.get('StartOffset', 0)) == 900
 
 
 def test_old_profile_card_cannot_start_same_server_item_in_a_different_profile(plugin, emby_env):

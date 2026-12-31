@@ -531,7 +531,7 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 raise PanError('PAN_ROUTE_REJECTED')
             entry = identifier(params['id'])
 
-            from .owned_playback import episode_spec, reserve_playback
+            from .owned_playback import episode_spec, first_parts, reserve_playback, resume_part
             with reserve_playback(
                 f'{provider}://{source.id}/{entry}',
                 emby_scope,
@@ -555,6 +555,9 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                     if mid in ids:
                         raise PanError('PAN_REPLY_INVALID')
                     ids.append(mid)
+                if provider == 'plex':
+                    versions = first_parts(detail)
+                    ids = [m['Id'] for m in versions]
                 # The Home snapshot is not authority. Compare its single cut
                 # against the newly authenticated detail before using UserData.
                 if 'resume_cut' in params and (resume_mode != 'resume' or len(ids) != 1
@@ -578,6 +581,9 @@ def execute(handle, params, store, item, *, binding=None, previous=None, handoff
                 current()
                 reservation.require_current()
 
+                if provider == 'plex' and resume_mode != 'start_over':
+                    versions[index] = resume_part(detail, versions[index])
+                    ids[index] = versions[index]['Id']
                 if provider == 'emby' and detail.get('Type') == 'Episode' and len(ids) > 1:
                     from .emby_session import checked_episode_version
                     detail = checked_episode_version(client, detail, versions[index], origin)

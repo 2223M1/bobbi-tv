@@ -84,7 +84,8 @@ def _session_stamp(saved, item, media, part):
     # including the PMS key revision, without retaining paths in the host.
     value = (saved['server_id'], saved['user_id'], saved.get('device_id'), _id(item['ratingKey']),
              number(item.get('duration') or 0), _id(media['id']), metadata.part_key(part), number(part.get('size'), 1),
-             number(media.get('duration') or 0), number(part.get('duration') or 0))
+             number(media.get('duration') or 0), number(part.get('duration') or 0),
+             tuple((metadata.part_key(p), number(p.get('duration') or 0)) for p in media['Part']))
     return sha256(repr(value).encode('ascii')).hexdigest()[:16]
 
 
@@ -365,10 +366,6 @@ class Client:
         self._identity()
         item = self._metadata(entry)
         media, part = _selected_part(item, pid)
-        # A split feature's clock is relative to one span and cannot be
-        # published as a full feature. Different Media editions are valid.
-        if len(media['Part']) != 1:
-            raise PanError('PAN_FILE_CHANGED')
         current = metadata.user_data(item)
         unit = metadata.TICKS_PER_MS
         if (not current or not session_id.startswith(_session_stamp(self.saved, item, media, part))
@@ -379,9 +376,19 @@ class Client:
         position = number(body.get('PositionTicks')) // unit
         if position > duration or duration > 864000000:
             raise PanError('PAN_FILE_CHANGED')
+        final = True
+        if len(media['Part']) > 1:
+            lengths = [number(p.get('duration'), 1) for p in media['Part']]
+            index = media['Part'].index(part)
+            duration = sum(lengths)
+            if duration > 864000000:
+                raise PanError('PAN_FILE_CHANGED')
+            position += sum(lengths[:index])
+            final = index + 1 == len(lengths)
         state = 'stopped' if event == 'stop' else 'paused' if body.get('IsPaused') else 'playing'
         self._write('/:/timeline', method='POST', play_session_id=session_id, query=dict(
             ratingKey=entry, key='/library/metadata/' + entry, state=state, time=position, duration=duration))
+        return position * unit, final
 
     def set_played(self, item_id, played):
         if type(played) is not bool:

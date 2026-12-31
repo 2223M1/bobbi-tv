@@ -46,7 +46,7 @@ from .emby_ws_client import (
 )
 from .libraries import ProfileRegistryGate
 from .owned_playback import (edition_group, edition_items, emby_source_scope, episode_end, episode_group, episode_spec,
-                             next_selection_identity, split_episode, video_profile)
+                             first_parts, next_selection_identity, split_episode, video_profile)
 from .pan_accounts import PanError
 from .server_emby import Client, static_original_url
 from .server_online import connection, initial_progress, online_client, playback_projection, protocol
@@ -111,7 +111,8 @@ class _EpisodeOrder:
         self.item = meta.get('item_id') or spec.get('item_id')
         self.media, self.server = meta.get('media_source_id'), meta['server_id']
         self.end = spec.get('episode_end')
-        self.split = self.media and spec.get('split_source') == self.media
+        self.split = self.media and spec.get('split_source') == self.media and not spec.get('part_root')
+        self.part = spec.get('part_root')
         self.group = spec.get('edition_group') if meta.get('provider') == 'emby' else None
         self.pages, self.totals = {}, {}
         self.requests = 0
@@ -249,8 +250,6 @@ class _EpisodeOrder:
         if ((before and _episode_key(before)[0] == season and episode_end(before) >= number)
                 or (after and _episode_key(after)[0] == season and episode_end(target) >= after['IndexNumber'])):
             return NextResolution('needs_selection', detail='duplicate_episode')
-        if split_episode(target):
-            return NextResolution('needs_selection', detail='multi_part')
         self._validate(target, parent)
         if target.get('Id') == self.item:
             raise PanError('PAN_FILE_CHANGED')
@@ -267,7 +266,7 @@ class _EpisodeOrder:
             current = self._at(self.season, position)
             target = self._at(self.season, position + direction)
         self._validate(current, self.season)
-        if split_episode(current, self.media):
+        if split_episode(current, self.media) and not self.part:
             return NextResolution('needs_selection', detail='multi_part')
         if self.end is not None and episode_end(current) != self.end:
             return NextResolution('needs_selection', detail='episode_gap')
@@ -345,8 +344,10 @@ def _resolve_version(detail, selection, origin, expected, manual, pick_version, 
     versions = detail.get('MediaSources')
     if not versions:
         return NextResolution('error', detail='no_media_sources')
-    if split_episode(detail):
-        return NextResolution('needs_selection', selection=selection, detail='multi_part')
+    if origin['provider'] == 'plex':
+        versions = first_parts(detail)
+        if not versions:
+            return NextResolution('needs_selection', selection=selection, detail='multi_part')
     if expected:
         items = edition_items(detail) if origin['provider'] == 'emby' else {}
         for version in versions:
@@ -396,6 +397,42 @@ def checked_episode_version(client, detail, media, origin, *, refresh=False):
     return current
 
 
+def _part_step(client, spec, meta, direction):
+    """Rebuild the selected part list from this user's live server on every step."""
+    index, count = spec['part_number'], spec['part_count']
+    if (type(index) is not int or type(count) is not int or not 1 <= index <= count <= 256
+            or spec['split_source'] != meta['media_source_id']):
+        raise PanError('PAN_FILE_CHANGED')
+    root = client._item(identifier(spec['part_root']))
+    target = index + direction
+    if not 1 <= target <= count:
+        return NextResolution('confirmed_end') if spec.get('movie_parts') else None
+    if meta['provider'] == 'plex':
+        group = [m for m in root['MediaSources'] if m.get('EditionId') == spec.get('part_edition')]
+        if (len(group) != count or root['Id'] != meta['item_id'] or
+                group[index - 1]['Id'] != meta['media_source_id'] or
+                [m.get('PartIndex') for m in group] != list(range(1, count + 1))):
+            raise PanError('PAN_FILE_CHANGED')
+        detail, media = root, group[target-1]
+    else:
+        if root.get('PartCount') != count or not hasattr(client, 'additional_parts'):
+            return NextResolution('needs_selection', detail='multi_part')
+        items = client.additional_parts(root)
+        if items[index-1] != meta['item_id']:
+            raise PanError('PAN_FILE_CHANGED')
+        detail = root if target == 1 else client._item(items[target-1])
+        if detail.get('ServerId', meta['server_id']) != meta['server_id'] or detail['Id'] != items[target-1]:
+            raise PanError('PAN_FILE_CHANGED')
+        choices = detail.get('MediaSources')
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return NextResolution('needs_selection', detail='multi_version')
+        media = choices[0]
+    next_spec = dict(spec, split_source=identifier(media.get('Id')), part_number=target)
+    if spec.get('movie_parts'):
+        next_spec['episode'] = target
+    return detail, media, next_spec
+
+
 def resolve_next_episode_result(
     current: dict,
     spec: dict,
@@ -442,22 +479,40 @@ def resolve_next_episode_result(
         client.session.cancelled = getattr(cancelled, 'interrupted', cancelled)
         with client.session.budget(8):
             client._identity(user_scoped_read=True)
-            order = _EpisodeOrder(client, spec, meta, cancelled)
-            found = order.neighbour(manual_step or 1)
-            if cancelled():
-                return NextResolution('cancelled')
-            if isinstance(found, NextResolution):
-                return found
-            target, parent = found
-            selection = dict(mode='tv', _emby_season_ref=episode_group(source_id, spec),
-                             tv_data=dict(season=target['ParentIndexNumber'], episode=target['IndexNumber']))
-            detail = _episode_detail(client, target, parent, order.series, order.server)
+            part = None
+            if spec.get('part_root'):
+                part = _part_step(client, spec, meta, manual_step or 1)
+                if isinstance(part, NextResolution):
+                    return part
+            if part:
+                detail, media, next_spec = part
+                selection = dict(mode='tv', _emby_season_ref=episode_group(source_id, spec),
+                                 tv_data=dict(season=next_spec['season'], episode=next_spec['episode']))
+            else:
+                # AdditionalParts have their own item IDs. The episode directory
+                # names the first part when moving beyond this episode's final part.
+                order_meta = dict(meta, item_id=spec['part_root']) if spec.get('part_root') else meta
+                order = _EpisodeOrder(client, spec, order_meta, cancelled)
+                found = order.neighbour(manual_step or 1)
+                if cancelled():
+                    return NextResolution('cancelled')
+                if isinstance(found, NextResolution):
+                    return found
+                target, parent = found
+                selection = dict(mode='tv', _emby_season_ref=episode_group(source_id, spec),
+                                 tv_data=dict(season=target['ParentIndexNumber'], episode=target['IndexNumber']))
+                detail = _episode_detail(client, target, parent, order.series, order.server)
         origin = dict(provider=provider, server_id=saved['server_id'], user_id=saved['user_id'],
                       source_id=source_id, source_generation=generation, item_id=detail['Id'])
         expected = current.get('_continuation_owned_identity')
         if cancelled():
             return NextResolution('cancelled')
-        media = _resolve_version(detail, selection, origin, expected, manual, pick_version if manual else None, spec)
+        if part:
+            if expected and expected != next_selection_identity(
+                    {'_owned_source': dict(origin, media_source_id=media['Id'])}):
+                return NextResolution('needs_selection', selection=selection, detail='version_changed')
+        else:
+            media = _resolve_version(detail, selection, origin, expected, manual, pick_version if manual else None, spec)
         if isinstance(media, NextResolution):
             return media
         if cancelled():
@@ -467,13 +522,14 @@ def resolve_next_episode_result(
             return NextResolution('needs_selection', selection=selection, detail='unsupported_protocol')
         # A person can leave a selector open longer than the request budget.
         # Re-read the item by ID, never by the old list index.
-        if open_session and len(detail['MediaSources']) > 1:
+        if not part and open_session and len(detail['MediaSources']) > 1:
             detail = checked_episode_version(client, detail, media, origin, refresh=not expected)
             origin['item_id'] = detail['Id']
-        next_spec = episode_spec(root_path, detail, media)
+        if not part:
+            next_spec = episode_spec(root_path, detail, media)
         if not next_spec:
             raise PanError('PAN_FILE_CHANGED')
-        if not order.series:
+        if not part and not order.series:
             next_spec.pop('series_id', None)  # Keep the original season-only scope.
         hints = playback_projection(client if open_session else None, detail, mid)
         http = media.get('Protocol') == 'Http'
@@ -535,7 +591,8 @@ def resolve_next_episode_result(
         prepared_version_key=None, _next_cloud_verified=False, _next_recheck=not open_session,
         url=opened.get('url', ''), mime=opened.get('mime', ''), title=title, source_title=title,
         file_evidence='AUTO_VERIFIED_FILE', _bobbi_start_over=not resume, _resume_offset_seconds=resume,
-        video_info=dict(selection['tv_data'], title=title, mediatype='episode',
+        video_info=dict({} if spec.get('movie_parts') else selection['tv_data'], title=title,
+                        mediatype='movie' if spec.get('movie_parts') else 'episode',
                         tvshowtitle=str(detail.get('SeriesName') or '')[:512],
                         plot=str(detail.get('Overview') or '')[:4096],
                         **({'duration': duration} if duration > 0 else {}))))

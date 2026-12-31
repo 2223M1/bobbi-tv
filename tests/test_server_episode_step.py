@@ -294,6 +294,9 @@ def test_forward_slice_and_paginated_directory_check_the_same_evidence(series, f
     if fast:
         series.client.season_episodes_from = lambda *args: (deepcopy(rows[1:]), len(rows) - 1)
     result = series.resolve(data)
+    if conflict == 'target_parts':
+        assert result.candidate['_owned_next']['part_number'] == 1 and len(series.opened) == 1
+        return
     assert result.outcome in ('error', 'needs_selection') and not series.opened
 
 
@@ -487,3 +490,34 @@ def test_autoplay_matches_current_height_and_codec_before_server_order(series):
     result = series.resolve(data, None)
     assert result.candidate['_owned_source']['media_source_id'] == 'match'
     assert result.candidate['_owned_next']['codec'] == 'hevc'
+
+
+@pytest.mark.parametrize('series', ['emby','jellyfin'],indirect=True)
+@pytest.mark.parametrize('movie',[True,False])
+def test_split_movies_and_episodes_use_authenticated_additional_items(series, movie):
+    from bobbi_core.next_episode_summary import checked, project, media, same_series
+    first = series.rows[2][1]
+    first.update(PartCount=2)
+    if movie:
+        first.update(Type='Movie')
+    data = series.current()
+    spec = owned_playback.episode_spec(data['_owned_next']['profile_root'], first, first['MediaSources'][0])
+    data.update(_owned_next=spec, _emby_season_ref=owned_playback.episode_group('a'*32,spec),
+                tv_data=dict(season=spec['season'],episode=spec['episode']))
+    second = dict(first, Id='part2', PartCount=1, MediaSources=[dict(Id='file2', Protocol='File')])
+    original = series.client._item
+    series.client._item = lambda item: second if item == 'part2' else original(item)
+    series.client.additional_parts = lambda item: [item['Id'],'part2']
+    pre = series.resolve(data, None, final=False)
+    assert not series.opened and pre.candidate['_owned_next']['part_number'] == 2
+    assert same_series(media(data), media(pre.candidate))
+    assert checked(project(data, pre.candidate))['next_media_ref'].endswith(':p2')
+    nxt = series.resolve(data, None)
+    assert nxt.candidate['_owned_source']['item_id'] == 'part2' and series.opened[0]['media_source_id'] == 'file2'
+    back = series.resolve(nxt.candidate, -1)
+    assert back.candidate['_owned_source']['item_id'] == first['Id']
+    final = series.resolve(nxt.candidate, None)
+    if movie:
+        assert final.outcome == 'confirmed_end'
+    else:
+        assert final.candidate['_owned_source']['item_id'] == 's2e3'

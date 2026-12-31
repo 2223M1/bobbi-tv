@@ -168,6 +168,11 @@ def resume_seconds(detail, media, meta):
             or user.get('ItemId', meta['item_id']) != meta['item_id']):
         return 0.0
     ticks = user.get('PlaybackPositionTicks')
+    if media.get('PartCount', 1) > 1:
+        offset = media.get('PartOffsetTicks')
+        if type(offset) is not int or type(ticks) is not int:
+            return 0.0
+        ticks -= offset
     duration = media.get('RunTimeTicks') or detail.get('RunTimeTicks')
     if (type(ticks) is not int or not 0 < ticks <= 864000 * TICKS_PER_SECOND
             or duration and (type(duration) is not int or ticks >= duration)):
