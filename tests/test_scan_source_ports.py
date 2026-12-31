@@ -114,7 +114,7 @@ def mounted_ui(cd2, plugin, monkeypatch):
     state.play = lambda identifier: playback.mounted(dict(source=cd2[1].id, object_id=identifier), handle=17, rpc=state.dispatch)
     original_dialog = sys.modules['xbmcgui'].Dialog
     monkeypatch.setattr(sys.modules['xbmcgui'], 'Dialog', lambda: SimpleNamespace(
-        ok=original_dialog().ok, yesno=lambda *args: state.confirmed))
+        ok=original_dialog().ok, notification=original_dialog().ok, yesno=lambda *args: state.confirmed))
     monkeypatch.setattr(library_ui, 'registry', lambda _: Registry(service.root / 'libraries.sqlite3'))
     monkeypatch.setattr(sys.modules['xbmcgui'], 'DialogProgress', lambda: SimpleNamespace(
         create=lambda *args: None, iscanceled=lambda: state.cancelled,

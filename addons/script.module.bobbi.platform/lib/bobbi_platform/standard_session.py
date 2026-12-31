@@ -152,7 +152,7 @@ class _Continuation:
                 data['_continuation_video_context'] = deepcopy(candidate['video_context'])
             if candidate.get('_catalog_next'):
                 data['_continuation_direct_source'] = deepcopy(candidate['direct_source'])
-            if isinstance(candidate.get('_owned_source'), dict):
+            if candidate.get('_folder_series') or isinstance(candidate.get('_owned_source'), dict):
                 from .owned_playback import next_selection_identity
                 data['_continuation_owned_identity'] = next_selection_identity(candidate)
             if self.return_version and direction == self.return_version[0]:
@@ -327,6 +327,9 @@ class PlaybackRequest:
 
     def submit(self, data, now, *, expected_av, trace):
         self.data = deepcopy(data)
+        if data.get('_pan_file') or data.get('_directory_relative') or '_folder_series' in data:
+            from bobbi_core.directory_episode import bind
+            bind(self.data)
         # Only the resident's onAVStarted + checked player read can add facts.
         self.data.pop('_file_start_observation', None)
         self.data.pop('_file_track_choices', None)
@@ -558,7 +561,7 @@ class StandardSession:
         child = self._selection(data['request_id'], data['_account'])
         child.recovery.step = direction or 1
         parent = self.current
-        if parent and parent.account == child.account and parent.data.get('_owned_source'):
+        if parent and parent.account == child.account and (parent.data.get('_owned_source') or parent.data.get('_folder_series')):
             from .owned_playback import next_selection_identity
             child.next_episode.return_version = (-(direction or 1), next_selection_identity(parent.data))
         if direction is None:
@@ -1151,8 +1154,9 @@ class StandardSession:
         if episode.final == 'offered':
             return
         data = row.data
-        if (episode.order == [] or episode.unverified or data.get('_mounted_path') or data.get('_pan_file')
-                or data.get('mode') in ('movie', 'movies') or data.get('file_evidence') in PLAY_ONCE_EVIDENCE):
+        if (episode.order == [] or episode.unverified or data.get('mode') in ('movie', 'movies')
+                or not data.get('_folder_series') and (data.get('_mounted_path') or data.get('_pan_file')
+                                                       or data.get('file_evidence') in PLAY_ONCE_EVIDENCE)):
             # A film or a grant for one file has no episode lookup to run.
             if ended:
                 self.retire('CONTINUITY_UNAVAILABLE')

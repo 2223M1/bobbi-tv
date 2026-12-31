@@ -111,6 +111,11 @@ def media(data):
     tv_data = data.get('tv_data')
     if type(tv_data) is not dict:
         return None
+    folder = data.get('_folder_series')
+    if isinstance(folder, str) and re.fullmatch('[a-f0-9]{16}', folder):
+        season, episode = tv_data.get('season'), tv_data.get('episode')
+        if type(season) is int and type(episode) is int and 0 <= season <= 999 and 1 <= episode <= 99999:
+            return f'folder:series:{folder}:s{season}:e{episode}'
     emby_ref = data.get('_emby_season_ref')
     if type(emby_ref) is str and re.fullmatch(r'[0-9a-f]{16}', emby_ref):
         try:
@@ -150,7 +155,11 @@ def same_series(current_ref, next_ref):
 
 
 def episode_ref(data):
-    """One-file grants and directory paths never authorize a neighbouring file."""
+    """A folder reference is a lookup hint. A new sibling still needs its own file check."""
+    if type(data) is dict and data.get('_folder_series') and data.get('selection_policy') == 'exact':
+        candidate = media(data)
+        if candidate and candidate.startswith('folder:series:'):
+            return candidate
     if (type(data) is dict and data.get('selection_policy') == 'exact' and not data.get('_pan_file')
             and not data.get('_mounted_path') and data.get('file_evidence') not in PLAY_ONCE_EVIDENCE):
         return media(data)
@@ -221,7 +230,7 @@ def checked(value):
         raise ValueError('NEXT_SUMMARY_INVALID')
     for key in ('current_media_ref', 'next_media_ref'):
         if value[key] is not None and (type(value[key]) is not str or not re.fullmatch(
-                r'(?:tmdb:tv:[1-9][0-9]{0,9}|emby:season:[0-9a-f]{16}):s[0-9]{1,3}:e[1-9][0-9]{0,4}(?::p[1-9][0-9]{0,2})?', value[key])):
+                r'(?:tmdb:tv:[1-9][0-9]{0,9}|emby:season:[0-9a-f]{16}|folder:series:[0-9a-f]{16}):s[0-9]{1,3}:e[1-9][0-9]{0,4}(?::p[1-9][0-9]{0,2})?', value[key])):
             raise ValueError('NEXT_SUMMARY_INVALID')
     family = value['release_family_ref']
     if family is not None and (type(family) is not str or not re.fullmatch('[0-9a-f]{64}', family)):
@@ -256,7 +265,7 @@ def label(summary, *, english=False):
     if value['reason_code'] == 'ACCESS_DENIED':
         text = ('下一集没有播放权限', 'Next episode restricted')[english]
     if summary.get('card') and value['reason_code'] == 'FINAL_CHECK_REQUIRED':
-        text = ('片尾核对下一集', 'Up next if verified')[english]
+        text = ('即将播放下一集', 'Up Next')[english]
     if summary.get('choice') == 'stop':
         return ('本集结束后将停止连播', 'Autoplay stops after this episode')[english]
     if summary.get('choice') == 'ask':

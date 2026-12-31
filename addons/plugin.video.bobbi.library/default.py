@@ -333,6 +333,7 @@ def execute(handle, params):
                                     'content_fingerprint': digest(relative, observation),
                                     'identity_mode': str(result.get('identity_mode', 'strong_etag')),
                                 },
+                                directory_relative=relative,
                                 start_over=params.get('start_over') == 'true',
                                 ready=lambda: (
                                     not xbmc.Monitor().abortRequested()
@@ -371,6 +372,11 @@ def execute(handle, params):
                             and xbmcgui.Window(10000).getProperty(SELECTION) == request
                             and store.source_snapshot(source.id) == (source, revision)
                             and binding.is_current())
+                if source.kind == 'vfs' and (binding.root() / 'runtime.json').is_file():
+                    from bobbi_platform.directory_playback import open_unindexed
+                    open_unindexed(binding, source, revision, relative, handle, request, ready,
+                                   params.get('start_over') == 'true')
+                    return
                 handoff = standard_handoff(identity, handle, ready=ready)
                 value = {'url': url, 'title': title}
                 result = handoff.submit(identity, value)
@@ -424,7 +430,12 @@ def execute(handle, params):
                     play_action = 'play_pointer' if name.lower().endswith('.strm') else 'play'
                     target = route(action='browse' if card['folder'] else play_action,
                                    source=source.id, rev=revision, relative=child)
-                    rows.append(item(target=target, **card))
+                    rendered = item(target=target, **card)
+                    if not card['folder'] and hasattr(rendered[1], 'addContextMenuItems'):
+                        restart = route(action=play_action, source=source.id, rev=revision, relative=child, start_over='true')
+                        rendered[1].addContextMenuItems([(_tr(None, '从头播放', 'Play from Beginning'),
+                                                          'PlayMedia("' + restart + '")')])
+                    rows.append(rendered)
             if not aborted() and (next_offset is not None or len(listing) > page.stop):
                 more = dict(params) if searched else dict(action='browse', source=source.id, relative=relative)
                 if source.kind == 'vfs':
