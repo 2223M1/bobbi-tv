@@ -267,12 +267,12 @@ def test_diagnostics_and_settings_require_progress_on_current_surface(qualified_
     for _ in range(2):
         assert s.tick() == 'probe'
         assert s.query()['state'] == 'loaded_unverified'
-        assert 'Live glass active' not in s.summary()
+        assert 'Liquid Glass · On' not in s.summary()
     s.publish(11)
     assert s.tick() == 'live'
-    assert 'Live glass active' in s.summary()
+    assert 'Liquid Glass · On' in s.summary()
     s.surface[1] = 10111
-    assert 'Live glass active' not in s.summary()
+    assert 'Liquid Glass · On' not in s.summary()
     assert s.query()['state'] != 'live_active'
     s.publish(12)
     assert s.tick() == 'probe'
@@ -347,22 +347,26 @@ def test_empty_draw_hold_needs_the_same_healthy_advancing_base(qualified_rendere
     assert not s.properties[gs.PROP_LIVE_SURFACE]
 
 
-def test_probe_timeout_locks_the_surface_until_reentry(qualified_renderer):
+def test_probe_timeout_can_recover_on_new_draws_without_reentry(qualified_renderer):
     s = qualified_renderer
     s.publish(10, glass_quads_last_frame=0)
     assert s.tick() == 'probe'
     s.now += 4.01
     assert s.tick() == 'classic'
-    # Fresh positive stats and a settings query cannot restart a timed-out probe.
-    s.publish(11)
+    # A stationary counter cannot restart the probe. Require a new pair of draws.
+    s.now += 1.1
+    s.publish(10)
     assert s.tick() == 'classic'
+    s.publish(11)
+    assert s.tick() == 'probe'
     assert s.query()['state'] != 'live_active'
-    assert s.properties[DRAW_MODE] == 'classic'
+    s.publish(12)
+    assert s.tick() == 'live'
     s.surface[1] = 13001
     assert s.tick() == 'classic'
     s.surface[1] = 12000
     assert s.tick() == 'probe'
-    s.publish(12)
+    s.publish(13)
     assert s.tick() == 'live'
 
 
@@ -1033,7 +1037,7 @@ def test_new_modal_sample_must_mark_slot_three_even_in_settings(qualified_render
         s.publish(count, glass_slots_last_frame=9)
         assert s.tick() == props[DRAW_MODE] == mode
     s.publish(12, glass_slots_last_frame=slots)
-    assert 'Live glass active' not in s.summary()
+    assert 'Liquid Glass · On' not in s.summary()
     assert s.query()['state'] != 'live_active'
     assert s.tick() == props[DRAW_MODE] == 'probe'
 

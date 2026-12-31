@@ -57,39 +57,19 @@ RUNTIME_STATES = (
 RUNTIME_LABELS = {
     'off': ('已关闭', 'Off'),
     'classic': ('经典外观', 'Classic appearance'),
-    'pending_restart': ('已配置，重启后验证', 'Configured — verify after restart'),
-    'loaded_unverified': ('已加载，等待绘制验证', 'Loaded — awaiting rendering verification'),
-    'live_active': ('实时玻璃已生效', 'Live glass active'),
-    'fallback_unavailable': ('实时玻璃暂不可用，已使用经典外观', 'Live glass unavailable — using classic appearance'),
-    'status_unconfirmed': ('状态待确认', 'Status not confirmed'),
+    'pending_restart': ('已开启（重启后生效）', 'On after restart'),
+    'loaded_unverified': ('正在启动', 'Starting'),
+    'live_active': ('已开启', 'On'),
+    'fallback_unavailable': ('经典外观', 'Classic appearance'),
+    'status_unconfirmed': ('暂不可用', 'Unavailable'),
 }
-
-TOGGLE_PROMPTS_ZH = {
-    'stock': '在用户区为 Kodi 添加可撤销的启动项，下次启动时加载实时折射。保留原厂 Kodi，不会自动重启。关闭后移除该启动项。',
-    'live': '本机已加载实时渲染器。现在启用液态玻璃？不会修改系统启动项。',
-    'material': '实时玻璃暂不可用，当前使用经典外观。可用时自动开启？',
-}
-
-TOGGLE_PROMPTS_EN = {
-    'stock': 'Add a removable Kodi startup setting in user storage to load live refraction at next start? Kodi stays original and will not restart automatically. Turning this off removes the setting.',
-    'live': 'Live renderer is already loaded in this process. Enable Liquid Glass now without modifying startup drop-ins?',
-    'material': 'Live glass is unavailable. Keep the classic appearance and enable glass when available?',
-}
-
-
-def toggle_dialog_copy(mode: str, *, cjk: bool | None = None) -> tuple[str, str, str, str]:
-    zh = is_cjk_locale() if cjk is None else bool(cjk)
-    if zh:
-        return '开启液态玻璃？', TOGGLE_PROMPTS_ZH[mode], '取消', '开启'
-    return 'Enable Liquid Glass?', TOGGLE_PROMPTS_EN[mode], 'Cancel', 'Enable'
 
 
 def activation_notice(reloaded: bool, *, cjk: bool | None = None) -> tuple[str, str]:
     zh = is_cjk_locale() if cjk is None else bool(cjk)
     if zh:
-        return '液态玻璃', ('已保存，重启 Kodi 后验证实时折射' if reloaded else '已保存，盒子下次启动时验证实时折射')
-    return 'Liquid Glass', ('Restart Kodi to check live refraction.' if reloaded else
-                            'Saved. Live refraction will be checked when the device next starts.')
+        return '液态玻璃', '重启 Kodi 后生效' if reloaded else '下次启动设备时生效'
+    return 'Liquid Glass', 'Restart Kodi to apply' if reloaded else 'Applies on device restart'
 
 
 _QUAL_CACHE: dict[tuple[str, ...], dict[str, object]] = {}

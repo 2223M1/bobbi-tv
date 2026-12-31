@@ -307,11 +307,17 @@ def test_post_2185_generation_decoupled_from_products_with_strict_asset_and_elf_
     resolved = boot.verified_module(state, addons, exe, installation=journal, lib_dirs=(lib_dir,), proc_root=proc_dir)
     assert resolved == addons / boot.PACKAGED_FILE
 
-    # Tampering with any material listed in glass_assets.json must immediately reject
+    # Layout edits and missing backup-pruning metadata cannot block a verified renderer.
     target_xml = addons / 'skin.bobbi.cinema/1080p/DialogButtonMenu.xml'
     orig_bytes = target_xml.read_bytes()
     target_xml.write_bytes(orig_bytes + b'<!-- drift -->')
+    (journal.parent / json.loads(journal.read_text())['tx'] / 'complete.json').unlink()
+    assert boot.verified_module(state, addons, exe, installation=journal, lib_dirs=(lib_dir,), proc_root=proc_dir) == addons / boot.PACKAGED_FILE
+    renderer = addons / boot.PACKAGED_FILE
+    binary = renderer.read_bytes()
+    renderer.write_bytes(binary + b'changed')
     assert boot.verified_module(state, addons, exe, installation=journal, lib_dirs=(lib_dir,), proc_root=proc_dir) is None
+    renderer.write_bytes(binary)
     target_xml.write_bytes(orig_bytes)
     assert boot.verified_module(state, addons, exe, installation=journal, lib_dirs=(lib_dir,), proc_root=proc_dir) == addons / boot.PACKAGED_FILE
 
@@ -561,7 +567,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         opted_in=True, is_coreelec=True, host_available=True, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=False,
     )
-    assert (s7a['state'], s7a['label']) == ('status_unconfirmed', 'Status not confirmed')
+    assert (s7a['state'], s7a['label']) == ('status_unconfirmed', 'Unavailable')
 
     # Unmapped /proc/<pid>/maps
     (pid_dir / 'maps').write_text('00400000-00410000 r-xp 00000000 00:01 1 /usr/lib/kodi/kodi.bin\n', encoding='utf-8')
@@ -578,14 +584,14 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         opted_in=True, is_coreelec=True, host_available=True, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s3['state'], s3['label']) == ('pending_restart', '已配置，重启后验证')
+    assert (s3['state'], s3['label']) == ('pending_restart', '已开启（重启后生效）')
 
     # State 6: fallback_unavailable (host unqualified/conflict)
     s6 = glass_host.inspect_runtime_status(
         opted_in=True, is_coreelec=True, host_available=False, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s6['state'], s6['label']) == ('fallback_unavailable', '实时玻璃暂不可用，已使用经典外观')
+    assert (s6['state'], s6['label']) == ('fallback_unavailable', '经典外观')
 
     # Mapped renderer in /proc/<pid>/maps (new process image after restart)
     (pid_dir / 'maps').write_text(f'b6f00000-b6f10000 r-xp 00000000 00:01 2 {lib_copy}\n', encoding='utf-8')
@@ -596,7 +602,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         opted_in=True, is_coreelec=True, host_available=True, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s4_missing['state'], s4_missing['label']) == ('loaded_unverified', '已加载，等待绘制验证')
+    assert (s4_missing['state'], s4_missing['label']) == ('loaded_unverified', '正在启动')
 
     stats_file = runtime_dir / 'stats.json'
     stats_file.write_text(json.dumps({
@@ -637,7 +643,7 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
         opted_in=True, is_coreelec=True, host_available=True, owned_86_present=True,
         storage=storage, runtime_dir=runtime_dir, proc_root=proc_root, pid=pid, now=1700000105.0, cjk=True,
     )
-    assert (s5['state'], s5['label'], s5['label_en']) == ('live_active', '实时玻璃已生效', 'Live glass active')
+    assert (s5['state'], s5['label'], s5['label_en']) == ('live_active', '已开启', 'On')
 
     # 3. Verify sync_runtime_property(), runtime_summary_line(), and skin XML consumers (N3-GL-STATE-01)
     home_props = {}
@@ -666,8 +672,8 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
     st_zh = gs.sync_runtime_property(stub_host)
     assert st_zh['state'] == 'loaded_unverified'
     assert home_props[(10000, 'Bobbi.Glass.DrawMode')] == 'probe'
-    assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == '已加载，等待绘制验证'
-    assert gs.runtime_summary_line(stub_host) == '液态玻璃 · 已加载，等待绘制验证'
+    assert home_props[(10000, 'Bobbi.Glass.StateLabel')] == '正在启动'
+    assert gs.runtime_summary_line(stub_host) == '液态玻璃 · 正在启动'
 
     active_lang['val'] = 'resource.language.en_gb'
     home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'
@@ -677,11 +683,11 @@ def test_show_window_guard_and_all_seven_runtime_status_states(tmp_path, monkeyp
     home_props[(10000, 'Bobbi.Glass.DrawMode')] = 'live'
     home_props[(10000, 'Bobbi.Glass.LiveSurface')] = '(10000, 12000)'
     home_props[(10000, 'Bobbi.Glass.State')] = 'live_active'
-    home_props[(10000, 'Bobbi.Glass.StateLabel')] = 'Live glass active'
+    home_props[(10000, 'Bobbi.Glass.StateLabel')] = 'On'
     st_en = gs.sync_runtime_property(stub_host)
     assert st_en['state'] == 'live_active'
-    assert st_en['label'] == 'Live glass active'
-    assert gs.runtime_summary_line(stub_host) == 'Liquid Glass · Live glass active'
+    assert st_en['label'] == 'On'
+    assert gs.runtime_summary_line(stub_host) == 'Liquid Glass · On'
 
     vars_xml = ET.parse(ROOT / 'addons/skin.bobbi.cinema/1080p/Variables.xml').getroot()
     short_var = vars_xml.find("./variable[@name='BobbiGlassShortState']")
@@ -796,3 +802,8 @@ def test_glass_settings_adopts_bobbi_core_ui_properties():
     assert gs.PROP_OBSERVER == GlassProperties.OBSERVER
 
 
+
+
+def test_unrelated_dropin_comments_and_service_tuning_are_ignored():
+    assert not boot.changes_kodi_startup('tuning.conf', b'# LD_PRELOAD\nDescription=ExecStart\nNice=3\n')
+    assert boot.changes_kodi_startup('tuning.conf', b'Environment="LD_PRELOAD=/tmp/other"')

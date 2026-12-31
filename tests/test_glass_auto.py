@@ -179,7 +179,7 @@ def test_explicit_off_survives_a_service_restart(kodi):
 
 
 @pytest.mark.parametrize('choice,confirm,flags', [
-    (-1, None, {AUTO}), (1, None, {OFF}), (0, False, {AUTO}), (0, True, {gs.SETTING}),
+    (-1, None, {AUTO}), (1, None, {OFF}), (0, False, {gs.SETTING}), (0, True, {gs.SETTING}),
 ])
 def test_auto_only_offers_ce_launcher_after_explicit_settings_action(kodi, monkeypatch, choice, confirm, flags):
     kodi.ce = True
@@ -193,12 +193,12 @@ def test_auto_only_offers_ce_launcher_after_explicit_settings_action(kodi, monke
     dialog = SimpleNamespace(select=lambda *_: choice, yesno=lambda *args: prompts.append(args) or confirm)
     gs.show(dialog)
     assert kodi.flags == flags
-    assert len(prompts) == int(confirm is not None)
-    assert installs == (['arm'] if confirm else [])
+    assert not prompts
+    assert installs == (['arm'] if choice == 0 else [])
 
 
 @pytest.mark.parametrize('automatic', [True, False])
-@pytest.mark.parametrize('reloaded,expected', [(True, '重启 Kodi'), (False, '盒子下次启动')])
+@pytest.mark.parametrize('reloaded,expected', [(True, '重启 Kodi'), (False, '下次启动设备')])
 def test_first_enable_reports_the_actual_activation_path(kodi, monkeypatch, automatic, reloaded, expected):
     kodi.ce = True
     kodi.flags = {AUTO} if automatic else {OFF}
@@ -208,11 +208,16 @@ def test_first_enable_reports_the_actual_activation_path(kodi, monkeypatch, auto
     monkeypatch.setattr(gs.HostOptics, 'available', lambda _: True)
     monkeypatch.setattr(gs.HostOptics, 'enable', lambda _: dict(stage='confirmed', daemon_reloaded=reloaded))
     monkeypatch.setattr(gs.glass_host, 'is_cjk_locale', lambda: True)
-    prompt = lambda *args: '用户区' in args[1] and '可撤销' in args[1]
+    monkeypatch.setattr(gs.HostOptics, 'running_packaged_renderer', lambda _: False)
+    prompts = []
+    prompt = lambda *args: prompts.append(args) or False
     gs.show(SimpleNamespace(select=lambda *_: 0, yesno=prompt,
                             notification=lambda title, message: notices.append(message)))
     assert kodi.flags == {gs.SETTING}
-    assert len(notices) == 1 and expected in notices[0]
+    if reloaded:
+        assert len(prompts) == 1 and 'Kodi' in str(prompts) and not notices
+    else:
+        assert not prompts and len(notices) == 1 and expected in notices[0]
     assert not any('Restart' in event or 'Reboot' in event for event in kodi.events)
 
 
@@ -261,3 +266,43 @@ def test_skin_only_posts_changes_and_cannot_self_certify_live_rendering():
     assert on.findtext('onstart') == 'SetProperty(' + gs.PROP_REQUESTED + ',true,home)'
     assert off.findtext('onstart') == 'ClearProperty(' + gs.PROP_REQUESTED + ',home)'
     assert all(t.findtext('stop') == 'true' for t in (on, off))
+
+
+@pytest.mark.parametrize('case', ['restart', 'playing', 'switched', 'foreign_loader', 'busy', 'abort', 'not_persisted'])
+def test_settings_restart_only_for_confirmed_persisted_owned_appearance(kodi, monkeypatch, case):
+    from bobbi_platform import ce_installer
+    from bobbi_platform.updates import _Lock
+    from contextlib import nullcontext
+    kodi.ce = True
+    kodi.flags = {OFF}
+    host = gs.HostOptics(True)
+    host.journal.parent.mkdir(parents=True)
+    host.drop.parent.mkdir(parents=True)
+    host.drop.write_bytes(gs.UNIT)
+    calls, notices = [], []
+    x = sys.modules['xbmc']
+    execute, condition = x.executebuiltin, x.getCondVisibility
+    x.executebuiltin = lambda cmd, wait=False: calls.append(cmd) if cmd == 'RestartApp' else execute(cmd, wait)
+    x.getCondVisibility = lambda q: False if q == 'System.HasVisibleModalDialog' else condition(q)
+    x.Player = lambda: SimpleNamespace(isPlaying=lambda: case == 'playing')
+    x.Monitor = lambda: SimpleNamespace(abortRequested=lambda: case == 'abort', waitForAbort=lambda _: False)
+    monkeypatch.setattr(gs, '_is_master_profile', lambda: True)
+    monkeypatch.setattr(gs.HostOptics, 'available', lambda _: True)
+    monkeypatch.setattr(gs.HostOptics, 'enable', lambda _: dict(stage='confirmed', daemon_reloaded=True))
+    monkeypatch.setattr(gs.HostOptics, 'running_packaged_renderer', lambda _: False)
+    monkeypatch.setattr(gs, 'sync_runtime_property', lambda *_: None)
+    monkeypatch.setattr(gs.boot, 'opted_in', lambda _: case != 'not_persisted')
+    monkeypatch.setattr(ce_installer, 'read_installation', lambda _: dict(phase='complete', sequence=7))
+
+    def restart(*args):
+        assert gs.SETTING in kodi.flags
+        if case == 'switched':
+            kodi.profile = kodi.profile.parent / 'other'
+        if case == 'foreign_loader':
+            host.drop.write_bytes(b'foreign')
+        return True
+
+    with _Lock(host.journal.parent / 'installation.lock') if case == 'busy' else nullcontext():
+        gs.show(SimpleNamespace(yesno=restart, notification=lambda *a: notices.append(a)))
+    assert calls == (['RestartApp'] if case == 'restart' else [])
+    assert host.drop.read_bytes() == (b'foreign' if case == 'foreign_loader' else gs.UNIT)

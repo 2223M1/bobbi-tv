@@ -87,7 +87,7 @@ def test_track_switch_never_mutates_install_journal_or_highwater(entry, monkeypa
     online.selected_track(env.work, 'stable')
     monkeypatch.setattr(online, 'latest', lambda *args, **kwargs: tracked_offer(sequence=2080))
     assert ui.install_online(env.installer, env.host, entry.dialog) is False
-    assert '稳定版尚未追上' in str(entry.dialogs)
+    assert '暂无更新的正式版' in str(entry.notices) and not entry.dialogs
     assert env.installer.state.read_bytes() == original
 
 
@@ -174,13 +174,14 @@ def test_cancel_after_first_valid_mirror_never_returns_offer(monkeypatch):
     with pytest.raises(online.Cancelled): online.latest(lambda: cancelled[0])
 
 
-@pytest.mark.parametrize('confirm', [True, False])
-def test_product_preview_selection_requires_explicit_confirmation(entry, confirm):
+@pytest.mark.parametrize('selection', [1, 0, -1])
+def test_product_preview_selection_applies_once_and_back_preserves_stable(entry, selection):
     from bobbi_platform import ce_install_ui as ui
     entry.env.host.details = lambda _: {'version': '0.1.0'}
-    choices = iter([7, 1])
+    choices = iter([7, selection])
     entry.dialog.select = lambda *args, **kwargs: next(choices)
-    entry.dialog.yesno = lambda *args: confirm
     ui.main()
-    assert online.selected_track(entry.env.work) == ('preview' if confirm else 'stable')
+    assert online.selected_track(entry.env.work) == ('preview' if selection == 1 else 'stable')
+    assert not entry.confirmations and not entry.dialogs
+    assert len(entry.notices) == int(selection == 1)
     assert entry.env.installer._read() is None

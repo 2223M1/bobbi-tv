@@ -1,4 +1,4 @@
-"""Default Cinema optics are independent of explicit CE launcher consent."""
+"""Cinema appearance, CoreELEC launcher and per-window renderer observation."""
 import hashlib
 import json
 from functools import lru_cache
@@ -683,9 +683,20 @@ class RendererWatch:
         if (_modal_window(surface) is not None and status['state'] == 'live_active'
                 and not _modal_drawn(status)):
             status = _awaiting_next_frame(status)
+        # A late sample cannot skip the fallback. The first new frame after
+        # a cooldown starts a separate bounded probe from its own counter.
+        swaps = status.get('total_swaps')
+        fresh = status['detail'] in ('LIVE_RENDERING_CONFIRMED', 'AWAITING_GLASS_DRAW')
         mode, status = self._frame_status(status, surface, now)
         if self.probe_since is not None and now - self.probe_since >= 4:
             self.probe_blocked = True
+            self.retry_after, self.retry_swaps = now + 1, swaps or 0
+        elif (self.probe_blocked and fresh and now >= self.retry_after
+              and swaps is not None and swaps > self.retry_swaps):
+            self.probe_blocked = False
+            self.advancing = False
+            self.last_swaps = swaps
+            mode, status = 'probe', _awaiting_next_frame(status)
         if not _qualified(surface) or self.probe_blocked:
             return 'classic', _classic_surface(status)
         if mode == 'probe' and self.probe_since is None:
@@ -960,12 +971,10 @@ def toggle(dialog, host, enabled, apply, current, *, apply_automatic=None):
     mode = host.mode()
     if mode != 'stock' and apply_automatic is not None:
         apply = apply_automatic
-    return _confirm_enable(dialog, host, mode, apply, lambda: current() and not enabled())
+    return _enable(host, mode, apply, lambda: current() and not enabled())
 
 
-def _confirm_enable(dialog, host, mode, apply, current):
-    if not dialog.yesno(*glass_host.toggle_dialog_copy(mode)):
-        return
+def _enable(host, mode, apply, current):
     if not current() or host.mode() != mode or not current():
         return
     receipt = host.enable() if mode == 'stock' else None
@@ -988,9 +997,9 @@ def _automatic_action(dialog, host, current):
     if not offer:
         return 'off'
     title, options = (
-        ('Liquid Glass', ['Enable live refraction (restart required)', 'Turn off Liquid Glass'])
+        ('Liquid Glass', ['Enable Liquid Glass', 'Turn off Liquid Glass'])
         if current_locale() == 'en_gb' else
-        ('液态玻璃', ['启用实时折射（需重启）', '关闭液态玻璃']))
+        ('液态玻璃', ['开启液态玻璃', '关闭液态玻璃']))
     return {0: 'stock', 1: 'off'}.get(dialog.select(title, options))
 
 
@@ -1022,7 +1031,7 @@ def show(dialog):
     if still_auto():
         action = _automatic_action(dialog, host, still_auto)
         if action == 'stock' and still_auto():
-            receipt = _confirm_enable(dialog, host, 'stock', apply, still_auto)
+            receipt = _enable(host, 'stock', apply, still_auto)
         elif action == 'off' and still_auto():
             apply(False)
     else:
@@ -1031,8 +1040,43 @@ def show(dialog):
     if not current():
         return
     if receipt and receipt.get('stage') == 'confirmed' and _has(xbmc, SETTING):
-        dialog.notification(*glass_host.activation_notice(receipt.get('daemon_reloaded') is True))
+        reloaded = receipt.get('daemon_reloaded') is True
+        if reloaded and not host.running_packaged_renderer():
+            from .i18n import is_english
+            question = (('Liquid Glass', 'Restart Kodi to apply?', 'Later', 'Restart Kodi')
+                        if is_english() else ('液态玻璃', '重启 Kodi 后生效。', '稍后', '立即重启'))
+            if dialog.yesno(*question) and current():
+                try:
+                    if _restart_if_ready(host, xbmc, current):
+                        return
+                except (OSError, RuntimeError, ValueError):
+                    pass
+                if current():
+                    dialog.notification(*glass_host.activation_notice(True))
+        elif not reloaded:
+            dialog.notification(*glass_host.activation_notice(False))
     try:
         sync_runtime_property(host)
     except Exception:
         pass
+
+
+def _restart_if_ready(host, xbmc, current):
+    """Restart only Kodi and only while own launcher and preferences still match."""
+    from .ce_installer import read_installation, installed_sequence
+    from .updates import _Lock
+    monitor = xbmc.Monitor()
+    for _ in range(24):
+        if (monitor.abortRequested() or not current() or not _has(xbmc, SETTING)
+                or xbmc.Player().isPlaying() or xbmc.getCondVisibility('System.HasVisibleModalDialog')):
+            return
+        if boot.opted_in(host.storage / '.kodi/userdata'):
+            with _Lock(host.journal.parent / 'installation.lock'):
+                if (installed_sequence(read_installation(host.journal.parent)) and _matches(host.drop, UNIT)
+                        and host.available() and current() and _has(xbmc, SETTING)
+                        and not xbmc.Player().isPlaying() and not monitor.abortRequested()):
+                    xbmc.executebuiltin('RestartApp')
+                    return True
+            return
+        if monitor.waitForAbort(.1):
+            return

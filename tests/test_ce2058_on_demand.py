@@ -200,7 +200,7 @@ def test_direct_diagnostics_entry_survives_unreadable_general_configuration(setu
 
 
 @pytest.mark.parametrize('standard', [True, False])
-def test_first_run_offers_cinema_first_only_if_player_is_ready(setup_ui, monkeypatch, standard):
+def test_first_run_enters_cinema_only_if_player_is_ready(setup_ui, monkeypatch, standard):
     module = setup_ui.module
     monkeypatch.setattr(module, 'probe', lambda *args: {'standard_playback': standard})
     monkeypatch.setattr(module.xbmc, 'getSkinDir', lambda: 'skin.estuary')
@@ -208,15 +208,21 @@ def test_first_run_offers_cinema_first_only_if_player_is_ready(setup_ui, monkeyp
     monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
     monkeypatch.setitem(sys.modules, 'bobbi_platform.library_ui', SimpleNamespace(
         registry=lambda *args: SimpleNamespace(sources=lambda: [], close=lambda: None)))
+    calls = []
+    monkeypatch.setattr(module, 'rpc', lambda method, params: calls.append((method, params)) or True)
     setup_ui.choice = -1
     module.main()
-    rows = setup_ui.selections[0][1]
-    assert (rows[0] == '进入波比影院') == standard
-    assert len(set(rows)) == len(rows) and '进入波比影院' in rows
+    if standard:
+        assert not setup_ui.selections
+        assert calls == [('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})]
+    else:
+        assert not calls and len(setup_ui.selections) == 1
+        rows = setup_ui.selections[0][1]
+        assert len(set(rows)) == len(rows) and '进入波比影院' in rows
     assert not setup_ui.builtins
 
 
-def test_first_run_reaches_paste_without_loading_helper_or_library(setup_ui, monkeypatch):
+def test_first_run_enters_home_without_loading_helper_or_library(setup_ui, monkeypatch):
     module = setup_ui.module
     monkeypatch.setattr(module, 'probe', lambda *args: {'standard_playback': True})
     monkeypatch.setattr(module, 'helper_state', lambda *a: pytest.fail('Optional helper inspected before setup'))
@@ -224,7 +230,8 @@ def test_first_run_reaches_paste_without_loading_helper_or_library(setup_ui, mon
     monkeypatch.setattr(sys, 'argv', ['default.py', 'first_run'])
     monkeypatch.setitem(sys.modules, 'bobbi_platform.library_ui', SimpleNamespace(
         registry=lambda *a: pytest.fail('Catalog opened before the user asked for it')))
-    setup_ui.choice = 2
+    calls = []
+    monkeypatch.setattr(module, 'rpc', lambda method, params: calls.append(params['value']) or True)
     module.main()
-    assert setup_ui.selections[0][1] == ['进入波比影院', '手机遥控 · Yatse / iOS', '粘贴地址或分享码', '全部设置']
-    assert setup_ui.builtins == ['RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)']
+    assert not setup_ui.selections and not setup_ui.builtins
+    assert calls == ['skin.bobbi.cinema']

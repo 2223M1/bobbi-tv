@@ -376,23 +376,8 @@ def main():
     while menu_profile.is_current() and not xbmc.Monitor().abortRequested():
         remote = ('remote_setup', _tr(32105, '手机遥控 · Yatse / iOS', 'Phone remote · Yatse / iOS'))
         if first_run:
-            # Do not open the Registry or discover an optional helper just to enter Cinema.
-            heading = _tr(32109, '安装完成 · 进入影院后请保留新皮肤', 'Installed · Choose Yes to keep the new skin')
-            rows = [
-                ('cinema', _plat_tr(32052, '进入波比影院', 'Enter bobbi Cinema')),
-                remote,
-                ('paste', _tr(32108, '粘贴地址或分享码', 'Paste a link or share code')),
-                ('settings', _tr(32110, '全部设置', 'All settings')),
-            ]
-            if glass_start is not None:
-                heading = _tr(32111, '安装完成 · 实时玻璃使用可撤销的用户区启动项',
-                              'Installed · Live glass uses a removable startup setting')
-                rows[0] = ('live_cinema', _tr(32112, '进入影院 · 实时玻璃（保留皮肤后重启 Kodi）',
-                                              'Enter with live glass · Keep skin to restart Kodi'))
-                if glass_start.already_running:
-                    rows[0] = ('live_cinema', _tr(32116, '进入影院 · 恢复实时玻璃', 'Enter and restore live glass'))
-                rows.insert(3, ('classic_cinema', _tr(32113, '进入影院 · 经典外观（无需重启）',
-                                                      'Enter with classic appearance · No restart')))
+            # On first entry Kodi already owns the only keep-skin question.
+            action = 'cinema'
         else:
             heading = _tr(32035, '影院设置', 'Cinema Setup')
             if helper is None:
@@ -414,13 +399,10 @@ def main():
             rows.append(('ui_sound_volume', _tr(32099, '界面音效音量', 'Interface sound volume')))
             rows.insert(1, remote)
             rows.append(('device_tools', _tr(32107, 'USB、遥控器与档案备份', 'USB, remotes & profile backup')))
-        choice = dialog.select(heading, [label for _, label in rows])
-        if not 0 <= choice < len(rows) or not menu_profile.is_current():
-            return
-        action = rows[choice][0]
-        if action == 'settings':
-            first_run = False
-            continue
+            choice = dialog.select(heading, [label for _, label in rows])
+            if not 0 <= choice < len(rows) or not menu_profile.is_current():
+                return
+            action = rows[choice][0]
         if action == 'paste':
             xbmc.executebuiltin('RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_paste_intake)')
             return
@@ -485,7 +467,7 @@ def main():
                 credits.doModal()
             elif choice == 1:
                 show_playback_prefs(dialog, full=True)
-        elif action in ('cinema', 'live_cinema', 'classic_cinema'):
+        elif action == 'cinema':
             from bobbi_platform.ce_installer import blocked
             from bobbi_platform.paths import installation_root
             if blocked(installation_root()):
@@ -494,38 +476,32 @@ def main():
                     _tr(32049, '请打开“波比 TV · 开始使用”，完成恢复后再进入影院。',
                         'Open "bobbi TV · Get Started" and finish recovery before entering Cinema.'),
                 )
-                continue
+                return
             if xbmc.Player().isPlaying():
                 dialog.ok(
                     _tr(32016, '请先停止播放', 'Stop Playback First'),
                     _tr(32050, '切换皮肤会关闭当前界面。', 'Switching skins will close the current playback screen.'),
                 )
-                continue
-            if first_run or dialog.yesno(
-                _tr(32051, '切换到波比影院？', 'Switch to bobbi Cinema?'),
-                _tr(32052, '切换后，若 Kodi 询问是否保持皮肤，请选“是”。超时会自动返回原皮肤。',
-                    'Choose "Yes" to keep the skin after switching. Unconfirmed changes revert automatically.'),
-                *action_labels('切换皮肤', 'Switch Skin'),
-            ):
-                if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
-                    return
-                first = first_state if first_run else None
-                optics = glass_start if first_run else None
-                upgrade = None
-                if first is None and xbmc.getSkinDir() != 'skin.bobbi.cinema':
-                    try:
-                        from bobbi_platform.sound_theme import upgrade_offer
-                        upgrade = upgrade_offer(menu_profile)
-                    except ImportError:
-                        pass  # A previous platform may still be loaded during handoff.
-                    if not menu_profile.is_current() or xbmc.Player().isPlaying():
-                        return
-                changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
-                if changed is True and (first is not None or optics is not None or upgrade is not None):
-                    from bobbi_platform.cinema_start import after_switch
-                    after_switch(menu_profile, dialog, first=first, upgrade=upgrade, optics=optics,
-                                 live=action == 'live_cinema')
                 return
+            if not menu_profile.is_current() or xbmc.Player().isPlaying() or blocked(installation_root()):
+                return
+            first = first_state if first_run else None
+            optics = glass_start if first_run else None
+            upgrade = None
+            if first is None and xbmc.getSkinDir() != 'skin.bobbi.cinema':
+                try:
+                    from bobbi_platform.sound_theme import upgrade_offer
+                    upgrade = upgrade_offer(menu_profile)
+                except ImportError:
+                    pass  # A previous platform may still be loaded during handoff.
+                if not menu_profile.is_current() or xbmc.Player().isPlaying():
+                    return
+            changed = rpc('Settings.SetSettingValue', {'setting': 'lookandfeel.skin', 'value': 'skin.bobbi.cinema'})
+            if changed is True and (first is not None or optics is not None or upgrade is not None):
+                from bobbi_platform.cinema_start import after_switch
+                after_switch(menu_profile, dialog, first=first, upgrade=upgrade, optics=optics,
+                             live=optics is not None)
+            return
         elif action == 'updates':
             if show_updates(dialog):
                 return  # Do not reopen setup over Kodi's native add-on browser.

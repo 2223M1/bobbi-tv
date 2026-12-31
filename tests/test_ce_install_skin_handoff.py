@@ -1,5 +1,6 @@
 """Cross the stock skin-confirmation window before disturbing a live cinema."""
 from types import SimpleNamespace as NS
+from contextlib import nullcontext
 
 import pytest
 from bobbi_platform import ce_kodi_host as ui, runtime
@@ -38,10 +39,9 @@ def test_manual_upgrade_returns_to_cinema_once_and_never_reopens_setup(
         switches.append(target)
         if decision == 'unavailable':
             raise RuntimeError('host rejected the setting')
-        return True
+        return decision == 'keep'
 
     env.host.restore_skin_after_install = restore
-    env.host.kept_cinema = lambda current: current() and decision == 'keep'
     install.main(online=route == 'online')
     assert env.installer._read()['sequence'] == 2
     assert not entry.commands
@@ -49,7 +49,8 @@ def test_manual_upgrade_returns_to_cinema_once_and_never_reopens_setup(
         assert switches == [stock] and not entry.dialogs
     else:
         assert switches == [stock, cinema]
-        assert entry.dialogs[-1][0] == '安装完成' and '即将进入设置' not in entry.dialogs[-1][1]
+        assert not entry.dialogs and len(entry.notices) == 1
+        assert ('重新进入影院' in entry.notices[0][1]) == (decision != 'keep')
 
 
 @pytest.mark.parametrize('outcome', ['keep', 'decline', 'never-loaded', 'missed-dialog', 'started-playing'])
@@ -69,20 +70,22 @@ def test_kodi_skin_handoff_waits_for_native_decision(monkeypatch, outcome):
     host = ui.KodiHost.__new__(ui.KodiHost)
     host.unattended = False
     host.skin = lambda: setting[0]
-    host.monitor = NS(waitForAbort=wait)
+    host.monitor = NS(waitForAbort=wait, abortRequested=lambda: False)
+    host._queue_fence = lambda: nullcontext(lambda: clock[0] >= .7)
     host.xbmc = NS(getSkinDir=lambda: target if clock[0] >= .7 and outcome != 'never-loaded' else 'skin.bobbi.cinema',
         getCondVisibility=lambda _: 1 <= clock[0] < 1.4 and outcome != 'missed-dialog',
+        executebuiltin=lambda cmd, *_: events.append(cmd),
         getInfoLabel=lambda _: 'Keep skin?', getLocalizedString=lambda n: 'Keep skin?' if n == 13123 else '',
         Player=lambda: NS(isPlaying=lambda: outcome == 'started-playing' and clock[0] > .8))
     monkeypatch.setattr(ui, 'time', NS(monotonic=lambda: clock[0]))
     monkeypatch.setattr(ui.kodi, 'rpc', change)
     if outcome in ('keep', 'missed-dialog'):
         host.prepare_install_skin()
-        assert clock[0] >= (1.4 if outcome == 'keep' else 12.7)
+        assert 1 <= clock[0] < 2
     else:
         with pytest.raises(ui.UpdateError, match='PLAYBACK_ACTIVE|INSTALL_SKIN_NOT_CONFIRMED'):
             host.prepare_install_skin()
-    assert events == ['request']
+    assert events == ['request'] + (['SendClick(yesnodialog,11)'] if outcome in ('keep', 'decline') else [])
 
 
 @pytest.mark.parametrize('operation', ['apply', 'rollback'])
@@ -144,8 +147,9 @@ def test_unknown_drain_response_is_reconciled_only_by_lease(tmp_path, monkeypatc
         lease.close()
 
 
+@pytest.mark.parametrize('attended', [True, False])
 @pytest.mark.parametrize('scenario', ['delayed_dialog', 'rpc_false', 'foreign_dialog', 'reverted_timeout', 'already_active'])
-def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenario):
+def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenario, attended):
     clock = [0.0]
     setting = ['skin.bobbi.cinema' if scenario == 'already_active' else 'skin.estuary']
     clicks = []
@@ -158,6 +162,13 @@ def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenari
             if 0.3 <= clock[0] < 0.7 and 'SendClick(yesnodialog,11)' not in clicks:
                 dialog_state.update(visible=True, heading='Keep skin?', body='Would you like to keep this change?')
             if 'SendClick(yesnodialog,11)' in clicks:
+                dialog_state.update(visible=False, heading='', body='')
+        elif scenario == 'foreign_dialog':
+            if .3 <= clock[0] < .4:
+                dialog_state.update(visible=True, heading='Keep skin?', body='Would you like to keep this change?')
+            elif .4 <= clock[0] < 1:
+                dialog_state.update(visible=True, heading='Delete source?', body='Keep this change?')
+            else:
                 dialog_state.update(visible=False, heading='', body='')
         elif scenario == 'reverted_timeout':
             if 0.3 <= clock[0] < 2.0:
@@ -181,10 +192,11 @@ def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenari
         raise AssertionError(method)
 
     host = ui.KodiHost.__new__(ui.KodiHost)
-    host.unattended = True
+    host.unattended = not attended
     host.skin = lambda: setting[0]
     host.details = lambda name: {'enabled': True, 'version': '0.1.44'}
-    host.monitor = NS(waitForAbort=wait)
+    host.monitor = NS(waitForAbort=wait, abortRequested=lambda: False)
+    host._queue_fence = lambda: nullcontext(lambda: clock[0] >= .7)
     host.xbmc = NS(
         # Mirror Kodi Omega ModuleXbmc.cpp: getSkinDir() reads lookandfeel.skin setting directly!
         getSkinDir=lambda: setting[0],
@@ -199,46 +211,43 @@ def test_restore_skin_after_install_and_confirmer_contracts(monkeypatch, scenari
     monkeypatch.setattr(ui, 'time', NS(monotonic=lambda: clock[0]))
     monkeypatch.setattr(ui.kodi, 'rpc', fake_rpc)
 
-    if scenario == 'foreign_dialog':
-        # Test _skin_keep_confirmer directly: #13123 replaced by unrelated yesnodialog within 200ms settle window
-        setting[0] = 'skin.bobbi.cinema'
-        dialog_state.update(visible=True, heading='Keep skin?', body='Would you like to keep this change?')
-        orig_is_keep = host._is_keep_skin_dialog
-        checks = [0]
-
-        def morphing_check(expected_skin=None):
-            checks[0] += 1
-            res = orig_is_keep(expected_skin)
-            if checks[0] == 1:
-                dialog_state.update(visible=True, heading='Delete library source?', body='Remove saved share?')
-            return res
-
-        host._is_keep_skin_dialog = morphing_check
-        with host._skin_keep_confirmer(expected_skin='skin.bobbi.cinema'):
-            import time as real_time
-            real_time.sleep(0.35)
-        assert clicks == []
-        return
-
+    result = host.restore_skin_after_install('skin.bobbi.cinema')
+    assert result is (scenario not in ('rpc_false', 'reverted_timeout'))
+    assert clicks == (['SendClick(yesnodialog,11)'] if scenario in ('delayed_dialog', 'reverted_timeout') else [])
+    if scenario == 'already_active':
+        assert clock[0] == 0.0
     if scenario == 'delayed_dialog':
-        # Drive deterministic confirmer click when #13123 becomes visible
-        orig_wait = host.monitor.waitForAbort
+        assert .7 <= clock[0] < 2 and setting[0] == 'skin.bobbi.cinema'
 
-        def wait_with_auto_click(dt):
-            res = orig_wait(dt)
-            if host._is_keep_skin_dialog('skin.bobbi.cinema'):
-                exec_builtin('SendClick(yesnodialog,11)', False)
-            return res
 
-        host.monitor.waitForAbort = wait_with_auto_click
-        assert host.restore_skin_after_install('skin.bobbi.cinema') is True
-        assert clock[0] >= 0.3
-        assert 'SendClick(yesnodialog,11)' in clicks
-        assert setting[0] == 'skin.bobbi.cinema'
-    elif scenario == 'already_active':
-        assert host.restore_skin_after_install('skin.bobbi.cinema') is True
-        assert clock[0] == 0.0 and clicks == []
-    else:
-        # Both rpc_false and reverted_timeout must return False honestly (never hang or claim success)
-        host._skin_keep_confirmer = lambda **_kw: ui.contextmanager(lambda: (yield))()
-        assert host.restore_skin_after_install('skin.bobbi.cinema') is False
+@pytest.mark.parametrize('action', ['rollback', 'restore', 'cancel'])
+def test_recovery_main_single_confirmation_and_cinema_return(entry, signing, monkeypatch, action):
+    from bobbi_platform import ce_install_ui as install
+    env, cinema, stock = entry.env, 'skin.bobbi.cinema', 'skin.estuary'
+    env.host.skin = lambda: cinema
+    env.installer.apply(package(env.root / 'previous.zip', signing, 1))
+    env.installer.apply(package(env.root / 'candidate.zip', signing, 2, '2.0.0'))
+    switches = []
+    binding = NS(root=lambda _: env.work, is_current=lambda: True)
+    monkeypatch.setattr(install, '_StartProfileBinding', lambda: binding)
+    env.host.xbmc = NS(Player=lambda: NS(isPlaying=lambda: False))
+    env.host.skin = lambda: switches[-1] if switches else cinema
+    env.host.prepare_install_skin = lambda: switches.append(stock)
+    env.host.restore_skin_after_install = lambda target: switches.append(target) or True
+    restore_vector = env.host.restore
+
+    def restore_skin_and_vector(skin, enabled):
+        restore_vector(skin, enabled)
+        switches.append(skin)
+
+    env.host.restore = restore_skin_and_vector
+    env.host.finish_skin_restore = lambda: True
+    choices = iter([2] if action == 'rollback' else [6, 1])
+    entry.dialog.select = lambda *a, **kw: next(choices)
+    entry.dialog.yesno = lambda *a: entry.confirmations.append(a) or action != 'cancel'
+    install.main()
+    assert len(entry.confirmations) == 1 and not entry.dialogs and not entry.textviews
+    assert bool(entry.notices) == (action != 'cancel')
+    assert env.installer._read()['sequence'] == (2 if action == 'cancel' else 1)
+    assert env.installer._read()['high_watermark'] == 2
+    assert switches == ([] if action == 'cancel' else [stock, cinema])

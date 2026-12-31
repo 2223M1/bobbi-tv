@@ -22,20 +22,17 @@ class Dialog:
 
 @pytest.mark.parametrize('yes', [False, True])
 @pytest.mark.parametrize('mode', ['live', 'stock', 'material'])
-def test_only_confirming_an_enable_can_arm_stock(yes, mode):
+def test_selected_appearance_applies_without_an_extra_confirmation(yes, mode):
     dialog, events = Dialog(yes), []
     class Host:
         def mode(self): return mode
         def enable(self): events.append('arm')
         def disable(self): events.append('disarm')
     s.toggle(dialog, Host(), lambda:False, events.append, lambda:True)
-    assert len(dialog.questions) == 1
-    assert events == ([] if not yes else ['arm', True] if mode == 'stock' else [True])
-    assert ('可撤销' in dialog.questions[0][1]) == (mode == 'stock')
-    assert dialog.questions[0][2:] == ('取消', '开启')
-    assert s.glass_host.toggle_dialog_copy(mode, cjk=False)[2:] == ('Cancel', 'Enable')
+    assert not dialog.questions
+    assert events == (['arm', True] if mode == 'stock' else [True])
     s.toggle(dialog, Host(), lambda:True, events.append, lambda:True)
-    assert len(dialog.questions) == 1 and events[-2:] == [False, 'disarm']
+    assert not dialog.questions and events[-2:] == [False, 'disarm']
 
 
 def test_profile_or_support_changing_during_prompt_cannot_enable():

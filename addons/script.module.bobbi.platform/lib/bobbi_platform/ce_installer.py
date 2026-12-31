@@ -556,12 +556,11 @@ class Installer:
 
     def _publish_terminal(self, state):
         from .ce_recovery import record_transaction
-        # A crash after publishing a terminal journal must not leave the glass
-        # loader without proof. Before publication recovery is still repeatable.
+        # Retain a bounded proof of unreferenced transaction trees for cleanup.
         try:
             record_transaction(self, state)
         except (OSError, ValueError, UpdateError):
-            pass  # An unproven tree stays protected and cannot qualify live glass.
+            pass  # Unproven transaction trees stay protected.
         self._write(state)
 
     def _activate(self, state):
@@ -601,6 +600,8 @@ class Installer:
     def recover(self):
         with _Lock(self.work / 'installation.lock'):
             state = self._read()
+            if hasattr(self.host, 'recover_dependency'):
+                self.host.recover_dependency(self.addons, self.work)
             if state and state['phase'] in ('removing', 'removed'):
                 from .ce_removal import recover
                 return recover(self, state)
@@ -746,8 +747,13 @@ class Installer:
                     backup.mkdir()
                     self._stage(signed, tx, stage, space['stage_files'], notify)
                     notify('dependencies', 77)
-                    # Kodi's independently installed dependencies remain installed.
-                    self.host.dependencies(stage)
+                    # Only a fully verified, freshly extracted bundle may
+                    # replace an obsolete or unregistered upstream folder.
+                    if hasattr(self.host, 'recover_dependency'):
+                        self.host.recover_dependency(self.addons, self.work)
+                        self.host.dependencies(stage, verified_work=self.work)
+                    else:
+                        self.host.dependencies(stage)
                     require_space(program_budget(self.addons, self.work, MANAGED,
                         phase='after-dependencies', retain=False).report())
                     items = [dict(id=name, had_old=(self.addons / name).exists()) for name in sorted(MANAGED)]

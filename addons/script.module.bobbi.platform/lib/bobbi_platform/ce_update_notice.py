@@ -170,9 +170,9 @@ def sync_update_properties(work=None, *, installation=None):
         on = auto_enabled(work)
         en = current_locale() == 'en_gb'
         label = (
-            ('On (Idle Auto)' if en else '已开启（空闲自动）')
+            ('On' if en else '已开启')
             if on else
-            ('Off (Disabled)' if en else '已禁止自动更新')
+            ('Off' if en else '已关闭')
         )
         state = read_installation(installation or work)
         seq = installed_sequence(state) or 0

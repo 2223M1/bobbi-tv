@@ -27,7 +27,7 @@ def kodi(monkeypatch):
         if method == 'Settings.GetSettingValue':
             return {'value': state.settings[key]} if key in state.settings else {}
         assert method == 'Settings.SetSettingValue'
-        assert key == GAIN
+        assert key in (GAIN, MODE)
         state.writes.append(params)
         if state.accepted and state.apply:
             state.settings[key] = params['value']
@@ -119,20 +119,15 @@ def test_failed_save_or_readback_shows_real_setting(kodi, flag):
     assert kodi.displayed == {'Bobbi.UISoundVolume': '43%'}
 
 
-@pytest.mark.parametrize('key,off', [(MODE, 0), (THEME, ''), (THEME, 'OFF')])
-@pytest.mark.parametrize('proceed', [False, True])
-def test_disabled_sound_only_offers_kodi_settings_and_does_not_change_policy(kodi, key, off, proceed):
-    kodi.settings[key] = off
-    kodi.dialog.select.return_value = 2
-    kodi.dialog.yesno.return_value = proceed
+@pytest.mark.parametrize('choice,level,mode', [(2, 10, 0), (0, 0, 0), (11, 50, 1)])
+def test_raising_volume_enables_gui_sounds_without_opening_settings(kodi, choice, level, mode):
+    kodi.settings[MODE] = 0
+    kodi.dialog.select.return_value = choice
     sounds.show_volume(kodi.dialog)
-    assert kodi.writes == [{'setting': GAIN, 'value': 10}]
-    assert kodi.settings[key] == off
-    kodi.dialog.yesno.assert_called_once()
-    if proceed:
-        kodi.open_window.assert_called_once_with('ActivateWindow(SystemSettings,audio)')
-    else:
-        kodi.open_window.assert_not_called()
+    assert kodi.writes == [{'setting': GAIN, 'value': level}] + ([{'setting': MODE, 'value': 1}] if mode else [])
+    assert kodi.settings[MODE] == mode and kodi.settings[GAIN] == level
+    kodi.dialog.yesno.assert_not_called()
+    kodi.open_window.assert_not_called()
 
 
 def test_settings_row_and_modal_are_localized_and_reachable_with_arrows():
@@ -150,7 +145,7 @@ def test_settings_row_and_modal_are_localized_and_reachable_with_arrows():
     assert panel.find(".//control[@id='6103']").get('type') == 'progress'
     for lang in ('en_gb', 'zh_cn'):
         po = (setup / f'language/resource.language.{lang}/strings.po').read_text(encoding='utf8')
-        for msg in range(32099, 32105):
+        for msg in range(32099, 32104):
             assert po.count(f'msgctxt "#{msg}"') == 1
 
 

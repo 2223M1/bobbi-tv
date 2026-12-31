@@ -93,7 +93,7 @@ def test_failure_even_during_constructor_is_photographable_and_same_as_log(tmp_p
     assert len(logs)==len(dialogs)==1 and dialogs[0][0]=='操作未完成'
     line=logs[0].removeprefix('[bobbi-install] ')
     assert '初始化 · IO_EACCES' in line and 'ZIP 0.2.102 / Kodi 21.3' in line
-    assert dialogs[0][1].endswith(line) and '可拍照' in dialogs[0][1] and 'private' not in str(dialogs)+str(logs) and 'SECRET' not in str(dialogs)+str(logs)
+    assert dialogs[0][1].endswith(line) and '参考码' in dialogs[0][1] and 'private' not in str(dialogs)+str(logs) and 'SECRET' not in str(dialogs)+str(logs)
 
 
 @pytest.mark.parametrize('message,shown',[

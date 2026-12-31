@@ -270,144 +270,81 @@ def test_retained_upstream_uses_installed_manifest_without_ghost_floor(tmp_path)
     assert plan['items']['script.module.urllib3']['state'] == SATISFIED
 
 
-def test_needs_upgrade_never_calls_fake_install_addon_and_supports_native_recheck(tmp_path, monkeypatch, signing_pair):
-    """N3-INST-01 / DEP-08: Old requests < floor never calls InstallAddon; hands off to addons://dependencies/ cleanly."""
-    stage, live = tmp_path / 'stage', tmp_path / 'addons'
-    stage.mkdir()
-    live.mkdir()
-    for comp in FULL_COMPONENTS:
-        reqs = ({'addon': 'script.module.requests', 'version': '2.31.0'},) if comp == 'plugin.video.bobbi' else ()
-        write_addon(stage, comp, '1.0.0', requires=reqs)
-    write_addon(live, 'script.module.requests', '2.25.1', origin='repository.xbmc.org')
-
-    state = {'requests_ver': '2.25.1', 'enabled': True}
-    commands = []
-    waits = []
-    enabled_rpc = []
-
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
-        Monitor=lambda: SimpleNamespace(waitForAbort=lambda sec: (waits.append(sec) or False)),
-        Player=lambda: SimpleNamespace(isPlaying=lambda: False),
-        executebuiltin=lambda cmd, wait=False: commands.append((cmd, wait)),
-        LOGINFO=1,
-        LOGERROR=3,
-    ))
-    monkeypatch.setitem(sys.modules, 'xbmcvfs', SimpleNamespace(
-        translatePath=lambda p: str(live) if str(p).startswith('special://') else str(p)
-    ))
-
-    def fake_rpc(method, params=None):
-        if method == 'Settings.GetSettingValue' and (params or {}).get('setting') == 'locale.language':
-            return {'value': 'resource.language.en_gb'}
-        if method == 'Addons.SetAddonEnabled':
-            enabled_rpc.append((params['addonid'], params['enabled']))
-            if params['addonid'] == 'script.module.requests':
-                state['enabled'] = bool(params['enabled'])
-            return 'OK'
-        raise AssertionError((method, params))
-
-    monkeypatch.setattr(ui.kodi, 'rpc', fake_rpc)
-
-    def live_details(aid):
-        if aid == 'script.module.pycryptodome':
-            return {'version': '3.4.3', 'enabled': True}
-        if aid == 'script.module.requests':
-            return {'version': state['requests_ver'], 'enabled': state['enabled']}
-        return None
-
-    # 1) No dialog -> DEPENDENCY_NEEDS_UPGRADE, zero InstallAddon, zero ActivateWindow
-    host_no_dlg = KodiHost()
-    host_no_dlg.dialog = None
-    monkeypatch.setattr(host_no_dlg, 'details', live_details)
-    with pytest.raises(UpdateError, match=r'^DEPENDENCY_NEEDS_UPGRADE:script\.module\.requests:2\.25\.1->2\.31\.0$'):
-        host_no_dlg.dependencies(stage)
-    assert commands == []
-    assert waits == []
-
-    # 2) User declines yesno -> DEPENDENCY_NEEDS_UPGRADE, zero ActivateWindow, zero InstallAddon
-    prompts = []
-    host_decline = KodiHost()
-    host_decline.dialog = SimpleNamespace(yesno=lambda title, body: (prompts.append((title, body)) and False))
-    monkeypatch.setattr(host_decline, 'details', live_details)
-    with pytest.raises(UpdateError, match=r'^DEPENDENCY_NEEDS_UPGRADE:script\.module\.requests:2\.25\.1->2\.31\.0$'):
-        host_decline.dependencies(stage)
-    assert len(prompts) == 1
-    assert 'script.module.requests' in prompts[0][1]
-    assert '2.25.1' in prompts[0][1] and '2.31.0' in prompts[0][1]
-    assert 'addons://dependencies/' in prompts[0][1]
-    assert commands == []
-
-    # 3) User accepts yesno -> opens AddonBrowser at addons://dependencies/ (wait=False) & releases modal flow immediately!
-    prompts.clear()
-    host_accept = KodiHost()
-    host_accept.dialog = SimpleNamespace(yesno=lambda title, body: (prompts.append((title, body)) or True))
-    monkeypatch.setattr(host_accept, 'details', live_details)
-    with pytest.raises(UpdateError, match=r'^DEPENDENCY_HANDOFF_OPENED:script\.module\.requests:2\.25\.1->2\.31\.0$'):
-        host_accept.dependencies(stage)
-    assert len(prompts) == 1  # Never pops a second yesno on top of AddonBrowser!
-    assert commands == [('ActivateWindow(AddonBrowser,addons://dependencies/,return)', False)]
-    assert not any('InstallAddon' in cmd for cmd, _ in commands)
-
-    # 3b) In ce_install_ui.main(), DEPENDENCY_HANDOFF_OPENED logs INFO and exits cleanly without dialog.ok covering AddonBrowser
+@pytest.mark.parametrize('case', ['old', 'residual', 'broken_xml', 'wrong_registration', 'crash', 'unsupported', 'compatible', 'newer', 'same'])
+def test_verified_bundle_replaces_only_required_old_or_residual_dependencies(tmp_path, signing_pair, case):
+    """Exercise the signed installer path, including recovery before the Bobbi journal."""
     key, trust = signing_pair
-    real_bundle = build_signed_bundle(tmp_path / 'script.bobbi.start-test.zip', key, trust, sequence=1, requests_min='2.31.0')
-    work_dir = tmp_path / 'start_profile'
-    work_dir.mkdir(parents=True, exist_ok=True)
-    logs = []
-    ok_modals = []
-    commands.clear()
-    monkeypatch.setitem(sys.modules, 'xbmc', SimpleNamespace(
-        Monitor=lambda: SimpleNamespace(waitForAbort=lambda _: False, abortRequested=lambda: False),
-        Player=lambda: SimpleNamespace(isPlaying=lambda: False),
-        executebuiltin=lambda cmd, wait=False: commands.append((cmd, wait)),
-        log=lambda msg, level=1: logs.append((msg, level)),
-        LOGINFO=1,
-        LOGERROR=3,
-    ))
-    monkeypatch.setitem(sys.modules, 'xbmcgui', SimpleNamespace(
-        Dialog=lambda: SimpleNamespace(
-            yesno=lambda *a: True,
-            textviewer=lambda *a: None,
-            ok=lambda *a: ok_modals.append(a),
-            select=lambda *a, **kw: 1,
-        ),
-    ))
-    monkeypatch.setattr(ui, 'profile', lambda *a, **kw: work_dir)
-    monkeypatch.setattr(ui, 'installation_root', lambda: work_dir)
-    monkeypatch.setattr(ui, 'readable_text', lambda *a, **kw: True)
-    monkeypatch.setattr(ui, 'ensure_host_language', lambda *a, **kw: {'action': 'already_initialized'})
-    monkeypatch.setattr(ui, 'Installer', lambda addons_p, work_p, host_obj: Installer(addons_p, work_p, host_obj, trust=trust))
-    monkeypatch.setattr(KodiHost, 'details', lambda self, aid: live_details(aid))
-    ui.main(payload=str(real_bundle))
-    assert ok_modals == []
-    assert commands == [('ActivateWindow(AddonBrowser,addons://dependencies/,return)', False)]
-    assert any('DEPENDENCY_HANDOFF_OPENED' in msg and lvl == 1 for msg, lvl in logs)
-    assert not (work_dir / 'installation.json').exists()
+    live, work = tmp_path / 'addons', tmp_path / 'work'
+    name = 'script.module.requests'
+    previous = {'compatible': '2.31.0', 'newer': '3.0.0', 'same': '2.34.2'}.get(case, '2.25.1')
+    target = write_addon(live, name, previous,
+                         extra_files={'user_file.txt': 'do-not-delete'})
+    if case == 'residual':
+        (target / 'addon.xml').unlink()
+    if case == 'broken_xml':
+        (target / 'addon.xml').write_text('broken')
+    host = KodiHost.__new__(KodiHost)
+    host.addons = live
+    host.monitor = SimpleNamespace(abortRequested=lambda: False)
+    host.xbmc = SimpleNamespace(Player=lambda: SimpleNamespace(isPlaying=lambda: False),
+                                executebuiltin=lambda *a: pytest.fail('unexpected Kodi handoff'))
+    host._capture_profile_guard = lambda: lambda: None
+    host.skin = lambda: 'skin.estuary'
+    host.enabled = lambda: list(MANAGED)
+    host.quiesce = lambda: None
+    host.prepare_install_skin = lambda: None
+    host.verify = host.activate = lambda *_: None
+    crashed = []
 
-    # 4) User re-runs dependencies(stage) while Kodi still reports 2.25.1 -> prompts again (never bypassed!)
-    commands.clear()
-    prompts.clear()
-    with pytest.raises(UpdateError, match=r'^DEPENDENCY_HANDOFF_OPENED:script\.module\.requests:2\.25\.1->2\.31\.0$'):
-        host_accept.dependencies(stage)
-    assert len(prompts) == 1
-    assert commands == [('ActivateWindow(AddonBrowser,addons://dependencies/,return)', False)]
+    def details(ident):
+        manifest = live / ident / 'addon.xml'
+        if not manifest.exists() or manifest.read_text() == 'broken':
+            return None
+        version = ET.parse(manifest).getroot().get('version')
+        if ident == name and version == '2.34.2' and case == 'wrong_registration':
+            version = '2.25.1'
+        return {'version': version, 'enabled': True}
 
-    # 5) User upgrades script.module.requests in Kodi to 2.31.0 (even if currently disabled) and re-runs dependencies(stage)
-    commands.clear()
-    prompts.clear()
-    state['requests_ver'] = '2.31.0'
-    state['enabled'] = False
-    (live / 'script.module.requests/addon.xml').write_text(
-        '<addon id="script.module.requests" version="2.31.0"><requires/></addon>', encoding='utf-8'
-    )
-    host_recheck = KodiHost()
-    host_recheck.dialog = SimpleNamespace(yesno=lambda *a: (prompts.append(a) or True))
-    monkeypatch.setattr(host_recheck, 'details', live_details)
-    host_recheck.dependencies(stage)
-    assert prompts == []
-    assert commands == []
-    assert enabled_rpc == [('script.module.requests', True)]
-    assert state['enabled'] is True
+    def refresh():
+        if case == 'crash' and not crashed and (target / 'default.py').exists():
+            crashed.append(True)
+            raise SystemExit('simulated power loss')
+
+    host.details, host.refresh = details, refresh
+    installer = Installer(live, work, host, trust=trust)
+    bundle = build_signed_bundle(tmp_path / 'bundle.zip', key, trust,
+                                 version='2.34.2' if case != 'unsupported' else '2.26.0',
+                                 requests_min='2.31.0')
+    if case in ('wrong_registration', 'crash', 'unsupported'):
+        with pytest.raises(SystemExit if case == 'crash' else UpdateError):
+            installer.apply(bundle)
+        installer.recover()
+        assert not (work / 'dependency-pending.json').exists()
+        assert details(name)['version'] == '2.25.1' and installer._read() is None
+        assert (target / 'user_file.txt').read_text() == 'do-not-delete'
+        return
+    installer.apply(bundle)
+    assert installer._read()['phase'] == 'complete'
+    if case in ('same', 'newer'):
+        assert details(name)['version'] == previous and (target / 'user_file.txt').is_file()
+    else:
+        assert details(name)['version'] == '2.34.2' and not (target / 'user_file.txt').exists()
+        backup, = (work / 'dependency-backups').glob('*/script.module.requests/user_file.txt')
+        assert backup.read_text() == 'do-not-delete'
+
+
+def test_replacement_uses_new_manifest_for_transitive_floors(tmp_path):
+    stage, live = tmp_path / 'stage', tmp_path / 'live'
+    requests, urllib3 = 'script.module.requests', 'script.module.urllib3'
+    write_addon(stage, 'plugin.video.bobbi', requires=({'addon': requests, 'version': '2.31.0'},))
+    write_addon(stage, requests, '2.34.2', requires=({'addon': urllib3, 'version': '2.2.3'},))
+    write_addon(stage, urllib3, '2.8.0')
+    write_addon(live, requests, '2.20.0')
+    plan = plan_dependencies(live, stage, details=lambda name: {'version': '2.20.0', 'enabled': True}
+                             if name == requests else None, bundled_updates=True)
+    assert plan['order'] == [urllib3, requests]
+    assert plan['items'][requests]['bundled_version'] == '2.34.2'
+    assert plan['items'][urllib3]['state'] == MISSING_SEEDABLE
 
 
 def test_topological_seeding_disabled_enable_and_directory_conflict_protection(tmp_path, monkeypatch):

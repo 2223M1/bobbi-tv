@@ -21,9 +21,9 @@ except (ImportError, OSError, RuntimeError, SyntaxError):
     xbmc.log('[bobbi-install] ' + diagnostic, xbmc.LOGERROR)
     xbmcgui.Dialog().ok(
         'Bobbi TV / 操作未完成',
-        'Bootstrap unavailable; re-download the full script.bobbi.start ZIP.\n'
-        '安装入口缺少可用组件，请重新下载完整安装 ZIP。\n'
-        'Diagnostic / 诊断（可拍照） ' + diagnostic,
+        'Download the full Bobbi TV ZIP again.\n'
+        '请重新下载波比 TV 完整安装包。\n'
+        'Reference code / 参考码 ' + diagnostic,
     )
     raise SystemExit(0)
 main(
