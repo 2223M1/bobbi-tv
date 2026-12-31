@@ -433,7 +433,12 @@ def plan_incremental_list_order(
     final_keys = list(desired)
     if hold_order and not filter_change:
         existing = set(surviving)
-        final_keys = surviving + [key for key in desired if key not in existing]
+        incoming = iter(key for key in desired if key not in existing)
+        # At the display cap, fill withdrawn slots before appending. Never
+        # shift the row under the OK key just because a better file arrived.
+        final_keys = [key if key in desired else next(incoming, None) for key in keys]
+        final_keys = [key for key in final_keys if key is not None]
+        final_keys.extend(incoming)
     elif not filter_change and pinned_key in surviving:
         final_keys.remove(pinned_key)
         final_keys.insert(keys.index(pinned_key), pinned_key)

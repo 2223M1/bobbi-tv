@@ -381,8 +381,12 @@ def entry_filters(pipeline, tmp_path, monkeypatch):
         pump.cancel()
 
 
-def test_source_retry_needs_prior_opt_in_and_a_fresh_read_on_the_original_profile(entry_filters):
+def test_source_retry_default_can_be_disabled_and_stays_bound_to_the_original_profile(entry_filters):
     fixture = entry_filters
+    first, _ = fixture.create()
+    assert first.retry_enabled()
+    fixture.write('A', dict(source_retry_once=False))
+    assert not first.retry_enabled()
     default, _ = fixture.create()
     assert not hasattr(default, 'retry_enabled')
     fixture.write('A', dict(source_retry_once=True))

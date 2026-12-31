@@ -372,7 +372,12 @@ def next_data(current, cancelled, *, session=None, host=None):
     options = {}
     if is_final and current.get('_continuation_direction'):
         from lib.services.standard_osd import choose_episode_version
-        options['pick_version'] = lambda labels: None if cancelled() else choose_episode_version(labels)
+        def choose(labels):
+            if hasattr(cancelled, 'choose'):
+                return cancelled.choose(choose_episode_version, labels)
+            return None if cancelled() else choose_episode_version(labels)
+
+        options['pick_version'] = choose
     if current.get('resolved_backend') == 'cloud_magnet_115':
         from lib.utils.player.direct_continuity import episode_data
         from lib.utils.player.continuity import specials_visible

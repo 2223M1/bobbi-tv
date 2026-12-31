@@ -1248,3 +1248,28 @@ def test_choices_are_scoped_native_osd_tools_on_the_existing_five_chip_row():
         assert tap.text == f'NotifyAll(bobbi.osd,BobbiTap.{action}.$INFO[Window(Home).Property(Bobbi.OSD.DecisionScope)])'
         assert 'Bobbi.OSD.DecisionScope' in item.findtext('visible')
         assert '$EXP[BoundOSD]' in item.findtext('visible') and '$EXP[BoundOSD]' in tap.get('condition')
+
+
+def test_version_selection_only_excludes_actual_time_in_the_dialog(episodes):
+    e = episodes
+    e.move(80)
+    row = e.session.current
+    started = e.clock[0]
+    def load(data, cancelled):
+        e.clock[0] += 19
+        assert not cancelled()
+        def choose(labels):
+            e.clock[0] += 14.5
+            assert not cancelled()
+            return labels[0]
+        assert cancelled.choose(choose, ['first']) == 'first'
+        assert cancelled.choose(choose, ['duplicate']) is None
+        assert not cancelled()
+        e.clock[0] += 1.1
+        assert cancelled()
+    e.session.next_loader = load
+    assert e.session.change_episode(row.request_id, 1)
+    job = e.session.change
+    job.join(2)
+    assert not job.is_alive() and job.deadline == started + 34.5
+    assert e.session.take_change().detail == 'timeout'

@@ -30,7 +30,7 @@ def test_offline_package_is_reproducible_scoped_and_contains_the_tv_commands(tmp
         instructions = archive.read('使用说明.txt').decode('utf8')
         files = [n for n in archive.namelist() if n.endswith('.yac')]
         requests = [json.loads(line) for line in archive.read('kodi-http.jsonl').splitlines()]
-        assert len(files) == len(requests) == 22 == len(shortcuts.COMMANDS) + 4
+        assert len(files) == len(requests) == 24 == len(shortcuts.COMMANDS) + 4
         assert all('/' not in n and '\\' not in n for n in files)
         ids, actions = set(), []
         for index, name in enumerate(files, 1):
@@ -193,3 +193,41 @@ def test_files_get_directory_root_is_a_single_uncached_profile_bound_batch(tmp_p
     assert all(Path(item.art['thumb']).is_file() for _, item, _ in rows)
     assert any('telegram_menu' in p for p in paths)
     assert all(path == paths[2] or path.partition('action=')[2].split('&')[0] in ROUTE_BY_ACTION for path in paths)
+
+
+@pytest.mark.parametrize('direction', ['next', 'previous'])
+@pytest.mark.parametrize('outcome', ['closed','active','other_visit','new_video','new_profile','covered','idle'])
+def test_episode_command_uses_current_visit_only(monkeypatch, direction, outcome):
+    from bobbi_core.ui_properties import OsdProperties as keys
+    from bobbi_platform import remote_commands, standard_subtitle_ui, paths
+    token = 'b' * 32
+    active = [outcome == 'active']
+    actions = []
+    home = {keys.STOCK:'a'*32, keys.NEXT_SCOPE:token}
+    def enter():
+        active[0] = True
+        scope = 'c'*32 if outcome == 'other_visit' else token
+        home.update({keys.TRANSPORT_SCOPE:scope,keys.TAP_SCOPE:scope})
+    if active[0]:
+        enter()
+    def execute(action):
+        actions.append(action)
+        if action == 'ActivateWindow(videoosd)':
+            enter()
+    def visible(name):
+        return {'Window.IsActive(videoosd)':active[0], 'Player.HasVideo':outcome!='idle',
+                'System.HasVisibleModalDialog':outcome=='covered'}.get(name,False)
+    monitor = SimpleNamespace(abortRequested=lambda: False, waitForAbort=lambda _:True)
+    kodi=SimpleNamespace(Monitor=lambda:monitor,getCondVisibility=visible,
+        Player=lambda:SimpleNamespace(isPlayingVideo=lambda:True),
+        getSkinDir=lambda:'skin.bobbi.cinema',executebuiltin=execute)
+    monkeypatch.setitem(sys.modules,'xbmc',kodi)
+    monkeypatch.setitem(sys.modules,'xbmcgui',SimpleNamespace(getCurrentWindowDialogId=lambda:12901,
+        Window=lambda _:SimpleNamespace(getProperty=lambda k:home.get(k,''))))
+    monkeypatch.setattr(paths,'ProfileBinding',lambda:SimpleNamespace(is_current=lambda:outcome!='new_profile'))
+    monkeypatch.setattr(standard_subtitle_ui,'request_id',lambda _: 'new' if outcome=='new_video' and active[0] else 'current')
+    passed = outcome in ('active','closed')
+    assert remote_commands.execute(direction+'_episode') is passed
+    assert [c for c in actions if c.startswith('NotifyAll')] == (
+        ['NotifyAll(bobbi.osd,BobbiTap.transport_%s.%s)' % (direction,token)] if passed else [])
+    assert not any('PlayMedia' in c or 'PlayerControl' in c for c in actions)

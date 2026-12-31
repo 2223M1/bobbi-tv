@@ -685,7 +685,8 @@ class Session:
         if method in ('prepare_selected', 'manual_magnet', 'magnet_status', 'magnet_retry', 'magnet_prefetch',
                       'resolve', 'catalog_resolve') and not self.readiness.ready:
             reason = 'cloud_dependency_not_ready'
-            if method in ('resolve', 'catalog_resolve') and getattr(self.readiness, 'reason', None) == 'auth_required':
+            if (method in ('resolve', 'catalog_resolve', 'prepare_selected', 'manual_magnet', 'magnet_status', 'magnet_retry')
+                    and getattr(self.readiness, 'reason', None) == 'auth_required'):
                 reason = 'auth_required'
             return dict(state='unavailable', reason=reason, dependency=self.readiness.snapshot())
         if method == 'magnet_prefetch':

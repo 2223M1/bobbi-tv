@@ -202,12 +202,12 @@ def test_automatic_choice_is_single_exact_and_revocable(window, monkeypatch, cas
     window._resolve_item = resolve
     window._maybe_auto_select()
     window._maybe_auto_select()
-    if case in ('eligible', 'failed', 'same_copies'):
+    if case in ('eligible', 'failed', 'same_copies', 'partial', 'timeout'):
         assert selected == [replace(first, match=dict(first.match, auto_group=first.auto_group))]
         assert 'auto_group' not in first.match
     else:
         assert not selected
-    assert bool(session.confirmed) is (case in ('eligible', 'same_copies'))
+    assert bool(session.confirmed) is (case in ('eligible', 'same_copies', 'partial', 'timeout'))
     if case == 'failed':
         assert session.capture(session.epoch, session.key(first)) == first
 

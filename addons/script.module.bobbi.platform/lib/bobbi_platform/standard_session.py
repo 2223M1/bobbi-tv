@@ -43,6 +43,20 @@ class _NextLookup(Thread):
         self.loader, self.cancelled = loader, cancelled
         self.result, self.done, self.deadline = None, False, deadline
         self.detached = False
+        self._asked = False
+
+    def choose(self, prompt, labels, clock):
+        if self._asked or self.cancelled():
+            return None
+        # Reserve one real UI interval. Subtract the unused portion immediately
+        # so the caller cannot extend the network budget by answering quickly.
+        self._asked = True
+        began = clock()
+        self.deadline += 15
+        try:
+            return prompt(labels)
+        finally:
+            self.deadline -= max(0, 15 - (clock() - began))
 
     @property
     def resolution(self):
@@ -988,14 +1002,17 @@ class StandardSession:
                 return True
             if direction:
                 change = self.change
-                return change is None or change.data is not data or self.clock() >= deadline
+                return change is None or change.data is not data or self.clock() >= change.deadline
             return self.change is not None or episode.choice == 'stop' or episode.expired(self.clock())
 
         def cancelled():
             return interrupted() or not self.accounts.is_current(account)
 
         cancelled.interrupted = interrupted  # Tight network loops need no registry read per chunk.
-        return _NextLookup(episode, data, final, self.next_loader, cancelled, deadline)
+        job = _NextLookup(episode, data, final, self.next_loader, cancelled, deadline)
+        if direction:
+            cancelled.choose = lambda prompt, labels: job.choose(prompt, labels, self.clock)
+        return job
 
     def _start_lookup(self, job):
         self.worker = job

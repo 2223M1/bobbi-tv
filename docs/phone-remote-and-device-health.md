@@ -53,6 +53,8 @@
 | 批量整理片库 | `RunPlugin(plugin://plugin.video.bobbi/?action=personal_catalog_manage&mode=batch)` |
 | 继续观看 | `RunPlugin(plugin://plugin.video.bobbi/?action=bobbi_remote_page&section=watch)` |
 | 播放控制 | `ActivateWindow(VideoOSD)` |
+| 上一集 | `RunScript(script.bobbi.setup,remote,previous_episode)` |
+| 下一集 | `RunScript(script.bobbi.setup,remote,next_episode)` |
 | 字幕延迟 | `Action(SubtitleDelay)` |
 | 音频延迟 | `Action(AudioDelay)` |
 | 书签与章节 | `ActivateWindow(VideoBookmarks)` |
@@ -66,7 +68,7 @@
 
 ### 可选的手机指令包和快速移动
 
-包内包括上表 18 条命令和四个方向操作。优先在 Yatse 里配置 Kodi 的 HTTP 服务，默认端口 8080。传输方式、主机和认证由客户端管理。指令包使用 [Kodi 21.3 的 JSON-RPC 接口](https://kodi.wiki/view/JSON-RPC_API/v13.5)。字幕、音轨、VS10 与速度操作由盒子按当前皮肤解析。使用其他皮肤时打开 Kodi 自带的字幕、音轨或视频设置。
+包内包括上表 20 条命令和四个方向操作。优先在 Yatse 里配置 Kodi 的 HTTP 服务，默认端口 8080。传输方式、主机和认证由客户端管理。指令包使用 [Kodi 21.3 的 JSON-RPC 接口](https://kodi.wiki/view/JSON-RPC_API/v13.5)。字幕、音轨、VS10 与速度操作由盒子按当前皮肤解析。使用其他皮肤时打开 Kodi 自带的字幕、音轨或视频设置。
 
 在 Android 手机解压 BobbiTV-Yatse-Shortcuts.zip，选择需要的 .yac 文件，用 Yatse 打开并检查方法和参数。文件沿用 [Yatse 社区公开样例](https://community.yatse.tv/t/useful-commands/1482) 的 v5 外层格式，内部根据 [JSON-RPC 编辑器字段](https://www.yatse.tv/wiki/yatse-custom-commands) 生成。Android 导入仍待实测。如未识别，请按包内使用说明手动填写方法和参数，或使用上表的 Built-In 备用指令。kodi-http.jsonl 中每行都是一条独立的 POST /jsonrpc 请求体，请勿整批执行。
 

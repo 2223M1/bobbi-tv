@@ -159,9 +159,9 @@ def test_remote_repeats_do_not_rebind_until_quiet_then_keep_the_last_native_card
             picker.close()
 
     run_picker(picker, monkeypatch, step)
-    # One reset/bind pair reorders the unpinned rows after navigation ends.
-    assert marks[0][2] == marks[-1][2] and control.binds == marks[0][2] + 2
-    assert [row.guid for row in picker.list_sources][:2] == ['new1', 'new2']
+    # A single append keeps the already visible rows and cursor intact.
+    assert marks[0][2] == marks[-1][2] and control.binds == marks[0][2] + 1
+    assert [row.guid for row in picker.list_sources] == ['3', '2', '1', 'new1', 'new2']
     assert picker.picks == ['1']
 
 

@@ -37,6 +37,8 @@ def sidebar(monkeypatch):
     monkeypatch.setattr(kodi, 'rpc', rpc)
     monkeypatch.setattr(osd_playback, '_notice', state.notices.append)
     def visible(name):
+        if name == 'Skin.HasSetting(BobbiConfirmStop)':
+            return True
         if name == 'Player.SeekEnabled':
             return state.seekable
         return name.startswith('Player.Paused') and state.paused
