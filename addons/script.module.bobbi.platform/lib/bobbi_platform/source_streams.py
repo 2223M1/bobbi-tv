@@ -475,16 +475,13 @@ class SourceStreams:
                     self.linear_server.publish(self, self.linear)
                     return True
             transport, vod = self.transport, self.vod
-        if vod and vod.revoke(request_id):
-            return True
-        if transport is None:
-            return False
-        with transport.lock:
-            entry = transport.records.pop(request_id, None)
-        if entry is not None:
-            entry.revoke()
-            return True
-        return False
+        if transport is not None:
+            with transport.lock:
+                entry = transport.records.pop(request_id, None)
+            if entry is not None:
+                entry.revoke()
+                return True
+        return bool(vod and vod.revoke(request_id))
 
     def close(self):
         with self.lock:
