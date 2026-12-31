@@ -214,14 +214,6 @@ msgctxt "#32050"
 msgid "Switching skins will close the current playback screen."
 msgstr "切换皮肤会关闭当前界面。"
 
-msgctxt "#32051"
-msgid "Switch to bobbi Cinema?"
-msgstr "切换到波比影院？"
-
-msgctxt "#32052"
-msgid "Choose \"Yes\" to keep the skin after switching. Unconfirmed changes revert automatically."
-msgstr "切换后，若 Kodi 询问是否保持皮肤，请选“是”。超时会自动返回原皮肤。"
-
 msgctxt "#32053"
 msgid "Stop video playback before updating."
 msgstr "停止影片后再更新程序。"
@@ -419,12 +411,8 @@ msgid "Left or right to adjust. OK to save. Back to cancel."
 msgstr "左右键调整，确定保存，返回取消。"
 
 msgctxt "#32103"
-msgid "Could not verify the volume. Check GUI sounds under System → Audio in Kodi."
-msgstr "无法确认音量。请在 Kodi 的“系统 → 音频”中检查界面音效。"
-
-msgctxt "#32104"
-msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
-msgstr "Kodi 已关闭界面音效或未选择音效包。要打开系统音频设置吗？"
+msgid "Check GUI sounds in Kodi."
+msgstr "请在 Kodi 中检查界面音效。"
 
 msgctxt "#32105"
 msgid "Phone remote · Yatse / iOS"
@@ -438,30 +426,6 @@ msgctxt "#32107"
 msgid "USB, remotes & profile backup"
 msgstr "USB、遥控器与档案备份"
 
-msgctxt "#32108"
-msgid "Paste a link or share code"
-msgstr "粘贴地址或分享码"
-
-msgctxt "#32109"
-msgid "Installed · Choose Yes to keep the new skin"
-msgstr "安装完成 · 进入影院后请保留新皮肤"
-
-msgctxt "#32110"
-msgid "All settings"
-msgstr "全部设置"
-
-msgctxt "#32111"
-msgid "Installed · Live glass uses a removable startup setting"
-msgstr "安装完成 · 实时玻璃使用可撤销的用户区启动项"
-
-msgctxt "#32112"
-msgid "Enter with live glass · Keep skin to restart Kodi"
-msgstr "进入影院 · 实时玻璃（保留皮肤后重启 Kodi）"
-
-msgctxt "#32113"
-msgid "Enter with classic appearance · No restart"
-msgstr "进入影院 · 经典外观（无需重启）"
-
 msgctxt "#32114"
 msgid "Switch back to the previous Kodi skin"
 msgstr "切换回原来的 Kodi 皮肤"
@@ -470,45 +434,41 @@ msgctxt "#32115"
 msgid "Remove Bobbi TV and launcher"
 msgstr "卸载波比影院与安装入口"
 
-msgctxt "#32116"
-msgid "Enter and restore live glass"
-msgstr "进入影院 · 恢复实时玻璃"
-
 msgctxt "#32117"
 msgid "Cinema navigation sounds"
 msgstr "影院导航音效"
 
 msgctxt "#32118"
-msgid "Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit."
-msgstr "在影院使用波比导航音效？切换到其他皮肤时恢复 Kodi 音效，再次进入影院时沿用此选择。"
+msgid "Use Bobbi sounds in Cinema?"
+msgstr "在影院使用波比导航音效？"
 
 msgctxt "#32119"
-msgid "Keep Kodi"
-msgstr "保留 Kodi"
+msgid "Cancel"
+msgstr "取消"
 
 msgctxt "#32120"
 msgid "Use Bobbi"
 msgstr "使用波比"
 
 msgctxt "#32121"
-msgid "Restore Kodi sounds? Cinema will keep them on future visits too."
-msgstr "恢复 Kodi 导航音效？下次进入影院时也会保留 Kodi 音效。"
+msgid "Restore the previous navigation sounds?"
+msgstr "恢复之前的导航音效？"
 
 msgctxt "#32122"
-msgid "Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume."
-msgstr "已保留当前设置。请在 Kodi 的“系统 → 音频”中确认已选 Kodi 音效包、已开启界面音效且音量大于零。"
+msgid "Enable GUI sounds in Kodi"
+msgstr "请在 Kodi 中开启界面音效"
 
 msgctxt "#32123"
-msgid "Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi."
-msgstr "无法确认音效包。请在 Kodi 的“系统 → 音频”中检查界面音效。"
+msgid "Check GUI sounds in Kodi."
+msgstr "请在 Kodi 中检查界面音效。"
 
 msgctxt "#32124"
-msgid "Keep Bobbi"
-msgstr "保留波比"
+msgid "Cancel"
+msgstr "取消"
 
 msgctxt "#32125"
-msgid "Restore Kodi"
-msgstr "恢复 Kodi"
+msgid "Restore"
+msgstr "恢复"
 
 msgctxt "#32126"
 msgid "Change languages in Bobbi settings"
@@ -519,8 +479,8 @@ msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi
 msgstr "无法确认播放偏好。请在波比插件设置中检查音轨和字幕。"
 
 msgctxt "#32128"
-msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
-msgstr "Kodi 已选用波比音效包。切换皮肤时会保留这项设置。可在 Kodi 的“系统 → 音频”中更改。"
+msgid "Bobbi sounds are already on"
+msgstr "已使用波比音效"
 
 msgctxt "#32129"
 msgid "Default Kodi subtitle service"

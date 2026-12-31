@@ -214,14 +214,6 @@ msgctxt "#32050"
 msgid "Switching skins will close the current playback screen."
 msgstr ""
 
-msgctxt "#32051"
-msgid "Switch to bobbi Cinema?"
-msgstr ""
-
-msgctxt "#32052"
-msgid "Choose \"Yes\" to keep the skin after switching. Unconfirmed changes revert automatically."
-msgstr ""
-
 msgctxt "#32053"
 msgid "Stop video playback before updating."
 msgstr ""
@@ -419,11 +411,7 @@ msgid "Left or right to adjust. OK to save. Back to cancel."
 msgstr ""
 
 msgctxt "#32103"
-msgid "Could not verify the volume. Check GUI sounds under System → Audio in Kodi."
-msgstr ""
-
-msgctxt "#32104"
-msgid "GUI sounds are off or no sound theme is selected. Open Kodi audio settings?"
+msgid "Check GUI sounds in Kodi."
 msgstr ""
 
 msgctxt "#32105"
@@ -438,30 +426,6 @@ msgctxt "#32107"
 msgid "USB, remotes & profile backup"
 msgstr ""
 
-msgctxt "#32108"
-msgid "Paste a link or share code"
-msgstr ""
-
-msgctxt "#32109"
-msgid "Installed · Choose Yes to keep the new skin"
-msgstr ""
-
-msgctxt "#32110"
-msgid "All settings"
-msgstr ""
-
-msgctxt "#32111"
-msgid "Installed · Live glass uses a removable startup setting"
-msgstr ""
-
-msgctxt "#32112"
-msgid "Enter with live glass · Keep skin to restart Kodi"
-msgstr ""
-
-msgctxt "#32113"
-msgid "Enter with classic appearance · No restart"
-msgstr ""
-
 msgctxt "#32114"
 msgid "Switch back to the previous Kodi skin"
 msgstr ""
@@ -470,20 +434,16 @@ msgctxt "#32115"
 msgid "Remove Bobbi TV and launcher"
 msgstr ""
 
-msgctxt "#32116"
-msgid "Enter and restore live glass"
-msgstr ""
-
 msgctxt "#32117"
 msgid "Cinema navigation sounds"
 msgstr ""
 
 msgctxt "#32118"
-msgid "Use Bobbi sounds in Cinema? Other skins keep Kodi sounds. This choice also applies on your next visit."
+msgid "Use Bobbi sounds in Cinema?"
 msgstr ""
 
 msgctxt "#32119"
-msgid "Keep Kodi"
+msgid "Cancel"
 msgstr ""
 
 msgctxt "#32120"
@@ -491,23 +451,23 @@ msgid "Use Bobbi"
 msgstr ""
 
 msgctxt "#32121"
-msgid "Restore Kodi sounds? Cinema will keep them on future visits too."
+msgid "Restore the previous navigation sounds?"
 msgstr ""
 
 msgctxt "#32122"
-msgid "Current settings kept. In Kodi, open System → Audio and check the Kodi sound theme, GUI sounds and volume."
+msgid "Enable GUI sounds in Kodi"
 msgstr ""
 
 msgctxt "#32123"
-msgid "Could not verify the sound theme. Check GUI sounds under System → Audio in Kodi."
+msgid "Check GUI sounds in Kodi."
 msgstr ""
 
 msgctxt "#32124"
-msgid "Keep Bobbi"
+msgid "Cancel"
 msgstr ""
 
 msgctxt "#32125"
-msgid "Restore Kodi"
+msgid "Restore"
 msgstr ""
 
 msgctxt "#32126"
@@ -519,7 +479,7 @@ msgid "Could not verify playback preferences. Check audio and subtitles in Bobbi
 msgstr ""
 
 msgctxt "#32128"
-msgid "Kodi already uses the Bobbi sound theme. It stays selected across skin changes. Change it under System → Audio in Kodi."
+msgid "Bobbi sounds are already on"
 msgstr ""
 
 msgctxt "#32129"
