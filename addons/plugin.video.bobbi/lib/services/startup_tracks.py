@@ -13,7 +13,7 @@ _OBSERVATION_ERRORS = (ImportError, AttributeError, KeyError, OSError, RuntimeEr
 _AUDIO_WINDOW = 2.0
 _EMBEDDED_GRACE = 1.5
 _DEFAULT_VISIBILITY_WINDOW = 3.0
-_COMMENTARY = re.compile(r'\bcommentary\b|评论音轨|評論音軌|导演解说|導演解說', re.I)
+_COMMENTARY = re.compile(r'\bcommentary\b|评论|評論|导演解说|導演解說', re.I)
 _CAPTION_FILE = re.compile(r'[a-f0-9]{32}(?:\.zh)?\.(?:ass|ssa|srt|vtt)', re.I)
 
 
@@ -28,13 +28,22 @@ def preferred_subtitle():
 
 
 def _choice(kind, rows, language):
+    """Break ties in stream order. A named language is an explicit preference."""
     from lib.clients.subtitle.utils import subtitle_language_matches
-    options = [row for row in rows if row.get('isforced') is not True and
-               (kind != 'audio' or (row.get('isimpaired') is not True and
-                                    not _COMMENTARY.search(str(row.get('name') or '')))) and
-               (row.get('isoriginal') is True if language == 'original'
-                else subtitle_language_matches(row.get('language'), language))]
-    return options[0] if len(options) == 1 else None
+    options = [row for row in rows if row.get('isforced') is not True
+               and not _COMMENTARY.search(str(row.get('name') or ''))]
+    if language != 'original':
+        options = [row for row in options if subtitle_language_matches(row.get('language'), language)]
+    if kind == 'subtitle':
+        return next(iter(options), None)
+
+    def priority(row):
+        codec = re.sub('[^a-z0-9]', '', str(row.get('codec') or '').casefold())
+        lossless = codec.startswith(('pcm', 'flac', 'truehd', 'mlp', 'alac', 'dtshdma', 'dtsma'))
+        channels = row.get('channels')
+        return (row.get('isoriginal') is True, lossless, channels if type(channels) is int else 0)
+
+    return max((row for row in options if row.get('isimpaired') is not True), key=priority, default=None)
 
 
 def _chinese_rows(rows, data, marker, scripts):
@@ -209,7 +218,8 @@ class PlaybackSubtitleController:
             return  # Kodi's current index can trail the decoder's table by one second.
         self.audio_checked = True
         chosen = _choice('audio', audio['rows'], language)
-        default = selected.get('isdefault') is True and selected.get('isimpaired') is not True
+        default = selected.get('isdefault') is True or (
+            selected is audio['rows'][0] and all(r.get('isdefault') in (None, False) for r in audio['rows']))
         if (default and chosen and chosen['index'] != audio['current']
                 and read('audio')['proof'] == audio['proof'] and _audio() == language and current()):
             rpc(*track_command('audio', audio['player'], chosen['index']))
@@ -358,6 +368,10 @@ class PlaybackSubtitleController:
             tagged = _mounted_attachment(row, before, supplied, scripts)
             choice = tagged if normalize else tagged or choice
         candidate = row.tracks.candidate
+        if (not choice and not candidate and not self.resuming and not normalize
+                and (not chinese or (self.searched and owner.subtitle_worker is None and age >= _DEFAULT_VISIBILITY_WINDOW))):
+            choice = next((r for r in rows if r.get('isforced') is not True
+                           and not _COMMENTARY.search(str(r.get('name') or ''))), None)
         if choice:
             # An unverified pair cannot justify switching in either direction.
             if current_index == choice['index'] or (

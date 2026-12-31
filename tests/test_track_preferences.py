@@ -32,7 +32,7 @@ def plugin(sounds, monkeypatch):
         return original(method, params)
 
     def save(key, value):
-        assert key in ('auto_audio', 'subtitle_automation')
+        assert key in prefs._KEYS
         assert not p.switched and not p.abort
         p.plugin_writes.append((key, value))
         if p.accepted:
@@ -62,11 +62,12 @@ def plugin(sounds, monkeypatch):
 
 
 @pytest.mark.parametrize('locale', ['mediadefault', 'original', 'English', 'Japanese', '', None])
-def test_only_an_unconfigured_new_install_can_enable_original_audio(plugin, locale):
+def test_setup_does_not_rewrite_original_audio_based_on_kodi_locale(plugin, locale):
     p = plugin
     p.native_audio = locale
     p.enter()
-    assert p.plugin_writes == ([('auto_audio', 'true')] if locale in ('mediadefault', 'original') else [])
+    # The plugin default lives in settings.xml. A saved preference wins over any Kodi locale.
+    assert not p.plugin_writes and p.values['auto_audio'] == 'false'
     assert p.values['subtitle_automation'] == 'true' and p.values['auto_audio_language'] == 'None'
     assert not p.writes and 'RestartApp' in p.builtins
 
@@ -101,11 +102,11 @@ def test_first_visit_never_replaces_a_saved_choice_or_a_change_during_setup(plug
 def test_language_guide_is_a_localized_plugin_menu_and_preserves_specific_languages(plugin):
     p = plugin
     p.values.update(auto_audio_language='Japanese', subtitle_language='English')
-    p.guide(0, 1, 2)
+    p.guide(0, 1, 2, 0, -1)
     assert p.plugin_writes == [('auto_audio', 'true'), ('subtitle_automation', 'false')]
     assert '日语 · 已关闭' in p.menus[0][1][0] and '日语 · 已开启' in p.menus[1][1][0]
     assert '英语 · 已关闭' in p.menus[2][1][1]
-    assert p.opened and not p.builtins and not p.writes and not p.dialogs
+    assert not p.opened and not p.builtins and not p.writes and not p.dialogs
 
 
 def test_cancelling_the_guide_changes_neither_plugin_nor_native_settings(plugin):
@@ -137,6 +138,8 @@ def test_language_guide_rechecks_after_remote_input_and_verifies_the_write(plugi
 def test_original_and_chinese_labels_keep_the_existing_saved_values_and_all_language_choices():
     path = Path(__file__).resolve().parents[1] / 'addons/plugin.video.bobbi/resources/settings.xml'
     tree = ET.parse(path)
+    for key in ('auto_audio', 'subtitle_automation'):
+        assert tree.find(f".//setting[@id='{key}']").findtext('default') == 'true'
     for key, label in (('auto_audio_language', '92083'), ('subtitle_language', '92084')):
         setting = tree.find(f".//setting[@id='{key}']")
         assert setting.findtext('default') == 'None'
@@ -144,3 +147,13 @@ def test_original_and_chinese_labels_keep_the_existing_saved_values_and_all_lang
         assert options[0].text == 'None' and options[0].get('label') == label
         assert [(o.text, int(o.get('label'))) for o in options[1:]] == [
             (language, 91109 + index) for index, language in enumerate(prefs._LANGUAGES)]
+
+@pytest.mark.parametrize('kind,option,value', [(0, 14, 'Japanese'), (1, 1, 'English')])
+def test_during_playback_change_language_even_before_native_labels_load(plugin, monkeypatch, kind, option, value):
+    p = plugin
+    p.playing = True
+    monkeypatch.setattr(sys.modules['xbmcaddon'].Addon(prefs.PLUGIN), 'getLocalizedString', lambda _: '')
+    p.guide(2, kind, option, -1)
+    assert p.plugin_writes == [(prefs._KEYS[kind + 2], value)]
+    assert not p.opened and not p.writes and not p.dialogs
+    assert len(p.menus[2][1]) == len(prefs._LANGUAGES) + 1 and p.menus[2][2] == 0

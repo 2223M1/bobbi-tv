@@ -1,13 +1,10 @@
 """Per-profile playback choices and optional subtitle service, never Kodi's locale."""
-from . import kodi
-from .ce_installer import read_installation
 from .i18n import tr
-from .paths import ProfileBinding, installation_root
-from .updates import _Lock
+from .paths import ProfileBinding
 
 
 PLUGIN = 'plugin.video.bobbi'
-_KEYS = ('auto_audio', 'subtitle_automation')
+_KEYS = ('auto_audio', 'subtitle_automation', 'auto_audio_language', 'subtitle_language')
 _LANGUAGES = ('English', 'Spanish', 'Portuguese', 'German', 'French', 'Italian', 'Dutch',
               'Polish', 'Russian', 'Turkish', 'Greek', 'Hindi', 'Indonesia', 'Japanese',
               'Korean', 'Ukrainian', 'Chinese')
@@ -23,56 +20,32 @@ def native_labels_ready(addon):
 
 
 def pending_labels():
-    return _text(32135, '播放偏好 · 重新打开 Kodi 后可用全部设置',
-                 'Playback · Reopen Kodi for all settings')
+    return _text(32135, '播放偏好', 'Playback Preferences')
 
 
 def _read(addon):
-    values = tuple(addon.getSetting(key) for key in (*_KEYS, 'auto_audio_language', 'subtitle_language'))
+    values = tuple(addon.getSetting(key) for key in _KEYS)
     if (any(value not in ('false', 'true') for value in values[:2])
             or any(value != 'None' and value not in _LANGUAGES for value in values[2:])):
         raise ValueError('UNKNOWN_TRACK_PREFERENCE')
     return values
 
 
-def _set(addon, values, index, current, *, writable=lambda: True):
-    if not current() or _read(addon) != values or not writable() or not current():
+def _set(addon, values, index, current, new=None):
+    if not current() or _read(addon) != values or not current():
         raise ValueError('TRACK_PREFERENCES_CHANGED')
-    new = 'true' if values[index] == 'false' else 'false'
+    if new is None:
+        new = 'true' if values[index] == 'false' else 'false'
     addon.setSetting(_KEYS[index], new)
     if not current() or addon.getSetting(_KEYS[index]) != new or not current():
         raise ValueError('TRACK_PREFERENCE_UNCONFIRMED')
 
 
 def initialize_original(profile, host, first, kept):
-    """Only the attended first installation with no saved plugin settings qualifies."""
-    import xbmcaddon
-    path = profile.root(PLUGIN) / 'settings.xml'
-    work = installation_root()
-
-    def fresh():
-        if (not kept() or not profile.is_current() or host.xbmc.getCondVisibility('System.HasVisibleModalDialog')
-                or installation_root() != work or read_installation(work) != first):
-            return False
-        try:
-            path.lstat()
-        except FileNotFoundError:
-            return True
-        return False  # Even a saved false matching the old default is a user choice.
-
-    if not fresh():
-        return
-    addon = xbmcaddon.Addon(PLUGIN)
-    values = _read(addon)
-    if values != ('false', 'true', 'None', 'None'):
-        return
-    with _Lock(work / 'installation.lock'):
-        native = kodi.rpc('Settings.GetSettingValue', {'setting': 'locale.audiolanguage'})
-        if native.get('value') not in ('mediadefault', 'original') or not fresh():
-            return
-        # setSetting can itself create settings.xml. Only the pre-write check
-        # requires absence. The readback stays bound to the same profile.
-        _set(addon, values, 0, kept, writable=fresh)
+    """Audio uses the plugin default. Only fill missing subtitle providers on first entry."""
+    from .subtitle_defaults import SERVICE, SubtitleDefaults
+    if kept() and profile.is_current() and any(row['id'] == SERVICE for row in first['items']):
+        SubtitleDefaults(host, profile, kept).initialize(first)
 
 
 def _label(value, default):
@@ -101,8 +74,8 @@ def show(dialog, binding=None):
             subtitle = _text(32079, '自动匹配与下载字幕', 'Auto-Match & Download Subtitles')
             rows = [f'{audio} · {_label(values[2], 92083)} · {state[values[0]]}',
                     f'{subtitle} · {_label(values[3], 92084)} · {state[values[1]]}',
-                    _text(32126, '更换首选语言 · 波比插件设置', 'Change languages in Bobbi settings'),
-                    _text(32129, 'Kodi 默认字幕服务', 'Default Kodi subtitle service')]
+                    _text(32126, '首选语言', 'Preferred Languages'),
+                    _text(32129, '默认字幕服务', 'Default Subtitle Service')]
             if not current():
                 return
             selected = dialog.select(title, rows, preselect=selected)
@@ -115,17 +88,25 @@ def show(dialog, binding=None):
                     SubtitleDefaults(KodiHost(), binding, current).choose(dialog, _text)
                 except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
                     if current():
-                        dialog.ok(title, _text(32133, '无法确认默认服务。请检查 Kodi 字幕设置和波比字幕插件。',
-                                               'Could not verify the default service. Check Kodi subtitle settings and the Bobbi subtitle add-on.'))
+                        dialog.ok(title, _text(32133, '设置失败，请检查字幕服务',
+                                               'Check your subtitle service and try again.'))
                 return
             if selected == 2:
-                if native_labels_ready(addon):
-                    addon.openSettings()
-                else:
-                    dialog.ok(title, pending_labels())
-                return
+                kinds = [tr(90004, '音轨语言', 'Audio Language', addon_id=PLUGIN),
+                         tr(30736, '字幕语言', 'Subtitle Language', addon_id=PLUGIN)]
+                kind = dialog.select(rows[2], kinds, preselect=0)
+                if kind not in (0, 1) or not current():
+                    return
+                options = ('None', *_LANGUAGES)
+                labels = [_label(value, 92083 + kind) for value in options]
+                index = kind + 2
+                choice = dialog.select(kinds[kind], labels, preselect=options.index(values[index]))
+                if not current() or not 0 <= choice < len(options):
+                    return
+                if options[choice] != values[index]:
+                    _set(addon, values, index, current, options[choice])
+                continue
             _set(addon, values, selected, current)
     except (AttributeError, OSError, RuntimeError, TypeError, ValueError):
         if current():
-            dialog.ok(title, _text(32127, '无法确认播放偏好。请在波比插件设置中检查音轨和字幕。',
-                                   'Could not verify playback preferences. Check audio and subtitles in Bobbi settings.'))
+            dialog.ok(title, _text(32127, '设置未保存，请重试', 'Could not save preferences. Try again.'))

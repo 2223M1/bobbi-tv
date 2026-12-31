@@ -14,7 +14,7 @@ _PARTIAL = re.compile(r'(?i)\b(?:forced|commentary|signs|songs)\b|仅标识|僅�
 
 
 def chinese_track(streams, *, current=None, upgrade_traditional=True):
-    """Keep full Chinese dialogue, upgrading a declared traditional default to simplified."""
+    """Rank full dialogue by script and bilingual labels, keeping a tie on the active stream."""
     candidates = []
     if not isinstance(streams, (list, tuple)):
         return None
@@ -35,8 +35,10 @@ def chinese_track(streams, *, current=None, upgrade_traditional=True):
         simplified = language in ('zh-cn', 'zh-sg', 'zh-hans', 'chs', 'sc', 'gb') or _SIMPLIFIED.search(script)
         traditional = language in ('zh-tw', 'zh-hk', 'zh-hant', 'cht', 'tc', 'big5') or _TRADITIONAL.search(script)
         active = stream['index'] == current
-        if active and (not upgrade_traditional or simplified or not traditional):
+        if active and not upgrade_traditional:
             return stream
         bilingual = bool(re.search(r'(?i)双语|雙語|中英|bilingual|chs[&+ /]+eng|eng[&+ /]+chs', name))
-        candidates.append(((not simplified, not active, not bilingual, stream['index']), stream))
+        # Prefer simplified and bilingual over a traditional-only track.
+        candidates.append(((not (simplified or bilingual), not simplified, not bilingual,
+                            not active, not traditional, stream['index']), stream))
     return min(candidates, key=lambda item: item[0])[1] if candidates else None

@@ -111,17 +111,15 @@ class SubtitleDefaults:
         snapshot = {key: _read(key) for key in SETTINGS}
         owned = self._owned(raw)
         release = any(snapshot[key] == SERVICE for key in owned)
-        title = text(32129, 'Kodi 默认字幕服务', 'Default Kodi subtitle service')
+        title = text(32129, '默认字幕服务', 'Default Subtitle Service')
         if release:
-            question = text(32131, '恢复波比接管前的默认字幕服务？你后来改过的设置会保留。',
-                            'Restore previous subtitle services? Your later changes will be kept.')
+            question = text(32131, '恢复原来的字幕服务？', 'Restore previous subtitle services?')
         elif all(value == SERVICE for value in snapshot.values()):
-            dialog.ok(title, text(32132, 'Kodi 已选用波比。请在 Kodi 的字幕设置中更改。',
-                                  'Kodi already uses Bobbi. Change this in Kodi subtitle settings.'))
+            dialog.notification(title, text(32132, '已使用波比 TV', 'Already using Bobbi TV'))
             return
         else:
-            question = text(32130, '将电影和剧集的默认字幕服务改为波比？退出影院或停用服务后恢复原设置。自动下载开关保持不变。',
-                            'Use Bobbi for movies and TV shows? Leaving Cinema or disabling the service restores your defaults. Auto-download stays unchanged.')
+            question = text(32130, '电影和剧集都使用波比 TV 字幕服务？',
+                            'Use Bobbi TV subtitles for movies and TV shows?')
         if not self.valid() or dialog.yesno(title, question) is not True:
             return
         with _Lock(self.work / 'installation.lock'):
@@ -134,18 +132,32 @@ class SubtitleDefaults:
                 return
             if raw is not None:
                 raw = self._save(raw, {})
-            for key, value in snapshot.items():
-                if value != SERVICE:
-                    try:
-                        raw = self._switch(raw, key, value, SERVICE, CINEMA)
-                    except (OSError, RuntimeError, ValueError, TypeError):
-                        # Kodi has no multi-setting transaction. If the second write
-                        # failed, undo just the first confirmed one, never the uncertain one.
-                        if raw and self.valid():
-                            pending = self.file.read()
-                            if self._owned(pending) == self._owned(raw):
-                                self._release(pending, CINEMA)
-                        raise
+            self._bind(snapshot)
+
+    def initialize(self, first):
+        """The first confirmed Cinema visit may fill only still-empty settings."""
+        from .ce_installer import read_installation
+        from .updates import _Lock
+        with _Lock(self.work / 'installation.lock'):
+            self._check(CINEMA)
+            if self.file.read() is not None or read_installation(self.work) != first:
+                return
+            self._bind({key: '' for key in SETTINGS if _read(key) == ''})
+
+    def _bind(self, snapshot):
+        raw = None
+        for key, value in snapshot.items():
+            if value != SERVICE:
+                try:
+                    raw = self._switch(raw, key, value, SERVICE, CINEMA)
+                except (OSError, RuntimeError, ValueError, TypeError):
+                    # Kodi has no multi-setting transaction. If the second write
+                    # failed, undo just the first confirmed one, never the uncertain one.
+                    if raw and self.valid():
+                        pending = self.file.read()
+                        if self._owned(pending) == self._owned(raw):
+                            self._release(pending, CINEMA)
+                    raise
 
     def remove(self):
         """The installer holds installation.lock before disabling any programs."""
